@@ -397,6 +397,10 @@ _k("specs.artifactLanguage", "string", None, "specs", "project", "cq specs",
    ("Spec language (old key)", "Read only when shared.artifactLanguage is absent."),
    ("Idioma das specs (chave antiga)", "Lida só quando shared.artifactLanguage não está "
                                        "declarada."))
+_k("specs.weeklyHours", "number", 30, "specs", "project", "cq specs, the portal",
+   ("Weekly load", "Hours of human work a week of a person who declares none; above 0, up to 168."),
+   ("Carga semanal", "Horas de trabalho humano por semana de quem não declara as suas; acima de 0, até 168."),
+   above=0, maximum=168)
 _k("specs.estimate.writeOnly", "paths", [], "specs", "project", "cq specs estimate",
    ("Write-only paths", "Generated or tool-edited paths the estimate lists but never counts."),
    ("Caminhos só de escrita", "Caminhos gerados ou editados por ferramenta que a estimativa lista e não conta."))
@@ -464,10 +468,10 @@ _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
    choices=["low", "moderate", "high", "critical"])
 _k("specs.hostWrites", "strings", [], "specs", "project",
    "the portal, under a host that answers for people",
-   ("Writes a host may make", "What a host of the portal may write for a person: `rank` is the only one; absent, "
-                              "none."),
-   ("Escritas de um anfitrião", "O que um anfitrião do portal pode gravar por uma pessoa: `rank` é a única; "
-                                "ausente, nenhuma."))
+   ("Writes a host may make", "No effect: no write is left for a host of the portal. `rank` is still read, so a "
+                              "repository that declares it keeps working."),
+   ("Escritas de um anfitrião", "Sem efeito: não resta escrita para um anfitrião do portal. `rank` ainda é lido, "
+                                "para o repositório que o declara continuar funcionando."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),
@@ -847,6 +851,8 @@ def fits(spec: dict, key: str, value, editor: dict | None = None) -> tuple[objec
         ok = isinstance(value, int) if kind == "integer" else isinstance(value, (int, float))
         if not ok or isinstance(value, bool):
             return None, f"{key} takes {'an integer' if kind == 'integer' else 'a number'}"
+        if "above" in spec and not value > spec["above"]:
+            return None, f"{key} is above {spec['above']}"
         if "minimum" in spec and value < spec["minimum"]:
             return None, f"{key} is at least {spec['minimum']}"
         if "maximum" in spec and value > spec["maximum"]:

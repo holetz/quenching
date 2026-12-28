@@ -92,6 +92,13 @@ class Screen(ProjectCase):
         self.assertLess(time.process_time() - started, 10.0)
 
 
+class CaptureFields(ProjectCase):
+    def test_the_read_offers_the_subjects_a_capture_in_the_project_asks(self):
+        read = self.panel.projeto(self.ctx, {})
+        board = self.tasks.board(self.ctx, {})
+        self.assertEqual((read["subjects"], read["default_subject"]), (board["subjects"], board["default_subject"]))
+
+
 class Effort(ProjectCase):
     def test_the_totals_of_a_project_are_the_ones_the_verb_answers_and_are_read_apart(self):
         got = self.panel.reads()["effort-project"](self.ctx, {"id": "programa"})
@@ -100,6 +107,16 @@ class Effort(ProjectCase):
         with self.assertRaises(pm.Refused) as caught:
             self.panel.reads()["effort-project"](self.ctx, {"id": "nenhum"})
         self.assertEqual(caught.exception.status, 404)
+
+
+class Detail(ProjectCase):
+    def test_the_finished_stories_of_a_project_are_answered_apart_from_what_is_missing(self):
+        self.assertEqual([], self.read()["done"])
+        store_loan.verb(self.root, ["section", self.both, "Outcome", "--write"], "x\n")
+        self.assertTrue(self.cli("promote", self.both, "--to", "archive", "--outcome", "done", "--force")["ok"])
+        data = self.read()
+        self.assertEqual([self.both], [s["id"] for s in data["done"]])
+        self.assertNotIn(self.both, [s["id"] for m in data["milestones"] for s in m["specs"]])
 
 
 class Abandoned(ProjectCase):
@@ -141,13 +158,14 @@ class Filter(ProjectCase):
     def test_every_listing_narrows_to_the_specs_of_the_project(self):
         scope = {str(s["id"]) for s in self.cli("projects", "solto")["specs"]}
         portfolio = self.panel.portfolio(self.ctx, {"project": "solto"})
-        self.assertEqual((portfolio["rows"], {s["id"] for s in portfolio["loose"]}), ([], scope))
+        self.assertEqual({r["id"] for r in portfolio["rows"]}, scope)
         board = self.tasks.board(self.ctx, {"project": "solto"})
         self.assertEqual({c["id"] for col in board["columns"] for c in col["cards"]}, scope)
         gantt = self.panel.gantt(self.ctx, {"project": "solto"})
         self.assertEqual((set(gantt["items"]), gantt["milestones"], gantt["epics"]), (scope, [], []))
         whole = self.panel.portfolio(self.ctx, {"project": "programa"})
-        self.assertEqual(([r["id"] for r in whole["rows"]], [s["id"] for s in whole["loose"]]), ([self.epic], [self.base]))
+        self.assertEqual({r["id"]: r.get("context", False) for r in whole["rows"]},
+                         {r: False for r in (self.epic, self.feature, self.story, self.both, self.base)})
         for data in (portfolio, board, gantt):
             self.assertEqual([p["id"] for p in data["projects"]], ["programa", "solto"])
 

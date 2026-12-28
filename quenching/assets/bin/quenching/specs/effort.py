@@ -98,6 +98,15 @@ def default_attention(info: dict) -> dict:
     return {"decide": part, "review": part, "act": 0}
 
 
+def load_of(info: dict) -> dict:
+    """`{minutes, origin}`: the human time a spec adds to the load of its person, `recorded` or, with
+    no whole record, the `default` attention. Only the load sums a default."""
+    total = human_view((info.get("frontmatter") or {}).get(HUMAN_RECORD))["total"]
+    if total is None:
+        return {"minutes": sum(default_attention(info).values()), "origin": "default"}
+    return {"minutes": total, "origin": "recorded"}
+
+
 def measured(archived: list[dict], events: dict) -> list[dict]:
     """The history: one row per `done` spec with a measured agent time and a departure, oldest
     first. `start`/`end` bound the instant it left, a bare day covering the whole day, and

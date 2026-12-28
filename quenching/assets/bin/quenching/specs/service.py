@@ -256,7 +256,7 @@ def rank_key(service: dict, policy: dict, priority, date: str, ident) -> tuple:
     """The class-of-service order: the tier, then the earliest due inside the two dated tiers or
     the milestone's place inside the milestone one, the highest WSJF (null last), then, among
     specs of one WSJF with recorded human attention, the least agent time (ahead of those with
-    none), the triage's `priority.level`, the capture date and the id."""
+    none), the ranking's `priority.level`, the capture date and the id."""
     tier = tier_of(service, policy)
     due = (service["due"] or "9999-12-31") if tier in (0, 1) else ""
     wsjf = service["wsjf"]

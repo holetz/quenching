@@ -20,7 +20,9 @@ from quenching.common.config import (azure_detect, azure_repository, declared_al
 from quenching.common.git import run_network
 from quenching.common.remote import alias_provider, azure_target, normalize_remote, remote_host
 from quenching.common.tools import spawn_argv
+from quenching.specs import claims
 from quenching.specs.backends import open_backend
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
@@ -30,7 +32,7 @@ from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.epics import (closed_past, composition_edges, derive_epic, given_up, group_titles, is_remote, still_open,
                                          local_key, member_key, next_label, parse_items,
-                                         is_declared_epic, open_block, presentation_level, pr_number,
+                                         is_declared_epic, open_block, organises_work, presentation_level, pr_number,
                                          render_item, split_ref, block_of, block_said, hold_blocked, unblock_command)
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.parse.records import unreadable_reason
@@ -483,16 +485,19 @@ def _without_item(old: dict, spec_id: str, args, out: Emitter, self_repo: str | 
 
 
 def cmd_epic(args, root: str, out: Emitter) -> int:
-    """`link add|remove <composite> <spec>` — list a spec as a member, or take it out.
+    """`link add|remove <composite> <spec>` — list a spec as a member, or take it out; `link move`
+    takes members from one composite to another.
 
     `epic add` is the historical spelling of `link add`. Composition is a property of the
     document, not a type: the composite needs no `workItemType: epic`, a member may belong to
     several composites, and a composite may itself be a member. `--move` is accepted and
     ignored — there is no single parent to move out of."""
     action = getattr(args, "link_cmd", None) or getattr(args, "epic_cmd", None)
+    if action == "move":
+        return _link_move(args, root, out)
     if action not in ("add", "remove"):
         return _refuse(out, args, "sp-no-command",
-                       "choose a link command: add or remove")
+                       "choose a link command: add, remove or move")
     if action == "remove":
         return _link_remove(args, root, out)
     if getattr(args, "batch", False):
@@ -740,6 +745,194 @@ def _link_remove(args, root: str, out: Emitter) -> int:
     out.emit(args.json, {"ok": True, "composite": composite_id, "spec": spec_id,
                          "changed": True},
              f"spec {composite_id}: removed spec {spec_id}")
+    return 0
+
+
+def _no(code: str, message: str, **extra) -> BackendRefusal:
+    return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
+
+
+def _held_elsewhere(root: str, ids: list[str]) -> None:
+    """Refuse when another session holds a live claim on one of `ids`."""
+    snap = claims.snapshot(root)
+    session = claims.session_id()
+    for spec_id in ids:
+        lease = claims.reading(snap, spec_id)
+        if not lease or not lease["live"]:
+            continue
+        theirs = str(lease["holder"]).partition(":")[2]
+        if not lease["mine"] or theirs not in (claims.NONE, session):
+            raise _no("sp-link-claimed",
+                      f"spec {spec_id} is claimed by {lease['label'] or lease['holder']} until "
+                      f"{lease['expires']}; nothing was moved", id=spec_id, holder=lease["holder"])
+
+
+class _Docs:
+    """`read_specs` over documents already read, for the cycle walk."""
+
+    def __init__(self, docs: dict):
+        self.read_specs = lambda ids: {str(i): docs.get(str(i)) for i in ids}
+
+
+def _title(info: dict) -> str:
+    return str(info["frontmatter"].get("title") or "").strip()
+
+
+def _moved(docs: dict, remote: dict, ids: list[str], source: str | None, dest: str | None,
+           after: list[str], group: str | None, mine: str | None) -> tuple[dict, list[dict]]:
+    """`({composite id: new text}, rows)` of one move over `docs`, or the refusal of the whole."""
+    listed = {cid: {local_key(i["spec"], mine) for i in parse_items(info) if i["spec"]}
+              for cid, info in docs.items() if organises_work(_title(info))}
+
+    def homes(spec_id: str) -> list[str]:
+        return sorted(c for c, held in listed.items() if spec_id in held and c != spec_id)
+
+    def where(found: list[str]) -> str:
+        return f"it is in {', '.join(f'#{c}' for c in found)}" if found else "it is in no parent"
+
+    def refuse_archived(spec_id: str, info: dict) -> None:
+        if info.get("phase") == "archive":
+            raise _no("sp-place-closed", f"spec {spec_id} is archived, and an archived spec is never "
+                      "rewritten or moved; nothing was moved", id=spec_id)
+
+    for cid in filter(None, (source, dest)):
+        if cid not in docs:
+            raise _no("sp-unknown-id", f"no spec with id '{cid}'", id=cid)
+        refuse_archived(cid, docs[cid])
+        if not organises_work(_title(docs[cid])):
+            raise _no("sp-link-level", f"#{cid} is a release or an autopilot composite: it lists "
+                      "specs without being their home", id=cid)
+        if docs[cid].get("malformed"):
+            raise BackendRefusal(malformed_tasks_error(docs[cid], f"nothing was moved in '{cid}'"))
+    if dest in ids:
+        raise _no("sp-link-self", "a spec cannot be its own member")
+    epic = dest is not None and is_declared_epic(docs[dest])
+    if dest and not epic:
+        under = [c for c in homes(dest) if not is_declared_epic(docs[c])]
+        if under:
+            raise _no("sp-link-level", f"#{dest} is under the feature #{under[0]}, so it takes no "
+                      "member", id=dest)
+    for spec_id in ids:
+        member = remote.get(spec_id) or docs.get(spec_id)
+        if member is None:
+            raise _no("sp-unknown-id", f"no spec with id '{spec_id}'", id=spec_id)
+        refuse_archived(spec_id, member)
+        held = homes(spec_id)
+        if source and source not in held or not source and [c for c in held if c != dest]:
+            raise _no("sp-link-moved", f"spec {spec_id} is not where it was shown: {where(held)}; "
+                      "nothing was moved — read it again and run the move again from there",
+                      id=spec_id, homes=held)
+        if dest is None:
+            continue
+        level = presentation_level(member)
+        if level in ("epic", "release") or not organises_work(_title(member)):
+            raise _no("sp-link-level", f"spec {spec_id} is a {level}: it goes into no composite",
+                      id=spec_id)
+        if level == "feature" and not epic:
+            raise _no("sp-link-level", f"a feature takes stories, and spec {spec_id} is a feature",
+                      id=spec_id)
+        cycle = _closing_cycle(_Docs(docs), dest, spec_id, member, mine)
+        if cycle:
+            raise _no("sp-link-member-cycle", f"composition cycle {' -> '.join(cycle)}",
+                      cycle=cycle)
+    texts, rows = {}, {spec_id: {"spec": spec_id, "changed": bool(source)} for spec_id in ids}
+    if source:
+        old = docs[source]
+        items = parse_items(old)
+        going = [i for i in items if i["spec"] and local_key(i["spec"], mine) in ids]
+        labels = {i["label"] for i in going}
+        waiting = [f"{i['label']} (#{i['spec']})" if i["spec"] else i["label"]
+                   for i in items if i not in going and labels & set(i["after"])]
+        if waiting:
+            raise _no("sp-epic-move-dependents",
+                      f"{', '.join(waiting)} in #{source} wait on {', '.join(sorted(labels))} — "
+                      "resolve the dependency before moving", waiting=waiting)
+        lines = split_lines(old["text"], keepends=True)
+        for item in sorted(going, key=lambda i: i["lineno"], reverse=True):
+            del lines[item["lineno"]:item["blockEndLineno"]]
+        texts[source] = "".join(lines)
+    if dest:
+        working = docs[dest]
+        descriptor = {k: working[k] for k in ("id", "phase", "folder", "legacy", "path")
+                      if k in working}
+        unknown = [a for a in after if a not in {i["label"] for i in parse_items(working)}]
+        if unknown:
+            raise _no("sp-link-unknown-dependency",
+                      f"--after names no item of spec {dest}: {', '.join(unknown)}",
+                      unknown=unknown)
+        for spec_id in ids:
+            items = parse_items(working)
+            there = next((i for i in items
+                          if i["spec"] and local_key(i["spec"], mine) == spec_id), None)
+            if there:
+                rows[spec_id]["label"] = there["label"]
+                continue
+            label = next_label(items)
+            title = _title(remote.get(spec_id) or docs[spec_id]) or f"Spec {spec_id}"
+            working = derive_info(descriptor, insert_item(
+                working, render_item(label, title, spec_id, after), group))
+            rows[spec_id].update(label=label, changed=True)
+        if working is not docs[dest]:
+            texts[dest] = working["text"]
+    return texts, list(rows.values())
+
+
+def _link_move(args, root: str, out: Emitter) -> int:
+    """`link move <spec>... [--from P] [--to P]` — every parent it touches in ONE write. `--from` is
+    what the person saw: without it the spec must have no home; without `--to` it is left loose."""
+    source = str(args.source or "").strip().lstrip("#") or None
+    dest = str(args.dest or "").strip().lstrip("#") or None
+    after = [a.strip() for a in (args.after or "").split(",") if a.strip()]
+    if source == dest:
+        return _refuse(out, args, "sp-link-move-nothing",
+                       "give --from, --to or both, and two different composites")
+    if (after or args.group) and not dest:
+        return _refuse(out, args, "sp-link-move-nothing", "--after and --group need --to")
+    bad = scalar_break(args.group or "")
+    if bad:
+        return _refuse(out, args, "sp-bad-scalar",
+                       f"--group is one line with no control character — got {bad}",
+                       field="group", char=bad)
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    mine = own_repo(origin_url(root))
+    ids = []
+    for raw in args.specs:
+        spec_id = member_key(str(raw))
+        if split_ref(spec_id)[0]:
+            spec_id = local_key(spec_id, mine)
+        if spec_id in ids:
+            return _refuse(out, args, "sp-link-batch-duplicate",
+                           f"spec {spec_id} appears twice", id=spec_id)
+        ids.append(spec_id)
+    outside = [i for i in ids if split_ref(i)[0]]
+    remote, unreadable = read_members(backend, outside, root) if outside else ({}, set())
+    if unreadable:
+        first = sorted(unreadable)[0]
+        return _refuse(out, args, "sp-link-member-unreadable",
+                       f"the store holding {first} could not be read", id=first)
+    from quenching.specs.roles import is_agent_run
+    if source and is_agent_run():   # taking a story out would release what only a person releases
+        from quenching.specs.commands.steps import waits_of
+        from quenching.specs.steps import said
+        if waits := waits_of(backend, source):
+            return _refuse(out, args, "sp-step-needs-person",
+                           f"spec {source} waits for {'; '.join(map(said, waits))}: an agent takes "
+                           "no member out of what a step holds; a person runs this move")
+    _held_elsewhere(root, [i for i in (source, dest, *ids) if i and not split_ref(i)[0]])
+    rows: list[dict] = []
+
+    def judge(docs: dict) -> dict:
+        texts, rows[:] = _moved(docs, remote, ids, source, dest, after, args.group, mine)
+        return texts
+
+    backend.rewrite_specs(judge)
+    changed = any(row["changed"] for row in rows)
+    out.emit(args.json, {"ok": True, "from": source, "to": dest, "members": rows,
+                         "changed": changed},
+             "\n".join(f"spec {row['spec']}: {'#' + source if source else 'loose'} -> "
+                       f"{'#' + dest if dest else 'loose'}" for row in rows))
     return 0
 
 

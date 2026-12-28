@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from datetime import date
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -658,7 +659,7 @@ class Reads(StoreCase):
                 return 0, {"count": len(events), "omitted": 0, "events": events}
 
         found = tarefas.Tarefas(loan=Feed()).today(self.ctx)
-        self.assertEqual([f"#/tarefas/spec:{self.alfa}"], [e.href for e in found])
+        self.assertEqual([f"#/tarefas?d=spec:{self.alfa}"], [e.href for e in found])
         self.assertEqual([(datetime.date.today() - datetime.timedelta(days=1)).isoformat()], asked)
         self.assertEqual(0, age_days(events[-1]["at"]))
         self.assertEqual(1, age_days(events[0]["at"]))
@@ -776,6 +777,49 @@ class Reads(StoreCase):
         self.assertEqual(caught.exception.status, 404)
         self.assertTrue(caught.exception.code.startswith("sp-"))
 
+    def test_the_epic_names_who_has_more_hours_this_week_than_their_weekly_load(self):
+        """The hours the Gantt's load sums, over every story in hand, whatever its epic (spec 3267)."""
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        path = os.path.join(self.root, ".agents", "quenching.json")
+
+        def declare(hours):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"specs": {"people": [{"id": "ana", "name": "Ana", "weeklyHours": hours}],
+                                     "teams": [{"id": "web", "name": "Web", "members": ["ana"]}]}}, fh)
+
+        def story(title, extra):
+            self.backend.create_spec("plans", f"---\ntitle: {title}\ndate: 2026-01-01\nowner: ana\n{extra}---\n\n"
+                                     "## Problem\n\nx\n")
+            spec = str(self.backend.list_specs("plans")[-1]["id"])
+            day = date.today().isoformat()
+            self.cli("start", spec, day)
+            self.cli("end", spec, day)
+            return spec
+
+        declare(2)
+        hour = "humanEffort: {decide: 60, review: 0, act: 0, via: human}\n"
+        inside = story("Dentro", "team: web\n" + hour)
+        self.backend.create_spec("plans", EPIC.format(a=inside, b=self.beta, c=self.gama))
+        epic = str(self.backend.list_specs("plans")[-1]["id"])
+
+        def busy():
+            return [t["busy"] for t in self.panel.epic(self.ctx, {"id": epic})["teams"] if t["name"] == "Web"][0]
+
+        self.assertEqual([], busy())
+        story("Fora", hour)
+        story("Sem registro", "")
+        self.assertEqual([{"name": "Ana", "minutes": 180.0, "limit": 2, "estimated": 1}], busy())
+        declare(3)
+        self.assertEqual([], busy())
+
+        declare(2)
+        day = date.today().isoformat()
+        self.backend.create_spec("archive", f"---\ntitle: Largada\ndate: 2026-01-01\nowner: ana\noutcome: abandoned\n"
+                                            f"start: {day}\nend: {day}\n{hour}---\n\n## Problem\n\nx\n")
+        gone = str(self.backend.list_specs("archive")[-1]["id"])
+        with mock.patch.object(tarefas, "pr_verdicts", lambda read, rows, ids: {gone: "unmerged"}):
+            self.assertEqual(180.0, busy()[0]["minutes"])     # abandoned adds nothing, even read as unmerged
+
     def test_the_epic_reads_match_the_composition_of_status(self):
         self.assertEqual([e["id"] for e in self.panel.epics(self.ctx, {})["epics"]], [self.epic])
         data = self.panel.epic(self.ctx, {"id": self.epic})
@@ -801,7 +845,7 @@ class Reads(StoreCase):
         self.assertEqual((summary.state, summary.waiting), ("attention", 2))
         inbox = {i.id: i for i in self.panel.inbox(self.ctx)}
         self.assertEqual(dict(inbox[f"approval-{self.beta}"].action), {})
-        self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
+        self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas?d=spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
     def test_a_human_step_is_in_the_queue_on_the_card_and_on_the_spec(self):
@@ -811,7 +855,7 @@ class Reads(StoreCase):
                  "closed": {"outcome": "done", "by": "ana", "date": "2027-01-02", "result": "só leitura"}}]
         self.backend.read_elements = lambda kind: (rows if kind == "step" else [], [])
         item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i["kind"] == "step")
-        self.assertEqual(("step-regra", f"#/tarefas/spec:{self.alfa}", []),
+        self.assertEqual(("step-regra", f"#/tarefas?d=spec:{self.alfa}", []),
                          (item["id"], item["href"], item["actions"]))
         self.assertIn("2027-01-15", item["reason"])
         self.assertIn("step-regra", [i.id for i in self.panel.inbox(self.ctx)])
@@ -1069,94 +1113,61 @@ class ApproveOverHttp(OverHttp):
                                        "sp-role-forbidden"), verdicts)
 
 
-class Writes(StoreCase):
-    def order(self):
-        return [str(r["id"]) for r in sorted(self.cli("rank")["specs"], key=lambda r: r["rank"])]
+class DetailReads(StoreCase):
+    """What the detail panel reads for a feature, a story and an epic."""
 
-    def test_rank_moves_the_spec_and_writes_only_priority_levels(self):
-        before = self.order()
-        moved, anchor = before[-1], before[0]
-        done = self.panel.rank(self.ctx, {"spec": moved, "before": anchor, "version": self.board()["version"]})
-        self.assertEqual(self.order()[0], moved)
-        self.assertEqual(done["order"], self.order())
-        self.assertEqual(done["changed"], [moved])
-        self.assertEqual(self.cli("status", moved)["records"]["priority"]["level"], "10")
-        again = self.panel.rank(self.ctx, {"spec": moved, "before": self.order()[1],
-                                           "version": self.board()["version"]})
-        self.assertEqual(again["changed"], [])  # the order already stored writes nothing
-
-    def move(self, spec_id, where, anchor):
-        return self.panel.rank(self.ctx, {"spec": spec_id, where: anchor, "version": self.board()["version"]})
-
-    def level(self, **levels):
-        for spec_id, value in levels.items():
-            store_loan.verb(self.root, ["record", getattr(self, spec_id), "priority", f"--set=level={value}"])
-
-    def test_a_move_into_a_free_level_writes_one_spec(self):
-        self.level(alfa=10, beta=20, gama=30)
-        done = self.move(self.gama, "before", self.beta)
-        self.assertEqual(done["changed"], [self.gama])
-        self.assertEqual(self.order()[:3], [self.alfa, self.gama, self.beta])
-
-    def test_a_move_without_a_free_level_writes_only_the_neighbours_it_needs(self):
-        self.level(alfa=1, beta=2, gama=3)
-        self.backend.create_spec("plans", CAPTURED.format(title="Delta"))
-        last = str(self.backend.list_specs("plans")[-1]["id"])
-        store_loan.verb(self.root, ["record", last, "priority", "--set=level=40"])
-        done = self.move(last, "before", self.beta)
-        self.assertEqual(sorted(done["changed"]), sorted([last, self.beta, self.gama]))
-        self.assertEqual(self.order(), done["order"])
-        self.assertEqual(self.cli("status", self.alfa)["records"]["priority"]["level"], "1")
-
-    def test_every_move_leaves_the_order_that_was_asked(self):
-        self.level(alfa=5, beta=5)
-        for spec_id, where, anchor in [(a, w, b) for a in self.order() for b in self.order() if a != b
-                                       for w in ("before", "after")]:
-            with self.subTest(spec=spec_id, where=where, anchor=anchor):
-                done = self.move(spec_id, where, anchor)
-                self.assertEqual(self.order(), done["order"])
-
-    def test_a_move_the_class_of_service_would_undo_is_refused_and_writes_nothing(self):
-        self.cli("service", "--spec", self.gama, "expedite")
-        before = self.order()
-        with self.assertRaises(pm.Refused) as caught:
-            self.move(self.gama, "after", self.alfa)
-        self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-rank-group"))
-        self.assertEqual(self.order(), before)
-
-    def test_a_refused_move_names_what_orders_the_two_apart(self):
-        self.cli("service", "--spec", self.gama, "expedite")
-        with self.assertRaises(pm.Refused) as caught:
-            self.move(self.gama, "after", self.alfa)
-        self.assertIn("classe de serviço", caught.exception.message)
-        self.assertNotIn("WSJF", caught.exception.message)
-        self.cli("service", "--spec", self.gama, "standard")
+    def setUp(self):
+        super().setUp()
+        self.backend.create_spec("plans", "---\ntitle: Recurso\ndate: 2026-01-01\n---\n\n## Tasks\n\n"
+                                          f"- [ ] S1 Um — spec: #{self.alfa}\n")
+        self.feature = str(self.backend.list_specs("plans")[-1]["id"])
+        store_loan.verb(self.root, ["link", "add", self.epic, self.feature])
         os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
-            json.dump({"specs": {"milestones": [{"id": "marco", "due": "2099-01-10"}]}}, handle)
-        self.cli("milestone", self.gama, "--add", "marco")
-        rows = self.cli("rank")["specs"]
-        inside, outside = (next(str(r["id"]) for r in rows if r["group"][0] == tier) for tier in (2, 3))
-        with self.assertRaises(pm.Refused) as caught:
-            self.move(outside, "before", inside)
-        self.assertIn("ordem dos marcos", caught.exception.message)
-        self.assertNotIn("WSJF", caught.exception.message)
+            json.dump({"specs": {"people": [{"id": "ana", "name": "Ana"}],
+                                 "projects": [{"id": "p1", "name": "Um", "epics": [self.epic]}]}}, handle)
 
-    def test_rank_with_a_stale_version_is_409_and_writes_nothing(self):
-        before = self.order()
-        with self.assertRaises(pm.Refused) as caught:
-            self.panel.rank(self.ctx, {"spec": before[-1], "before": before[0], "version": "old"})
-        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-board-changed"))
-        self.assertEqual(self.order(), before)
+    def test_a_feature_answers_its_stories_and_its_parent_and_every_level_its_projects(self):
+        data = self.panel.epic(self.ctx, {"id": self.feature})
+        self.assertEqual(data["level"], "feature")
+        self.assertEqual([m["spec"] for m in data["loose_stories"]], [self.alfa])
+        self.assertEqual(data["parent"]["id"], self.epic)
+        self.assertEqual([p["id"] for p in data["projects"]], ["p1"])
+        for read in (self.panel.epic(self.ctx, {"id": self.epic}), self.panel.spec(self.ctx, {"id": self.alfa})):
+            self.assertEqual([p["id"] for p in read["projects"]], ["p1"])
 
-    def test_rank_validates_its_input(self):
-        version = self.board()["version"]
-        for body in ({"spec": self.alfa, "version": version},
-                     {"spec": self.alfa, "before": self.beta, "after": self.gama, "version": version},
-                     {"spec": self.alfa, "before": self.alfa, "version": version}):
-            with self.subTest(body=body), self.assertRaises(pm.Refused) as caught:
-                self.panel.rank(self.ctx, body)
-            self.assertEqual(caught.exception.status, 422)
+    def test_the_owner_and_the_due_are_written_only_over_what_the_panel_showed(self):
+        for name, value in (("owner", "ana"), ("due", "2027-01-05")):
+            with self.subTest(name=name):
+                self.assertEqual({"spec": self.alfa},
+                                 self.panel.writes()[name].run(self.ctx, {"spec": self.alfa, name: value, "was": ""}))
+                with self.assertRaises(pm.Refused) as caught:
+                    self.panel.writes()[name].run(self.ctx, {"spec": self.alfa, name: "", "was": ""})
+                self.assertEqual((409, f"sp-{name}-changed"), (caught.exception.status, caught.exception.code))
+                self.assertEqual(self.cli("status", self.alfa)[name] if name == "owner"
+                                 else self.cli("due", self.alfa)["due"], value)
+                self.panel.writes()[name].run(self.ctx, {"spec": self.alfa, name: "", "was": value})
+        data = self.panel.spec(self.ctx, {"id": self.alfa})
+        self.assertEqual((data["owner_id"], data["due_declared"]), (None, None))
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.owner(self.ctx, {"spec": self.alfa, "owner": "ana"})
+        self.assertEqual("sp-portal-shown-missing", caught.exception.code)
+
+    def test_a_milestone_is_taken_off_only_while_the_spec_holds_it(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"milestones": [{"id": "m1", "name": "M", "due": "2027-01-01"}]}}, handle)
+        self.cli("milestone", self.alfa, "--add", "m1")
+        self.panel.milestone_unlink(self.ctx, {"spec": self.alfa, "milestone": "m1"})
+        self.assertEqual([], self.cli("milestone", self.alfa)["milestones"])
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_unlink(self.ctx, {"spec": self.alfa, "milestone": "m1"})
+        self.assertEqual("sp-portal-milestone-changed", caught.exception.code)
+
+
+class Writes(StoreCase):
+    def test_the_board_writes_no_rank(self):
+        self.assertNotIn("rank", self.panel.writes())
+        self.assertNotIn("version", self.board())
 
     def test_capture_creates_a_spec_holding_its_problem(self):
         done = self.panel.capture(self.ctx, {"title": "  Nova   ideia ", "problem": "Falta algo."})
@@ -1325,11 +1336,9 @@ class Routes(StoreCase):
         self.call("POST", "/api/panels/tarefas/approve", {"spec": self.beta})
         self.assertEqual(self.guarded, ["capture", "approve"])
         self.refusal = {"code": "sp-role-forbidden", "message": "não é seu papel", "exit": 2}
-        status, data = self.call("POST", "/api/panels/tarefas/rank",
-                                 {"spec": self.alfa, "before": self.beta, "version": self.board()["version"]})
+        status, data = self.call("POST", "/api/panels/tarefas/capture", {"title": "Delta", "problem": "p"})
         self.assertEqual((status, data["code"]), (403, "sp-role-forbidden"))
-        self.assertEqual(self.guarded[-1], "prioritize")
-        self.assertIsNone(self.cli("status", self.alfa)["records"]["priority"])
+        self.assertEqual(self.guarded[-1], "capture")
 
 
 if __name__ == "__main__":

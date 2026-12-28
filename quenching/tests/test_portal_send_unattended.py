@@ -148,10 +148,8 @@ class Unattended(SendCase):
         self.over_http("git-receive-pack")
         with mock.patch.object(store_loan, "send_soon"):
             self.say("pending, so there is something to push")
-            for route, body in (("portfolio/milestone-new", {"name": "Um", "due": "2099-01-01"}),
-                                ("revisao/place", {"specs": ["1"], "milestone": "m1"})):
-                status, data = self.call("POST", f"/api/panels/{route}", body)
-                self.assertLess(status, 500, data)
+            status, data = self.call("POST", "/api/panels/portfolio/milestone-new", {"name": "Um", "due": "2099-01-01"})
+            self.assertLess(status, 500, data)
         self.assertFalse(os.path.exists(self.mark), "a click ran the askpass")
 
     def test_one_answer_is_one_write_waiting(self):

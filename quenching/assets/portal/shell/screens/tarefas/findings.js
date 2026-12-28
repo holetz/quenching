@@ -3,7 +3,7 @@
 // "#/tarefas/achados/<consulta>". Todo texto de um achado é dado escrito por um agente: vem entre aspas do servidor e
 // aparece como texto, nunca como marcação, ligação ou comando.
 import {
-  html, useState, useEffect, useResource, ResourceView, Page, Card, Select, SearchField, Tag, Pill, Empty, ago, shortDate, tr, trn,
+  detailHref, html, useState, useEffect, useResource, ResourceView, Page, Card, Select, SearchField, Tag, Pill, Empty, ago, shortDate, CopyCommand, tr, trn,
 } from "/static/js/kit.js";
 import { read, viewHref, floor } from "/static/screens/tarefas/detail.js";
 
@@ -16,7 +16,7 @@ const CLOSED = ["resolved", "dismissed", "returned"];
 const STAGE = { review: tr("uma revisão"), build: tr("uma construção"), session: tr("uma sessão"), align: tr("um alinhamento"),
   import: tr("uma importação"), return: tr("um retorno") };
 const severity = (row) => SEVERITY[row.severity];
-const specHref = (id) => viewHref("spec:" + id);
+const specHref = (id) => detailHref("spec", id);
 // O dia em que o achado foi visto é o começo do id dele, "AAAAMMDD-xxxxxxxx".
 const seenOn = (id) => (/^\d{8}-/.test(id) ? shortDate(`${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}`) : "");
 
@@ -145,17 +145,6 @@ export function FindingsView({ query, tick }) {
 }
 
 // ---- um achado -------------------------------------------------------------------------------------------------
-
-function CopyCommand({ command }) {
-  const [said, setSaid] = useState("");
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(command); setSaid(tr("Comando copiado.")); }
-    catch { setSaid(tr("Não foi possível copiar: selecione o comando.")); }
-  };
-  return html`<code class="command" data-test="next">${command}</code>
-    <p class="finding-copy"><button type="button" class="btn btn-small" data-test="copy" onClick=${copy}>${tr("Copiar comando")}</button>
-      <span class="note" role="status">${said}</span></p>`;
-}
 
 const Fact = ({ label, children }) => html`<div class="fact"><dt>${label}</dt><dd>${children}</dd></div>`;
 

@@ -10,7 +10,8 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_tarefas as tarefas_tests
 from test_specs_git_backend import _sh
-from test_specs_notes import PEOPLE, Store
+import test_specs_backends as canonical
+from test_specs_notes import Store
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels, revisao, tarefas
@@ -60,22 +61,28 @@ class Contract(unittest.TestCase):
         self.assertIsNone(pm.check(panel))
         ids = [p.id for p in all_panels()]
         self.assertLess(ids.index("revisao"), ids.index("portfolio"))
-        self.assertEqual({"notes", "unplaced", "cited"}, set(panel.reads()))
-        self.assertEqual({"message": "capture", "read": "", "place": "plan"},
+        self.assertEqual({"cards", "notes", "cited"}, set(panel.reads()))
+        self.assertEqual({"message": "capture"},
                          {k: a.action for k, a in panel.writes().items()})
 
 
 class Reading(Portal):
-    def test_opening_marks_nothing_and_marking_takes_exactly_the_ids_sent(self):
+    def test_opening_and_reading_leaves_the_store_at_the_same_commit(self):
         first = self.note(self.a, "1", "first", actor="bruno")
         second = self.note(self.a, "2", "second", actor="bruno")
         self.assertEqual(2, self.waiting())
+        before = _sh(self.remote, "rev-parse", "quenching")
         data = self.get("notes")
+        self.get("cards")
         self.get("cited?kind=spec&id=1")
+        self.assertEqual(before, _sh(self.remote, "rev-parse", "quenching"))
         self.assertEqual(2, self.waiting())
         self.assertEqual(["second", "first"], [n["text"] for n in data["notes"]])
-        status, done = self.post("read", {"ids": [first["id"]]})
-        self.assertEqual((200, [first["id"]]), (status, done["marked"]))
+        code, got = self.run_cli(self.a, "note-read", first["id"], "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        for write in ("read", "place"):
+            self.assertEqual(404, self.post(write, {"ids": [second["id"]]})[0], write)
         self.assertEqual(1, self.waiting())
         self.assertEqual([(second["id"], True), (first["id"], False)],
                          [(n["id"], n["unread"]) for n in self.get("notes")["notes"]])
@@ -130,6 +137,83 @@ class Reading(Portal):
         return time.perf_counter() - started
 
 
+class Cards(Portal):
+    def card(self, ident):
+        return next((c for c in self.get("cards")["cards"] if c["id"] == ident), None)
+
+    def test_a_spec_with_three_notes_is_one_card_and_a_read_note_leaves_it(self):
+        made = [self.note(self.a, "1", text, actor="bruno") for text in ("one", "two", "three")]
+        cards = self.get("cards")["cards"]
+        self.assertEqual(1, [c["id"] for c in cards].count("1"))
+        self.assertEqual(["three", "two", "one"], [n["text"] for n in self.card("1")["notes"]])
+        code, got = self.run_cli(self.a, "note-read", *(n["id"] for n in made), "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        self.assertEqual([], self.card("1")["notes"])
+
+    def test_a_card_carries_every_milestone_and_project_of_its_spec(self):
+        for argv in (("milestone-set", "m2", "--name", "Two"), ("milestone", "1", "m1,m2"),
+                     ("project-set", "p1", "--name", "One", "--add", "1")):
+            code, got = self.run_cli(self.a, *argv, "--json", actor="ana")
+            self.assertEqual(0, code, got)
+        self.note(self.a, "milestone:m1", "about the milestone", actor="bruno")
+        data = self.get("cards")
+        self.assertEqual([("milestone", "m1", 1)], [(h["kind"], h["id"], len(h["notes"])) for h in data["heads"]])
+        self.note(self.a, "1", "a risk", actor="bruno")
+        card = self.card("1")
+        self.assertEqual((["m1", "m2"], ["p1"]), (sorted(card["milestones"]), card["projects"]))
+        self.assertNotIn("place", card["missing"])
+        self.assertEqual(1, [c["id"] for c in self.get("cards")["cards"]].count("1"))
+
+    def epic_in_two_milestones(self):
+        """Spec 1 under an epic of a dated milestone (m1) and an undated one (m2); no link of its own."""
+        backend = GitBackend(self.a)
+        epic = backend.create_spec("plans", canonical._case_doc("Epic").replace(
+            "---\n", "---\nlevel: epic\n", 1)).rsplit("/", 1)[1].split(".")[0]
+        backend.push()
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        for argv in (("milestone-set", "m1", "--name", "One", "--due", "2030-03-01"),
+                     ("milestone-set", "m2", "--name", "Two"), ("link", "add", epic, "1"),
+                     ("milestone", epic, "m1,m2")):
+            code, got = self.run_cli(self.a, *argv, "--json", actor="ana")
+            self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+
+    def test_a_card_is_grouped_and_judged_by_the_inherited_milestones(self):
+        self.epic_in_two_milestones()
+        card = self.card("1")
+        self.assertEqual(["m1", "m2"], card["milestones"])
+        self.assertNotIn("place", card["missing"])
+        self.assertEqual(1, [c["id"] for c in self.get("cards")["cards"]].count("1"))
+        self.assertIn("place", self.card("2")["missing"])
+
+    def test_an_undated_inherited_milestone_alone_is_a_place(self):
+        self.epic_in_two_milestones()
+        code, got = self.run_cli(self.a, "milestone", "3", "m2", "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        card = self.card("1")
+        self.assertEqual(["m2"], card["milestones"])
+        self.assertNotIn("place", card["missing"])
+
+    def test_a_milestone_both_inherited_and_direct_is_counted_once(self):
+        self.epic_in_two_milestones()
+        code, got = self.run_cli(self.a, "milestone", "1", "m1", "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        self.assertEqual(["m1", "m2"], self.card("1")["milestones"])
+
+    def test_an_open_spec_with_no_place_is_listed_and_an_effort_alone_lists_nothing(self):
+        card = self.card("2")
+        self.assertEqual(([], ["dates", "place", "effort"]), (card["notes"], card["missing"]))
+        code, got = self.run_cli(self.a, "due", "2", "2030-01-10", "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        card = self.card("2")
+        self.assertTrue(card is None or "place" not in card["missing"], card)
+
+
 class Writing(Portal):
     def question(self):
         return self.note(self.a, "1", "which date?", "question", actor="bruno")
@@ -182,8 +266,7 @@ class Writing(Portal):
 
     def test_a_read_only_portal_writes_nothing(self):
         self.portal.read_only = True
-        for write in ("message", "read", "place"):
-            self.assertEqual(403, self.post(write, {})[0], write)
+        self.assertEqual(403, self.post("message", {})[0])
 
 
 class Deciding(Portal):
@@ -249,44 +332,15 @@ class WithoutNotes(tarefas_tests.StoreCase):
             data = json.loads(raw)
             self.assertEqual((200, []), (status, data.get("notes")), data)
 
-    def test_the_reason_the_screen_shows_is_in_portuguese(self):
+    def test_the_screen_still_lists_what_the_open_specs_lack(self):
         portal = srv.Portal(self.root, TOKEN, lender=store_loan, port=PORT, panels=[revisao.Revisao(loan=store_loan)])
         _, _, raw = portal.handle("GET", "/api/shell", HEADERS)
-        self.assertIn("não guarda notas", json.loads(raw)["panels"][0]["summary"]["reason"])
-
-
-class Placing(Portal):
-    def tip(self):
-        """`(sha, subject)` of the remote store: each send leaves one commit for what it carried."""
-        return tuple(_sh(self.remote, "log", "-1", "--format=%H|%s", "quenching").strip().split("|", 1))
-
-    def test_the_suggestion_of_a_note_comes_with_the_unplaced_spec(self):
-        self.note(self.a, "2", "goes in m1", "milestone", "--refs", "m1", actor="bruno")
-        rows = {s["id"]: s for s in self.get("unplaced")["specs"]}
-        self.assertIsNone(rows["1"]["suggestion"])
-        self.assertEqual([("milestone", "m1")],
-                         [(p["kind"], p["id"]) for p in rows["2"]["suggestion"]["places"]])
-
-    def test_a_batch_is_one_commit(self):
-        status, data = self.post("place", {"specs": ["1", "2"], "milestone": "m1"})
-        self.assertEqual((200, ["1", "2"]), (status, data.get("placed")), data)
-        self.assertIn("place 1 2", self.tip()[1])
-        self.assertEqual([], self.get("unplaced")["specs"])
-
-    def test_a_lost_race_writes_nothing_and_names_the_spec(self):
-        other = self.repo("b", PEOPLE)
-        code, got = self.run_cli(other, "place", "--batch", '[{"spec": 2, "milestones": ["m1"]}]', "--json",
-                                 actor="ana")
-        self.assertEqual(0, code, got)
-        before = self.tip()
-        status, data = self.post("place", {"specs": ["1", "2"], "milestone": "m1"})
-        self.assertEqual((409, ["2"]), (status, data.get("conflicts")), data)
-        self.assertEqual(before, self.tip())
-        self.assertEqual(["1"], [s["id"] for s in self.get("unplaced")["specs"]])
-
-    def test_a_role_without_plan_is_refused(self):
-        status, data = self.post("place", {"specs": ["1"], "milestone": "m1"}, actor="bruno")
-        self.assertEqual((403, "sp-role-forbidden"), (status, data["code"]))
+        self.assertEqual(0, json.loads(raw)["panels"][0]["summary"]["waiting"])
+        status, _, raw = portal.handle("GET", "/api/panels/revisao/cards", HEADERS)
+        data = json.loads(raw)
+        self.assertEqual((200, False, []), (status, data["kept"], data["heads"]), data)
+        self.assertTrue(data["cards"])
+        self.assertEqual({("dates", "place")}, {tuple(c["missing"][:2]) for c in data["cards"]})
 
 
 if __name__ == "__main__":

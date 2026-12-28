@@ -126,14 +126,14 @@ class Approval(fixtures.StoreCase):
         item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i.get("spec") == self.beta)
         inbox = next(i for i in self.panel.inbox(self.ctx) if i.id == f"approval-{self.beta}")
         self.assertEqual(("approval", ["note"], None), (item["kind"], item["actions"], item.get("version")))
-        self.assertEqual(("approval", f"#/tarefas/spec:{self.beta}", {}), (inbox.kind, inbox.href, dict(inbox.action)))
+        self.assertEqual(("approval", f"#/tarefas?d=spec:{self.beta}", {}), (inbox.kind, inbox.href, dict(inbox.action)))
 
     def test_the_command_line_stamps_as_before(self):
         self.rewrite(lambda t: edited(t, "Proposal"))
         self.assertTrue(self.cli("record", self.beta, "approved", "--set=by=human-in-context")["ok"])
 
     def test_the_screen_that_approves_sends_a_version(self):
-        detail = (SCREENS / "tarefas" / "detail.js").read_text(encoding="utf-8")
+        detail = (SCREENS.parent / "js" / "detail.js").read_text(encoding="utf-8")
         calls = re.findall(r'write\("approve", (\{[^}]*\})', detail)
         self.assertEqual(1, len(calls))
         self.assertEqual([], [c for c in calls if "version:" not in c])

@@ -103,6 +103,14 @@ class AStructuredValueIsJudgedByItsShape(unittest.TestCase):
         self.misfit("specs.people", ["ana"], "object")
         self.misfit("specs.milestones", [{"id": "r1", "name": "R1", "due": "soon"}], "due", "date")
 
+    def test_a_weekly_load_is_a_number_above_zero_and_up_to_a_week(self):
+        for value in (0.5, 30, 168):
+            self.fits("specs.weeklyHours", value)
+        for value in (0, -1, 169, "30", True):
+            self.misfit("specs.weeklyHours", value)
+        self.fits("specs.people", [{"id": "ana", "name": "Ana", "weeklyHours": 20}])
+        self.misfit("specs.people", [{"id": "ana", "name": "Ana", "weeklyHours": "20"}], "weeklyHours")
+
     def test_a_wrapped_list_and_rows_under_an_event(self):
         self.fits("shared.git.hotfix", {"preflight": [{"paths": ["jobs/**"], "run": "make check"}]})
         self.misfit("shared.git.hotfix", [{"paths": ["jobs/**"], "run": "make check"}], "preflight")

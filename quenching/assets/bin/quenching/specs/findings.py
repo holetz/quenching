@@ -44,7 +44,7 @@ ABOUT_FLOWS = {
             "commit-incremental", "push", "revert", "cleanup", "promote", "release", "pr-status"),
     "knowledge": ("add", "learn", "define", "glossary-backfill", "import", "import-memory",
                   "status"),
-    "specs": ("create", "develop", "execute", "conclude", "triage", "status", "orchestrate",
+    "specs": ("create", "develop", "execute", "conclude", "status", "orchestrate",
               "improve", "board", "handoff", "po", "autopilot", "findings"),
 }
 OVERDUE_DAYS = 30

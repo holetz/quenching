@@ -9,7 +9,6 @@ Every function takes the panel's `verb` (`verb(ctx, *argv)`).
 `today` is the local day of the machine that serves the portal (`common/dates.py`), not the browser's and not UTC."""
 from __future__ import annotations
 
-import hashlib
 import re
 import unicodedata
 from functools import partial
@@ -162,7 +161,7 @@ class Milestones:
                                                         "tone": SITUATION[word][1]},
                 "owner": self.people.get(str(meta.get("owner")), meta.get("owner")) if meta.get("owner") else None,
                 "done_when": list(meta.get("doneWhen") or ()), "rows": rows,
-                "order": meta.get("order"), "motive": meta.get("motive") or None, "text": meta.get("text") or None,
+                "motive": meta.get("motive") or None, "text": meta.get("text") or None,
                 "history": list(meta.get("history") or ()), "impediments": list(view.get("impediments") or ()),
             })
             for spec in rows:
@@ -187,29 +186,13 @@ class Milestones:
         return {**self.chip(open_ones[0]["id"]), "more": len(open_ones) - 1} if open_ones else None
 
     def current(self, wanted: str) -> dict[str, Any] | None:
-        """The one asked for, else the first still open with a date from today on, else the first."""
-        if wanted:
-            if wanted not in self.index:
-                raise Refused(404, "sp-unknown-milestone", tr("não há marco `{id}`", id=wanted))
-            return self.index[wanted]
-        ahead = [m for m in self.list if not m["delivered"] and m["totals"]["remaining"]]
-        return next((m for m in ahead if (m["due"] or "") >= today()), ahead[0] if ahead else
-                    (self.list[0] if self.list else None))
+        """The one asked for, or None when none is: the screen opens no detail of its own choosing."""
+        if not wanted:
+            return None
+        if wanted not in self.index:
+            raise Refused(404, "sp-unknown-milestone", tr("não há marco `{id}`", id=wanted))
+        return self.index[wanted]
 
-
-def queue_key(m: Mapping[str, Any]) -> tuple:
-    """The leadership's order, as the ranking reads it: the ordered ones first, then by date and id."""
-    return (0 if m.get("order") else 1, m.get("order") or 0, m.get("due") or "9999-12-31", m["id"])
-
-
-def order_version(milestones: list[Mapping[str, Any]]) -> str:
-    """A short hash of each milestone's place: what an order write must still find."""
-    pairs = sorted((str(m["id"]), int(m.get("order") or 0)) for m in milestones)
-    return hashlib.sha256(repr(pairs).encode()).hexdigest()[:16]
-
-
-def orderable(m: Mapping[str, Any]) -> bool:
-    return not m.get("delivered") and bool(_ID.match(m["id"]))
 
 
 def _said(value: object) -> str:
@@ -336,7 +319,6 @@ def _unmoved(verb: Verb, ctx: PortalContext, argv: tuple[str, ...], code: str, m
         raise Refused(409, code, tr(message)) from refused
 
 
-_ORDER_CHANGED = noted("a ordem dos marcos mudou desde que você a carregou; ela foi recarregada, tente de novo")
 _DATE_CHANGED = noted("a data deste marco mudou desde que você a carregou; feche, confira a data nova e mude de novo")
 
 
@@ -353,19 +335,3 @@ def move(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, A
              "sp-portal-date-changed", _DATE_CHANGED)
     return {"milestone": ident}
 
-
-def reorder(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-    """Write the leadership's order, `order` first to last, refusing with 409 when the places moved since `version`:
-    in this clone's view here, and in the store's newest one inside the write."""
-    order = body.get("order")
-    if (not isinstance(order, list) or not order or len(order) > 200 or len(set(map(str, order))) != len(order)
-            or not all(isinstance(i, str) and _ID.match(i) for i in order)):
-        raise Refused(422, "sp-portal-bad-input",
-                      tr("`order` é a lista dos marcos, do primeiro ao último, sem repetir"))
-    held = verb(ctx, "milestones").get("milestones") or []
-    if order_version(held) != body.get("version"):
-        raise Refused(409, "sp-portal-order-changed", tr(_ORDER_CHANGED))
-    places = ",".join(f"{m['id']}:{m['order']}" for m in held if m.get("order"))
-    _unmoved(verb, ctx, ("milestone-order", ",".join(order), f"--expect-order={places}"),
-             "sp-portal-order-changed", _ORDER_CHANGED)
-    return {"order": order}

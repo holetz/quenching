@@ -69,8 +69,6 @@ Quote what the tool prints:
 | Command | Columns |
 | --- | --- |
 | `/quenching-specs status` | `Spec` `Summary` `Stage` `Tasks` `Records` `Age` `State` |
-| `/quenching-specs triage`, the proposal | `Spec` `Summary` `Stage` `Tasks`, `Priority` and `Complexity` with the **current** values, plus `Proposed level` `Proposed criticality` `Proposed complexity` `Reason`, which the session composes |
-| `/quenching-specs triage`, the report | `--order priority`, without the four proposal columns, `Priority` and `Complexity` with the approved values |
 
 `specs_read(verb="next")` emits `sp-spec-complete`, `sp-spec-blocked` and `sp-spec-stale` in `state`.
 Over a `list` payload the session computes them from `tasks` and `Age`; say so.
@@ -140,7 +138,7 @@ Always last.
 ```
 Next step
 → /quenching-specs execute 41   — 5/9 tasks, 3.2 is open
-  /quenching-specs triage        — 4 specs carry no priority
+  /quenching-specs autopilot     — 4 specs carry no priority
 ```
 
 - Each line is runnable as printed, with the real spec ID, in the plugin-prefixed slash spelling
