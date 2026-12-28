@@ -43,6 +43,8 @@ SECTIONS = {
                             'specs_write(verb="place"', 'specs_write(verb="note_read"',
                             'by="human-in-context"', "autonomous", "25"),
     "Chat mode": ('specs_read(verb="context"', "budget.truncated"),
+    "A copied request": ("`#<id> <field>: <value>`", "not an approval", 'specs_read(verb="status"',
+                         'specs_write(verb="project_set"'),
 }
 
 
