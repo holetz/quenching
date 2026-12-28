@@ -490,8 +490,8 @@ chooses no milestone. The screen is a table with that fixed order, with no order
 and the screen says that the autopilot writes the order of the specs (spec 3263). Delivered milestones are hidden by a
 filter that is on by default, and one with no date is marked.
 `#/portfolio/marcos/<id>` addresses one milestone (the shell passes the third segment of the hash to the screen as
-`item`), whose detail is the side panel: impediments, history, stories, effort and notes live there and the screen
-keeps none of them. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos
+`item`), whose detail is the side panel: impediments, history, stories, effort, notes and what it shares with other
+milestones live there and the screen keeps none of them. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos
 screen, the Gantt, the board filter, the portfolio and the spec view read the same verb. The forecast is
 `cq specs forecast --milestone <id> --seed 1`, so two screens agree; with too little history no date and no chance are
 written. The situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked
