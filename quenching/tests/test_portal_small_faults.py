@@ -56,6 +56,20 @@ class LoadRows(unittest.TestCase):
         self.assertIn(".gantt-row[data-load] .gantt-name .sub { white-space: normal; }", css)
         self.assertIn(".gantt-head + [data-load] .load { top: 20px; }", css)
 
+class Words(unittest.TestCase):
+    def test_a_label_of_a_field_never_breaks_inside_a_word(self):
+        css = (SHELL / "portal.css").read_text("utf-8")
+        rule = next(l for l in css.splitlines() if l.startswith(".field {"))
+        self.assertIn("overflow-wrap: normal", rule)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_a_count_of_one_is_said_in_the_singular(self):
+        run("portfolio.js", """
+const counts = (done, open) => ({done, build: open, design: 0, blocked: 0});
+assert.equal(doneText({segments: counts(1, 0)}), "1 de 1 concluída");
+assert.equal(doneText({segments: counts(1, 1)}), "1 de 2 concluídas");
+""")
+
 
 if __name__ == "__main__":
     unittest.main()

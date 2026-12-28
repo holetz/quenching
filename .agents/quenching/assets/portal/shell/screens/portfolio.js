@@ -21,7 +21,7 @@ const doneCount = (segments, done) => (segments.unread ? atLeast(done) : done);
 const blockedText = (row) => (row.segments.blocked ? " · " + trn("{n} bloqueada", "{n} bloqueadas", row.segments.blocked) : "");
 const total = (row) => Object.values(row.segments).reduce((n, x) => n + x, 0);
 // Com uma linha de tarefa não lida, do épico ou de uma feature dele, a contagem é um piso: a regra da tela do épico.
-const doneText = (row) => (!row.unread_lines && !row.unread_features ? tr("{done} de {total} concluídas", { done: doneCount(row.segments, row.segments.done), total: total(row) })
+const doneText = (row) => (!row.unread_lines && !row.unread_features ? trn("{done} de {total} concluída", "{done} de {total} concluídas", total(row), { done: doneCount(row.segments, row.segments.done), total: total(row) })
   : total(row) ? tr("{done} de ao menos {total} concluídas", { done: atLeast(row.segments.done), total: total(row) }) : "?");
 // O trimestre da data da própria spec, lido do texto "AAAA-MM-DD": sem `Date`, sem fuso. A data de um membro não conta.
 const quarterOf = (row) => (row.due_is === "epic" && row.due ? `${row.due.slice(0, 4)}-${Math.ceil(Number(row.due.slice(5, 7)) / 3)}` : "");

@@ -36,7 +36,7 @@ function groupsOf(p) {
   if (p.composites.length) {
     groups.push({ key: "composites", title: tr("Épicos e features"), sub: trn("{n} item", "{n} itens", p.composites.length), bar: barOf(p.composites, 0),
       rows: p.composites.map((c) => ({ item: { ...c, tasks: c.progress }, say: true,
-        sub: [c.level === "epic" ? tr("Épico") : tr("Feature"), tr("{done} de {total} concluídas", { done: c.progress.done, total: c.progress.total })].join(" · ") })) });
+        sub: [c.level === "epic" ? tr("Épico") : tr("Feature"), trn("{done} de {total} concluída", "{done} de {total} concluídas", c.progress.total, { done: c.progress.done, total: c.progress.total })].join(" · ") })) });
   }
   return groups;
 }
@@ -118,7 +118,7 @@ function Project({ p, today, tick, rights, onAsk, onUnlink }) {
         ${rights.link ? html`<button type="button" class="btn" data-test="project-link-open" onClick=${() => onAsk("link")}>${tr("Ligar")}</button>` : null}
         ${rights.remove ? html`<button type="button" class="btn" data-test="project-remove-open" onClick=${() => onAsk("remove")}>${tr("Remover")}</button>` : null}</div><//>
     <div class="kpis" data-test="project-progress">
-      <${Kpi} label=${tr("Stories")} value=${p.totals.total} text=${tr("{done} concluídas", { done: p.totals.done })} bar=${[["done", p.totals.done], ["blocked", p.totals.blocked], ["design", p.totals.remaining - p.totals.blocked]]} />
+      <${Kpi} label=${tr("Stories")} value=${p.totals.total} text=${trn("{n} concluída", "{n} concluídas", p.totals.done)} bar=${[["done", p.totals.done], ["blocked", p.totals.blocked], ["design", p.totals.remaining - p.totals.blocked]]} />
       <${Kpi} label=${tr("Falta")} value=${p.totals.remaining} text=${trn("{n} bloqueada", "{n} bloqueadas", p.totals.blocked)} />
       <${Kpi} label=${tr("Avanço")} value=${p.totals.total ? `${Math.round((p.totals.done / p.totals.total) * 100)}%` : "—"} /></div>
     <${Links} p=${p} writable=${rights.link} onUnlink=${onUnlink} />
