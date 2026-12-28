@@ -4,7 +4,8 @@ Ported from bricksmith (`src/bricksmith/portal/panels/portfolio.py`). Bricksmith
 that ran `cq specs ... --json` per request; here the reads are the same verbs (`list`, `status <epic>`, `schedule`)
 run in this process through the `portal.store` loan, so a panel read answers what the verb answers. The panel writes only
 the milestones and the links of the Marcos screen and of Fora de épico, each one verb (`marcos.py`), and invents nothing: a date is the schedule's own `start`, `target` or `end`, a spec with none of them is
-listed apart and never placed on the calendar, and the critical path and the slip are the schedule's, not derived here. There is no tag filter: although `list --full`
+listed apart and never placed on the calendar, and the critical path and the slip are the schedule's, not derived here. The Gantt also dates each spec from the
+store's records (`_recorded`), kept apart from the plan. There is no tag filter: although `list --full`
 and `status` carry a spec's tags, the panel does not offer one.
 """
 from __future__ import annotations
@@ -50,6 +51,34 @@ def _span(node: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
     first, last = min(first, last), max(first, last)
     return {"start": first, "end": last, "milestone": start is None and end is None}
+
+
+#: The dated records that work on a spec leaves. `approved` and `branch` say it started too.
+WORK_RECORDS = ("pr", "reviewed", "run", "buildCost", "agentTime", "swept")
+
+
+def _record_day(records: Mapping[str, Any], name: str) -> str | None:
+    held = records.get(name)
+    return _day(held.get("date")) if isinstance(held, Mapping) else None
+
+
+def _recorded(row: Mapping[str, Any], archived: bool, closed: str | None, today: str) -> dict[str, Any] | None:
+    """What the store recorded of a spec's time, apart from its plan, or None when it holds no date. An open spec runs
+    to today (`open`): `waiting` from its capture until its work starts, else `recorded` from its approval or the
+    first record of work. An archived one ends on `closed`, its archive day, else on its review or pull request; with
+    none of those only the start is known (`unended`)."""
+    records = row.get("records") or {}
+    worked = [day for name in WORK_RECORDS if (day := _record_day(records, name))]
+    start = _record_day(records, "approved") or min(worked, default=None) or _day(row.get("date"))
+    if start is None:
+        return None
+    if not archived:
+        started = any(records.get(name) for name in ("approved", "branch", *WORK_RECORDS))
+        return {"start": min(start, today), "end": today, "kind": "recorded" if started else "waiting", "open": True}
+    end = closed or _record_day(records, "reviewed") or _record_day(records, "pr")
+    if end is None:
+        return {"start": start, "end": start, "kind": "recorded", "unended": True}
+    return {"start": min(start, end), "end": end, "kind": "recorded"}
 
 
 def _blocked(member: Mapping[str, Any]) -> bool:
@@ -245,6 +274,13 @@ class Portfolio(Panel):
     def _checking(self) -> int:
         """PRs the loan is still asking the provider about: their members read unverified meanwhile."""
         return checking(self.loan())
+
+    def _closings(self, ctx: PortalContext) -> dict[str, str]:
+        """`{id: day}` each spec was archived; empty where the store has no activity feed to read."""
+        try:
+            return self._verb(ctx, "closings").get("closings") or {}
+        except Refused:
+            return {}
 
     def _milestones(self, ctx: PortalContext) -> marcos.Milestones:
         return marcos.Milestones(self._verb, ctx, self._verb(ctx, "config"))
@@ -762,7 +798,8 @@ class Portfolio(Panel):
         return found
 
     def gantt(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """The dated bars, the edges between them, the critical path and the specs without dates, narrowed by `epic`."""
+        """The planned bars, the edges between them, the critical path and the specs without a plan, narrowed by `epic`;
+        each item of `items` also carries what was recorded of its time (`recorded`)."""
         zoom = query.get("zoom", "week") or "week"
         if zoom not in ZOOMS:
             raise Refused(422, "sp-portal-bad-input", tr("zoom deve ser {list}", list=tr(" ou ").join(ZOOMS)))
@@ -905,6 +942,7 @@ class Portfolio(Panel):
                                  marcos.team_names(config))
         composites = self._schedule(ctx).get("composites") or {}
         dated = {str(n["id"]): (n, span) for n in nodes if (span := _span(n)) is not None}
+        closed, today = self._closings(ctx), marcos.today()
         # A person's load is drawn once, under their own team in the directory.
         home = {str(p["id"]): teams.get(str(p["teams"][0]), p["teams"][0])
                 for p in config.get("people") or () if p.get("teams")}
@@ -926,6 +964,7 @@ class Portfolio(Panel):
                              if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows)],
                 "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
                 "start": span["start"] if span else None, "end": span["end"] if span else None,
+                "recorded": _recorded(row, node.get("phase") == "archive", closed.get(spec), today),
             }
         return found
 
