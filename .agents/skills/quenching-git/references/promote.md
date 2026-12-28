@@ -108,8 +108,9 @@ Never send it without the person's words, `autonomous` included: with nobody to 
 Nothing in `applied` and nothing `declared` → the branch has no PR to open: report it and stop.
 
 The title is `Promote <ids> → <releaseBranch> (<YYYY-MM-DD>)` and the body lists spec by spec the
-commits copied (the payload's `applied`, source → copy) and the ones declared as already there (`skipped` with `declared`), each `discarded` one named as such: not
-delivered, or delivered by a person's answer. Then, on step 3's confirmation:
+commits copied (the payload's `applied`, source → copy) and the ones declared as already there (`skipped`
+with `declared`), each `discarded` one named as such: not delivered, or delivered by a person's answer.
+Then, on step 3's confirmation:
 ```text
 git_external(verb="push", branch=<branch>)
 git_external(verb="pr_create", base=<releaseBranch>, head=<branch>, title="<title>", body="<body>")
@@ -117,8 +118,8 @@ git_external(verb="pr_merge", url=<url>, wait=<seconds>)
 ```
 The PR follows `shared.ci.enforce` and a `full` gate record, as the whole-branch promote does. Once
 it merged, stamp `released` **only on the ids passed to the verb, less the ones in its last
-`discarded`** — never on every merge of the range, which keeps the specs left behind. The integration branch stays ahead of the primary by
-design: the inventory, not the commit count, says what is still to promote. **Done when:** the
+`discarded`** — never on every merge of the range, which keeps the specs left behind. The integration
+branch stays ahead of the primary by design: the inventory, not the commit count, says what is still to promote. **Done when:** the
 promotion PR merged and the promoted specs carry `released`, or the stop is reported with what
 resumes it.
 
