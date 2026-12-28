@@ -838,7 +838,12 @@ def validate(key: str, value) -> tuple[object, str | None]:
     spec = REGISTRY.get(key)
     if spec is None:
         return None, f"unknown key: {key}"
-    return fits(spec, key, value, layout()["keys"][key].get("editor"))
+    value, why = fits(spec, key, value, layout()["keys"][key].get("editor"))
+    if why is None and key == "shared.mcp" and "mount" in value:
+        from quenching.mcp import catalog   # deferred: the mount is judged against the router's pillars
+        if unknown := catalog.mount_refusal(value["mount"]):
+            return None, f"{key}.mount names no pillar this process routes: {', '.join(unknown)}"
+    return value, why
 
 
 def fits(spec: dict, key: str, value, editor: dict | None = None) -> tuple[object, str | None]:

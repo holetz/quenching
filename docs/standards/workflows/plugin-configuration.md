@@ -560,7 +560,8 @@ the mount, so the generated argv is `<command...> .agents/quenching/assets/bin/c
 mcp`, `<command...> .agents/quenching/assets/bin/cq specs mcp` under `mount: "specs"`, and
 `<command...> .agents/quenching/assets/bin/cq mcp --only <pillars>` for a named set or a list, the
 name expanded into the pillars it publishes. A mount naming no pillar the router has is refused
-before anything is written (`ct-deploy-mcp`). Without a
+before anything is written (`ct-deploy-mcp`), and
+`cq config set` and the Configuração screen refuse it at the write (`cq-config-value-invalid`). Without a
 `command`, deploy takes the prefix the last deploy recorded, else the first of `python3`, `python`
 and `py -3` that runs a Python 3.11 or later on the deploying machine, else `python3`; no version is
 pinned, and the same prefix starts the Claude Code hooks. A `command` through `uv` or `uvx` is

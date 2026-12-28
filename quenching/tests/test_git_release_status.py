@@ -322,6 +322,18 @@ class VulnerabilityCheckOfTheBranch(ReleaseOfTwo):
 
 
 class TheWay(ReleaseOfTwo):
+    def test_a_branch_that_carries_only_part_of_the_members_is_named_by_code(self):
+        self.tested()
+        self.assertNotIn("partial", self.signal(self.status("90"), "promote"), "nothing pushed")
+        self.promotion_branch(11)
+        seen = self.signal(self.status("90"), "promote")
+        self.assertEqual((None, {"code": "git-release-branch-partial", "branch": "promote/r",
+                                 "specs": ["12"]}), (seen["branch"], seen["partial"]))
+        self.promotion_branch(11, 12)
+        seen = self.signal(self.status("90"), "promote")
+        self.assertEqual("promote/r", seen["branch"])
+        self.assertNotIn("partial", seen)
+
     def test_a_release_spec_with_no_member_is_still_selecting(self):
         self.release(members=())
         self.assertEqual("select", self.status("90")["next"])
