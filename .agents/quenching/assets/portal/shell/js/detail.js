@@ -1,7 +1,7 @@
 // O corpo do painel de detalhe, um por nível: story, feature, épico, marco e projeto. Todos têm a mesma moldura (trilha,
 // etiquetas, ações, gráfico do que está feito, cartões e abas), e todo item nomeado aqui dentro abre no próprio painel.
 import {
-  html, useState, useResource, ResourceView, NotRead, Card, Kpi, Tag, Pill, TypeTag, StepPill, SegBar, SEGMENT_WORD,
+  html, useState, useResource, ResourceView, NotRead, Card, Kpi, Tag, Pill, TypeTag, StepPill, SegBar, segmentWord,
   STEP_WORD, LEVEL_WORD, Dialog, FormDialog, NotesCard, EffortTotals, ProjectForm, LinkDialog, ApplyPick, RemoveDialog, STATE_WORD,
   HEALTH, Markdown, inline, detailHref, dayMonth, may, RoleNote, Checking,
   read, write, Notice, toNotice, Confirm, NoteForm, NoteCard, approveText, Malformed, TAB_SECTIONS, OVERVIEW,
@@ -39,7 +39,7 @@ function Chart({ counts, title }) {
   return html`<section class="detail-chart" data-test="detail-chart" aria-label=${title}>
     <p><strong>${title}</strong> <span class="num">${total ? tr("{done} de {total}", { done, total }) : "—"}</span></p>
     <${SegBar} parts=${counts} />
-    <p class="note">${shown.map(([name, n]) => `${n} ${SEGMENT_WORD[name] || tr("não lidas")}`).join(" · ") || tr("nada ainda")}</p></section>`;
+    <p class="note">${shown.map(([name, n]) => `${n} ${segmentWord(name, n) || (n === 1 ? tr("não lida") : tr("não lidas"))}`).join(" · ") || tr("nada ainda")}</p></section>`;
 }
 
 // Um fato com o seu valor e, ao lado, o botão que o troca.
@@ -357,7 +357,7 @@ function Composite({ data, resource, own, tick, wrote }) {
   const unsure = partial || unreadCount([...stories, ...e.releases]) > 0;   // algo que pode esperar não foi lido
   const counted = doneOf(stories.filter((s) => s.done).length, stories.length, partial, unreadCount(stories) > 0);
   const barLabel = partial ? [tr("{counted} concluídas", { counted }), ...parts(stories).filter(([name, n]) => n && !["done", "unknown"].includes(name))
-    .map(([name, n]) => `${floor(n, true)} ${SEGMENT_WORD[name]}`)].join(", ") + ` · ${outside}` : "";
+    .map(([name, n]) => `${floor(n, true)} ${segmentWord(name, n)}`)].join(", ") + ` · ${outside}` : "";
   const adds = e.writable && may(e, "tarefas/child-new");
   const [health, tone] = HEALTH[e.health.key];
   const level = LEVEL_WORD[e.level] || tr("Épico");

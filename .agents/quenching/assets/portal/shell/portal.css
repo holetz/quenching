@@ -793,6 +793,7 @@ details.card[open] > summary { margin-bottom: 10px; }
 .card-project .btn { min-height: 24px; padding: 0 8px; }
 .form label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
 .form label.field { align-items: stretch; }
+.after-form { margin-top: 12px; }
 .form .check input { width: auto; min-height: 0; }
 .project-picker { display: flex; flex-direction: column; gap: 6px; }
 .form label.search { flex: none; flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }

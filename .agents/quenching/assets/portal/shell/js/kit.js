@@ -354,6 +354,9 @@ export const SEGMENT_WORD = {
   done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("em desenho e triagem"), blocked: tr("bloqueadas"),
   unmerged: tr("sem merge"), todo: tr("por concluir"),
 };
+const SEGMENT_ONE = { done: tr("concluída"), blocked: tr("bloqueada") };
+// A palavra de uma parte, no singular quando há uma só.
+export const segmentWord = (name, n) => (n === 1 && SEGMENT_ONE[name]) || SEGMENT_WORD[name];
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
 // O endereço de um item no painel: a tela de agora, com o item (`spec`, `milestone` ou `project`) aberto ao lado.
@@ -369,7 +372,7 @@ export const unreadPanels = (panels) => panels
 // Uma barra de partes proporcionais: `[[estado, quantidade]]`. As quantidades vão no rótulo, nunca só na cor.
 export function SegBar({ parts, thin, label }) {
   const shown = parts.filter(([, n]) => n > 0);
-  const text = label || shown.map(([name, n]) => `${n} ${SEGMENT_WORD[name] || WORD[name] || name}`).join(", ") || tr("nada ainda");
+  const text = label || shown.map(([name, n]) => `${n} ${segmentWord(name, n) || WORD[name] || name}`).join(", ") || tr("nada ainda");
   return html`<span class=${"segbar" + (thin ? " segbar-thin" : "")} role="img" aria-label=${text} title=${text}>
     ${shown.map(([name, n]) => html`<span class=${"seg seg-" + name} style=${{ flexGrow: n }}></span>`)}</span>`;
 }
