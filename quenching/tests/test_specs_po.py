@@ -20,6 +20,8 @@ import unittest
 import _paths  # noqa: F401
 from _surface import assert_done_when, assert_heading_order, assert_step_order, assert_step_title, \
     workflow_steps
+from quenching.common.language import LANGUAGES
+from quenching.portal.words import speaking, tr
 from quenching.specs.context import CHAT_TOOLS
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -47,7 +49,8 @@ SECTIONS = {
                      "What is lost"),
     "Chat mode": ('specs_read(verb="context"', "budget.truncated"),
     "A copied request": ("`#<id> <field>: <value>`", "not an approval", 'specs_read(verb="status"',
-                         'specs_write(verb="project_set"'),
+                         'specs_write(verb="project_set"', 'specs_read(verb="milestones", milestone=<id>)',
+                         'specs_write(verb="milestone_order"'),
 }
 
 
@@ -122,6 +125,19 @@ class Playbooks(unittest.TestCase):
         body = section(PLAYBOOKS, "Cadence review")
         self.assertRegex(body, r'specs_read\(verb="activity"[^)]*limit=\d+\)')
         self.assertIn("`omitted` above zero", body)
+
+    def test_a_delivery_the_portal_names_by_id_is_read_in_both_languages(self):
+        body, modes = section(PLAYBOOKS, "A copied request"), flat(FLOW)
+        for language in LANGUAGES:
+            with speaking(language):
+                said = [tr(s, id="<id>", n=2) for s in ("ponha o épico #{id} em um marco", "passe o marco {id} à frente na fila",
+                                                        "acrescente {n} specs ao marco {id}")]
+            for sentence in said:
+                form = re.search(r"\w+ #?<id>", sentence)[0]
+                with self.subTest(language=language, form=form):
+                    self.assertIn(f"`{form}`", body)
+        for form in ("`marco <id>`", "`épico #<id>`"):
+            self.assertIn(form, modes)
 
     def test_no_bare_cli_citation_and_no_pipe_inside_a_table_cell(self):
         text = PLAYBOOKS.read_text(encoding="utf-8")

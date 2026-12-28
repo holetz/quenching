@@ -60,7 +60,7 @@ The mode in the input picks it; with none, the request's words do:
 | `news` | §What is new for you | a daily pass, "what is new", "what came in" |
 | `organize` | §Reorganising | stories to group into a feature, an item to move to another parent or take out of one |
 | `chat` | §Chat mode | a question about the project, with no write asked |
-| `request` | §A copied request | the input carries the lines copied from the portal, `#<id> <field>: <value>` |
+| `request` | §A copied request | the input was copied from the portal: lines `#<id> <field>: <value>`, or a delivery named by id, `marco <id>` or `épico #<id>` |
 
 A request that fits two is asked on a decision sheet
 ([questions.md](.agents/quenching/references/specs-develop/questions.md) §The four shared mechanics
