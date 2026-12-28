@@ -1206,8 +1206,8 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   second row for a spec) refuses the whole batch and names the spec. The milestones and projects are checked again on every
   attempt, so one removed by another clone while the batch was being sent refuses it too. `doctor`
   names a spec linked to a milestone that does not exist (`sp-milestone-unknown`). It only adds, never removes,
-  is guarded by `plan`, and needs the git store (`sp-place-unsupported`). The portal calls it from no screen
-  (spec 3262): the PO flow is its caller.
+  is guarded by `plan`, and needs the git store (`sp-place-unsupported`). In the portal, the Portfólio's selection bar
+  calls it (spec 3264) and Revisão does not (spec 3262).
 - **The read mark belongs to the PO flow alone.** The portal's Revisão only reads (spec 3262). After the person answers, the review marks, with
   `note_read`, the ids of the notes it showed and of the replies it wrote, and no other; what was put off stays unread. An
   agent is not refused and its mark says `agent: true`. No answer writes and marks nothing. An
