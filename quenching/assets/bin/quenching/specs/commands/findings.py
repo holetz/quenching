@@ -104,6 +104,43 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
     return 0
 
 
+# -- findings-log and findings-settle --------------------------------------------- #
+def _owed(root: str, write: bool) -> dict:
+    """`{findings, to}`: how many findings the store owes the log or their outcome, and the state
+    each is, or would be, left in. A store with no findings owes none."""
+    backend, err = open_backend(root)
+    if err:
+        raise BackendRefusal({"exit": 2, **err})
+    rows = backend.end_findings(write=write) if hasattr(backend, "end_findings") else []
+    to = {state: sum(r["state"] == state for r in rows) for state in ("spec", "resolved", "open")}
+    return {"findings": len(rows), "to": {state: n for state, n in to.items() if n}}
+
+
+def _counted(said: dict) -> str:
+    return ", ".join(f"{n} {state}" for state, n in said["to"].items())
+
+
+def cmd_findings_log(args, root: str, out: Emitter) -> int:
+    """The check of the upgrade action: exit 1 while `findings-settle` has something to write."""
+    try:
+        said = _owed(root, write=False)
+    except BackendRefusal as refusal:
+        if refusal.err.get("code") != "sp-git-no-remote":
+            raise
+        said = {"findings": 0, "to": {}}        # a repository with no store owes it nothing
+    out.emit(args.json, {"ok": not said["findings"], **said},
+             f"{said['findings']} finding(s) a spec took to settle ({_counted(said)}): `cq specs "
+             "findings-settle`" if said["findings"] else "every finding a spec took is in the log")
+    return 1 if said["findings"] else 0
+
+
+def cmd_findings_settle(args, root: str, out: Emitter) -> int:
+    said = _owed(root, write=True)
+    out.emit(args.json, {"ok": True, **said}, f"{said['findings']} finding(s) settled: "
+             f"{_counted(said)}" if said["findings"] else "nothing to settle")
+    return 0
+
+
 # -- finding-new ------------------------------------------------------------------ #
 def _in_payload(code: str) -> bool:
     """Whether the running payload holds `code` as a literal of its own source."""

@@ -1839,7 +1839,8 @@ class GitBackend(SpecBackend):
                 return {}, None
             text = snapshot[path][1]
             changes = {path: None, dest: text}
-            self.ended_findings = self._end_findings(snapshot, changes, {spec_id: (dest_phase, text)})
+            self.ended_findings = self._end_findings(snapshot, changes, spec_id,
+                                                      (dest_phase, text))
             return changes, None
 
         self.ended_findings = []
@@ -2139,50 +2140,60 @@ class GitBackend(SpecBackend):
         self._judged_again(apply, label, "a change of a finding", written,
                            ("sp-finding-", "sp-unknown-"))
 
-    def end_findings(self, spec_id: int) -> list[dict]:
-        """`_end_findings` of an archived spec whose outcome came later, sent at once. With nothing
-        to change, nothing is sent."""
+    def end_findings(self, spec_id: int | None = None, write: bool = True) -> list[dict]:
+        """`_end_findings` of an archived spec whose outcome came later, or of every spec, sent at
+        once. With nothing to change nothing is sent, and without `write` nothing ever is."""
         def apply(snapshot):
             changes: dict[str, str | None] = {}
-            phase, path = self._index(snapshot)[spec_id]
-            self.ended_findings = self._end_findings(snapshot, changes,
-                                                     {spec_id: (phase, snapshot[path][1])})
+            self.ended_findings = self._end_findings(snapshot, changes, spec_id)
             return changes, None
-        if apply(self._view())[0]:
-            self._send_at_once(apply, f"the findings of spec {spec_id}", "what the end of a spec "
-                               "does to its findings")
+        if write:
+            require_store_writes()
+        if apply(self._view())[0] and write:
+            label = "the findings specs took" if spec_id is None else f"the findings of spec {spec_id}"
+            self._send_at_once(apply, label, "what the end of a spec does to its findings")
         return self.ended_findings
 
-    def _end_findings(self, snapshot, changes: dict, specs: dict[int, tuple[str, str]]) -> list[dict]:
-        """Add to `changes` what the phase of each of `specs`, `{id: (phase, document)}`, does to the
-        findings it took (`findings.ended`), and the move of one an older `cq` left among the open:
-        `[{id, spec, state}]` of what changes. One nobody can read stays as it is."""
+    def _end_findings(self, snapshot, changes: dict, spec_id: int | None = None,
+                      moving: tuple[str, str] | None = None) -> list[dict]:
+        """Add to `changes` what the phase of the specs that took a finding does to it
+        (`findings.ended`), and the move of one an older `cq` left among the open: `[{id, spec,
+        state}]` of what changes. `spec_id`: of that spec alone; `moving`: the `(phase, document)`
+        it is about to have. One nobody can read stays as it is."""
         from quenching.specs import findings as model  # deferred: only the end of a spec needs them
         from quenching.specs.parse.fields import parse_frontmatter
         from quenching.specs.roles import is_agent_run
         prefix = elements.prefix("finding-log")
+        ours = prefix if spec_id is None else f"{prefix}{spec_id}."
         files = {i: held for i, held in elements.finding_files(snapshot).items()
-                 if elements.is_open_finding(held[-1])
-                 or held[-1].startswith(prefix)
-                 and int(held[-1][len(prefix):].partition(".")[0]) in specs}
+                 if elements.is_open_finding(held[-1]) or held[-1].startswith(ours)}
         texts = self._readable([snapshot.blobs[held[-1]] for held in files.values()])
-        at, by, records, out = activity.stamp(activity.now_utc()), None, {}, []
+        taken = []
         for ident, held in sorted(files.items()):
-            previous = texts[snapshot.blobs[held[-1]]]
+            previous, left = texts[snapshot.blobs[held[-1]]], not elements.is_open_finding(held[-1])
             finding = elements.parse(previous, ident)
-            left = not elements.is_open_finding(held[-1])
             if finding is None or not model.readable(finding, left):
                 continue
             spec = model.taker(finding["status"])
-            if spec not in specs:
-                continue
-            phase, document = specs[spec]
-            if spec not in records:
-                records[spec] = parse_frontmatter(document)
-                by = by or self.author()
-            wrote = model.ended(finding, phase, records[spec], at=at, by=by, agent=is_agent_run())
+            if spec is not None and spec_id in (None, spec):
+                taken.append((ident, held, previous, finding, left, spec))
+        if not taken:
+            return []
+        index = self._index(snapshot)
+        paths = {spec: index[spec][1] for *_, spec in taken if spec in index and not moving}
+        read = self._readable([snapshot.blobs[path] for path in paths.values()])
+        specs = {spec: (index[spec][0], read[snapshot.blobs[path]]) for spec, path in paths.items()}
+        if moving:
+            specs[spec_id] = moving
+        records = {spec: None if text is None else parse_frontmatter(text)
+                   for spec, (_, text) in specs.items()}
+        at, by, agent = activity.stamp(activity.now_utc()), self.author(), is_agent_run()
+        out = []
+        for ident, held, previous, finding, left, spec in taken:
+            wrote = model.ended(finding, specs.get(spec, (None,))[0], records.get(spec), at=at, by=by,
+                                agent=agent)
             if wrote is None:
-                if finding["status"]["state"] != "spec" or left:
+                if left or finding["status"]["state"] != "spec":
                     continue
                 wrote = finding, True
             self._finding_change(changes, held, ident, previous, finding, *wrote)

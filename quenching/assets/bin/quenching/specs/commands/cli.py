@@ -722,6 +722,13 @@ def _add_findings_mark(sub) -> None:
                     help="the total the client reported for the dispatch")
 
 
+def _add_findings_log(sub) -> None:
+    add_json(sub.add_parser("findings-log", help="how many findings a spec took are not settled in "
+                                                 "the log yet; exit 1 while there is one"))
+    add_json(sub.add_parser("findings-settle", help="put each finding a spec took in the log, and "
+                                                    "resolve or reopen the ones whose spec ended"))
+
+
 def _add_findings_move(sub) -> None:
     sp = add_json(sub.add_parser("findings-move", help="move the old lines of one open spec to "
                                                        "the new form"))
@@ -1053,6 +1060,7 @@ def _add_inspection(sub) -> None:
     _add_findings_import(sub)
     _add_findings_mark(sub)
     _add_findings_move(sub)
+    _add_findings_log(sub)
     _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
@@ -1332,6 +1340,8 @@ DISPATCH: dict = _LazyDispatch({
     "steps": "quenching.specs.commands.steps:cmd_steps",
     "step-set": "quenching.specs.commands.steps:cmd_step_set",
     "findings": "quenching.specs.commands.findings:cmd_findings",
+    "findings-log": "quenching.specs.commands.findings:cmd_findings_log",
+    "findings-settle": "quenching.specs.commands.findings:cmd_findings_settle",
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
     "finding-return": "quenching.specs.commands.finding_return:cmd_finding_return",
