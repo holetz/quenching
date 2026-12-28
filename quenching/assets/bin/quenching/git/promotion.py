@@ -13,7 +13,8 @@ the amend of a regeneration — run with the repository's hooks on; a hook that 
 (`git-promotion-hook-refused`) with its output, the branch as it stands.
 
 A record inside the git directory keeps what the branch cannot say: the commit it was `cut` from, the
-copies that came out `empty` and the one `unfinished`, a clean copy whose commit is being completed.
+copies that came out `empty`, the sources that `conflicted` and the one `unfinished`, a clean copy
+whose commit is being completed.
 A commit is handled once: the trailers since the cut and `empty` say which are. With one still to
 copy, `--resume` refuses (`git-promotion-state-unknown`) without the record, or when the integration
 branch has it before one already copied. It rewrites a commit only when `unfinished` names HEAD, HEAD
@@ -34,6 +35,12 @@ A copy that came out empty is declared by the run itself, once every pick is don
 empty commit with the source's message and its trailer, the proof that the primary has it. So the
 branch always carries something to open a PR from.
 
+Except one emptied after a conflict in a source file (spec 3299): somebody's resolution dropped the
+changes, so the primary lacks them. It is `discarded`, by whatever route it came out empty, and the
+run never declares it: the inventory goes on listing its spec. `conflicted` in the record holds the
+sources that conflicted. An empty commit a person made of such a copy would count as delivery once
+merged, so the run stops on it (`git-promotion-discarded`).
+
 Exit 0 ok · 2 refusal or a stop the caller resolves."""
 from __future__ import annotations
 
@@ -51,6 +58,8 @@ from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_invento
 
 REGENERATE_TIMEOUT_S = 900
 DIFF_LIMIT = 20000
+_REBUILD = ("nothing of a discarded copy reached the branch. To bring the changes, build the promotion "
+            "again under another --name and keep them in the resolution")
 _ABSENT_REMEDY = ("a spec merged on the integration branch and not listed is already on the primary by "
                   "a `(cherry picked from commit <sha>)` line; to bring it again, cherry-pick it on a "
                   "branch cut from the primary and open its PR")
@@ -135,10 +144,10 @@ def _record_path(repo: str, branch: str) -> str:
 
 
 def _record(repo: str, branch: str) -> dict | None:
-    """`{cut, empty, unfinished}`, None when this clone holds no readable record of the branch."""
+    """`{cut, empty, conflicted, unfinished}`, None when this clone holds no readable record of it."""
     try:
         with open(_record_path(repo, branch), encoding="utf-8") as fh:
-            return {"cut": None, "empty": [], "unfinished": None, **json.load(fh)}
+            return {"cut": None, "empty": [], "conflicted": [], "unfinished": None, **json.load(fh)}
     except (OSError, ValueError, TypeError):
         return None
 
@@ -149,6 +158,20 @@ def _note(repo: str, branch: str, **changes) -> None:
     with open(f"{path}.tmp", "w", encoding="utf-8") as fh:
         json.dump({**(_record(repo, branch) or {}), **changes}, fh)
     os.replace(f"{path}.tmp", path)
+
+
+def _note_conflict(repo: str, source: str) -> None:
+    branch = _out(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    known = (_record(repo, branch) or {"conflicted": []})["conflicted"]
+    if source not in known:
+        _note(repo, branch, conflicted=[*known, source])
+
+
+def _source_conflict(repo: str, globs: list[str]) -> bool:
+    """Whether a source file of the pick in progress conflicts, or did until its resolution was
+    staged: the index keeps those, so a `rerere` that staged its own is seen too."""
+    resolved = [line.partition("\t")[2] for line in _paths(repo, "ls-files", "--resolve-undo", "-z")]
+    return any(not is_generated(path, globs) for path in [*_unmerged(repo), *resolved])
 
 
 def _unfinished(repo: str, base: str, branch: str, globs: list[str]) -> str | None:
@@ -239,6 +262,8 @@ def _finish(repo: str, source: str, spec: str, globs: list[str], command: str | 
         _regenerate(repo, command, globs)
     if picking:
         if _run(repo, "diff", "--cached", "--quiet").returncode == 0:
+            if _source_conflict(repo, globs):
+                _note_conflict(repo, source)
             _note(repo, branch, empty=empty)
             _run(repo, "cherry-pick", "--skip")
             return None
@@ -287,10 +312,12 @@ def _settle(repo: str, source: str, spec: str, globs: list[str], command: str | 
             _run(repo, "add", "--", path)
     source_conflicts = [p for p in conflicts if p not in generated]
     if source_conflicts:
+        _note_conflict(repo, source)
         diff = _out(repo, "show", "--format=%H %s%n", source)
         raise _stop("git-promotion-conflict",
                     "a source file conflicts; the primary prevails — resolve keeping a hotfix "
-                    "already on it, stage the result, then rerun with --resume",
+                    "already on it, stage the result, then rerun with --resume; a result with none "
+                    "of the changes leaves the spec undelivered",
                     spec=spec, source=source, files=source_conflicts, generatedKept=generated,
                     diff=diff[:DIFF_LIMIT], truncated=len(diff) > DIFF_LIMIT)
     regenerated = _finish(repo, source, spec, globs, command, picking=True)
@@ -314,6 +341,27 @@ def _complete(repo: str, source: str, spec: str, globs: list[str],
     if after == before:
         return None
     return {"spec": spec, "source": source, "sha": after, "regenerated": bool(regenerated)}
+
+
+def _hollow(repo: str, since: str) -> dict[str, str]:
+    """`{source: commit}` of the copies since `since` that change nothing, by trailer; a source that
+    also has a copy that changes something is not among them."""
+    found: dict[str, str] = {}
+    whole: set[str] = set()
+    for entry in _out(repo, "log", "--format=%H%x00%B%x1e", f"{since}..HEAD").split("\x1e"):
+        sha, _, body = entry.strip("\n").partition("\0")
+        named = copied_from(repo, body)
+        if named and _run(repo, "diff", "--quiet", f"{sha}^", sha).returncode == 0:
+            found.update(dict.fromkeys(named, sha))
+        else:
+            whole |= named
+    return {source: sha for source, sha in found.items() if source not in whole}
+
+
+def _discarded(record: dict, hollow: dict[str, str], todo: dict[str, str]) -> dict[str, str]:
+    """`{source: spec}` of the copies emptied after a conflict in a source file."""
+    return {source: spec for source, spec in todo.items() if source in record["conflicted"]
+            and (source in record["empty"] or source in hollow)}
 
 
 def _declare_empty(repo: str, base: str, sources: list[str], todo: dict[str, str]) -> dict[str, str]:
@@ -445,6 +493,8 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     applied = []
     if picking:
         if _unmerged(repo):
+            if _source_conflict(repo, globs):
+                _note_conflict(repo, picking)
             raise _stop("git-promotion-conflict", "the pick in progress still has unmerged files",
                         source=picking, files=_unmerged(repo),
                         remedy="resolve and stage them, then rerun with --resume")
@@ -454,16 +504,32 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
         if completed:
             applied.append(completed)
     applied += [_pick(repo, sha, todo[sha], globs, command) for sha in left]
-    declared = _declare_empty(repo, base, (_record(repo, name) or {}).get("empty", []), todo)
+    record = _record(repo, name) or {"cut": None, "empty": [], "conflicted": []}
+    hollow = _hollow(repo, record["cut"] or base)
+    gone = _discarded(record, hollow, todo)
+    byhand = {source: spec for source, spec in gone.items() if source in hollow}
+    if byhand:
+        raise _stop("git-promotion-discarded",
+                    "a copy that conflicted was committed empty: its spec would count as delivered "
+                    "without its changes", branch=name,
+                    discarded=[{"spec": spec, "source": source, "commit": hollow[source]}
+                               for source, spec in byhand.items()], remedy=_REBUILD)
+    declared = _declare_empty(repo, base, [s for s in record["empty"] if s not in gone], todo)
     skipped = [{"spec": spec, "source": sha, "reason": handled[sha]} for sha, spec in todo.items()
                if sha in handled and all(a["source"] != sha for a in applied)]
+    skipped += [{"spec": a["spec"], "source": a["source"], "reason": "empty"}
+                for a in applied if not a.get("sha")]
+    for row in skipped:
+        if row["source"] in gone:
+            row["reason"] = "discarded"
+        elif row["source"] in declared:
+            row["declared"] = declared[row["source"]]
     return {"branch": name, "base": base, "specs": [row["spec"] for row in rows],
             "resumed": bool(resume and exists),
             "doubts": [{"spec": row["spec"], **d} for row in rows for d in row["doubts"]],
             "applied": [a for a in applied if a.get("sha")],
-            "skipped": [{**s, "declared": declared[s["source"]]} if s["source"] in declared else s
-                        for s in skipped + [{"spec": a["spec"], "source": a["source"], "reason": "empty"}
-                                            for a in applied if not a.get("sha")]]}
+            "skipped": skipped,
+            **({"discarded": list(dict.fromkeys(gone.values())), "remedy": _REBUILD} if gone else {})}
 
 
 def cmd_promotion_branch(args) -> int:
@@ -491,5 +557,8 @@ def cmd_promotion_branch(args) -> int:
     lines += [f"in doubt {d['sha'][:7]} spec {d['spec']}: same patch as "
               f"{', '.join(p[:7] for p in d['primary'])}, and it changes nothing on the primary"
               for d in payload["doubts"]]
+    if "discarded" in payload:
+        lines.append(f"discarded in a conflict, not delivered: spec {', '.join(payload['discarded'])}: "
+                     f"{payload['remedy']}")
     emit(args.json, {"ok": True, **payload}, "\n".join(lines))
     return OK
