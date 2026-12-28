@@ -72,6 +72,12 @@ class TheTasksBlock(unittest.TestCase):
         self.assertEqual(f"{workspace.CQ} proof run ci", gate["command"])
         self.assertEqual({"kind": "test", "isDefault": True}, gate["group"])
 
+    def test_the_portal_task_opens_the_browser_on_posix_and_windows(self):
+        task = jsonc_loads(workspace.tasks_snippet())["tasks"][-1]
+        self.assertEqual("quenching: portal", task["label"])
+        self.assertEqual(f"{workspace.CQ} portal serve --open", task["command"])
+        self.assertEqual(f"{workspace.CQ_WINDOWS} portal serve --open", task["windows"]["command"])
+
     def test_open_slots_waits_for_the_workspace_projection(self):
         document = jsonc_loads(workspace.tasks_snippet())
         opener = next(task for task in document["tasks"]
@@ -277,6 +283,15 @@ class TheDoctor(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertIn(".vscode/tasks.json", human)
         self.assertIn("quenching: gate", human)
+
+    def test_workspace_names_a_file_without_the_portal_task_and_prints_it(self):
+        document = workspace.tasks_document()
+        document["tasks"].pop()
+        self.tasks(json.dumps(document))
+        code, payload = self.payload(workspace=True)
+        self.assertEqual(0, code)
+        self.assertEqual(["quenching: portal"], payload["tasks"]["missing"])
+        self.assertIn("portal serve --open", payload["tasksSnippet"])
 
     def test_the_standard_report_carries_the_tasks_when_the_file_exists(self):
         self.tasks(workspace.tasks_snippet())
