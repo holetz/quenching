@@ -443,6 +443,7 @@ class GitBackend(SpecBackend):
         self.last_sync: dict | None = None
         self._writer_id: str | None = None
         self._element_conflicts: list[dict] = []
+        self.ended_findings: list[dict] = []    # what the last `move_spec` did to the findings
         self._actor_memo: tuple[tuple, dict] | None = None
 
     # -- the card -------------------------------------------------------------- #
@@ -1825,8 +1826,12 @@ class GitBackend(SpecBackend):
             path = index[spec_id][1]
             if path == dest:
                 return {}, None
-            return {path: None, dest: snapshot[path][1]}, None
+            text = snapshot[path][1]
+            changes = {path: None, dest: text}
+            self.ended_findings = self._end_findings(snapshot, changes, {spec_id: (dest_phase, text)})
+            return changes, None
 
+        self.ended_findings = []
         verb = "archive" if dest_phase == "archive" else "restore"
         self._store(apply, f"{verb} {spec_id}")
         return LOCATOR_PREFIX + dest
@@ -2089,14 +2094,64 @@ class GitBackend(SpecBackend):
         self._judged_again(apply, label, "a change of a finding", written,
                            ("sp-finding-", "sp-unknown-"))
 
+    def end_findings(self, spec_id: int) -> list[dict]:
+        """`_end_findings` of an archived spec whose outcome came later, sent at once. With nothing
+        to change, nothing is sent."""
+        def apply(snapshot):
+            changes: dict[str, str | None] = {}
+            phase, path = self._index(snapshot)[spec_id]
+            self.ended_findings = self._end_findings(snapshot, changes,
+                                                     {spec_id: (phase, snapshot[path][1])})
+            return changes, None
+        if apply(self._view())[0]:
+            self._send_at_once(apply, f"the findings of spec {spec_id}", "what the end of a spec "
+                               "does to its findings")
+        return self.ended_findings
+
+    def _end_findings(self, snapshot, changes: dict, specs: dict[int, tuple[str, str]]) -> list[dict]:
+        """Add to `changes` what the phase of each of `specs`, `{id: (phase, document)}`, does to the
+        findings it took (`findings.ended`), and the move of one an older `cq` left among the open:
+        `[{id, spec, state}]` of what changes. One nobody can read stays as it is."""
+        from quenching.specs import findings as model  # deferred: only the end of a spec needs them
+        from quenching.specs.parse.fields import parse_frontmatter
+        from quenching.specs.roles import is_agent_run
+        prefix = elements.prefix("finding-log")
+        files = {i: held for i, held in elements.finding_files(snapshot).items()
+                 if elements.is_open_finding(held[-1])
+                 or held[-1].startswith(prefix)
+                 and int(held[-1][len(prefix):].partition(".")[0]) in specs}
+        texts = self._readable([snapshot.blobs[held[-1]] for held in files.values()])
+        at, by, records, out = activity.stamp(activity.now_utc()), None, {}, []
+        for ident, held in sorted(files.items()):
+            previous = texts[snapshot.blobs[held[-1]]]
+            finding = elements.parse(previous, ident)
+            left = not elements.is_open_finding(held[-1])
+            if finding is None or not model.readable(finding, left):
+                continue
+            spec = model.taker(finding["status"])
+            if spec not in specs:
+                continue
+            phase, document = specs[spec]
+            if spec not in records:
+                records[spec] = parse_frontmatter(document)
+                by = by or self.author()
+            wrote = model.ended(finding, phase, records[spec], at=at, by=by, agent=is_agent_run())
+            if wrote is None:
+                if finding["status"]["state"] != "spec" or left:
+                    continue
+                wrote = finding, True
+            self._finding_change(changes, held, ident, previous, finding, *wrote)
+            out.append({"id": ident, "spec": spec, "state": wrote[0]["status"]["state"]})
+        return out
+
     def _finding_change(self, changes: dict, files, ident: str, previous: str | None,
                         current: dict | None, finding: dict, closed: bool) -> None:
         """The `changes` that leave `finding` in one file, where it belongs. `current` was read from
         the last of `files`."""
         home = elements.finding_home(ident, finding, closed)
         changes.update({p: None for p in files if p != home})
-        self._element_change(changes, home, ident, previous,
-                             current if files and files[-1] == home else None, finding)
+        self._element_change(changes, home, ident, previous, current, finding,
+                             moved=not files or files[-1] != home)
 
     def _judged_again(self, apply, message: str, what: str, written: list[bool],
                       codes: tuple[str, ...]) -> None:
@@ -2353,10 +2408,10 @@ class GitBackend(SpecBackend):
                                               ensure_ascii=False) + "\n"
 
     def _element_change(self, changes: dict, path: str, ident: str, previous: str | None,
-                        current: dict | None, element: dict | None) -> None:
+                        current: dict | None, element: dict | None, moved: bool = False) -> None:
         if element is None and previous is not None:
             changes[path] = None
-        elif element is not None and element != current:
+        elif element is not None and (moved or element != current):
             # Each text is judged as it was given: inside the JSON a line break is `\n`, whose
             # letter hides the start of a token from the gate. What was held already stays.
             held: set[str] = set()

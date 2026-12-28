@@ -27,6 +27,7 @@ from quenching.specs.notes import only_placeholder
 from quenching.specs.okrs import writable
 from quenching.specs.steps import line_problem
 from quenching.specs.parse.fields import has_email
+from quenching.specs.schema import is_abandoned, is_done
 
 OPEN_STATES = ("open", "waiting", "repair", "spec")
 CLOSED_STATES = ("resolved", "dismissed", "returned")
@@ -395,7 +396,9 @@ def _proven(finding: dict, phases: dict, delivered: dict | None, ask: dict,
         return
     shas = [s for s in (ask["commit"], proof.get("commit")) if s]
     seen = source.get("commit")
-    if proof.get("spec") is not None and proof["spec"] == source.get("spec") or seen and any(
+    # Given to the spec it was seen in, it was given after it was seen: the delivery covers it.
+    if proof.get("spec") is not None and proof["spec"] == source.get("spec") \
+            and finding["status"].get("ref") != proof["spec"] or seen and any(
             s.startswith(seen) or seen.startswith(s) for s in shas):
         raise refuse("sp-finding-no-proof", "the proof is where the finding was seen, which has "
                      f"the defect: give the commit of the fix — {ways}")
@@ -424,6 +427,36 @@ def _proven(finding: dict, phases: dict, delivered: dict | None, ask: dict,
     if state:
         raise refuse("sp-finding-proof-undelivered", f"{why} — or {ways}",
                      proof={"spec": spec, "state": state})
+
+
+# What the end of the spec that took a finding writes; `ended` knows its own outcome by this text.
+DELIVERED = "the spec that took it was delivered"
+ABANDONED = "the spec that took it was abandoned"
+
+
+def ended(finding: dict, phase: str | None, record: dict | None, *, at: str, by: str | None,
+          agent: bool) -> tuple[dict, bool] | None:
+    """`(finding, closed)` after the end of the spec that took it, None when it owes nothing.
+    `phase` is the folder of that spec and `record` its frontmatter, None when nobody can read it.
+
+    Delivered: resolved, with the spec as proof, and no person is asked. Abandoned: open again.
+    Back from the archive: what its delivery had resolved is with the spec again."""
+    status, spec = finding["status"], taker(finding["status"])
+    if status["state"] == "spec" and phase == "archive" and record is not None:
+        if is_done(record):
+            left = {"state": "resolved", "outcome": DELIVERED, "proof": {"spec": spec}}
+        elif is_abandoned(phase, record.get("outcome")):
+            left = {"state": "open", "reason": ABANDONED}
+        else:
+            return None                                     # it is archived with no outcome yet
+    elif status["state"] == "resolved" and spec is not None and phase == "plans" \
+            and status.get("outcome") == DELIVERED:
+        left = {"state": "spec", "ref": spec}
+    else:
+        return None
+    out, _ = revise(finding, {"status": {**left, "at": at, "by": by, "agent": agent}}, at=at,
+                    actor=by, agent=agent, why=left.get("outcome") or left.get("reason"))
+    return out, left["state"] in LEFT_STATES
 
 
 # -- what a reader gets --------------------------------------------------------- #

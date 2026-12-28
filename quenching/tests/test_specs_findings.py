@@ -212,7 +212,7 @@ class Listing(Verbs):
         old = self.new("old", "low", "session")
         taken = self.new("taken", "low")
         self.ok("finding-set", taken, "--spec", "2")
-        self.archive("2")
+        self.archive("2", None)
         self.assertTrue(self.ok("findings", taken)["findings"][0]["settle"])
         with mock.patch.object(model, "OVERDUE_DAYS", -1):
             self.assertEqual(1, self.ok("findings", "--count")["overdue"])
