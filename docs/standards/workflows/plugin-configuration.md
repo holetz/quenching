@@ -163,7 +163,7 @@ takes the project layer, and the branch one too for the keys that layer may decl
 local; `either` takes user, local and project; `private` takes user and local
 (`shared.gitIdentity.allowedEmails` is a `project` key the user layer takes too). Any other pair is refused:
 `cq-config-scope-project` for a `project` key in the local layer, `cq-config-scope-private` for a `private` key in the
-project layer, and `cq-config-scope` for the rest. `unset` still removes a declaration from the user and the project
+project layer, and `cq-config-scope` for the rest. `unset` still removes a declaration from the user, the local and the project
 layers, where an older file may hold it.
 
 - **A file that would lose something is not rewritten**: one that is not a JSON object (`cq-config-unparseable`), or that
