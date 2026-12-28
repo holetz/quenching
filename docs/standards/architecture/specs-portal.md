@@ -424,9 +424,18 @@ the next step; a member whose store cannot be read is `unread` in the segments, 
 epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
 each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
 the milestones with their scope and every spec a row can name, from `cq specs schedule --all`, because the default
-selection keeps only specs with an edge of their own). A date is the schedule's own `start`, `target` or `end`, never
-derived: a spec with none of them says so, and the critical path and the slip are the schedule's. `zoom` is `week` or
-`month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
+selection keeps only specs with an edge of their own). A planned date is the schedule's own `start`, `target` or
+`end`, never derived, and the critical path, the slip and the forecast are read from the plan alone. Apart from it,
+the Gantt gives each item a **recorded** span (spec 3252), what the store already holds of its time and never a guess:
+an open spec that has not started is `waiting` from its capture to today; a started one (approved, or with a `branch`,
+`pr`, `reviewed`, `run`, `buildCost`, `agentTime` or `swept` record) runs from its approval, else the first dated one
+of those records, else its capture, to today; an archived one ends on its last `archive` event, else `reviewed.date`,
+else `pr.date`, and with none only the start is drawn and said so. A line draws the plan when it has one, else the
+recorded span; the legend, the line text, the tooltip and the table say planned, recorded or waiting, so the pattern
+and colour never carry it alone. The bar of a team, epic or milestone covers its lines and names each kind; the load
+view counts planned and recorded work, never what waits. Recorded dates stretch the axis at most 12 weeks before
+today: an earlier bar starts at the edge with a mark and its text gives the real start. Where today does not fit, the
+timeline opens scrolled to it. `zoom` is `week` or `month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
 measures set as style objects, in four modes: by milestone (its stories), by epic and by team (features, plus the
 stories outside one) and load (epics or features per person per week against a limit of 1 to 3, each person once
 under their team in the directory). Team filters every mode; type and "Só o que falta" filter the milestone mode. A
