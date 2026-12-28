@@ -18,7 +18,9 @@ flow already holds; its back-merge is step 6 here.
 - **`selective`** → its §Selective promotion with the members' ids. `signal.branch` names the branch
   step 3 built and pushed: go to the PR, after the check below. `signal.missing` lists commits it lacks: a fix that
   arrived later (`resume=true`, and step 3's part f). A copy that came out empty (`skipped`, reason
-  `empty`) is already declared on the branch by its own empty commit.
+  `empty`) is already declared on the branch by its own empty commit. One `discarded` in a conflict is
+  not: its spec stays in `waiting` and is never stamped, until the person counts it as delivered, by
+  name (promote.md), or takes it out of the release spec's `## Tasks`.
 - **Under `selective`, the pushed promotion branch is checked before its PR.** After its last push and
   before `pr_create`, read `git_read(verb="release_status", spec=<id>, remote="<remote>")` again.
   `vulnerabilityCheck: true` → `toolchain_read(verb="outdated", rev="<vulnerabilityCommit>")`; exit 1
