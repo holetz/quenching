@@ -1857,5 +1857,6 @@
   "Sem data, vale a do marco mais próximo.": "With no date, the nearest milestone's holds.",
   "trocar o dono": "change the owner",
   "trocar o prazo": "change the due date",
-  "tirar de um marco": "remove from a milestone"
+  "tirar de um marco": "remove from a milestone",
+  "Largura do detalhe": "Detail width"
 }

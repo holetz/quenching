@@ -256,6 +256,52 @@ assert.equal(itemHref("#/tarefas/finding:3"), "#/tarefas/finding:3");
                 self.assertNotRegex(source.read_text("utf-8"), r'viewHref\("(spec|epic):|"(spec|epic):" \+')
 
 
+class Divider(Frame):
+    """The width moves by keys and by a pointer, within limits, and the cookie brings it back."""
+
+    SHELL_JS = """
+globalThis.innerWidth = 1440;
+document.cookie = "";
+const bar = () => one("detail-divider");
+const fireOn = async (name, event) => { const [type, run] = bar().on[name]; run.call(bar(), { type, preventDefault() {}, currentTarget: bar(), ...event }); await rest(); };
+const width = () => Number(bar().attrs["aria-valuenow"]);
+"""
+
+    def test_the_arrows_and_the_ends_move_it_within_limits(self):
+        self.shell(self.SHELL_JS + """
+await open(data());
+await goTo("#/tarefas/board?d=spec:1");
+assert.equal(bar().attrs.role, "separator");
+assert.equal(width(), 480);
+await fireOn("keydown", { key: "ArrowLeft" });
+assert.equal(width(), 504);
+assert.match(document.cookie, /^portal-detail-width=504; Path=\\/; Max-Age=\\d+; SameSite=Strict$/);
+await fireOn("keydown", { key: "ArrowRight" });
+assert.equal(width(), 480);
+await fireOn("keydown", { key: "Home" });
+await fireOn("keydown", { key: "ArrowRight" });
+assert.equal(width(), 360);
+await fireOn("keydown", { key: "End" });
+assert.equal(width(), 840);
+""")
+
+    def test_a_drag_moves_it_and_the_width_survives_a_reload(self):
+        self.shell(self.SHELL_JS + """
+await open(data());
+await goTo("#/tarefas/board?d=spec:1");
+await fireOn("pointerdown", { clientX: 900, pointerId: 1 });
+await fireOn("pointermove", { clientX: 800 });
+await fireOn("pointerup", {});
+assert.equal(width(), 580);
+assert.match(document.cookie, /portal-detail-width=580;/);
+await fireOn("pointermove", { clientX: 700 });        // released: nothing follows the pointer
+assert.equal(width(), 580);
+await click(one("detail-close"));
+await goTo("#/tarefas/board?d=spec:2");
+assert.equal(width(), 580);
+""")
+
+
 class Layout(unittest.TestCase):
     def test_up_to_1100_px_the_panel_covers_the_content(self):
         sheet = (SHELL / "portal.css").read_text("utf-8")
