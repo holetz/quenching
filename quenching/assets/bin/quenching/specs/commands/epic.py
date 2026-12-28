@@ -790,9 +790,15 @@ def _moved(docs: dict, remote: dict, ids: list[str], source: str | None, dest: s
     def where(found: list[str]) -> str:
         return f"it is in {', '.join(f'#{c}' for c in found)}" if found else "it is in no parent"
 
+    def refuse_archived(spec_id: str, info: dict) -> None:
+        if info.get("phase") == "archive":
+            raise _no("sp-place-closed", f"spec {spec_id} is archived, and an archived spec is never "
+                      "rewritten or moved; nothing was moved", id=spec_id)
+
     for cid in filter(None, (source, dest)):
         if cid not in docs:
             raise _no("sp-unknown-id", f"no spec with id '{cid}'", id=cid)
+        refuse_archived(cid, docs[cid])
         if not organises_work(_title(docs[cid])):
             raise _no("sp-link-level", f"#{cid} is a release or an autopilot composite: it lists "
                       "specs without being their home", id=cid)
@@ -810,6 +816,7 @@ def _moved(docs: dict, remote: dict, ids: list[str], source: str | None, dest: s
         member = remote.get(spec_id) or docs.get(spec_id)
         if member is None:
             raise _no("sp-unknown-id", f"no spec with id '{spec_id}'", id=spec_id)
+        refuse_archived(spec_id, member)
         held = homes(spec_id)
         if source and source not in held or not source and [c for c in held if c != dest]:
             raise _no("sp-link-moved", f"spec {spec_id} is not where it was shown: {where(held)}; "

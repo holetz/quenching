@@ -1560,7 +1560,7 @@ class GitBackend(SpecBackend):
             return changes, None
 
         self._judged_again(apply, "rewrite", "a move", written,
-                           ("sp-link-", "sp-epic-", "sp-unknown-", "sp-task"))
+                           ("sp-link-", "sp-epic-", "sp-unknown-", "sp-task", "sp-place-"))
 
     def write_spec(self, info: dict, text: str) -> None:
         self.write_specs([(info, text)])
