@@ -70,7 +70,9 @@ def _rehearse(root: pathlib.Path, clone: pathlib.Path, version: str) -> int:
     if proc.returncode:
         return _cannot("git could not clone the checkout", proc)
     # With no remote, nothing the release verb writes can travel back.
-    _run(clone, "git", "remote", "remove", "origin")
+    proc = _run(clone, "git", "remote", "remove", "origin")
+    if proc.returncode:
+        return _cannot("the clone kept its remote to the checkout", proc)
     for key in ("user.name", "user.email"):
         value = _run(root, "git", "config", key).stdout.strip()
         if value:
