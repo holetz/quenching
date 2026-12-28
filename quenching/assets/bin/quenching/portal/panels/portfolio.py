@@ -98,6 +98,47 @@ def _drawn(span: dict[str, Any], today: str) -> dict[str, Any]:
     return drawn if drawn == span else {**drawn, "said": {"start": span["start"], "end": span["end"]}}
 
 
+def stories_in_hand(rows: Mapping[str, dict], ids, nodes: Mapping[str, dict], closed: Mapping[str, str],
+                    today: str) -> list[dict[str, Any]]:
+    """What a load sums, of the specs `ids` (the open ones and the archived proven unmerged): each story with its
+    person, its human minutes and the period its bar draws, `waiting` with none. `rows` are full rows of `list` and
+    `nodes` those of the schedule. The Gantt and the detail of an epic read the same."""
+    found = []
+    for spec in ids:
+        row = rows.get(spec) or {}
+        if (row.get("level") or "story") != "story":
+            continue
+        span = _span(nodes.get(spec) or {})
+        if span is None:
+            span = _recorded(row, row.get("phase") == "archive", closed.get(spec), today)
+            span = None if span and span.get("kind") == "waiting" else span
+        load = row.get("load") or {}
+        found.append({"id": spec, "title": str(row.get("title") or ""), "person": person_of(row),
+                      "team_id": row.get("team") or None, "minutes": int(load.get("minutes") or 0),
+                      "origin": load.get("origin") or "default", "waiting": span is None,
+                      "start": span["start"] if span else None, "end": span["end"] if span else None})
+    return found
+
+
+def week_load(stories: list[dict], day: str) -> dict[str, tuple[float, int]]:
+    """`{person: (minutes, estimated specs)}` of the week of `day`: the minutes of a story are split evenly over the
+    calendar weeks of its period."""
+    def monday(value: str) -> date:
+        found = date.fromisoformat(value)
+        return found - timedelta(days=found.weekday())
+
+    week, found = monday(day), {}
+    for story in stories:
+        if not story["person"] or story["waiting"]:
+            continue
+        first, last = monday(story["start"]), monday(story["end"])
+        if first <= week <= last:
+            minutes, estimated = found.get(story["person"], (0.0, 0))
+            found[story["person"]] = (minutes + story["minutes"] / ((last - first).days // 7 + 1),
+                                      estimated + (story["origin"] == "default"))
+    return found
+
+
 def _blocked(member: Mapping[str, Any]) -> bool:
     return member["stage"] == "blocked" or bool(member["waiting_on"])
 
@@ -973,25 +1014,10 @@ class Portfolio(Panel):
         held = {str(n["id"]): n for n in nodes}
         unmerged = {i for i, n in held.items() if i not in specs and n.get("phase") == "archive"
                     and self._bar_state(n, states, specs, gone) == "unmerged"}
-        closed, today = self._closings(ctx), marcos.today()
-        found = []
-        for spec in [*specs, *sorted(unmerged)]:
-            row = specs.get(spec) or rows.get(spec) or {}
-            if (row.get("level") or "story") != "story" or spec in gone:
-                continue
-            span = _span(held.get(spec) or {})
-            if span is None:
-                span = _recorded(row, spec in unmerged, closed.get(spec), today)
-                span = None if span and span.get("kind") == "waiting" else span
-                waiting = span is None
-            else:
-                waiting = False
-            load = row.get("load") or {}
-            found.append({"id": spec, "title": str(row.get("title") or ""), "person": person_of(row),
-                          "team_id": row.get("team") or None, "minutes": int(load.get("minutes") or 0),
-                          "origin": load.get("origin") or "default", "waiting": waiting,
-                          "start": span["start"] if span else None, "end": span["end"] if span else None,
-                          "chosen": chosen is None or spec in chosen})
+        found = [{**story, "chosen": chosen is None or story["id"] in chosen}
+                 for story in stories_in_hand({**rows, **specs}, [*specs, *sorted(unmerged)], held, self._closings(ctx),
+                                              marcos.today())
+                 if story["id"] not in gone]
         teams = config.get("teams") or ()
         declared = {str(p["id"]): p for p in config.get("people") or ()}
         hours = config.get("weeklyHours") or WEEKLY_HOURS

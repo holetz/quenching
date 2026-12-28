@@ -5,7 +5,7 @@ import {
   TypeTag, LevelTag, MilestoneChip, StepPill, Dialog, Progress, SegBar, STEP_WORD, ago, shortDate, dayMonth,
   waveName, Effort, minutesText, FormDialog, writeNote, useSendKey, UNSURE, may, formatNumber,
 } from "/static/js/kit.js";
-import { tr, trn } from "/static/js/words.js";
+import { LANGUAGE, tr, trn } from "/static/js/words.js";
 import {
   Markdown, inline,
 } from "/static/js/markdown.js";
@@ -670,7 +670,8 @@ export function FeatureDetail({ feature, number, steps, retry }) {
     <p class="note"><a href=${detailHref("spec", feature.spec)}>${tr("Abrir a feature")}</a> · <a href=${viewHref("board")}>${tr("Ver stories no board")}</a> · <a href="#/portfolio/gantt">${tr("Ver no Gantt")}</a></p></div><//>`;
 }
 
-// Stories por time e quem está nelas; quem passa do limite de épicos nesta semana é nomeado.
+// Stories por time e quem está nelas; quem passa da própria carga semanal nesta semana é nomeado.
+const hoursSaid = (minutes) => (minutes / 60).toLocaleString(LANGUAGE, { maximumFractionDigits: 1 });
 export function Teams({ teams, partial }) {
   if (!teams.length) return null;
   return html`<${Card} data-test="epic-teams"><header class="card-head start"><h2>${tr("Times no épico")}</h2>
@@ -680,7 +681,8 @@ export function Teams({ teams, partial }) {
       <span>${storiesTold(t.total, partial)} · ${doneTold(t.done, partial)}${t.releases ? ` · ${releasesTold(t.releases, partial)}` : ""}</span>
       <span class="team-track"><span style=${{ width: (t.total ? Math.round((t.done / t.total) * 100) : 0) + "%" }}></span></span>
       <span class="note">${t.people.join(", ")}</span>
-      ${t.busy.map((p) => html`<a href="#/portfolio/gantt">${tr("{name} está em {epics} épicos nesta semana (limite {limit}) · ver carga", { name: p.name, epics: p.epics, limit: p.limit })}</a>`)}</div>`)}</div><//>`;
+      ${t.busy.map((p) => html`<a href="#/portfolio/gantt">${[tr("{name} tem {hours} h nesta semana (carga {limit} h)", { name: p.name, hours: hoursSaid(p.minutes), limit: hoursSaid(p.limit * 60) }),
+        p.estimated ? trn("estimado: {n} spec", "estimado: {n} specs", p.estimated) : "", tr("ver carga")].filter(Boolean).join(" · ")}</a>`)}</div>`)}</div><//>`;
 }
 
 // Nova story (solta no épico ou numa feature) e nova feature, que nasce com a primeira story.

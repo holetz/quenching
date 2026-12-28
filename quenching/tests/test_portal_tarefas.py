@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from datetime import date
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -775,6 +776,41 @@ class Reads(StoreCase):
             self.panel.spec(self.ctx, {"id": "999999"})
         self.assertEqual(caught.exception.status, 404)
         self.assertTrue(caught.exception.code.startswith("sp-"))
+
+    def test_the_epic_names_who_has_more_hours_this_week_than_their_weekly_load(self):
+        """The hours the Gantt's load sums, over every story in hand, whatever its epic (spec 3267)."""
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        path = os.path.join(self.root, ".agents", "quenching.json")
+
+        def declare(hours):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"specs": {"people": [{"id": "ana", "name": "Ana", "weeklyHours": hours}],
+                                     "teams": [{"id": "web", "name": "Web", "members": ["ana"]}]}}, fh)
+
+        def story(title, extra):
+            self.backend.create_spec("plans", f"---\ntitle: {title}\ndate: 2026-01-01\nowner: ana\n{extra}---\n\n"
+                                     "## Problem\n\nx\n")
+            spec = str(self.backend.list_specs("plans")[-1]["id"])
+            day = date.today().isoformat()
+            self.cli("start", spec, day)
+            self.cli("end", spec, day)
+            return spec
+
+        declare(2)
+        hour = "humanEffort: {decide: 60, review: 0, act: 0, via: human}\n"
+        inside = story("Dentro", "team: web\n" + hour)
+        self.backend.create_spec("plans", EPIC.format(a=inside, b=self.beta, c=self.gama))
+        epic = str(self.backend.list_specs("plans")[-1]["id"])
+
+        def busy():
+            return [t["busy"] for t in self.panel.epic(self.ctx, {"id": epic})["teams"] if t["name"] == "Web"][0]
+
+        self.assertEqual([], busy())
+        story("Fora", hour)
+        story("Sem registro", "")
+        self.assertEqual([{"name": "Ana", "minutes": 180.0, "limit": 2, "estimated": 1}], busy())
+        declare(3)
+        self.assertEqual([], busy())
 
     def test_the_epic_reads_match_the_composition_of_status(self):
         self.assertEqual([e["id"] for e in self.panel.epics(self.ctx, {})["epics"]], [self.epic])
