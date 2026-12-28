@@ -918,6 +918,9 @@ one, and a spec reached twice counts once. `--effort` is asked for because it re
   `agentEffort`, else the mean of the history's group (spec 3283): build times are skewed, so a sum
   of p50s falls short of the sum of the times. `estimatedBy: mean` and the printed line say so. The
   attention is the recorded `humanEffort` of either.
+- **The mean is calibrated (spec 3300).** It is multiplied by a factor of the replay that scales the
+  p50 and p85: over the same finished cases, the sum of the actual times over the sum of the means
+  predicted for them (1 with fewer than 10). It never stands below the p50 it goes with.
 - **The range.** p85s are never added: `largestRange` is the widest
   one, `method` says where the estimates come from, and `warnings` says when more than half of the
   total sits in a task band the history underestimates.
