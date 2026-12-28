@@ -123,12 +123,14 @@ class SpecBackend:
         raise BackendRefusal(elements_unsupported(self.name))
 
     # -- findings (`quenching.specs.findings`; only the git store holds them) -- #
-    def list_findings(self, closed: bool = False, ident: str | None = None) -> dict:
-        """The open findings and, with `closed`, the closed ones, or the one named."""
+    def list_findings(self, closed: bool = False, ident: str | None = None,
+                      spec: int | None = None) -> dict:
+        """The open findings and, with `closed`, all the others, or with `spec` the ones that spec
+        took; or the one named."""
         raise BackendRefusal(elements_unsupported(self.name))
 
     def update_finding(self, ident: str, change, proof: int | None = None) -> None:
-        """Change one finding as `change` returns it, and move it between the two folders."""
+        """Change one finding as `change` returns it, and move it to the folder it belongs in."""
         raise BackendRefusal(elements_unsupported(self.name))
 
     def update_findings(self, idents: list[str], change, proof: int | None = None,

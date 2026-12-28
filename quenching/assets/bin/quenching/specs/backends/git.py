@@ -1259,9 +1259,12 @@ class GitBackend(SpecBackend):
             for path in sorted(paths):
                 if local.get(path) != remote.get(path):
                     changes[path] = _Blob(local[path]) if path in local else None
-        # Only the creation of a finding is ever unsent, so one the remote holds, open or closed,
-        # is this creation or what another clone made of it, and it stands.
-        touched = {p for p in touched if not elements.finding_held(p, remote)}
+        # Only the creation of a finding is ever unsent, so one the remote holds, in any folder, is
+        # this creation or what another clone made of it, and it stands.
+        created = {p: at[1] for p in touched if (at := elements.finding_at(p))}
+        if created:
+            held = elements.finding_files(remote)
+            touched -= {p for p, ident in created.items() if ident in held}
         # A standalone artifact belongs to no spec and cannot conflict; it still has to reach
         # the view, or a write of one is invisible until the next sync and then lost.
         for path in sorted(touched):
@@ -2006,27 +2009,27 @@ class GitBackend(SpecBackend):
                 out[blob] = None
         return out
 
-    def list_findings(self, closed: bool = False, ident: str | None = None) -> dict:
-        """The open findings and, with `closed`, the closed ones, or the one named, in one batch:
-        `{open, closed, unreadable, ids, both, phases}`. `ids` names every finding and `both` those
-        with a file in each folder, off the paths alone; `phases` is the folder of each spec in the
-        same view."""
+    def list_findings(self, closed: bool = False, ident: str | None = None,
+                      spec: int | None = None) -> dict:
+        """The files of the open findings and, with `closed`, all the others, or with `spec` the ones
+        the log holds for it; or the one named. In one batch: `{open, closed, unreadable, ids, both,
+        phases}`. `ids` names every finding and `both` those with more than one file, off the paths
+        alone; `phases` is the folder of each spec in the same view."""
         snapshot = self._view()
-        places = {kind: {i: path for path in snapshot if (i := elements.ident_of(kind, path))}
-                  for kind in ("finding", "finding-closed")}
-        both = sorted(places["finding"].keys() & places["finding-closed"].keys())
-        ids = sorted(places["finding"].keys() | places["finding-closed"].keys())
-        for one in both:
-            del places["finding"][one]
-        if not closed and ident is None:
-            places["finding-closed"] = {}
-        wanted = [(kind, i, snapshot.blobs[path]) for kind, held in places.items()
-                  for i, path in sorted(held.items()) if ident in (None, i)]
+        files = elements.finding_files(snapshot)
+        taken = None if spec is None else elements.prefix("finding-log") + f"{spec}."
+        wanted = []
+        for one in sorted(files) if ident is None else {ident} & files.keys():
+            path = files[one][-1]
+            left = not elements.is_open_finding(path)
+            if closed or ident or not left or taken and path.startswith(taken):
+                wanted.append((left, one, snapshot.blobs[path]))
         texts = self._readable([blob for _, _, blob in wanted])
-        rows = [(kind, i, elements.parse(texts[blob], i)) for kind, i, blob in wanted]
-        return {"open": [r for kind, _, r in rows if r is not None and kind == "finding"],
-                "closed": [r for kind, _, r in rows if r is not None and kind != "finding"],
-                "unreadable": [i for _, i, r in rows if r is None], "ids": ids, "both": both,
+        rows = [(left, i, elements.parse(texts[blob], i)) for left, i, blob in wanted]
+        return {"open": [r for left, _, r in rows if r is not None and not left],
+                "closed": [r for left, _, r in rows if r is not None and left],
+                "unreadable": [i for _, i, r in rows if r is None], "ids": sorted(files),
+                "both": sorted(i for i, held in files.items() if len(held) > 1),
                 "phases": {i: phase for i, (phase, _) in self._read_index(snapshot).items()}}
 
     def update_finding(self, ident: str, change, proof: int | None = None) -> None:
@@ -2036,10 +2039,10 @@ class GitBackend(SpecBackend):
 
     def update_findings(self, idents: list[str], change, proof: int | None = None,
                         refused=None, label: str | None = None) -> None:
-        """Change findings, and move each between the two folders, in ONE commit sent at once.
+        """Change findings, and move each to its folder, in ONE commit sent at once.
 
         `change(ident, finding, closed, phases, delivered)` gets the finding (None when there is
-        none) and whether it is closed, the folder of each spec, and the frontmatter of the spec
+        none) and whether it left the open ones, the folder of each spec, and the frontmatter of the spec
         `proof` names when it is archived (None when it is not, or nobody can read it), all from
         the view the write lands on. It returns `(finding, closed)`, or None to write nothing,
         and runs again on a lost push, over the newer view. A write leaves one file. A finding
@@ -2052,9 +2055,8 @@ class GitBackend(SpecBackend):
         def apply(snapshot):
             index = self._index(snapshot)
             phase, document = index.get(proof, (None, None))
-            paths = {i: elements.finding_paths(i) for i in idents}
-            held = {i: next((p for p in reversed(paths[i]) if p in snapshot), None)
-                    if elements.valid_id(i) else None for i in idents}
+            files = elements.finding_files(snapshot)
+            held = {i: files[i][-1] if i in files else None for i in idents}
             read = [snapshot.blobs[p]
                     for p in (*held.values(), document if phase == "archive" else None) if p]
             texts = self._readable(read)
@@ -2074,19 +2076,27 @@ class GitBackend(SpecBackend):
                         raise unread
                     refused(ident, unread)
                     continue
-                wrote = change(ident, current, path == paths[ident][1], phases, delivered)
+                left = bool(path) and not elements.is_open_finding(path)
+                wrote = change(ident, current, left, phases, delivered)
                 if wrote is None:
                     continue
                 finding, closed = wrote
                 written.append(True)
-                changes.update({p: None for p in paths[ident] if p in snapshot})
-                changes.pop(paths[ident][closed], None)
-                self._element_change(changes, paths[ident][closed], ident, previous,
-                                     current if path == paths[ident][closed] else None, finding)
+                self._finding_change(changes, files.get(ident, ()), ident, previous, current,
+                                     finding, closed)
             return changes, None
 
         self._judged_again(apply, label, "a change of a finding", written,
                            ("sp-finding-", "sp-unknown-"))
+
+    def _finding_change(self, changes: dict, files, ident: str, previous: str | None,
+                        current: dict | None, finding: dict, closed: bool) -> None:
+        """The `changes` that leave `finding` in one file, where it belongs. `current` was read from
+        the last of `files`."""
+        home = elements.finding_home(ident, finding, closed)
+        changes.update({p: None for p in files if p != home})
+        self._element_change(changes, home, ident, previous,
+                             current if files and files[-1] == home else None, finding)
 
     def _judged_again(self, apply, message: str, what: str, written: list[bool],
                       codes: tuple[str, ...]) -> None:
@@ -2115,7 +2125,7 @@ class GitBackend(SpecBackend):
 
     def add_findings(self, items: dict[str, dict], ours) -> dict[str, dict | None]:
         """Create the open findings `{id: finding}` in ONE commit sent at once, and answer what the
-        branch already holds under some of these ids, open or closed: `{id: finding}`, None for one
+        branch already holds under some of these ids, in any folder: `{id: finding}`, None for one
         nobody can read. That one stands as it is.
 
         Looking for the ids is part of the write, on the view it lands on, so of two writers of one
@@ -2128,8 +2138,8 @@ class GitBackend(SpecBackend):
             if not snapshot.blobs:
                 raise _refusal("sp-finding-return-no-store", f"branch '{self.branch}' is not there "
                                "or holds no store; nothing was written")
-            places = {ident: next((p for p in reversed(elements.finding_paths(ident))
-                                   if p in snapshot), None) for ident in items}
+            files = elements.finding_files(snapshot)
+            places = {ident: files[ident][-1] if ident in files else None for ident in items}
             texts = self._readable([snapshot.blobs[p] for p in places.values() if p])
             held.clear()
             held.update({ident: elements.parse(texts[snapshot.blobs[p]], ident)
@@ -2159,11 +2169,10 @@ class GitBackend(SpecBackend):
             if spec_id not in index:
                 raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
                                f"'{self.branch}'", id=spec_id)
-            places = {i: (path, closed) for closed, kind in enumerate(("finding", "finding-closed"))
-                      for path in snapshot if (i := elements.ident_of(kind, path))}
-            texts = self._readable([snapshot.blobs[path] for path, _ in places.values()])
-            held = {i: (elements.parse(texts[snapshot.blobs[path]], i), bool(closed))
-                    for i, (path, closed) in places.items()}
+            places = {i: files[-1] for i, files in elements.finding_files(snapshot).items()}
+            texts = self._readable([snapshot.blobs[path] for path in places.values()])
+            held = {i: (elements.parse(texts[snapshot.blobs[path]], i),
+                        not elements.is_open_finding(path)) for i, path in places.items()}
 
             def look(other: int):
                 return (index[other][0], self._derive(snapshot, other, *index[other])[
@@ -2181,7 +2190,7 @@ class GitBackend(SpecBackend):
                 changes[doc_path] = guard_store_write(text, self.repo_root, document,
                                                       BackendRefusal)
             for ident, finding in moved.items():
-                path = places[ident][0]
+                path = places[ident]
                 self._element_change(changes, path, ident, texts[snapshot.blobs[path]],
                                      held[ident][0], finding)
             return changes, None

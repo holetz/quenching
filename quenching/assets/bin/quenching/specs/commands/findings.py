@@ -1,6 +1,7 @@
 """`findings`, `finding-new` and `finding-set` — the registry of findings (`quenching.specs.findings`).
 
-`findings` lists the open ones, shows one or counts them. `finding-new` keeps one as a local pending
+`findings` lists the open ones, shows one or counts them; the ones a spec took are read by id, by that
+spec or with `--closed`. `finding-new` keeps one as a local pending
 write, with no network, after it compared it with what the registry holds. `finding-set` gives one a
 destination or a new severity, sent at once: the first to reach the remote stands. What an agent may
 not decide takes the person's literal word in this conversation (`--by human-in-context`)."""
@@ -60,21 +61,24 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, _refusal(
             "sp-scope-conflict", "`--count` takes `--spec` and `--theme` alone, and one finding "
             "takes no filter"))
-    closed = args.closed or state in model.CLOSED_STATES
-    held = model.sift(_store(root).list_findings(closed=closed, ident=ident))
+    every = args.closed or state in model.LEFT_STATES or bool(ident)
+    wanted = model.spec_number(args.spec) if args.spec else None
+    held = model.sift(_store(root).list_findings(closed=every and not ident, ident=ident,
+                                                 spec=wanted))
     now = activity.now_utc()
-    rows = [model.row(f, shut, held["phases"], now)
-            for shut in (False, True) for f in held["closed" if shut else "open"]]
+    rows = [model.row(f, False, held["phases"], now) for f in held["open"]]
+    if not args.count:
+        rows += [model.row(f, True, held["phases"], now) for f in held["closed"]
+                 if every or wanted is not None and model.taker(f["status"]) == wanted]
     if ident and not rows:
         if ident not in held["ids"]:
             raise model.unknown(ident)
         return out.emit_err(args.json, _refusal(
             "sp-element-unreadable", f"finding `{ident}` could not be read: `cq specs doctor`"))
     if args.spec:
-        wanted = model.spec_number(args.spec)
         if wanted not in held["phases"]:
             raise _no_spec(args.spec)
-        rows = [r for r in rows if r["source"]["spec"] == wanted]
+        rows = [r for r in rows if wanted in (r["source"]["spec"], model.taker(r["status"]))]
     if args.theme:
         rows = [r for r in rows if r["theme"] == args.theme]
     unreadable = {"unreadable": held["unreadable"]} if held["unreadable"] else {}

@@ -619,11 +619,12 @@ def _add_question(sp, what: str) -> None:
 def _add_findings(sub) -> None:
     sp = add_json(sub.add_parser("findings", help="the open findings of the registry, one of "
                                                   "them, or how many there are"))
-    sp.add_argument("finding", nargs="?", help="id of one finding, closed ones included")
+    sp.add_argument("finding", nargs="?", help="id of one finding, open or not")
     sp.add_argument("--state", choices=FINDING_STATES)
-    sp.add_argument("--closed", action="store_true", help="also the resolved, the dismissed and the "
-                                                          "returned")
-    sp.add_argument("--spec", help="only the ones seen in this spec, not the ones it repairs")
+    sp.add_argument("--closed", action="store_true", help="also the ones a spec took, the resolved, "
+                                                          "the dismissed and the returned")
+    sp.add_argument("--spec", help="only the open ones seen in this spec and the ones this "
+                                   "spec took, open or not")
     sp.add_argument("--path", help="only the ones that name this file or folder")
     sp.add_argument("--theme")
     sp.add_argument("--overdue", action="store_true",

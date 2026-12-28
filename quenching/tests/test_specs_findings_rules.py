@@ -156,7 +156,7 @@ class Transitions(Case):
                         continue
                     out, closed = self.move(item, move, **kw)
                     self.assertEqual(state if move == "severity" else move, out["status"]["state"])
-                    self.assertEqual(move in model.CLOSED_STATES, closed)
+                    self.assertEqual(move in model.LEFT_STATES, closed)
                     self.assertTrue(model.readable(out, closed))
                     self.assertEqual("severity" if move == "severity" else "status",
                                      out["history"][-1]["field"])
