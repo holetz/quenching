@@ -23,7 +23,7 @@ ORIGIN = "https://portal.example.com"
 #: Every write of the core the two ranking panels serve beside the rank, and the retry of the sends.
 OTHER_WRITES = ("tarefas/approve", "tarefas/capture", "tarefas/note", "tarefas/effort", "tarefas/milestone-link",
                 "tarefas/milestone-unlink", "tarefas/owner", "tarefas/due",
-                "tarefas/child-new", "portfolio/epic-new", "portfolio/epic-link", "portfolio/epic-team",
+                "tarefas/child-new", "portfolio/place", "portfolio/epic-team", "portfolio/owner",
                 "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-link",
                 "portfolio/milestone-order", "okrs/objective", "revisao/message", "revisao/place")
 
@@ -94,11 +94,6 @@ class Ranked(Portal):
         written = [e for e in events if e["kind"] == "record"]
         self.assertEqual({("bruno", "host", "Portal")}, {(e["actor"], e["via"], e["host"]) for e in written})
         self.assertEqual(sorted(int(i) for i in body["changed"]), sorted(e["spec"] for e in written))
-
-    def test_the_portfolio_ranks_through_the_same_write(self):
-        status, body = self.post("portfolio/rank", spec="2", before="1", version=self.board()["version"])
-        self.assertEqual((200, "saved"), (status, body["result"]), body)
-        self.assertEqual(["2", "1"], self.order())
 
     def test_a_move_that_changes_no_level_writes_nothing_and_logs_one_line(self):
         self.assertEqual(200, self.move()[0])

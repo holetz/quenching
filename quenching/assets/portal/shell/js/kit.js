@@ -14,6 +14,7 @@ export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numb
 export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 // Os diálogos de projeto, usados pelo Board, pela página da spec e pela tela Projeto.
 export { SpecProjects, ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, NEW_PROJECT, STATE_WORD } from "/static/js/projects.js";
+export { CaptureDialog } from "/static/js/capture.js";
 
 export { Markdown, inline, safeHref } from "/static/js/markdown.js";
 // As peças de uma spec e de um épico (painel de detalhe e telas).
@@ -29,6 +30,10 @@ export const CONTRACT = "1.4";
 export const ICONS = {
   home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
   portfolio: "M3 8h18v12H3zM9 8V4h6v4M3 13h18",
+  epic: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
+  feature: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16h7",
+  story: "M6 3h9l4 4v14H6zM9 12h7M9 16h7",
+  release: "M12 3c4 2 6 6 5 11l-3 3h-4l-3-3C6 9 8 5 12 3zM12 9h.01M9 17l-2 4M15 17l2 4",
   gantt: "M4 3v17h17M8 7h7M10 12h9M8 16h5",
   board: "M4 4h4v16H4zM10 4h4v9h-4zM16 4h4v6h-4z",
   marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",
@@ -303,7 +308,33 @@ function Figure({ value }) {
     ? html`<span class="kpi-floor">${floor.trim()}</span> <span class="num">${value.slice(floor.length)}</span>` : value;
 }
 
-export function Kpi({ label, value, unit, text, bar, barLabel, waits, href, unread, retry }) {
+// A série de um indicador numa linha pequena; os valores, semana a semana, vão no texto da imagem.
+export function Spark({ series }) {
+  const known = series.map((p, i) => [i, p.value, p.week]).filter(([, v]) => v !== null);
+  const top = Math.max(1, ...known.map(([, v]) => v));
+  const points = known.map(([i, v]) => `${((i / Math.max(series.length - 1, 1)) * 116 + 2).toFixed(1)},${(26 - (v / top) * 22).toFixed(1)}`);
+  const said = tr("Por semana: {list}", { list: known.map(([, v, week]) => `${dayMonth(week)}: ${v}`).join(", ") });
+  return html`<svg class="spark" data-test="spark" viewBox="0 0 120 28" role="img" aria-label=${said}><title>${said}</title>
+    <polyline points=${points.join(" ")} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    ${points.length ? html`<circle cx=${points.at(-1).split(",")[0]} cy=${points.at(-1).split(",")[1]} r="2.5" fill="currentColor" />` : null}</svg>`;
+}
+
+// A ajuda de um cartão: um botão no canto, fora da ligação do cartão. O leitor de tela recebe o texto pela descrição do
+// botão; quem enxerga o abre por ele, e Escape o fecha.
+function KpiHelp({ label, text }) {
+  const [open, setOpen] = useState(false);
+  const [id] = useState(() => "kpi-help-" + Math.random().toString(36).slice(2));
+  return html`<span class="kpi-help" onKeyDown=${(e) => { if (e.key === "Escape") setOpen(false); }}>
+    <button type="button" aria-expanded=${open} aria-describedby=${id} aria-label=${tr("Sobre {label}", { label })} title=${tr("Sobre {label}", { label })}
+      onClick=${() => setOpen(!open)}><${Icon} name="help" size=${15} /></button>
+    <span id=${id} class=${open ? "kpi-help-text" : "sr-only"} role="note">${text}</span></span>`;
+}
+
+export function Kpi({ help, ...card }) {
+  return help ? html`<div class="kpi-wrap"><${KpiCard} ...${card} /><${KpiHelp} label=${card.label} text=${help} /></div>` : html`<${KpiCard} ...${card} />`;
+}
+
+function KpiCard({ label, value, unit, text, bar, barLabel, waits, href, unread, retry, series, no_history: noHistory }) {
   // Um número não lido fica no lugar, sem ligação: um botão não vai dentro dela.
   if (unread) {
     return html`<div class="kpi" data-test="kpi"><span class="kpi-label">${label}</span>
@@ -312,7 +343,8 @@ export function Kpi({ label, value, unit, text, bar, barLabel, waits, href, unre
   const body = html`<span class="kpi-label">${label}</span>
     <span class="kpi-line"><span class="kpi-value"><${Figure} value=${value} /></span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
     ${bar && bar.some(([, n]) => n > 0) ? html`<${SegBar} parts=${bar} label=${barLabel} thin />` : null}
-    ${text ? html`<span class="kpi-text">${text}</span>` : null}`;
+    ${text ? html`<span class="kpi-text">${text}</span>` : null}
+    ${series ? html`<${Spark} series=${series} />` : noHistory ? html`<span class="kpi-text" data-test="no-history">${tr("sem histórico")}</span>` : null}`;
   const name = "kpi" + (waits ? " kpi-waits" : "");
   return href ? html`<a class=${name} href=${href} data-test="kpi">${body}</a>` : html`<div class=${name} data-test="kpi">${body}</div>`;
 }
@@ -462,6 +494,20 @@ export function Select({ label, value, onPick, all, options, test }) {
   return html`<label class="field">${label} <select value=${value} data-test=${test} onChange=${(e) => onPick(e.target.value)}>
     ${all === undefined ? null : html`<option value="">${all}</option>`}
     ${options.map(([id, text]) => html`<option value=${id}>${text}</option>`)}</select></label>`;
+}
+
+// Uma lista suspensa de várias escolhas, `[[valor, texto]]`: um `details`, que o teclado abre e percorre sem script; Escape
+// fecha e devolve o foco ao rótulo.
+export function MultiPick({ label, options, chosen, onChange, test }) {
+  const shut = (e) => {
+    if (e.key !== "Escape" || !e.currentTarget.open) return;
+    e.stopPropagation();
+    e.currentTarget.open = false;
+    e.currentTarget.querySelector("summary").focus();
+  };
+  return html`<details class="multi" data-test=${test} onKeyDown=${shut}><summary class="btn btn-small">${label}${chosen.length ? ` (${chosen.length})` : ""}</summary>
+    <fieldset><legend class="sr-only">${label}</legend>${options.map(([id, text]) => html`<label key=${id}><input type="checkbox" checked=${chosen.includes(id)}
+      onChange=${() => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id])} /> ${text}</label>`)}</fieldset></details>`;
 }
 
 export function SearchField({ label, value, onInput, test }) {

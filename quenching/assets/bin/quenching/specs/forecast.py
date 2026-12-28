@@ -456,16 +456,9 @@ def _stretch(start: str | None, end: str | None) -> int | None:
     return days_between(start, end)
 
 
-def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, day: str) -> dict:
-    """Where the specs done in the integration branch stand against production, the release
-    branch (spec 2594): the `leadTime` from capture to the `released` record with its three
-    stretches (capture → approval, approval → archive, archive → released), and the `awaiting`
-    list — done, archived after the first `released` stamp known and not stamped — each with the
-    days it has waited for the promote. A done spec archived before that first stamp is only
-    counted (`unreleased`): the promote carried no per-spec record then, and the old backlog never
-    reads as a pile waiting. Below `minSamples` the lead time carries no number."""
-    since = add_days(day, -(policy["historyDays"] - 1))
-    done_rows = []
+def _done_rows(archived: list[dict], evs: dict[str, list[dict]]) -> list[dict]:
+    """The dates of every archived `done` spec with a departure day."""
+    found = []
     for info in archived:
         fm = info.get("frontmatter") or {}
         if not is_done(fm):
@@ -476,9 +469,22 @@ def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, d
             continue
         captured = _day(info.get("date") or fm.get("date"))
         approved, _ = cycle_start(info, mine, "commitment")
-        done_rows.append({"id": info["id"], "title": fm.get("title", ""), "captured": captured,
-                          "approved": approved, "departed": departed,
-                          "released": _record_day(fm, "released")})
+        found.append({"id": info["id"], "title": fm.get("title", ""), "captured": captured,
+                      "approved": approved, "departed": departed,
+                      "released": _record_day(fm, "released")})
+    return found
+
+
+def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, day: str) -> dict:
+    """Where the specs done in the integration branch stand against production, the release
+    branch (spec 2594): the `leadTime` from capture to the `released` record with its three
+    stretches (capture → approval, approval → archive, archive → released), and the `awaiting`
+    list — done, archived after the first `released` stamp known and not stamped — each with the
+    days it has waited for the promote. A done spec archived before that first stamp is only
+    counted (`unreleased`): the promote carried no per-spec record then, and the old backlog never
+    reads as a pile waiting. Below `minSamples` the lead time carries no number."""
+    since = add_days(day, -(policy["historyDays"] - 1))
+    done_rows = _done_rows(archived, evs)
     released = [r for r in done_rows if r["released"] and since <= r["released"] <= day]
     first = min((r["released"] for r in done_rows if r["released"]), default=None)
     waiting = [r for r in done_rows if not r["released"] and first and r["departed"] > first]
@@ -503,6 +509,65 @@ def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, d
             "unreleased": sum(1 for r in done_rows if not r["released"]) - len(waiting),
             "awaiting": {"count": len(specs), "maxWaitDays": specs[0]["waitDays"] if specs else 0,
                          "specs": specs}}
+
+
+# -- the weekly series of the indicators ------------------------------------------ #
+SERIES_WEEKS = 12
+
+
+def series(open_infos: list[dict], archived: list[dict], evs: dict[str, list[dict]],
+           rows: list[dict], sle_block: dict, policy: dict, day: str) -> dict:
+    """`{weeks, deliveries, leadTime, cycleTime, decisionWait, overSle}`: one point per week of
+    the last `SERIES_WEEKS`, `weeks` naming the last day of each, the newest `day`; a week the
+    store says nothing about is None. `leadTime` and `cycleTime` are the medians over the history
+    window that ends that week, the rule of the number shown today. `decisionWait` counts the
+    specs between their `refined` and their approval: no past readiness is kept. `overSle`
+    rebuilds, from each start and departure, the open specs then older than today's SLE."""
+    from quenching.specs.parse.epics import presentation_level
+    ends = [add_days(day, -7 * n) for n in reversed(range(SERIES_WEEKS))]
+    done = _done_rows(archived, evs)
+    lives = []       # (refined, approved, started, departed) of each spec that was open
+    for info, closed in [*((i, False) for i in open_infos), *((i, True) for i in archived)]:
+        mine = evs.get(str(info["id"]), [])
+        departed = departure_of(info, mine)[0] if closed else None
+        if closed and not departed:
+            continue
+        refined = None if presentation_level(info) == "epic" else \
+            _record_day(info.get("frontmatter") or {}, "refined")
+        lives.append((refined, cycle_start(info, mine, "commitment")[0],
+                      cycle_start(info, mine, policy["cycleStart"])[0], departed))
+    first_refined = min((r for r, *_ in lives if r), default=None)
+    first_start = min((s for _, _, s, _ in lives if s), default=None)
+
+    def lead(end: str):
+        since = add_days(end, -(policy["historyDays"] - 1))
+        leads = [v for r in done if r["released"] and since <= r["released"] <= end
+                 and (v := _stretch(r["captured"], r["released"])) is not None]
+        return percentile(leads, 50) if len(leads) >= policy["minSamples"] else None
+
+    def cycle(end: str):
+        block = sle(history(rows, end, policy), policy)
+        return block["percentiles"]["50"] if block["status"] == "ok" else None
+
+    def there(departed, end: str) -> bool:
+        return departed is None or departed > end
+
+    return {
+        "weeks": ends,
+        "deliveries": [sum(1 for r in rows if add_days(end, -6) <= r["day"] <= end)
+                       if rows and rows[0]["day"] <= add_days(end, -6) else None for end in ends],
+        "leadTime": [lead(end) for end in ends],
+        "cycleTime": [cycle(end) for end in ends],
+        "decisionWait": [sum(1 for refined, approved, _, departed in lives
+                             if refined and refined <= end and there(departed, end)
+                             and not (approved and approved <= end))
+                         if first_refined and first_refined <= end else None for end in ends],
+        "overSle": [sum(1 for _, _, start, departed in lives
+                        if start and start <= end and there(departed, end)
+                        and days_between(start, end) + 1 > sle_block["sleDays"])
+                    if sle_block["status"] == "ok" and first_start and first_start <= end else None
+                    for end in ends],
+    }
 
 
 # -- the age on the integration branch and the release cadence (spec 2700) ---------- #

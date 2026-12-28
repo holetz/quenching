@@ -380,7 +380,7 @@ class HealthOnTheScreens(store.StoreCase, Screens):
 
         ctx = pm.PortalContext(self.root, "p")
         rows = portfolio.Portfolio(loan=Counting()).portfolio(ctx, {})["rows"]
-        self.assertEqual(3, sum("do marco Primeira data" in r["health_reason"] for r in rows))
+        self.assertEqual(3, sum("do marco Primeira data" in r.get("health_reason", "") for r in rows))     # epics have one
         self.assertEqual(1, len(asked))
         for read in (lambda: portfolio.Portfolio(loan=Counting()).summary(ctx),
                      lambda: tarefas.Tarefas(loan=Counting()).epic(ctx, {"id": self.epic})):

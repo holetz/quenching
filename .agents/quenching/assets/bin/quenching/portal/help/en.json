@@ -1394,6 +1394,20 @@
      ]
     },
     {
+     "title": "The Portfolio",
+     "blocks": [
+      {
+       "ul": [
+        "One table with epics, features, stories and releases, each with its own icon. A child is nested under the feature that lists it, else under the epic.",
+        "Filter by name, health, team, owner or type: the parent of a match shows with it, out of the count. Group by team, milestone or quarter.",
+        "Select rows to change the owner or the team, or to add them to several milestones and projects at once. To take one out, open the spec.",
+        "Each indicator card draws the last weeks; the help button in its corner says how the number is counted.",
+        "New story opens the same capture as the Board. An epic is created with the agent."
+       ]
+      }
+     ]
+    },
+    {
      "title": "What a project can add",
      "blocks": [
       {

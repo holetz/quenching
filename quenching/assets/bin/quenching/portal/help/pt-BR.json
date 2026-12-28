@@ -1365,6 +1365,20 @@
      ]
     },
     {
+     "title": "O Portfólio",
+     "blocks": [
+      {
+       "ul": [
+        "Uma só tabela com épicos, features, stories e releases, cada um com o seu ícone. O filho fica aninhado sob a feature que o lista, senão sob o épico.",
+        "Filtre por nome, saúde, time, responsável ou tipo: o pai de quem casa aparece junto, fora da contagem. Agrupe por time, marco ou trimestre.",
+        "Marque linhas para trocar o responsável ou o time, ou para pôr em vários marcos e projetos de uma vez. Para tirar, abra a spec.",
+        "Cada cartão de indicador desenha as últimas semanas; o botão de ajuda no canto diz como o número é contado.",
+        "Nova story abre a mesma captura do Board. Um épico se cria com o agente."
+       ]
+      }
+     ]
+    },
+    {
      "title": "O que um projeto pode adicionar",
      "blocks": [
       {
