@@ -10,7 +10,7 @@ import test_specs_git_backend as git_store
 from quenching.common.config import find_repo_root
 from quenching.common.dates import today
 from quenching.portal import panel as pm
-from quenching.portal.panels import all_panels, entregas, portfolio
+from quenching.portal.panels import all_panels, entregas
 from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from test_portal_marcos import MarcosCase, spec
