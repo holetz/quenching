@@ -164,13 +164,14 @@ def holding(verb: marcos.Verb, ctx: PortalContext, asked: str) -> dict[str, Any]
 
 
 def of_specs(verb: marcos.Verb, ctx: PortalContext, ids: list[str]) -> dict[str, list[dict[str, Any]]]:
-    """`{spec id: [{id, name, state}]}`: the projects that reach each spec, active ones first. None where the store
-    cannot say."""
+    """`{spec id: [{id, name, state, direct}]}`: the projects that reach each spec, active ones first; `direct` is its
+    own link. None where the store cannot say."""
     try:
         found = holding(verb, ctx, ",".join(ids))["projects"]
     except Refused:
         return {}
-    return {spec: [{k: p[k] for k in ("id", "name", "state")} for p in found if spec in p["holds"]] for spec in ids}
+    return {spec: [{**{k: p[k] for k in ("id", "name", "state")}, "direct": p["holds"][spec]["direct"]}
+                   for p in found if spec in p["holds"]] for spec in ids}
 
 
 def _direct(project: Mapping[str, Any]) -> set[str]:

@@ -2,6 +2,7 @@
   " Supõe que o time puxa as specs na ordem do ranking.": " It assumes that the team pulls the specs in ranking order.",
   "As previsões supõem que o time puxa as specs na ordem do ranking.": "The forecasts assume that the team pulls the specs in ranking order.",
  "Bloqueado": "Blocked",
+  "Herdados": "Inherited",
  "Nada bloqueado neste marco.": "Nothing blocked in this milestone.",
  "Nenhuma story espera por outra neste marco.": "No story waits for another in this milestone.",
   "O que falta": "What is left",

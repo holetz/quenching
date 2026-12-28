@@ -86,14 +86,19 @@ const trailOf = (projects, ...rest) => [...(projects.length ? [{ kind: "project"
 // "Trocar" o que já tem valor, "Definir" o que não tem.
 const change = (has, name, onClick) => html`<button type="button" class="btn btn-small" data-test=${"change-" + name} onClick=${onClick}>${has ? tr("Trocar") : tr("Definir")}</button>`;
 
-// Os marcos que a spec já atende saem um a um; os outros entram pela lista. No pedido, cada escolha refaz a lista querida.
+// Sem `direct: false`, a ligação é da própria spec; a herdada vem pelo épico, pela feature ou por uma dependência.
+const linkedIds = (rows) => rows.filter((r) => r.direct !== false).map((r) => r.id);
+
+// Os marcos ligados à spec saem um a um; os outros entram pela lista, e os herdados só se mostram. No pedido, cada
+// escolha refaz a lista querida, que é a das ligações próprias.
 function Milestones({ data, onDone, onClose }) {
   const picking = requesting();
   const [, redraw] = useState(0);
-  const ids = data.milestones.map((m) => m.id);
+  const ids = linkedIds(data.milestones);
   const held = picking ? wanted(data.id, "milestones", ids) : ids;
   const rows = held.map((id) => data.milestones.find((m) => m.id === id) || data.all_milestones.find((m) => m.id === id) || { id, name: id });
-  const free = data.all_milestones.filter((m) => !held.includes(m.id));
+  const inherited = data.milestones.filter((m) => m.direct === false && !held.includes(m.id));
+  const free = data.all_milestones.filter((m) => !held.includes(m.id) && !inherited.some((i) => i.id === m.id));
   const can = (name) => picking || may(data, "tarefas/" + name);
   const pick = (next) => { askList(data.id, "milestones", next); redraw((n) => n + 1); };
   const unlink = async (milestone) => {
@@ -113,7 +118,9 @@ function Milestones({ data, onDone, onClose }) {
   return html`<${Dialog} title=${tr("Marcos da #{id}", { id: data.id })} onClose=${onClose} test="change-milestone">
     ${rows.length ? html`<ul class="rows">${rows.map((m) => html`<li key=${m.id}><span class="grow">${m.name}</span>
       ${can("milestone-unlink") ? html`<button type="button" class="btn btn-small" data-unlink=${m.id} onClick=${() => unlink(m.id)}>${tr("Tirar")}</button>` : null}</li>`)}</ul>`
-      : html`<p class="muted">${tr("Não atende a nenhum marco.")}</p>`}
+      : inherited.length ? null : html`<p class="muted">${tr("Não atende a nenhum marco.")}</p>`}
+    ${inherited.length ? html`<h3 class="sub-head">${tr("Herdados")}</h3>
+      <ul class="rows" data-test="inherited-milestones">${inherited.map((m) => html`<li key=${m.id}><span class="grow">${m.name}${m.why ? html`<span class="sub">${m.why}</span>` : null}</span></li>`)}</ul>` : null}
     ${free.length && can("milestone-link") ? html`<${ApplyPick} label=${tr("Ligar a um marco")} options=${free.map((m) => [m.id, m.name])} action=${tr("Ligar")} onApply=${link} test="add-milestone" />` : null}
     <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>${tr("Fechar")}</button></div><//>`;
 }
@@ -130,7 +137,7 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
   const may_ = (name) => picking || (data.writable && may(data, "tarefas/" + name));
   const can = (name) => open && may_(name);
   const projects = (mode, project) => {
-    const held = wanted(data.id, "projects", data.projects.map((p) => p.id)).filter((id) => id !== project);
+    const held = wanted(data.id, "projects", linkedIds(data.projects)).filter((id) => id !== project);
     askList(data.id, "projects", mode === "add" ? [...held, project] : held);
   };
   const action = picking ? tr("Anotar no pedido") : tr("Trocar");
@@ -151,7 +158,8 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
         action=${can("due") ? change(data.due_declared, "due", () => ask("due")) : null} />
       ${children}</dl>
     ${asking === "milestone" ? html`<${Milestones} data=${data} onClose=${close} onDone=${(n) => { close(); onNotice(n); reload(); }} />` : null}
-    ${asking === "project" ? html`<${SpecProjects} specs=${[data.id]} onClose=${close} onDone=${reload} onRequest=${picking ? projects : null} />` : null}
+    ${asking === "project" ? html`<${SpecProjects} specs=${[data.id]} onClose=${close} onDone=${reload} onRequest=${picking ? projects : null}
+      asked=${picking ? wanted(data.id, "projects", linkedIds(data.projects)) : []} />` : null}
     ${asking === "owner" ? html`<${FormDialog} title=${tr("Dono da #{id}", { id: on.id })} action=${action} onClose=${close} onSubmit=${save("owner")}
       fields=${[{ name: "owner", label: tr("Dono"), value: on.owner_id || "", optional: true, options: on.people.map((p) => [p.id, p.name]) }]} />` : null}
     ${asking === "due" ? html`<${FormDialog} title=${tr("Prazo da #{id}", { id: on.id })} action=${action} onClose=${close} onSubmit=${save("due")}
