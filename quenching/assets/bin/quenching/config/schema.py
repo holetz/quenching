@@ -806,9 +806,14 @@ def validate(key: str, value) -> tuple[object, str | None]:
     spec = REGISTRY.get(key)
     if spec is None:
         return None, f"unknown key: {key}"
+    return fits(spec, key, value, layout()["keys"][key].get("editor"))
+
+
+def fits(spec: dict, key: str, value, editor: dict | None = None) -> tuple[object, str | None]:
+    """`validate` over an entry that may not be of the registry: a setting an extension of the portal declares."""
     kind = spec["type"]
     if kind == "object":
-        why = misfit(layout()["keys"][key]["editor"], value, key)
+        why = misfit(editor, value, key)
         return (None, why) if why else (value, None)
     if kind in ("integer", "number"):
         ok = isinstance(value, int) if kind == "integer" else isinstance(value, (int, float))

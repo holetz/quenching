@@ -182,7 +182,17 @@
 
     ".agents/quenching/assets/bin/quenching/config/effective.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/config/guide.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/en.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/layout.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/pt-BR.json": "source",
+
     ".agents/quenching/assets/bin/quenching/config/host.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/layers.py": "source",
 
     ".agents/quenching/assets/bin/quenching/config/review.py": "source",
 
