@@ -1,8 +1,10 @@
 """The registry of findings: what a review or a build saw and nobody corrected on the spot.
 
-A finding is a store element with two places, `_findings` while it is open and `_findings-closed`
-once it is resolved, dismissed or returned (`elements.finding_paths`), so a reader of the open ones
-reads no closed one. Its `status` is one object written whole: `{state, at, by, agent, via?, …}` with
+A finding is a store element with three places (`elements.finding_home`): `_findings` while it is
+open, `_findings-log` once a spec took it, where its outcome is written later, and `_findings-closed`
+when it was resolved, dismissed or returned with no spec behind it. A reader of the open ones reads
+no other. One in state `spec` is no open one wherever its file is: an older `cq` leaves it in
+`_findings`. Its `status` is one object written whole: `{state, at, by, agent, via?, …}` with
 the question of a `waiting` one, the `ref` of a `repair` or a `spec` one, the outcome and the proof of a
 `resolved` one, the reason of a `dismissed` or reopened one, and the person's `answer`. A `returned`
 one was sent to quenching's own store (`finding_return`), which alone gives that state; the day it
@@ -25,9 +27,11 @@ from quenching.specs.notes import only_placeholder
 from quenching.specs.okrs import writable
 from quenching.specs.steps import line_problem
 from quenching.specs.parse.fields import has_email
+from quenching.specs.schema import is_abandoned, is_done
 
 OPEN_STATES = ("open", "waiting", "repair", "spec")
 CLOSED_STATES = ("resolved", "dismissed", "returned")
+LEFT_STATES = ("spec", *CLOSED_STATES)          # the ones no list of the open findings shows
 SEVERITIES = ("high", "medium", "low")
 STAGES = ("review", "build", "session", "align", "import")
 # The stage of a finding that came by return, which no call may give.
@@ -315,7 +319,7 @@ def apply(finding: dict | None, closed: bool, phases: dict, delivered: dict | No
     move, was = ask["move"], finding["status"]
     state = was["state"]
     if move == "severity":
-        already = not closed and finding["severity"] == ask["severity"]
+        already = state not in CLOSED_STATES and finding["severity"] == ask["severity"]
     else:
         already = _settled(was) == ask["status"] or move == state == "repair" \
             and isinstance(was["ref"], int) and was["ref"] == ask["status"]["ref"]
@@ -344,7 +348,7 @@ def apply(finding: dict | None, closed: bool, phases: dict, delivered: dict | No
         **{k: v for k, v in ask["status"].items() if k != "state"}}}
     out, _ = revise(finding, changes, at=ask["at"], actor=ask["by"], agent=ask["agent"],
                     why=ask["why"])
-    return out, closed if move == "severity" else move in CLOSED_STATES
+    return out, closed if move == "severity" else move in LEFT_STATES
 
 
 def unknown(ident: str) -> BackendRefusal:
@@ -392,7 +396,10 @@ def _proven(finding: dict, phases: dict, delivered: dict | None, ask: dict,
         return
     shas = [s for s in (ask["commit"], proof.get("commit")) if s]
     seen = source.get("commit")
-    if proof.get("spec") is not None and proof["spec"] == source.get("spec") or seen and any(
+    # Given to the spec it was seen in, it was given after it was seen: the delivery covers it.
+    if proof.get("spec") is not None and proof["spec"] == source.get("spec") \
+            and (finding["status"]["state"], finding["status"].get("ref")) != ("spec", proof["spec"]) \
+            or seen and any(
             s.startswith(seen) or seen.startswith(s) for s in shas):
         raise refuse("sp-finding-no-proof", "the proof is where the finding was seen, which has "
                      f"the defect: give the commit of the fix — {ways}")
@@ -421,6 +428,36 @@ def _proven(finding: dict, phases: dict, delivered: dict | None, ask: dict,
     if state:
         raise refuse("sp-finding-proof-undelivered", f"{why} — or {ways}",
                      proof={"spec": spec, "state": state})
+
+
+# What the end of the spec that took a finding writes; `ended` knows its own outcome by this text.
+DELIVERED = "the spec that took it was delivered"
+ABANDONED = "the spec that took it was abandoned"
+
+
+def ended(finding: dict, phase: str | None, record: dict | None, *, at: str, by: str | None,
+          agent: bool) -> tuple[dict, bool] | None:
+    """`(finding, closed)` after the end of the spec that took it, None when it owes nothing.
+    `phase` is the folder of that spec and `record` its frontmatter, None when nobody can read it.
+
+    Delivered: resolved, with the spec as proof, and no person is asked. Abandoned: open again.
+    Back from the archive: what its delivery had resolved is with the spec again."""
+    status, spec = finding["status"], taker(finding)
+    if status["state"] == "spec" and phase == "archive" and record is not None:
+        if is_done(record):
+            left = {"state": "resolved", "outcome": DELIVERED, "proof": {"spec": spec}}
+        elif is_abandoned(phase, record.get("outcome")):
+            left = {"state": "open", "reason": ABANDONED}
+        else:
+            return None                                     # it is archived with no outcome yet
+    elif status["state"] == "resolved" and spec is not None and phase == "plans" \
+            and status.get("outcome") == DELIVERED:
+        left = {"state": "spec", "ref": spec}
+    else:
+        return None
+    out, _ = revise(finding, {"status": {**left, "at": at, "by": by, "agent": agent}}, at=at,
+                    actor=by, agent=agent, why=left.get("outcome") or left.get("reason"))
+    return out, left["state"] in LEFT_STATES
 
 
 # -- what a reader gets --------------------------------------------------------- #
@@ -457,7 +494,7 @@ def readable(finding: dict, closed: bool) -> bool:
             and type(status.get("agent")) is bool and isinstance(status.get("by"), (str, type(None)))
             and status.get("via") in (None, PERSON)
             and isinstance(status.get("answer"), (str, type(None)))
-            and status.get("state") in (CLOSED_STATES if closed else OPEN_STATES)):
+            and status.get("state") in (LEFT_STATES if closed else OPEN_STATES)):
         return False
     if about_it is not None and not (
             texts(about_it, "flow", "defect", "version") and about_it["defect"] in DEFECTS
@@ -482,11 +519,17 @@ def readable(finding: dict, closed: bool) -> bool:
 
 
 def sift(view: dict) -> dict:
-    """What `list_findings` answered, with a finding that is not `readable` among the unreadable."""
-    kept = {key: [f for f in view[key] if readable(f, key == "closed")]
-            for key in ("open", "closed")}
-    lost = {f["id"] for key, good in kept.items() for f in view[key] if f not in good}
-    return {**view, **kept, "unreadable": sorted(lost.union(view["unreadable"]))}
+    """What `list_findings` answered, with a finding that is not `readable` among the unreadable and
+    one a spec took among the closed, whatever folder holds it."""
+    kept: dict[str, list[dict]] = {"open": [], "closed": []}
+    lost = set(view["unreadable"])
+    for key in kept:
+        for finding in view[key]:
+            if readable(finding, key == "closed"):
+                kept["closed" if finding["status"]["state"] == "spec" else key].append(finding)
+            else:
+                lost.add(finding["id"])
+    return {**view, **kept, "unreadable": sorted(lost)}
 
 
 def quoted(text) -> str:
@@ -502,6 +545,16 @@ def _when(at: str) -> datetime:
 
 def age_days(finding: dict, now: datetime) -> int:
     return (now - _when(finding["status"]["at"])).days
+
+
+def taker(finding: dict) -> int | None:
+    """The spec that has or had the finding: the one its file in the log is under (`taken`, which
+    the reader of the store adds), else what its status says: the spec that took it, or that proves
+    its outcome."""
+    status = finding["status"]
+    if finding.get("taken") is not None:
+        return finding["taken"]
+    return status["ref"] if status["state"] == "spec" else (status.get("proof") or {}).get("spec")
 
 
 def settles(finding: dict, phases: dict) -> bool:
@@ -534,14 +587,16 @@ def _only(held: dict | None, *keys: str) -> dict | None:
 
 
 def row(finding: dict, closed: bool, phases: dict, now: datetime) -> dict:
-    """One finding as every reader gets it: validated values, then its texts under `reported`."""
+    """One finding as every reader gets it: validated values, then its texts under `reported`.
+    `closed`: it is none of the open ones. `log`: a spec has it, or had it when it was closed, so its
+    history is in the detail of that spec."""
     status = finding["status"]
     state, proof = status["state"], status.get("proof")
     kept = ("ref",) if state in ("repair", "spec") else ("proof",) \
         if state == "resolved" and proof else ()
     late = None if closed else overdue(finding, phases, now)
     settle = settles(finding, phases)
-    kind = "closed" if closed else "settle" if settle else status["state"]
+    kind = "closed" if state in CLOSED_STATES else "settle" if settle else state
     if kind in ("repair", "spec"):
         kind = "taken" if isinstance(status["ref"], int) else "named"
     asks = status.get("question") or (late and {**late, "computed": True})
@@ -555,7 +610,7 @@ def row(finding: dict, closed: bool, phases: dict, now: datetime) -> dict:
             "status": {**_only(status, "state", "at", "agent", "via", *kept),
                        **({"proof": _only(proof, "spec" if type(proof.get("spec")) is int
                                           else "commit")} if "proof" in kept else {})},
-            "from": from_of(finding), "ageDays": age_days(finding, now),
+            "taken": taker(finding), "log": state == "spec" or finding.get("taken") is not None, "from": from_of(finding), "ageDays": age_days(finding, now),
             "overdue": late is not None, "settle": settle,
             "next": NEXT[kind].format(id=finding["id"], ref=status.get("ref")),
             "reported": {k: v for k, v in said.items() if v}}
@@ -594,6 +649,15 @@ def lines(item: dict, whole: bool = False) -> list[str]:
 # -- duplicates ------------------------------------------------------------------ #
 def _words(finding: dict) -> set[str]:
     return {w for w in norm(f"{finding['title']} {finding['effect']}").split() if len(w) >= 4}
+
+
+def marks(finding: dict) -> dict:
+    """What `similar` and the key compare, for an index that answers which findings to read."""
+    about_it = finding.get("about") or {}
+    return {"title": norm(finding["title"]), "words": _words(finding),
+            "places": [(p["path"], p["line"]) for p in finding.get("where") or [] if p["line"]],
+            "flow": about_it.get("flow"), "code": about_it.get("code"),
+            "key": finding["source"].get("key")}
 
 
 def _alike(mine: set[str], theirs: set[str]) -> bool:

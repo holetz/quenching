@@ -45,7 +45,7 @@ with open(sys.argv[1], "w") as handle:
 
 def finding(ident, state):
     status = {"state": state, "at": AT, "by": None, "agent": True,
-              **({"reason": "by design"} if state == "dismissed" else {})}
+              **{"dismissed": {"reason": "by design"}, "spec": {"ref": 1}}.get(state, {})}
     return {"title": f"defect {ident}", "severity": "low", "effect": f"{ident} breaks",
             "recommendation": f"repair {ident}", "status": status,
             "source": {"stage": "review", "spec": 1, "commit": "9817bd515", "key": None}}
@@ -61,7 +61,8 @@ class Cost(GitStoreFixture):
 
     def hold(self, count, kind, state):
         """`count` findings of a kind in the store, and nothing else changed."""
-        paths = {elements.element_path(kind, f"20261226-{state[0]}{n:07x}"): elements.render(
+        log = "1." if kind == "finding-log" else ""
+        paths = {elements.element_path(kind, f"{log}20261226-{state[0]}{n:07x}"): elements.render(
             finding(f"{state}{n}", state)) for n in range(count)}
         self.writer._store(lambda view: (paths, None), "findings")
         return {self.blob(path) for path in paths}
@@ -105,6 +106,18 @@ class Cost(GitStoreFixture):
         self.assertEqual(sorted(opened | closed), sorted(set(got["asked"]) & (opened | closed)))
         self.assertEqual(few[reads[0]]["started"], got["started"], "one cat-file for both folders")
 
+    def test_the_log_is_read_for_the_spec_that_took_them_and_for_nobody_else(self):
+        opened = self.hold(OPEN, "finding", "open")
+        log = self.hold(MANY, "finding-log", "spec")
+        for argv in (("findings",), ("findings", "--count"), ("findings", "--spec", "2")):
+            with self.subTest(argv=argv):
+                if argv[-1] == "2":
+                    self.writer.create_spec("plans", canonical._case_doc("Two"))
+                self.assertEqual(set(), set(self.read(*argv)[0]["asked"]) & log)
+        got, said = self.read("findings", "--spec", "1")
+        self.assertEqual((OPEN + MANY, opened | log),
+                         (said["count"], set(got["asked"]) & (opened | log)))
+
     def test_with_none_open_no_object_is_asked_for_them(self):
         closed = self.hold(MANY, "finding-closed", "dismissed")
         none, _ = self.read("findings")
@@ -119,6 +132,7 @@ class Cost(GitStoreFixture):
         before = {argv: self.read(*argv)[0] for argv in reads}
         self.hold(OPEN, "finding", "open")
         self.hold(MANY, "finding-closed", "dismissed")
+        self.hold(MANY, "finding-log", "spec")
         for argv in reads:
             with self.subTest(argv=argv):
                 got, _ = self.read(*argv)

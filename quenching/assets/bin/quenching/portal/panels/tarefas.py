@@ -829,7 +829,7 @@ class Tarefas(Panel):
             "after_approval": {d["text"]: {**d.get("by", {}), **({"person": people.get(d["by"]["person"], d["by"]["person"])}
                                                                 if "person" in d.get("by", {}) else {})}
                                for d in (status.get("afterApproval") or {}).get("decisions") or ()},
-            **({"findings": shown["findings"]} if "findings" in shown else {}),
+            **({"findings": achados.of_spec(shown["findings"])} if "findings" in shown else {}),
             "records": records,
             # A spec of another repository has its commits elsewhere than this `origin`.
             "commit_base": self._commit_base(ctx, str(status["id"])),

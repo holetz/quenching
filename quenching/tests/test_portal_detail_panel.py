@@ -489,6 +489,23 @@ await tab("notes");
 assert.equal(by("note-text").length, 1);
 """)
 
+    def test_the_document_names_the_findings_the_spec_took(self):
+        ident, _ = self.levels()[0]
+        held = {"open": 0, "list": "cq specs findings --spec 1", "taken": [
+            {"id": "20261226-0000000a", "state": "resolved", "severity": "low", "title": '"<b>one</b>"'},
+            {"id": "20261226-0000000b", "state": "spec", "severity": "high", "title": '"two"'},
+            {"id": "20261226-0000000c", "state": "dismissed", "severity": "low", "title": '"three"'}], "takenMore": 7}
+        self.draw(self.payloads(ident, **{**self.written(), "findings": held}), f"""
+await draw("spec", "{ident}");
+await tab("document");
+const taken = by("taken-findings")[0];
+assert.match(taken.text, /resolvido.*"<b>one<\\/b>".*nesta spec.*"two".*descartado.*"three"/s);
+assert.match(by("taken-more")[0].text, /e mais 7.*cq specs findings --spec 1/);
+assert.deepEqual(taken.all((n) => n.localName === "a").map((n) => n.attrs.href),
+  ["#/tarefas/finding%3A20261226-0000000a", "#/tarefas/finding%3A20261226-0000000b",
+   "#/tarefas/finding%3A20261226-0000000c"]);
+""")
+
     def test_a_decision_it_waits_for_is_registered_above_the_tabs(self):
         for ident, level in self.levels():
             with self.subTest(level=level):

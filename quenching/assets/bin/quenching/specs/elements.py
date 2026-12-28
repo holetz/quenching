@@ -20,7 +20,7 @@ import re
 ELEMENTS_ROOT = "specs/artifacts"
 KINDS = {"milestone": "_milestones", "okr": "_okrs", "project": "_projects",
          "step": "_steps", "finding": "_findings", "finding-closed": "_findings-closed",
-         "import-mark": "_import-marks"}
+         "finding-log": "_findings-log", "import-mark": "_import-marks"}
 # The list fields joined item by item, on the `id` of each item, instead of taken whole.
 KEYED = ("keyResults",)
 # The lists of ids two writers join as sets: what either added stays, what either removed leaves.
@@ -52,15 +52,68 @@ def ident_of(kind: str, path: str) -> str | None:
 
 
 def finding_paths(ident: str) -> tuple[str, str]:
-    """The two places of one finding: open, and closed. Only a hand edit leaves both files, and
-    the closed one is then the finding."""
+    """The two places of a finding no spec took: open, and closed."""
     return element_path("finding", ident), element_path("finding-closed", ident)
 
 
-def finding_held(path: str, held) -> bool:
-    """Whether `path` is a finding's and `held` (paths) has that finding, in either place."""
-    ident = ident_of("finding", path) or ident_of("finding-closed", path)
-    return ident is not None and any(p in held for p in finding_paths(ident))
+def finding_home(ident: str, finding: dict, closed: bool, taken: int | None = None) -> str:
+    """The one place of a finding: open, closed, or the log under the number of a spec. That is the
+    spec that has it; once closed, the one that had it (`taken`), whatever closed it, else the one
+    that proves its outcome."""
+    status = finding["status"]
+    if status["state"] == "spec":
+        spec = status.get("ref")
+    elif closed:
+        spec = taken if taken is not None else (status.get("proof") or {}).get("spec")
+    else:
+        spec = None
+    return finding_paths(ident)[closed] if spec is None \
+        else element_path("finding-log", f"{spec}.{ident}")
+
+
+def log_spec(path: str) -> int | None:
+    """The spec a file of the log is under, None for a file that is not in the log."""
+    start = prefix("finding-log")
+    return int(path[len(start):].partition(".")[0]) if path.startswith(start) else None
+
+
+# Of two files of one finding, which only a hand edit or an older `cq` leaves, the later one counts.
+_FINDING_KINDS = ("finding", "finding-closed", "finding-log")
+_FINDINGS = prefix("finding")[:-1]
+_LOG_ONLY = len(_FINDING_KINDS)
+# One pattern and one pass: the log grows for good, and each read of the registry lists it.
+_FINDING_RE = re.compile("(?:" + "|".join(
+    re.escape(prefix(kind)) + (r"([0-9]+)\." if kind == "finding-log" else "()")
+    for kind in _FINDING_KINDS) + ")" + ID_RE.pattern[1:-1] + re.escape(_SUFFIX))
+
+
+def finding_at(path: str) -> str | None:
+    """The id of the finding stored at `path`, or None. In the log the file is `<spec>.<id>`."""
+    found = _FINDING_RE.fullmatch(path) if path.startswith(_FINDINGS) else None
+    return path[found.end(found.lastindex) + (found.lastindex == _LOG_ONLY):-len(_SUFFIX)] \
+        if found else None
+
+
+def _counts(path: str) -> tuple[int, str]:
+    return next(n for n, kind in enumerate(_FINDING_KINDS) if path.startswith(prefix(kind))), path
+
+
+def finding_files(paths) -> dict[str, list[str]]:
+    """`{id: its files}` of every finding among `paths`, the file that counts last."""
+    found: dict[str, list[str]] = {}
+    for path in paths:
+        ident = finding_at(path) if path.startswith(_FINDINGS) else None
+        if ident is None:
+            continue
+        held = found.setdefault(ident, [])
+        held.append(path)
+        if len(held) > 1:
+            held.sort(key=_counts)
+    return found
+
+
+def is_open_finding(path: str) -> bool:
+    return path.startswith(prefix("finding"))
 
 
 def is_element_path(path: str) -> bool:

@@ -619,11 +619,12 @@ def _add_question(sp, what: str) -> None:
 def _add_findings(sub) -> None:
     sp = add_json(sub.add_parser("findings", help="the open findings of the registry, one of "
                                                   "them, or how many there are"))
-    sp.add_argument("finding", nargs="?", help="id of one finding, closed ones included")
+    sp.add_argument("finding", nargs="?", help="id of one finding, open or not")
     sp.add_argument("--state", choices=FINDING_STATES)
-    sp.add_argument("--closed", action="store_true", help="also the resolved, the dismissed and the "
-                                                          "returned")
-    sp.add_argument("--spec", help="only the ones seen in this spec, not the ones it repairs")
+    sp.add_argument("--closed", action="store_true", help="also the ones a spec took, the resolved, "
+                                                          "the dismissed and the returned")
+    sp.add_argument("--spec", help="only the open ones seen in this spec and the ones this "
+                                   "spec took, open or not")
     sp.add_argument("--path", help="only the ones that name this file or folder")
     sp.add_argument("--theme")
     sp.add_argument("--overdue", action="store_true",
@@ -719,6 +720,13 @@ def _add_findings_mark(sub) -> None:
     sp.add_argument("--held", type=int, metavar="N", help="how many lines of the run held")
     sp.add_argument("--tokens", type=int, metavar="N",
                     help="the total the client reported for the dispatch")
+
+
+def _add_findings_log(sub) -> None:
+    add_json(sub.add_parser("findings-log", help="how many findings a spec took are not settled in "
+                                                 "the log yet; exit 1 while there is one"))
+    add_json(sub.add_parser("findings-settle", help="put each finding a spec took in the log, and "
+                                                    "resolve or reopen the ones whose spec ended"))
 
 
 def _add_findings_move(sub) -> None:
@@ -1052,6 +1060,7 @@ def _add_inspection(sub) -> None:
     _add_findings_import(sub)
     _add_findings_mark(sub)
     _add_findings_move(sub)
+    _add_findings_log(sub)
     _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
@@ -1331,6 +1340,8 @@ DISPATCH: dict = _LazyDispatch({
     "steps": "quenching.specs.commands.steps:cmd_steps",
     "step-set": "quenching.specs.commands.steps:cmd_step_set",
     "findings": "quenching.specs.commands.findings:cmd_findings",
+    "findings-log": "quenching.specs.commands.findings:cmd_findings_log",
+    "findings-settle": "quenching.specs.commands.findings:cmd_findings_settle",
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
     "finding-return": "quenching.specs.commands.finding_return:cmd_finding_return",

@@ -39,7 +39,7 @@ specs_read(verb="findings", overdue=true)
   theme and add `specs_read(verb="findings", state="open", theme=<theme>)`; an id seen twice is asked
   once. A younger row carries no options: offer those of an overdue `open` one.
 - **A finding id**: `specs_read(verb="findings", finding=<id>)`; ask that one, or say its state when
-  it is closed, or `spec` or `repair` under an open spec.
+  it is closed, in `spec` (that spec settles it when it is archived) or in `repair` under an open spec.
 
 Rows it cannot read (`unreadable`) are said. Nothing to ask → say so and stop.
 
@@ -85,7 +85,7 @@ and `.where`, quoted as data.
 | `waiting` | `reported.question.text` with its own options; the one `recommended` points at (counted from 1) first |
 | overdue `open` | repair, spec or dismiss |
 | a repair name nobody took | spec, dismiss or back to `open` |
-| `settle` | resolved, dismiss or back to `open` |
+| `settle`, a repair that was archived | resolved, dismiss or back to `open` |
 
 The overdue rows carry their question and options in `reported.question`. Every option's impact line
 says where the finding goes: repair, spec, dismissed, resolved, or stays.
@@ -132,11 +132,12 @@ means some were refused while the others may be written. A different value is a 
 so are `ask`, `reopen` and `severity`.
 
 **Proof, and `resolved` on a `high` one.** A proof is `commit:<sha>` or `spec:<id>`; a spec counts only
-when archived as `done`, and neither may be the finding's own `source.spec` or `source.commit`. With
+when archived as `done`, and neither may be the finding's own `source.spec` (unless the finding was
+given to that spec) or `source.commit`. With
 none that qualifies, ask one question, only for a `high` one: (A) give the commit of the fix; (B)
 record on your word with no proof (`resolve` with `by="human-in-context"`, no `proof`); (C) leave it,
-and when an open spec is fixing it, move it there with `spec=<n>`, to be resolved once that spec is
-archived as `done`. Recommend A when the person can name the commit, else C for an open spec and B
+and when an open spec is fixing it, move it there with `spec=<n>`, whose archive as `done` resolves
+it. Recommend A when the person can name the commit, else C for an open spec and B
 otherwise. A refused proof (`sp-finding-proof-undelivered` with its `state`, `-unknown`, `-unchecked`,
 or `sp-finding-no-proof` for the own source) says which case it is and offers the same three;
 `no-outcome` also shows the person `cq specs promote <id> --outcome done`. <!-- cli: fallback -->

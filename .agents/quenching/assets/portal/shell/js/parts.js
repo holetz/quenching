@@ -188,12 +188,17 @@ export function Links({ title, items, none }) {
     : html`<p class="note">${none}</p>`}</div>`;
 }
 
-// Quantos achados do registro, abertos, foram vistos nesta spec, e o comando que os lista; um store sem registro não diz nada.
+// Os achados do registro nesta spec: quantos abertos foram vistos nela, com o comando que os lista, e os que viraram esta spec,
+// que não estão em nenhuma lista. Um store sem registro não diz nada.
 export function OpenFindings({ findings, spec }) {
   if (!findings) return null;
   return html`<p class="note" data-test="open-findings">${findings.open === undefined ? tr("Achados em aberto: não lidos")
     : tr("Achados em aberto: {n}", { n: floor(findings.open, Boolean(findings.unreadable)) })} · <code>${findings.list}</code>${findings.open === 0 && !findings.unreadable ? null
-      : html` · <a href=${"#/tarefas/achados/spec=" + encodeURIComponent(spec)} data-test="findings-link">${tr("Ver os achados desta spec")}</a>`}</p>`;
+      : html` · <a href=${"#/tarefas/achados/spec=" + encodeURIComponent(spec)} data-test="findings-link">${tr("Ver os achados desta spec")}</a>`}</p>
+    ${(findings.taken || []).length ? html`<h3>${tr("Achados que viraram esta spec")}</h3><ul class="rows" data-test="taken-findings">${findings.taken.map((f) => html`<li key=${f.id}>
+      <${Tag} tone=${f.state === "resolved" ? "ok" : "neutral"}>${f.state === "resolved" ? tr("resolvido") : f.state === "dismissed" ? tr("descartado") : tr("nesta spec")}<//>
+      <span class="grow"><a href=${viewHref("finding:" + f.id)}>${f.title}</a></span></li>`)}</ul>${findings.takenMore
+      ? html`<p class="note" data-test="taken-more">${tr("e mais {more}", { more: findings.takenMore })} · <code>${findings.list}</code></p>` : null}` : null}`;
 }
 
 // Uma decisão que entrou depois da aprovação, e quem a escreveu quando se sabe: a de um agente ninguém confirmou.

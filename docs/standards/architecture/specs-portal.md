@@ -372,7 +372,7 @@ age and whether it waits for a person; a spec with a blocked task, or a task lin
 stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; each card says in `reason`,
 from the fields of its `rank` row, why it stands where it does; `version` hashes the `(id, rank)`
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, old notes of a `blocked` or older spec,
-`decision:` lines of `## Design` and `## Discoveries` (blocked or older specs), the count of open findings with `cq specs findings --spec <id>`, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
+`decision:` lines of `## Design` and `## Discoveries` (blocked or older specs), the count of open findings with `cq specs findings --spec <id>` and the findings the spec took, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (what `cq specs waiting`
@@ -698,7 +698,7 @@ the verb's text.
 - The write `note` of the Tarefas panel, the box the screens call "Descoberta", records a PO note on the spec
   (`note --subject=risk`, 600 characters). The same form with `decision: ` calls `discover`, which writes to
   `## Design`; with "mudança pedida: " it is a note with subject `decision`. A store without notes shows its
-  refusal. The count of open findings is computed by `show` on each read, never stored.
+  refusal. The count of open findings, and the ones the spec took, are read by `show` each time, never stored.
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
@@ -764,6 +764,10 @@ progress of its epic, feature or milestone, and an epic whose lines are all hidd
 `#/tarefas/finding:<id>`. It reads and never writes. What waits for a person, in the queue, the notices and Home, opens
 the finding; the page of a spec links to the list filtered by that spec.
 
+- **A finding a spec took is not here** ([findings.md](../workflows/findings.md) §The log), not even among the closed ones:
+  the detail of that spec names it under "Decisões e descobertas", with its state and a link to its page, the newest 100
+  and how many more. One closed before the log, with a spec as proof, is in both: under "Mostrar fechados" and in that
+  detail.
 - **One read.** `findings` is `cq specs findings` as it answers, with `--closed` only when the closed ones are asked for
   and `<id>` for one. State, age, overdue, settle, order and next step are the verb's. The screen filters and counts the
   rows it has; only asking for the closed ones reads again. The filters stand in the address

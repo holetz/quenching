@@ -1,0 +1,23 @@
+{
+  "version": "next",
+  "title": "Move the findings a spec took out of the open ones",
+  "runner": "command",
+  "applies": {
+    "cq": [
+      "specs",
+      "findings-log"
+    ],
+    "yes": 1
+  },
+  "done": {
+    "cq": [
+      "specs",
+      "findings-log"
+    ],
+    "yes": 0
+  },
+  "run": [
+    "specs",
+    "findings-settle"
+  ]
+}
