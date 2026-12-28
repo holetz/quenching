@@ -60,22 +60,28 @@ class Contract(unittest.TestCase):
         self.assertIsNone(pm.check(panel))
         ids = [p.id for p in all_panels()]
         self.assertLess(ids.index("revisao"), ids.index("portfolio"))
-        self.assertEqual({"cards", "notes", "unplaced", "cited"}, set(panel.reads()))
-        self.assertEqual({"message": "capture", "read": "", "place": "plan"},
+        self.assertEqual({"cards", "notes", "cited"}, set(panel.reads()))
+        self.assertEqual({"message": "capture"},
                          {k: a.action for k, a in panel.writes().items()})
 
 
 class Reading(Portal):
-    def test_opening_marks_nothing_and_marking_takes_exactly_the_ids_sent(self):
+    def test_opening_and_reading_leaves_the_store_at_the_same_commit(self):
         first = self.note(self.a, "1", "first", actor="bruno")
         second = self.note(self.a, "2", "second", actor="bruno")
         self.assertEqual(2, self.waiting())
+        before = _sh(self.remote, "rev-parse", "quenching")
         data = self.get("notes")
+        self.get("cards")
         self.get("cited?kind=spec&id=1")
+        self.assertEqual(before, _sh(self.remote, "rev-parse", "quenching"))
         self.assertEqual(2, self.waiting())
         self.assertEqual(["second", "first"], [n["text"] for n in data["notes"]])
-        status, done = self.post("read", {"ids": [first["id"]]})
-        self.assertEqual((200, [first["id"]]), (status, done["marked"]))
+        code, got = self.run_cli(self.a, "note-read", first["id"], "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        for write in ("read", "place"):
+            self.assertEqual(404, self.post(write, {"ids": [second["id"]]})[0], write)
         self.assertEqual(1, self.waiting())
         self.assertEqual([(second["id"], True), (first["id"], False)],
                          [(n["id"], n["unread"]) for n in self.get("notes")["notes"]])
@@ -220,8 +226,7 @@ class Writing(Portal):
 
     def test_a_read_only_portal_writes_nothing(self):
         self.portal.read_only = True
-        for write in ("message", "read", "place"):
-            self.assertEqual(403, self.post(write, {})[0], write)
+        self.assertEqual(403, self.post("message", {})[0])
 
 
 class Deciding(Portal):
@@ -296,40 +301,6 @@ class WithoutNotes(tarefas_tests.StoreCase):
         self.assertEqual((200, False, []), (status, data["kept"], data["heads"]), data)
         self.assertTrue(data["cards"])
         self.assertEqual({("dates", "place")}, {tuple(c["missing"][:2]) for c in data["cards"]})
-
-
-class Placing(Portal):
-    def tip(self):
-        """`(sha, subject)` of the remote store: each send leaves one commit for what it carried."""
-        return tuple(_sh(self.remote, "log", "-1", "--format=%H|%s", "quenching").strip().split("|", 1))
-
-    def test_the_suggestion_of_a_note_comes_with_the_unplaced_spec(self):
-        self.note(self.a, "2", "goes in m1", "milestone", "--refs", "m1", actor="bruno")
-        rows = {s["id"]: s for s in self.get("unplaced")["specs"]}
-        self.assertIsNone(rows["1"]["suggestion"])
-        self.assertEqual([("milestone", "m1")],
-                         [(p["kind"], p["id"]) for p in rows["2"]["suggestion"]["places"]])
-
-    def test_a_batch_is_one_commit(self):
-        status, data = self.post("place", {"specs": ["1", "2"], "milestone": "m1"})
-        self.assertEqual((200, ["1", "2"]), (status, data.get("placed")), data)
-        self.assertIn("place 1 2", self.tip()[1])
-        self.assertEqual([], self.get("unplaced")["specs"])
-
-    def test_a_lost_race_writes_nothing_and_names_the_spec(self):
-        other = self.repo("b", PEOPLE)
-        code, got = self.run_cli(other, "place", "--batch", '[{"spec": 2, "milestones": ["m1"]}]', "--json",
-                                 actor="ana")
-        self.assertEqual(0, code, got)
-        before = self.tip()
-        status, data = self.post("place", {"specs": ["1", "2"], "milestone": "m1"})
-        self.assertEqual((409, ["2"]), (status, data.get("conflicts")), data)
-        self.assertEqual(before, self.tip())
-        self.assertEqual(["1"], [s["id"] for s in self.get("unplaced")["specs"]])
-
-    def test_a_role_without_plan_is_refused(self):
-        status, data = self.post("place", {"specs": ["1"], "milestone": "m1"}, actor="bruno")
-        self.assertEqual((403, "sp-role-forbidden"), (status, data["code"]))
 
 
 if __name__ == "__main__":

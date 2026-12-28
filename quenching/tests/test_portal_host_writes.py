@@ -24,7 +24,7 @@ ORIGIN = "https://portal.example.com"
 OTHER_WRITES = ("tarefas/approve", "tarefas/capture", "tarefas/note", "tarefas/effort", "tarefas/milestone-link",
                 "tarefas/child-new", "portfolio/epic-new", "portfolio/epic-link", "portfolio/epic-team",
                 "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-link",
-                "portfolio/milestone-order", "okrs/objective", "revisao/message", "revisao/place")
+                "portfolio/milestone-order", "okrs/objective", "revisao/message")
 
 
 class Portal(Hosted):

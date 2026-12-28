@@ -650,7 +650,7 @@ function Cited({ item, tick }) {
 }
 
 // Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`
-// falso: o papel da pessoa não responde notas (marcar como lida não passa pela política).
+// falso: o papel da pessoa não responde notas. Nada aqui marca como lida: quem marca é o fluxo do PO.
 // Uma escrita que soma texto e cuja resposta se perdeu (`error.offline`): o portal não sabe se ela foi feita.
 export const UNSURE = tr("Não se sabe se foi gravado. Com o portal ainda no ar, enviar de novo o mesmo texto nesta aba não grava outra vez.");
 
@@ -697,19 +697,9 @@ export function NoteReply({ note, agent, listed, onClose, onDone }) {
     }} />`;
 }
 
-export function NoteItem({ note, writable, readable, onDone, onReply, tick, showTarget = true, replies = true }) {
+export function NoteItem({ note, writable, onReply, tick, showTarget = true, replies = true }) {
   const [open, setOpen] = useState(null);
-  const [error, setError] = useState("");
   const items = [...(showTarget ? [note.target] : []), ...note.refs];
-  const mark = async () => {
-    setError("");
-    try {
-      await writeNote("read", { ids: [note.id] });
-      onDone();
-    } catch (e) {
-      setError(e.message);
-    }
-  };
   const who = note.author ? note.author + (note.agent ? tr(" (agente)") : "") : note.agent ? tr("Agente") : tr("Sem autor");
   return html`<li class=${"note-item" + (note.unread ? " note-unread" : "") + (open ? " note-split" : "")} data-note=${note.id}>
     <div class="note-main">
@@ -727,11 +717,8 @@ export function NoteItem({ note, writable, readable, onDone, onReply, tick, show
         return html`<button type="button" class="chip-cite" key=${key} aria-expanded=${Boolean(shown)}
           onClick=${() => setOpen(shown ? null : { key, item: i })}>${i.word}: ${i.label}${i.missing ? tr(" (removido)") : ""}</button>`;
       })}</div>` : null}
-      <div class="note-actions">
-        ${writable && replies ? html`<button type="button" class="btn btn-small" data-test="note-reply" onClick=${() => onReply(note)}>${tr("Responder")}</button>` : null}
-        ${writable && readable && note.unread ? html`<button type="button" class="btn btn-small" data-test="note-mark" onClick=${mark}>${tr("Marcar como lida")}</button>` : null}
-        ${error ? html`<span class="action-error" role="alert">${tr("Não feito: {error}", { error })}</span>` : null}
-      </div>
+      ${writable && replies ? html`<div class="note-actions">
+        <button type="button" class="btn btn-small" data-test="note-reply" onClick=${() => onReply(note)}>${tr("Responder")}</button></div>` : null}
     </div>
     ${open ? html`<aside class="cited" aria-label=${tr("Item citado")} data-test="cited"><${Cited} item=${open.item} tick=${tick} key=${open.key} /></aside>` : null}
   </li>`;
@@ -756,6 +743,6 @@ export function NotesCard({ kind, id, tick }) {
     <${Stale} resource=${res} />
     <${RoleNote} data=${data} writes=${[["revisao/message", tr("responder notas")]]} />
     <ul class="note-list">${shown.map((n) => html`<${NoteItem} key=${n.id} note=${n} showTarget=${false} tick=${tick}
-      replies=${may(data, "revisao/message")} writable=${data.writable} readable=${data.reader.known} onDone=${res.reload} onReply=${setReplying} />`)}</ul>
+      replies=${may(data, "revisao/message")} writable=${data.writable} onReply=${setReplying} />`)}</ul>
     ${shown.length < notes.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>${tr("Mostrar as {n}", { n: notes.length })}</button>` : null}<//>${reply}`;
 }

@@ -30,7 +30,7 @@ PEOPLE = [{"id": "ana", "name": "Ana", "roles": ["po"]}, {"id": "bruno", "name":
 FOR_PO = {"tarefas/approve", "tarefas/rank", "tarefas/child-new", "tarefas/milestone-link",
           "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-order",
           "portfolio/milestone-link", "portfolio/epic-link", "portfolio/epic-team", "portfolio/rank",
-          "okrs/objective", "okrs/result", "revisao/place",
+          "okrs/objective", "okrs/result",
           "tarefas/project-link", "portfolio/project-new", "portfolio/project-edit", "portfolio/project-link",
           "portfolio/project-remove"}
 

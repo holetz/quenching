@@ -49,7 +49,7 @@ PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "priori
                   "epic-link": "plan",
                   "child-new": "capture", "epic-new": "capture", "epic-team": "scope",
                   "objective": "prioritize", "result": "prioritize", "contribution": "assign",
-                  "message": "capture", "place": "plan",
+                  "message": "capture",
                   "effort": "assign",
                   "project-new": "plan", "project-edit": "plan", "project-link": "plan", "project-remove": "plan"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
@@ -64,8 +64,7 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                          "portal milestone-order", "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
           "plan": ["milestone", "level", "project-set", "place", "portal milestone-link", "portal epic-link",
-                   "portal place", "portal project-new", "portal project-edit", "portal project-link",
-                   "portal project-remove"],
+                   "portal project-new", "portal project-edit", "portal project-link", "portal project-remove"],
           "scope": ["team", "area", "owner", "portal epic-team"],
           "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
 MAX_REASON = 200
