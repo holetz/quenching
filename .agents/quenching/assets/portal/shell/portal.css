@@ -776,6 +776,39 @@ details.card[open] > summary { margin-bottom: 10px; }
 .dep-warn { background: var(--attention-bg); color: var(--attention-fg); }
 .dep-bad { background: var(--critical-bg); color: var(--critical-fg); }
 
+/* ---- projetos ---- */
+.project-goal { white-space: pre-line; overflow-wrap: anywhere; }
+.project-actions { margin-top: 10px; }
+[data-test="no-project"] > p { margin: 8px 0; }
+.project-table { min-width: 560px; }
+.project-table tr[aria-current] td { background: var(--surface-2); }
+.project-progress { min-width: 140px; }
+.project-links h3 { margin: 8px 0 4px; font-size: 12px; }
+.project-links ul, .project-holds { margin: 0; padding: 0; list-style: none; }
+.project-links li { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 4px 0; border-top: 1px solid var(--line); }
+.project-links li a { min-width: 0; overflow-wrap: anywhere; text-decoration: none; }
+.project-links .btn, .card-project .btn { flex: none; white-space: nowrap; }
+[data-test="spec-projects"] .dialog-actions { flex-wrap: wrap; }
+[data-test="spec-projects"] .dialog-actions .btn { white-space: nowrap; }
+.project-holds li { display: flex; flex-direction: column; padding: 4px 0; }
+.card-project { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-project label { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); cursor: pointer; }
+.card-project .btn { min-height: 24px; padding: 0 8px; }
+.form label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
+.form .check input { width: auto; min-height: 0; }
+.project-picker { display: flex; flex-direction: column; gap: 6px; }
+.form label.search { flex: none; flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
+.form .search input { width: auto; min-height: 34px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+/* o formulário do projeto é alto: as ações ficam à vista enquanto o corpo rola */
+.dialog:has(.project-picker) .dialog-actions { position: sticky; bottom: -18px; z-index: 1; margin: 0 -2px -18px; padding: 10px 2px 18px; background: var(--surface); }
+.picker-list { max-height: 34vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; }
+.picker-list fieldset { margin: 0 0 6px; padding: 0; border: 0; min-width: 0; }
+.picker-list legend { padding: 4px 0; font-size: 11px; font-weight: 700; color: var(--muted); }
+.form label.pick-row { flex-direction: row; align-items: baseline; gap: 8px; padding: 3px 0; font-weight: 400; }
+.form .pick-row input { width: auto; min-height: 0; }
+.pick-row code { white-space: nowrap; }
+.pick-row span { min-width: 0; overflow-wrap: anywhere; }
+
 @media (max-width: 1100px) {
   .crumbs, .page-body, .alone { padding-left: 20px; padding-right: 20px; }
 }

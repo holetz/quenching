@@ -964,6 +964,8 @@
 
     ".agents/quenching/assets/portal/shell/js/numbers.js": "source",
 
+    ".agents/quenching/assets/portal/shell/js/projects.js": "source",
+
     ".agents/quenching/assets/portal/shell/js/shell.js": "source",
 
     ".agents/quenching/assets/portal/shell/js/words.js": "source",

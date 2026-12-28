@@ -4,6 +4,7 @@ import {
   html, useState, useRef, useKeptFocus, api, useResource, ResourceView, NotRead, Page, Card, Pill, Tag, TypeTag,
   LevelTag, StepPill, Dialog, LEVEL_WORD, ago, shortDate, dayMonth, longDate, daysSince, NotesCard, Effort,
   minutesText, NO_BASIS, FormDialog, writeNote, useSendKey, UNSURE, may, RoleNote, Checking, tr, trn, formatNumber,
+  SpecProjects,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
 
@@ -210,11 +211,13 @@ function Steps({ items }) {
 }
 
 // Os marcos que a spec atende (por que, e a situação de cada um), de quem depende e quem espera por ela.
-function Marcos({ spec, onLink, retry }) {
+function Marcos({ spec, onLink, onProjects, retry }) {
   const free = spec.all_milestones.filter((m) => !spec.milestones.some((s) => s.id === m.id));
   return html`<${Card} class="card" data-test="spec-marcos">
     <header class="card-head"><h2>${tr("Marcos e dependências")}</h2>
-      ${spec.writable && may(spec, "tarefas/milestone-link") && spec.phase === "plans" && free.length ? html`<button type="button" class="btn btn-small" onClick=${onLink}>${tr("Ligar a um marco")}</button>` : null}</header>
+      <span class="page-actions">
+        ${spec.writable && may(spec, "tarefas/milestone-link") && spec.phase === "plans" && free.length ? html`<button type="button" class="btn btn-small" onClick=${onLink}>${tr("Ligar a um marco")}</button>` : null}
+        ${spec.writable && may(spec, "tarefas/project-link") ? html`<button type="button" class="btn btn-small" data-test="spec-projects-open" onClick=${onProjects}>${tr("Projetos")}</button>` : null}</span></header>
     ${spec.milestones.length ? html`<div class="spec-marcos">${spec.milestones.map((m) => html`<div class="spec-marco" key=${m.id}>
       <span class="marco-head"><strong>${m.name}</strong><strong class="num">${dayMonth(m.due)}</strong></span>
       <span class="muted">${m.why}</span>
@@ -355,7 +358,7 @@ function EffortCard({ spec, tick }) {
         onDone=${done} onStale=${done} />` : null}`}<//><//>`;
 }
 
-function Overview({ spec, onDone, onStale, open, onLink, tick }) {
+function Overview({ spec, onDone, onStale, open, onLink, onProjects, tick }) {
   const body = (heading) => (spec.sections.find((s) => s.heading === heading) || {}).body;
   const text = (heading) => (unreadOf(spec, heading) ? html`<${NotRead} reason=${unreadOf(spec, heading)} retry=${onStale} />`
     : body(heading) ? html`<${Markdown} text=${body(heading)} level=${3} />` : null);
@@ -366,7 +369,7 @@ function Overview({ spec, onDone, onStale, open, onLink, tick }) {
         ${text("Problem") || html`<p class="muted">${tr("O problema ainda não foi escrito.")}</p>`}
         ${text("Proposal") ? html`<h3 class="sub-head">${tr("Resultado esperado")}</h3>${text("Proposal")}` : null}
         ${text("Validation") ? html`<h3 class="sub-head">${tr("Critérios de aceite")}</h3>${text("Validation")}` : null}<//>
-      <${Marcos} spec=${spec} onLink=${onLink} retry=${onStale} />
+      <${Marcos} spec=${spec} onLink=${onLink} onProjects=${onProjects} retry=${onStale} />
       <${Okrs} spec=${spec} />
       <${Tasks} spec=${spec} limit=${FIRST_TASKS} more=${() => open("tasks")} retry=${onStale} />
       <${NotesCard} kind="spec" id=${spec.id} tick=${tick} />
@@ -416,6 +419,7 @@ function specWrites(s) {
     ...(s.waiting ? [[noteWrite(s.waiting), s.waiting.kind === "approval" ? tr("pedir mudança") : tr("registrar a decisão")]] : []),
     ...(open ? [["tarefas/note", tr("registrar nota")], ["tarefas/effort", tr("fixar o esforço")]] : []),
     ...(open && s.all_milestones.some((m) => !s.milestones.some((x) => x.id === m.id)) ? [["tarefas/milestone-link", tr("ligar a um marco")]] : []),
+    ["tarefas/project-link", tr("pôr em projeto")],
   ];
 }
 
@@ -515,7 +519,7 @@ export function SpecView({ id, tick }) {
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
       <${TabBar} tabs=${tabs} current=${tab} onPick=${setTab} />
       <div class="stack" role="tabpanel" id="tab-panel" aria-labelledby=${"tab-" + tab}>
-        ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} onStale=${spec.reload} open=${setTab} onLink=${() => setAsking("link")} tick=${tick} />` : null}
+        ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} onStale=${spec.reload} open=${setTab} onLink=${() => setAsking("link")} onProjects=${() => setAsking("projects")} tick=${tick} />` : null}
         ${tab === "tasks" ? html`<${Tasks} spec=${s} retry=${spec.reload} />` : null}
         ${tab === "impact" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("impact")} empty=${tr("O impacto ainda não foi escrito.")} />` : null}
         ${tab === "design" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("design")} empty=${tr("O desenho ainda não foi escrito.")} />` : null}
@@ -524,6 +528,7 @@ export function SpecView({ id, tick }) {
         ${tab === "history" ? html`<${History} records=${s.records} />` : null}
       </div>
       ${asking === "link" ? html`<${LinkForm} spec=${s} onDone=${done} onClose=${() => setAsking("")} />` : null}
+      ${asking === "projects" ? html`<${SpecProjects} specs=${[s.id]} onClose=${() => setAsking("")} onDone=${spec.reload} />` : null}
       ${asking === "approve" ? html`<${Confirm} text=${approveText(s.id, s.title)} action=${tr("Aprovar")} onClose=${() => setAsking("")} onConfirm=${approve} />` : null}
       ${asking === "note" ? html`<${Dialog} title=${wait.kind === "approval" ? tr("Pedir mudança") : tr("Registrar a decisão")} onClose=${() => setAsking("")} test="ask-note">
         ${s.waiting && s.waiting.kind === wait.kind && s.waiting.note === wait.note ? null
