@@ -12,6 +12,7 @@ import re
 from typing import Any, Mapping
 from urllib.parse import quote
 
+from quenching.common.dates import local_day
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Link, Panel, PortalContext, Refused, Search, SearchItem, Summary, said_by
 from quenching.portal.panels import marcos
@@ -200,7 +201,7 @@ class Okrs(Panel):
             seen = specs.get(spec) or {"title": "", "step": "unread", "epic": None}
             by = str(found.get("by") or "")
             verdict = {"step": found["verdict"]} if "verdict" in found else {}
-            return {**found, "spec": spec, "by": people.get(by, by), **seen, **verdict}
+            return {**found, "spec": spec, "by": people.get(by, by), "day": local_day(str(found.get("at") or "")), **seen, **verdict}
 
         def result(found: Mapping[str, Any]) -> dict[str, Any]:
             rows = [row(r) for r in found.get("contributions") or ()]
