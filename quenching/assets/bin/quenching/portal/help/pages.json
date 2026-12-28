@@ -1,0 +1,142 @@
+{
+ "groups": ["start", "core", "align", "platform"],
+ "pages": [
+  {"id": "o-que-e", "group": "start", "see": ["primeiros-passos", "alinhamento", "specs"]},
+  {"id": "primeiros-passos", "group": "start", "see": ["alinhamento", "specs", "atualizar"]},
+  {"id": "alinhamento", "group": "start", "see": ["fluxos", "o-que-e"]},
+  {
+   "id": "specs",
+   "group": "core",
+   "vertical": true,
+   "see": ["git", "execucao-autonoma", "achados"],
+   "settings": ["specs", "objectives", "people"]
+  },
+  {
+   "id": "git",
+   "group": "core",
+   "vertical": true,
+   "see": ["fluxos", "protecoes", "entrega"],
+   "settings": ["git", "ci", "release", "worktrees"]
+  },
+  {
+   "id": "conhecimento",
+   "group": "core",
+   "vertical": true,
+   "see": ["componentes", "alinhamento", "glossario"],
+   "settings": ["ops"]
+  },
+  {
+   "id": "componentes",
+   "group": "core",
+   "vertical": true,
+   "see": ["protecoes", "execucao-autonoma"],
+   "settings": ["guidance"]
+  },
+  {
+   "id": "design",
+   "group": "align",
+   "vertical": true,
+   "module": "quenching-design",
+   "see": ["componentes", "alinhamento"]
+  },
+  {
+   "id": "operacoes",
+   "group": "align",
+   "vertical": true,
+   "module": "quenching-ops",
+   "see": ["testes", "carga-da-maquina"],
+   "settings": ["ops", "machine"]
+  },
+  {
+   "id": "testes",
+   "group": "align",
+   "vertical": true,
+   "module": "quenching-proof",
+   "see": ["operacoes", "entrega", "carga-da-maquina"],
+   "settings": ["tests"]
+  },
+  {
+   "id": "ferramentas",
+   "group": "align",
+   "vertical": true,
+   "module": "quenching-toolchain",
+   "see": ["entrega", "testes"]
+  },
+  {
+   "id": "entrega",
+   "group": "align",
+   "vertical": true,
+   "module": "quenching-delivery",
+   "see": ["git", "ferramentas", "seguranca"]
+  },
+  {
+   "id": "codigo-aberto",
+   "group": "align",
+   "vertical": true,
+   "module": "quenching-opensource",
+   "see": ["seguranca", "conhecimento"]
+  },
+  {
+   "id": "fluxos",
+   "group": "align",
+   "vertical": true,
+   "see": ["git", "alinhamento", "configuracao"],
+   "settings": ["git", "ci", "release"]
+  },
+  {
+   "id": "seguranca",
+   "group": "align",
+   "vertical": true,
+   "module": "quenching-security",
+   "see": ["protecoes", "codigo-aberto", "entrega"],
+   "settings": ["security"]
+  },
+  {
+   "id": "execucao-autonoma",
+   "group": "platform",
+   "see": ["specs", "carga-da-maquina", "achados"],
+   "settings": ["autonomy", "context"]
+  },
+  {"id": "protecoes", "group": "platform", "see": ["seguranca", "componentes", "git"], "settings": ["git", "guidance"]},
+  {"id": "achados", "group": "platform", "see": ["specs", "execucao-autonoma"]},
+  {"id": "carga-da-maquina", "group": "platform", "see": ["execucao-autonoma", "testes"], "settings": ["machine"]},
+  {"id": "portal", "group": "platform", "see": ["configuracao", "specs"], "settings": ["portal"]},
+  {"id": "configuracao", "group": "platform", "see": ["portal", "fluxos"]},
+  {"id": "cq", "group": "platform", "see": ["alinhamento", "atualizar"]},
+  {"id": "atualizar", "group": "platform", "see": ["primeiros-passos", "cq"]}
+ ],
+ "terms": {
+  "finding": "achados",
+  "align": "alinhamento",
+  "autonomy": "execucao-autonoma",
+  "integration-branch": "git",
+  "layer": "configuracao",
+  "cq": "cq",
+  "extension": "portal",
+  "gate": "testes",
+  "hook": "protecoes",
+  "milestone": "specs",
+  "module": "primeiros-passos",
+  "claim": "specs",
+  "skill": "componentes",
+  "spec": "specs",
+  "subagent": "execucao-autonoma",
+  "vertical": "o-que-e",
+  "worktree": "git"
+ },
+ "questions": {
+  "merge-alone": "execucao-autonoma",
+  "write-without-ok": "alinhamento",
+  "value-ignored": "configuracao",
+  "spec-waiting": "specs",
+  "approve": "portal",
+  "remove": "atualizar"
+ },
+ "starts": {
+  "arrive": "primeiros-passos",
+  "follow": "portal",
+  "plan": "specs",
+  "delegate": "execucao-autonoma",
+  "adjust": "configuracao"
+ }
+}
