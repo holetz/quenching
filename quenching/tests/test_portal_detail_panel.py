@@ -300,6 +300,21 @@ assert.equal(width(), 580);
 """)
 
 
+class ScrollBehind(Frame):
+    """The screen behind the panel keeps its scroll: no scroll anchoring while the panel is open (a browser round found it)."""
+
+    def test_anchoring_is_off_while_the_panel_is_open_and_back_after_it(self):
+        self.shell("""
+document.documentElement.style = {};
+await open(data());
+await goTo("#/tarefas/board?d=spec:1");
+assert.equal(document.documentElement.style.overflowAnchor, "none");
+await click(one("detail-close"));
+await rest(100);
+assert.equal(document.documentElement.style.overflowAnchor, "");
+""")
+
+
 class Layout(unittest.TestCase):
     def test_up_to_1100_px_the_panel_covers_the_content(self):
         sheet = (SHELL / "portal.css").read_text("utf-8")

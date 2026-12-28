@@ -47,6 +47,17 @@ const isText = (node) => node && typeof node.value === "string" && node.value !=
 export function Panel({ target, close, tick, wrote }) {
   const box = useRef(null);
   const [width, setWidth] = useState(kept);
+  // A tela ao lado do painel fica mais estreita e mais alta. Sem isto o navegador desloca a rolagem dela ao abrir e ao
+  // fechar; ao fechar, só volta a ancorar depois que a tela se redesenhou.
+  useLayoutEffect(() => {
+    const root = document.documentElement?.style;
+    if (!root) return undefined;
+    root.overflowAnchor = "none";
+    return () => {
+      const free = () => { if (!document.querySelector(".detail")) root.overflowAnchor = ""; };
+      (globalThis.requestAnimationFrame || ((run) => run()))(() => (globalThis.requestAnimationFrame || ((run) => run()))(free));
+    };
+  }, []);
   // O foco volta para o que abriu o painel; o que saiu da tela deixa o foco no conteúdo.
   useLayoutEffect(() => {
     const before = document.activeElement;

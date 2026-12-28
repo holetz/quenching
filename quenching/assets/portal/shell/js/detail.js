@@ -311,7 +311,7 @@ function Composite({ data, resource, tick, wrote }) {
       ${e.teams.filter((x) => !x.lead).map((x) => html`<${Tag} tone="outline">${x.name}<//>`)}${e.tags.map((x) => html`<${Tag}>${x}<//>`)}`}
     lead=${html`<p class="note">${[e.assignee ? tr("Responsável {assignee}", { assignee: e.assignee }) : "", epic ? trn("{n} feature", "{n} features", features.length) : "",
       storiesTold(stories.length, partial), releases ? releasesTold(releases, partial) : "", e.created ? tr("criado em {date}", { date: shortDate(e.created) }) : ""].filter(Boolean).join(" · ")}</p>`}
-    actions=${html`${e.command ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => setRunning(true)}>${tr("Executar o que está pronto")}</button>` : null}
+    actions=${html`${e.writable && e.command ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => setRunning(true)}>${tr("Executar o que está pronto")}</button>` : null}
       ${gantt()}
       <${Menu}>${[
         adds && epic ? html`<button type="button" class="btn btn-small" onClick=${() => setAsk({ kind: "feature", parent: e.id })}>${tr("Nova feature")}</button>` : null,
@@ -399,7 +399,7 @@ function Milestone({ data, resource, tick, wrote }) {
     tags=${html`<${Tag} tone="dark" data-test="detail-level">${tr("MARCO")} ${m.id}<//>
       ${m.situation ? html`<${Pill} tone=${m.situation.tone}>${m.situation.word}<//>` : null}
       <${Tag}>${tr("Data {date}", { date: date(m.due) })}<//>`}
-    actions=${html`${m.command ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => setAsking("run")}>${tr("Executar o que está pronto")}</button>` : null}
+    actions=${html`${data.writable && m.command ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => setAsking("run")}>${tr("Executar o que está pronto")}</button>` : null}
       ${gantt()}
       <${Menu}>${[rights("milestone-link") ? html`<button type="button" class="btn btn-small" onClick=${() => { setOn(m); setAsking("link"); }}>${tr("Ligar uma spec")}</button>` : null]}<//>`}
     chart=${html`<${Chart} title=${tr("Stories concluídas")} counts=${counted(rows.map((r) => r.step))} />`}
