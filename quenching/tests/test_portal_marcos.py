@@ -806,6 +806,26 @@ class Leadership(git_store.GitStoreFixture):
         self.assertEqual(len(verb), 1)
         self.assertEqual({m["id"]: m["impediments"] for m in data["milestones"]}, {"a": 1, "b": 0})
 
+    def test_the_count_is_blocked_stories_and_open_steps_and_not_the_order_between_specs(self):
+        backend = backends_mod.open_backend(self.root)[0]
+        backend.create_spec("plans", spec("Primeira", "milestones: [a]\n"))
+        first = self.cli("list")["specs"][0]["id"]
+        backend.create_spec("plans", spec("Segunda", f"milestones: [a]\ndependsOn: [{first}]\n"))
+        backend.create_spec("plans", spec("Travada", "milestones: [a]\n",
+                                          "\n## Tasks\n\n- [!] 1. um — blocked: x\n"))
+        with mock.patch.dict(os.environ, {"QUENCHING_AGENT": "0"}):
+            self.cli("step-set", "acesso", "--name=Liberar", "--add-milestones=a", "--depends-on=Área de redes")
+            self.cli("step-set", "feito", "--name=Feito", "--add-milestones=a")
+            self.cli("step-set", "feito", "--done=aprovado")
+        data = self.read()
+        self.assertEqual(sorted(i["why"] for i in data["selected"]["impediments"]), ["blocked", "dependency"])
+        self.assertEqual({m["id"]: m["impediments"] for m in data["milestones"]}, {"a": 2, "b": 0})
+        (stuck,) = (i["spec"] for i in data["selected"]["impediments"] if i["why"] == "blocked")
+        (task,) = tarefas.Tarefas(loan=store_loan).spec(self.ctx, {"id": stuck})["tasks"]
+        self.assertEqual((task["blocked"], "blocked: x" in task["text"]), (True, True))
+        steps = {s["id"]: (s["state"], s["dependsOn"]) for s in data["selected"]["steps"]}
+        self.assertEqual(steps, {"acesso": ("open", "Área de redes"), "feito": ("done", None)})
+
 
 class QueueForecast(MarcosCase):
     """The date of a milestone counts what the queue puts ahead of it, not only its own stories (spec 3274)."""

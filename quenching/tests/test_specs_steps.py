@@ -17,7 +17,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 import test_specs_projects as projects_test
 from quenching.git import slots
-from quenching.specs import claims, contract, elements, steps, waiting
+from quenching.specs import claims, contract, elements, iterations, steps, waiting
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands.cli import main
@@ -170,6 +170,41 @@ class Verbs(VerbFixture):
 READY = "".join(f"## {h}\n\n- none — teste\n\n" for h in (
     "Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design",
     "Alternatives Considered", "Open Decisions", "Risks"))
+
+
+class DependsOn(VerbFixture):
+    """Who a step waits for outside the team, and the day it was opened."""
+
+    def test_the_outside_party_is_written_read_and_cleared_beside_the_owner(self):
+        one = self.spec("um")
+        made = self.step("acesso", "--name", "Liberar o acesso", "--add", one, "--depends-on", "Área de redes")
+        self.assertEqual("Área de redes", made["dependsOn"])
+        _, listed = self.cli("steps")
+        self.assertIn("depends on Área de redes", steps.said(steps.brief(listed["steps"][0])))
+        self.assertEqual("Área de redes", steps.brief(listed["steps"][0])["dependsOn"])
+        cleared = self.step("acesso", "--depends-on", " ")
+        self.assertNotIn("dependsOn", cleared)
+
+    def test_an_e_mail_or_a_long_line_is_refused_and_nothing_is_written(self):
+        one = self.spec("um")
+        for value in ("redes@exemplo.co", "x" * (steps.MAX_DEPENDS_ON + 1)):
+            code, said = self.cli("step-set", "acesso", "--name", "n", "--add", one, "--depends-on", value)
+            self.assertEqual((2, "sp-step-invalid"), (code, said["code"]), said)
+        self.assertEqual([], self.cli("steps")[1]["steps"])
+
+    def test_the_day_it_opened_is_stamped_once_and_a_later_write_keeps_what_it_does_not_name(self):
+        one = self.spec("um")
+        with mock.patch.object(iterations, "today", return_value="2027-01-02"):
+            self.step("acesso", "--name", "n", "--add", one, "--depends-on", "Área de redes")
+        with mock.patch.object(iterations, "today", return_value="2027-02-03"):
+            changed = self.step("acesso", "--name", "outro nome")
+        self.assertEqual(("2027-01-02", "Área de redes"), (changed["opened"], changed["dependsOn"]))
+
+    def test_a_step_written_before_the_day_was_stored_reads_with_no_date(self):
+        row = steps.brief({"id": "velho", "name": "n", "specs": ["1"]})
+        self.assertNotIn("opened", row)
+        self.assertNotIn("dependsOn", row)
+        self.assertEqual([], contract.validate(row, "stepRef"))
 
 
 class Holding(VerbFixture):

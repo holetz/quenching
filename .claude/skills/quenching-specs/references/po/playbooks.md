@@ -224,7 +224,10 @@ The weekly briefing, for a team (`team=<id>`) or the person asking (`person="@me
 3. **What is aging** — `specs_read(verb="flow")` aging rows with `flag` `over-sle` or `near-sle`,
    each with `ageDays` against `sleDays`.
 4. **What is at risk** — the dues not on track and the expedite count against its limit.
-5. **The release** — only when `production` (or the snapshot's `risks`) carries the keys.
+5. **Who to follow up** — `specs_read(verb="steps", open=true)`, the overdue `due` first, then the oldest
+   `opened` (none: no date, last). One line each with `dependsOn`, `owner` and the follow-up to make; nothing
+   is sent, and closing a step takes the person's literal answer (`by="human-in-context"`).
+6. **The release** — only when `production` (or the snapshot's `risks`) carries the keys.
    `releaseDue: true` → say a release is owed since the last date of the cadence and name
    `/quenching-git release`; `nextRelease` is the next date; it is a reminder, never a release opened
    from here. Each `overAge` spec, with its `waitDays` against `maxAgeDays` and the `decision` already
@@ -233,7 +236,7 @@ The weekly briefing, for a team (`team=<id>`) or the person asking (`person="@me
    the next release, **revert** it from the integration, or **defer** it `until` a date the human
    names. Each answer is one `integrationDecision` row, written with `by: "human"` and today's
    `date`; a revert is only recorded here, and `/quenching-git revert spec:<id>` is its next step.
-6. **What to decide** — one proposal table built from 1–5 under §The proposal, and the next steps
+7. **What to decide** — one proposal table built from 1–6 under §The proposal, and the next steps
    that are other flows' (`/quenching-specs autopilot`, `/quenching-specs develop <id>`).
 
 The briefing is short: a line per fact, with its spec id and source verb; say each
