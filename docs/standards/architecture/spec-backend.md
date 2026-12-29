@@ -228,8 +228,8 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   compare-and-swap, so the writers of one clone and its worktrees queue instead of losing to each
   other. The lock is a courtesy and the compare-and-swap stays the guard: a writer that cannot take
   it (no lock support, or 10 s passed, or the thread's deadline) writes all the same, and the
-  operating system drops the lock of a process that died. It is never held over the network, and a
-  sync does not take it.
+  operating system drops the lock of a process that died. A sync does not take it; in a partial clone a
+  git command under it can fetch from the remote, and its Windows form (`msvcrt`) has no test run.
 - **A host's write has a pending ref of its own.** No caller makes one any more (spec 3263,
   [specs-portal.md](specs-portal.md) §No write of the core is left for a host); the backend still knows the ref. Such a
   write builds on the fetched tip and moves
