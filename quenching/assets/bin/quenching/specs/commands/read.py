@@ -401,7 +401,7 @@ STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "dat
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
-                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock", "repair", "afterApproval",
+                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock", "repair", "afterApproval", "developed",
                  "revoked")
 
 
@@ -623,6 +623,28 @@ def _after_approval(backend, info: dict, approved) -> dict:
     return {"afterApproval": {"count": len(rows), "decisions": rows}} if rows else {}
 
 
+def _developed(backend, info: dict, records: dict) -> dict:
+    """`{developed: day}` of a developed spec nobody approved, or `{}`: the UTC day of its first
+    `refined` stamp, from which `execute` counts what changed in the repository. The record itself
+    holds the last stamp alone, and a refinement moves it. Without the spec's whole feed the day is
+    the capture's: an earlier day only lists more."""
+    if info["phase"] != "plans" or not records.get("refined") or records.get("approved"):
+        return {}
+    from datetime import date, timedelta
+    born = str(info["date"] or "")[:10]
+    try:
+        # From the day before: the feed's days are UTC, the capture's is the writer's own.
+        since = (date.fromisoformat(born) - timedelta(days=1)).isoformat()
+        events = _events_of(backend, str(info["id"]), since)
+    except ValueError:          # no capture day that can be read: nothing to fall back on
+        return {}
+    except BackendRefusal:
+        events = []
+    stamps = [e["at"][:10] for e in events if e["kind"] == "record" and "refined" in e["fields"]]
+    whole = any(e["kind"] == "create" for e in events)
+    return {"developed": min(stamps) if whole and stamps else born}
+
+
 def _status_object(info: dict, backend, root: str, snap: dict | None, history=None,
                    inherited: dict | None = None, once: dict | None = None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim;
@@ -719,6 +741,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         **_open_block(info, inherited),
         **_repair(backend, info),
         **_after_approval(backend, info, records.get("approved")),
+        **_developed(backend, info, records),
         **_objectives(backend, specs_cfg),
         **once["pending"],
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.

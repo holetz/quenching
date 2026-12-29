@@ -12,11 +12,12 @@ specs_read(verb="section", spec=<id>, headings=["Problem", "Proposal", "Out of S
 
 ```bash
 git fetch origin <base>
-git log --oneline --first-parent --since="<records.refined.date>T00:00:00" origin/<base> -- <each path of the tasks' files:>
+git log --oneline --first-parent --since="<developed>T00:00:00Z" origin/<base> -- <each path of the tasks' files:>
 ```
 
-Keep the `T00:00:00`: with a bare date git counts from the current time of day. Keep `--first-parent`:
-it lists what was merged since, even when written before. No `refined` record → use the spec's `date`.
+`developed` comes from `status`: the day the spec was first developed, which a refinement does not
+move (`refined.date` does move). Absent → the spec's `date`. Keep the `T00:00:00Z`: with a bare date git counts from the
+current time of day. Keep `--first-parent`: it lists what was merged since, even when written before.
 No path declared, or git failed → the recap says the changes were not measured.
 
 **2. Show the recap**, at most 40 lines, in the conversation language and in plain words, for a
@@ -28,7 +29,7 @@ person who did not follow the development:
 - **Assumptions**, and **open decisions** with their recommendation.
 - **Out of scope**.
 - **Risks and cost** — the accepted risks, the task count and the `verification` policy.
-- **Changed since <date>** — the commits that touch what the spec will change, and any that puts a
+- **Changed since <developed>** — the commits that touch what the spec will change, and any that puts a
   decision in doubt.
 
 Write `none` for an empty item. What does not fit is cut from the least consequential decisions, with

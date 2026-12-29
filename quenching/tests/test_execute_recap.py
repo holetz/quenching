@@ -11,8 +11,9 @@ import re
 import unittest
 from pathlib import Path
 
-import _paths  # noqa: F401 — must precede the `quenching` import in _surface
+import _paths  # noqa: F401 — must precede the `quenching` imports
 from _surface import assert_tool_call
+from quenching.specs.commands.read import STATUS_FIELDS
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCES = ROOT / "quenching/skills/quenching-specs/references"
@@ -54,7 +55,12 @@ class ExecuteRecapTests(unittest.TestCase):
         # A bare `--since=<date>` takes the current time of day and drops that day's commits.
         since = re.search(r'--since="([^"]+)"', read(RECAP))
         self.assertIsNotNone(since)
-        self.assertTrue(since.group(1).endswith("T00:00:00"), since.group(1))
+        self.assertTrue(since.group(1).endswith("T00:00:00Z"), since.group(1))
+
+    def test_the_log_counts_from_the_day_no_refinement_moves(self):
+        # `records.refined.date` is stamped again by the refinement this step offers.
+        self.assertIn('--since="<developed>', read(RECAP))
+        self.assertIn("developed", STATUS_FIELDS)
 
     def test_the_log_sees_a_merge_of_older_commits(self):
         # `--since` reads the commit date: without the merges, a PR written before the spec was
