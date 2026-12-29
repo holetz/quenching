@@ -7,6 +7,6 @@
   "do": [
     "Run `cq specs findings-backlog` and tell the person the lines pending, the runs and the estimated tokens, from `runs` when a run was recorded.",
     "With no person in the conversation, run nothing: report the count and leave the action pending.",
-    "Follow `/quenching-specs findings import` until the backlog exits 0 or 8 runs are done, then report what is left."
+    "Follow `/quenching-specs findings import` until `remaining` is 0 or 8 runs are done, then report what is left."
   ]
 }

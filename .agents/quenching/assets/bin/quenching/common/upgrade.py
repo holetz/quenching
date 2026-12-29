@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from quenching.common.deploy import MANIFEST, dumps_hash_manifest, read_manifest
-from quenching.common.git import _git_run
+from quenching.common.git import _git_run, without_git_location
 from quenching.common.io import write_text
 
 # Where an earlier version kept the list: read still, and moved to the manifest by the next write.
@@ -205,9 +205,10 @@ def _old_list(target: Path) -> list:
     return document["pending"]
 
 
-def _main_checkout(target: Path) -> bool:
+def in_main_checkout(target: Path) -> bool:
     """Whether the target is in the main checkout of a clone; `False` with no git."""
-    code, out, _err = _git_run(str(target), "rev-parse", "--git-dir", "--git-common-dir", raw=True)
+    code, out, _err = _git_run(str(target), "rev-parse", "--git-dir", "--git-common-dir", raw=True,
+                               env=without_git_location())
     lines = out.split("\n")
     return code == 0 and len(lines) > 1 and len(
         {os.path.realpath(os.path.join(target, line)) for line in lines[:2]}) == 1
@@ -219,7 +220,7 @@ def settle_ids(target: Path, keep: list[str]) -> bool:
     Never in the main checkout, whose branches share the uncommitted tree: an edit made on one would
     hide the action on the next. The next deploy asks the checks there. In a linked worktree the
     edit belongs to its branch and travels with it."""
-    manifest = None if _main_checkout(target) else read_manifest(str(target))
+    manifest = None if in_main_checkout(target) else read_manifest(str(target))
     if manifest is None:
         return False
     record_pending(manifest, keep)

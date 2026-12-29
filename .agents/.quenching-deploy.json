@@ -740,6 +740,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/projects.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/proven_no.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/repair.py": "source",

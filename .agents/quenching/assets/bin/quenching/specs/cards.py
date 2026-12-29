@@ -365,6 +365,19 @@ def card_settings(cfg: dict) -> dict:
     return {"provider": provider if provider in CARD_PROVIDERS else "none", "at": card.get("at") or "capture"}
 
 
+def declared_card(values: dict) -> str | None:
+    """The card provider `values`, a `specs` namespace, declares, or None."""
+    card = values.get("card")
+    provider = card.get("provider") if isinstance(card, dict) else card
+    return provider if provider in CARD_PROVIDERS else None
+
+
+def carded(backend) -> int:
+    """How many specs of the store have a card."""
+    specs = backend.read_specs([row["id"] for row in backend.list_specs()])
+    return sum(1 for info in specs.values() if info and (info.get("frontmatter") or {}).get("card"))
+
+
 def card_choice(root: str) -> dict:
     """`{owed, provider, reason, count}`: whether a person still has to say if the specs of this
     repository keep their cards. Only the repository's file and the store branch declare it: a
@@ -377,14 +390,12 @@ def card_choice(root: str) -> dict:
         raise BackendRefusal(err)
     envelope = load_envelope(root)
     held = getattr(backend, "read_config", dict)()
-    card = {**repository_values(envelope["document"] or {}), **held}.get("card")
-    provider = card.get("provider") if isinstance(card, dict) else card
-    if provider in CARD_PROVIDERS:
+    provider = declared_card({**repository_values(envelope["document"] or {}), **held})
+    if provider:
         return {"owed": False, "provider": provider, "reason": "declared", "count": None}
     if envelope["provider"] != "github":
         return {"owed": False, "provider": None, "reason": "no-github", "count": None}
-    specs = backend.read_specs([row["id"] for row in backend.list_specs()])
-    count = sum(1 for info in specs.values() if info and (info.get("frontmatter") or {}).get("card"))
+    count = carded(backend)
     return {"owed": count > 0, "provider": None, "reason": "undeclared" if count else "no-card", "count": count}
 
 

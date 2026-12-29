@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from quenching.common import access
 from quenching.common import upgrade
 from quenching.common import workarea
-from quenching.common.git import _git_run, real_git_path
+from quenching.common.git import _git_run, real_git_path, without_git_location
 from quenching.common.links import (_exclude_link, _git_folders, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
 from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecode, dumps_hash_manifest,
@@ -1504,7 +1504,8 @@ def _upgrade_state(args, target: Path, previous: dict | None,
 
     `keep` is the pending list a write leaves, `None` when the file is not the deploy's to touch.
     `--check` runs no check and only names the recorded ids."""
-    empty = {"actions": [], "unknownIds": [], "ignored": 0, "keep": None, "warnings": []}
+    empty = {"actions": [], "unknownIds": [], "ignored": 0, "keep": None, "warnings": [],
+             "left": []}
     if deploy_tree.self_hosted(target):   # the manifest follows the source: nothing to upgrade from
         return None, empty
     refusal, actions = _upgrade_actions()
@@ -1535,7 +1536,21 @@ def _upgrade_state(args, target: Path, previous: dict | None,
     if actions and not upgrade.VERSION_SHAPE.fullmatch(installed):
         state["warnings"] = ["the installed version is not X.Y.Z: every upgrade action was "
                              "asked, and its checks decided"]
-    return None, {**state, "actions": report, "keep": [*kept, *unknown]}
+    return None, {**state, "actions": report, "keep": [*kept, *unknown],
+                  "left": [action_id for action_id in ids if action_id in pending.ids and action_id not in kept]}
+
+
+def _left_warning(target: Path, left: list[str]) -> str | None:
+    """What a write in the main checkout says of the actions it left out of the list: git carries the
+    uncommitted manifest to the next branch, where they may still apply. A check may have read the
+    configuration file as it is, so its own changes go in the same commit."""
+    if not left or not upgrade.in_main_checkout(target):
+        return None
+    config = config_name_for(str(target))
+    _, changed, _ = _git_run(str(target), "status", "--porcelain", "--", config, env=without_git_location())
+    files = f"{MANIFEST} and {config}" if changed.strip() else MANIFEST
+    return (f"upgrade action(s) {', '.join(left)} left the pending list, which holds for "
+            f"this branch alone: commit {files} on this branch before you switch to another one")
 
 
 def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, dict | None]:
@@ -1642,7 +1657,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     refusal, upgrades = _upgrade_state(args, target, previous, built["manifest"]["version"])
     if refusal:
         return refusal, None
-    built["upgrade"] = upgrades["keep"]
+    built["upgrade"], built["upgradeLeft"] = upgrades["keep"], upgrades["left"]
     result = plan(target, built, previous, workspace=workspace_declared)
     result["warnings"] = [*result.get("warnings", []), *mcp_warnings, *dispatch_warnings,
                           *_duplicate_key_warnings(target),
@@ -1782,6 +1797,9 @@ def main(argv: list[str], before_write=None) -> int:
         written = True
         if unignored:
             result["warnings"] = [*result["warnings"], unignored]
+        left = _left_warning(target, built["upgradeLeft"])
+        if left:
+            result["warnings"] = [*result["warnings"], left]
         reopen = _reopen_warning(result["changes"]) if previous else None
         if reopen:
             result["warnings"] = [*result["warnings"], reopen]

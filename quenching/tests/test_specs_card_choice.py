@@ -22,6 +22,10 @@ class CardChoice(GitHubStore):
         self.assertEqual((code, {"ok": True, "owed": code == 1, "provider": provider, "reason": reason,
                                  "count": count}), self.choice())
 
+    def unsure(self):
+        code, said = self.cq("specs", "card-choice")
+        self.assertEqual((2, "sp-clone-unsure"), (code, said["code"]))
+
     def carded(self):
         """A git store with one spec that has a card and one that has none."""
         self.configure({"backend": "git"})
@@ -61,15 +65,19 @@ class CardChoice(GitHubStore):
     def test_no_card_and_no_github_owe_nothing(self):
         self.configure({"backend": "git"})
         self.assertEqual(0, self.cq("specs", "new", "Uma")[0])
+        self.unsure()                               # the spec was not sent
+        self.assertEqual(0, self.cq("specs", "push")[0])
         self.says(0, "no-card", count=0)
-        self.carded()
         self.git("config", "remote.origin.url", "git@gitlab.example.test:org/repo.git")
         self.says(0, "no-github")
+        self.carded()
+        self.assertEqual(0, self.cq("specs", "push")[0])
+        self.unsure()
 
     def test_the_key_that_declares_an_ssh_alias_is_the_choice_itself(self):
         self.carded()
         self.git("config", "remote.origin.url", "git@work:org/repo.git")
-        self.says(0, "no-github")
+        self.unsure()
         self.declare("github")
         self.says(0, "declared", "github")
 
