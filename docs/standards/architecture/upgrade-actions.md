@@ -2,12 +2,12 @@
 type: standard
 title: Upgrade actions — what a version asks of a deployed repository
 description: "A release ships actions as JSON files; `cq deploy` asks each one's read-only checks, records the pending ids in the deploy manifest and prints what to do, and never runs an action."
-resource: quenching/assets/bin/quenching/common/upgrade.py, quenching/assets/bin/quenching/deploy/upgrade.py, quenching/assets/bin/quenching/deploy/cli.py
+resource: quenching/assets/bin/quenching/common/upgrade.py, quenching/assets/bin/quenching/deploy/upgrade.py, quenching/assets/bin/quenching/deploy/cli.py, quenching/assets/bin/quenching/specs/proven_no.py
 tags: [architecture, deploy, upgrade, release]
 timestamp: 2026-12-28
 audience: both
 authority: current
-source: spec 3120; spec 3219; spec 3313; spec 3318
+source: spec 3120; spec 3219; spec 3313; spec 3318; spec 3325
 maintainer: quenching
 ---
 
@@ -48,6 +48,31 @@ target, for 60 seconds at most. Exit `yes` is yes and the other of 0 and 1 is no
 is a JSON object. Anything else is **unknown**: the action stays pending, the check and its exit are
 reported, and its steps and command line are withheld. `done` is asked before `applies`.
 
+## The proofs of a no
+
+A no takes the action off the list of every clone, so a check that reads the store, a tracker or a
+remote gives one only through `prove_no` (`quenching/assets/bin/quenching/specs/proven_no.py`), on one
+of these proofs. A yes needs none.
+
+1. **File**: the tracked configuration file declares the answer: `"backend": "git"` for the move of the
+   specs, `specs.card.provider` for the cards. Tracked is what git lists as an ordinary file, with no
+   `skip-worktree` or `assume-unchanged`.
+2. **Store**: `origin` is the one remote, its address is SSH or HTTP, its store branch was fetched for
+   this question, the clone holds no write that it did not send, and the store owes nothing.
+3. **Empty host**: the same, with no store branch after the fetch, and either the tracked file says
+   `"backend": "git"`, or the host is by its own name GitHub (its tracker asked, and empty), Azure DevOps
+   (no placement declared, or its tracker empty), `gitlab.com` or `bitbucket.org`. What the file
+   declares counts when it is tracked, or when there is none and git would not ignore one.
+4. **Alone**: git read the repository and lists no remote.
+
+**Everything else is exit 2, `sp-clone-unsure`, and the action stays pending.** The list is closed: to
+answer no in one more case, add a proof that holds for every clone, never a reason to doubt to code
+that says no by default. A repository on a self-hosted forge declares the key the refusal names, once.
+
+A no is also final: old lines of a spec being built are owed when the build ends, so
+`findings-backlog` with nothing else left is exit 2 (`sp-import-deferred`). Its counts go with the
+refusal, and the import flow ends on `remaining`, not on the exit code.
+
 ## Selection and replacement
 
 A deploy asks about the actions above the installed version up to the new one, those at `next`, and
@@ -60,7 +85,7 @@ The order is version, `next` last, then spec number, then id. There is no depend
 ## The pending list
 
 **The checks decide, a record never does.** An action leaves the list only when its own checks say
-done or not applicable on the tree in front of them. No answer is stored apart from the list, so a
+done or not applicable, on a proof that holds for every clone. No answer is stored apart from the list, so a
 stale id costs one more check and never a lost action.
 
 The ids are in the deploy manifest, under `upgradePending`, `[]` when nothing is pending. That
@@ -85,7 +110,9 @@ longer applies:
 - in a linked worktree, or without git, those ids leave the manifest: the edit belongs to the branch
   and travels with its merge;
 - in the main checkout nothing is written (`written: false`) and the next `--write` drops them. Git
-  carries an uncommitted edit from one branch to the next, where the action may still apply.
+  carries an uncommitted edit from one branch to the next, where the action may still apply. A
+  `--write` there that leaves an action out of the list has one warning, in the text and in the JSON,
+  that names it and asks for the manifest to be committed on this branch before a switch.
 
 `cq doctor` runs no check, so it names a recorded id until one of those writes takes it out.
 
