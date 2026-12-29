@@ -4,6 +4,7 @@ The message is the one Azure DevOps wrote on a public repository, `EU-ECDC/episo
 only the ids changed: the line comes twice."""
 from __future__ import annotations
 
+import shlex
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -118,8 +119,8 @@ class Rows(Joint):
         self.assertNotIn("alsoNames", build_inventory(self.flow.repo, {}, FLOW)["specs"][0])
 
 
-class Verbs(StampRepo):
-    """The stamp and the promotion through the real `cq`, over real specs of a store."""
+class TwoSpecs(StampRepo):
+    """Real specs of a store, stamped and promoted through the real `cq`."""
 
     def setUp(self):
         super().setUp()
@@ -135,6 +136,8 @@ class Verbs(StampRepo):
         self.assertIsNone(self.released(spec))
         return said["remedy"]
 
+
+class Verbs(TwoSpecs):
     def test_the_second_id_waits_and_the_remedy_followed_delivers_it(self):
         self.flow.copy(self.flow.spec(f"plan/{self.other}-own", {"own.txt": "o\n"})["commit"])
         self.merged_together()
@@ -180,6 +183,136 @@ class Verbs(StampRepo):
         git(self.repo, "revert", "--no-edit", made["commit"])
         self.flow.push()
         self.assertIn("git revert", self.refused(self.other))
+
+
+class Held(TwoSpecs):
+    """A commit the primary lacks holds every spec named by anything that brought it (spec 3331)."""
+
+    def setUp(self):
+        super().setUp()
+        self.third = self.new("third")
+        self.flow.copy(self.flow.spec(f"plan/{self.other}-own", {"own.txt": "o\n"})["commit"])
+
+    def delivered(self, *specs: str) -> None:
+        for spec in specs:
+            self.assertEqual(self.stamp(spec)[0], 0, spec)
+
+    def branch(self, name: str, onto: str, path: str, task: str = "feat(x): 1.1 work") -> str:
+        """`name` cut from `onto` with one commit, whose subject names no spec."""
+        git(self.repo, "checkout", "-q", "-b", name, onto)
+        self.flow.write(path, f"{path}\n")
+        return self.flow.commit(task)
+
+    def merge(self, name: str, into: str, subject: str | None = None, body: str = "") -> str:
+        git(self.repo, "checkout", "-q", into)
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            subject or f"Merge pull request #5 from o/{name}", *(["-m", body] if body else []), name)
+        self.flow.push()
+        return self.flow.head()
+
+    def revert(self, sha: str, name: str, body: str = "") -> str:
+        git(self.repo, "checkout", "-q", "-b", name, "develop")
+        git(self.repo, "revert", "--no-edit", sha)
+        made = self.flow.head()
+        self.merge(name, "develop", body=body)
+        return made
+
+    def by_hand(self, remedy: str) -> None:
+        """The `git cherry-pick` the text prints, to the letter, on a branch cut from the primary."""
+        command = next(c for c in remedy.split("`") if c.startswith("git cherry-pick "))
+        git(self.repo, "checkout", "-q", "-B", "hand", "origin/main")
+        git(self.repo, *shlex.split(command)[1:])
+        git(self.repo, "push", "-q", "origin", "hand:main")
+        git(self.repo, "branch", "-f", "main", "hand")
+
+    def test_a_stack_two_levels_deep_holds_each_spec_until_the_outer_one_lands(self):
+        outer, middle, inner = f"plan/{self.owner}-a", f"plan/{self.third}-c", f"plan/{self.other}-b"
+        self.branch(outer, "develop", "a.txt")
+        self.branch(middle, outer, "c.txt")
+        self.branch(inner, middle, "b.txt")
+        self.merge(inner, middle)
+        self.merge(middle, outer)
+        self.merge(outer, "develop")
+        for spec in (self.other, self.third):
+            self.assertTrue(self.refused(spec).endswith(f"promote spec {self.owner}"))
+        self.promote(self.owner)
+        self.land()
+        self.delivered(self.owner, self.other, self.third)
+
+    def test_a_part_already_on_the_primary_holds_nobody(self):
+        outer, inner = f"plan/{self.owner}-a", f"plan/{self.other}-b"
+        self.branch(outer, "develop", "a.txt")
+        part = self.branch(inner, outer, "b.txt")
+        self.merge(inner, outer)
+        self.merge(outer, "develop")
+        self.flow.copy(part)
+        self.refused(self.owner)
+        self.delivered(self.other)
+
+    def test_a_sync_of_the_integration_brings_nothing_to_the_topic(self):
+        self.flow.spec(f"plan/{self.owner}-a", {"a.txt": "a\n"})
+        topic = f"plan/{self.other}-b"
+        part = self.branch(topic, "main", "b.txt")
+        self.merge("develop", topic, SUBJECT, azure(self.other))
+        self.merge(topic, "develop")
+        self.flow.copy(part)
+        self.delivered(self.other)
+        self.refused(self.owner)
+
+    def test_a_merge_of_a_part_that_landed_by_itself_holds_only_its_owner(self):
+        inner, outer = f"plan/{self.owner}-a", f"plan/{self.other}-b"
+        self.branch(inner, "develop", "a.txt")
+        part = self.branch(outer, "develop", "b.txt")
+        self.merge(inner, outer, SUBJECT, azure(self.other))
+        self.merge(inner, "develop")
+        self.merge(outer, "develop")
+        self.flow.copy(part)
+        self.delivered(self.other)
+        self.refused(self.owner)
+
+    def reapply(self) -> str:
+        """The joint merge and its revert are on the primary; the reapply, of a third spec, is not."""
+        made = self.merged_together()["commit"]
+        self.flow.copy(made)
+        undo = self.revert(made, "undo", azure(self.owner, self.other))
+        self.flow.copy(undo)
+        self.delivered(self.other)
+        git(self.repo, "checkout", "-q", "develop")
+        return self.revert(undo, f"plan/{self.third}-again")
+
+    def test_a_reapply_holds_what_it_brings_back(self):
+        again = self.reapply()
+        self.assertIn(f"promote spec {self.third}", self.refused_day(self.other))
+        self.refused(self.owner)
+        self.flow.copy(again)
+        self.delivered(self.owner, self.third)
+        self.assertEqual(self.stamp(self.other, date="2026-08-01")[0], 0)
+
+    def refused_day(self, spec: str) -> str:
+        code, said = self.stamp(spec, date="2026-08-01")
+        self.assertEqual((code, said["code"]), (2, "sp-released-not-on-primary"), said)
+        return said["remedy"]
+
+    def test_a_pending_revert_holds_the_owner_only(self):
+        made = self.merged_together()["commit"]
+        self.flow.copy(made)
+        self.revert(made, f"plan/{self.third}-undo")
+        self.delivered(self.other)   # the primary has all of it
+        self.refused(self.owner)
+        self.refused(self.third)
+
+    def test_an_undone_promote_names_the_outer_merge_too(self):
+        outer, inner = f"plan/{self.owner}-a", f"plan/{self.other}-b"
+        self.branch(outer, "develop", "a.txt")
+        part = self.branch(inner, outer, "b.txt")
+        self.merge(inner, outer)
+        self.merge(outer, "develop")
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Promote", "develop")
+        git(self.repo, "revert", "--no-edit", part)
+        self.flow.push()
+        for spec in (self.owner, self.other):
+            self.assertIn("git revert", self.refused(spec))
 
 
 class Window(WindowRepo):
