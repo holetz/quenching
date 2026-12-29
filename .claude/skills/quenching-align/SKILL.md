@@ -56,19 +56,19 @@ is eligible; a declared list limits the run to its fronts, and `flows` is in whe
 
 ### Upgrade actions
 
-Before anything else, scoped or not (a `status` run settles nothing and skips this step):
+First, scoped or not (a `status` run settles nothing and skips this step):
 `.agents/quenching/bin/cq deploy --actions --json` <!-- cli: no MCP tool for deploy -->
 lists what the deployed version still asks (exit 0 nothing, 1 pending; 2: report its `remedy`, go
-on). Take what to do from this output alone, never from the pending file.
+on). Act from this output, never from the pending file.
 
 - A pending `command` or `agent` action enters the Authorization plan, with its `command` line or its
-  `do` steps. After the OK, and before the first front, run that line as printed, under its own grant,
-  or follow those steps. A refusal leaves the action pending: report it, adding no flag.
+  `do` steps. After the OK, before the first front, run that line as printed, under its own grant,
+  or follow the steps. A refusal leaves the action pending: report it, adding no flag.
 - A `person` action, an `unknown` one and an id the deploy does not ship go to the report and stop
-  nothing. An `unknown` one is named with its check and exit.
+  nothing. Name an `unknown` one's check and exit.
 - Then `.agents/quenching/bin/cq deploy --settle-actions --json` <!-- cli: no MCP tool for deploy -->
-  drops what is done; report what stays. On `written: false`, the main checkout, the ids in `settled`
-  are still recorded and leave the manifest at the next `cq deploy --write`: say so in the report.
+  drops what is done; report what stays. On `written: false`, the `settled` ids leave at the
+  next `cq deploy --write`: say so.
 
 ### Applicability
 
@@ -112,12 +112,12 @@ hard failure. **Conformant**: present, no findings.
 
 If all applicable fronts are conformant, the configuration probe is exit 0 and no upgrade action is
 listed, report *"all applicable fronts conformant — nothing to
-align"* and stop before any plan, naming each `sk-unused` skill as left for the human and ending with
-§The findings line. An undeclared front is adoption work, not drift.
+align"* and stop before any plan, naming each `sk-unused` skill as left for the human.
+An undeclared front is adoption work, not drift.
 
 ### A run with work, and a status run
 
-Unless the run stops above, and on every `status` run, first read
+Unless the run stops above, and on a `status` run, first read
 `.agents/quenching/references/align/conduct.md` whole.
 
 ### The findings line
