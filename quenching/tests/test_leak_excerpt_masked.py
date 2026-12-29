@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 try:
@@ -46,6 +48,47 @@ class ExcerptMasked(unittest.TestCase):
         found = leak.scan_text("a.md", text, {"empty": re.compile(r"(?=7)"), "digit": re.compile("7")})
         self.assertEqual(2, len(found))
         self.assertTrue(all("plain text" in f.excerpt for f in found))
+
+
+class PathMasked(unittest.TestCase):
+    """A content finding shows the path masked, as the finding about a name does (spec 3338)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.git("init", "-q")
+        self.git("config", "user.email", "dev@example.org")
+        self.git("config", "user.name", "Dev")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", self.root, *args], check=True, capture_output=True,
+                              text=True).stdout
+
+    def check(self, found: list, secrets: list, count: int) -> None:
+        self.assertEqual(count, len(found), [f.where for f in found])
+        for secret in secrets:
+            for finding in found:
+                self.assertNotIn(secret, finding.render())
+                self.assertNotIn(secret, str(finding.as_dict()))
+
+    def test_staged_all_and_push_show_no_secret_of_a_file_or_folder_name(self) -> None:
+        # Two names that read alike once masked are still two findings.
+        secrets = ["dapi" + digit * 32 for digit in "01"]
+        root = pathlib.Path(self.root)
+        for secret in secrets:
+            (root / secret).mkdir()
+            (root / secret / "plain.txt").write_text(f"t = {PAT}\n", encoding="utf-8")
+            (root / f"{secret}.bin").write_bytes(f"\0\0 t = {PAT}\n".encode())
+        self.git("add", "-A")
+        pats = dict(leak.GENERIC_PATTERNS)
+        self.check(leak.scan_staged(self.root, pats), secrets, 4)
+        self.check(leak.scan_all(self.root, pats), secrets, 4)
+        self.git("commit", "-q", "--no-verify", "-m", "c")
+        sha = self.git("rev-parse", "HEAD").strip()
+        pushed = leak.scan_push(self.root, f"refs/heads/m {sha} refs/heads/m {leak.ZERO_SHA}\n", pats)
+        # The text files share the patch's one finding per added line; each binary is its own.
+        self.check(pushed, secrets, 4)
 
 
 class LooseApostrophe(unittest.TestCase):

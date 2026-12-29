@@ -412,7 +412,8 @@ def _uv_newest(folder: str, python: str | None, cutoff: str, wanted: list[str]) 
          *(["--python-version", python] if python else [])],
         folder, stdin="\n".join(wanted) + "\n", env={"UV_PYTHON_DOWNLOADS": "never"})
     if code != 0:
-        raise Unanswered(f"uv: {_said(err)}")
+        # uv repeats what an index says, the credential it was sent included (spec 3338).
+        raise Unanswered("`uv pip compile` failed; run it beside the lock to see why")
     if "upload date" in err:
         raise Unanswered("the Python registry gives no publish dates, so the wait cannot be kept")
     newest: dict[str, str] = {}

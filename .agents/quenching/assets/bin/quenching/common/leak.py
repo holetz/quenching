@@ -670,15 +670,22 @@ class _Reader:
             self.skip(where)
         return texts
 
-    def scan(self, where: str, blob: bytes) -> list[Finding]:
+    def shown(self, findings: list[Finding], path: str, prefix: str = "") -> list[Finding]:
+        """`findings` of the file `path` located by its masked name: a name can hold a secret."""
+        if not findings:
+            return []
+        where = prefix + masked_name(path, self.pats)
+        return [f._replace(where=where) for f in findings]
+
+    def scan(self, path: str, blob: bytes) -> list[Finding]:
         findings: list[Finding] = []
         if not _is_binary(blob):
-            findings = scan_text(where, blob.decode("utf-8", errors="replace"), self.pats)
+            findings = scan_text(path, blob.decode("utf-8", errors="replace"), self.pats)
             if not _wide(blob):
-                return findings
-        for text in self.texts(where, blob):
-            findings.extend(scan_text(where, text, self.pats))
-        return list(dict.fromkeys(findings))
+                return self.shown(findings, path)
+        for text in self.texts(path, blob):
+            findings.extend(scan_text(path, text, self.pats))
+        return self.shown(list(dict.fromkeys(findings)), path)
 
 
 def scan_staged(root: str, pats: dict[str, re.Pattern[str]],
@@ -828,11 +835,14 @@ def _scan_binary(root: str, commit: str, patch: str, reader: _Reader,
             for text in _texts(old) if _is_binary(old) or _wide(old) else [
                     old.decode("utf-8", errors="replace")]:
                 held.update(text.splitlines())
+        found: list[Finding] = []
         for text in texts:
             added = "\n".join(line for line in text.splitlines() if line not in held)
-            findings.extend(scan_text(where, added, reader.pats))
+            found.extend(scan_text(path, added, reader.pats))
+        # One per file before the mask: two names can read alike under it.
+        findings.extend(reader.shown(list(dict.fromkeys(found)), path, f"commit {commit}: "))
     read.close()
-    return list(dict.fromkeys(findings))
+    return findings
 
 
 # Which textconv filters are declared; git exits 1 for none.
