@@ -134,6 +134,15 @@ class Writing(Repair):
         failed, said = self.mcp("specs_write", "repair_set", spec=2, cases=self.file(self.listed()))
         self.assertFalse(failed, said)
 
+    def test_the_mcp_writes_the_list_again_on_an_empty_open(self):
+        self.opened()
+        failed, said = self.mcp("specs_write", "repair_set", spec=2, open=[])
+        self.assertEqual((False, [self.finding]), (failed, said["repair"]["findings"]), said)
+        failed, said = self.mcp("specs_write", "repair_set", spec=2)
+        self.assertEqual((True, "sp-scope-conflict"), (failed, said["code"]), said)
+        failed, said = self.mcp("specs_write", "record", spec=2, name="run", fields=[])
+        self.assertEqual((True, "mcp-bad-arguments"), (failed, said["code"]), said)
+
     def test_with_no_network_nothing_is_saved(self):
         self.opened()
         path, before = self.reviewed(), self.held()
