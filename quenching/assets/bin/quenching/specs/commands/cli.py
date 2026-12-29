@@ -741,7 +741,7 @@ def _add_repair_set(sub) -> None:
     sp = add_json(sub.add_parser("repair-set", help="write the repair of one review: its findings, "
                                                     "its cases or one review of the head"))
     sp.add_argument("spec")
-    sp.add_argument("--open", nargs="*", metavar="FINDING",
+    sp.add_argument("--open", nargs="*", action="extend", metavar="FINDING",
                     help="take every finding of the review of these, by id or by the name of a "
                          "repair; with none, write the list again from the ones that point here")
     sp.add_argument("--cases", metavar="PATH", help="a JSON file `{base, cases, red}`, which "
