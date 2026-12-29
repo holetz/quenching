@@ -2,7 +2,7 @@
 // um losango na sua data, com as specs que faltam abaixo; só uma spec com data ganha barra; as sem marco ficam num grupo
 // à parte. O endereço é "#/portfolio/projeto/<id>". As contagens são as do `cq specs projects` e `milestones`.
 import {
-  detailHref, html, useState, useEffect, useResource, ResourceView, Page, Card, Kpi, Select, Pill, Progress, dayMonth, EffortTotals,
+  detailHref, html, useState, useEffect, useRef, useResource, ResourceView, Page, Card, Kpi, Select, Pill, Progress, dayMonth, EffortTotals,
   NotesCard, may, RoleNote, Checking, Loading, tr, trn,
   ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, STATE_WORD, NEW_PROJECT, CaptureDialog,
 } from "/static/js/kit.js";
@@ -36,7 +36,7 @@ function groupsOf(p) {
   if (p.composites.length) {
     groups.push({ key: "composites", title: tr("Épicos e features"), sub: trn("{n} item", "{n} itens", p.composites.length), bar: barOf(p.composites, 0),
       rows: p.composites.map((c) => ({ item: { ...c, tasks: c.progress }, say: true,
-        sub: [c.level === "epic" ? tr("Épico") : tr("Feature"), tr("{done} de {total} concluídas", { done: c.progress.done, total: c.progress.total })].join(" · ") })) });
+        sub: [c.level === "epic" ? tr("Épico") : tr("Feature"), trn("{done} de {total} concluída", "{done} de {total} concluídas", c.progress.total, { done: c.progress.done, total: c.progress.total })].join(" · ") })) });
   }
   return groups;
 }
@@ -64,6 +64,17 @@ function Timeline({ project, today }) {
 }
 
 const TONE = { active: "accent", paused: "attention", done: "ok" };
+
+const STATE_BUTTONS = ["pause", "conclude", "reactivate"].map((name) => `[data-test="project-${name}"]`).join(", ");
+
+// A mudança de estado troca os botões do cartão, e o que tinha o foco sai da tela: o foco vai para o botão de estado
+// que ficou. Um foco que já está em outro lugar não é tomado.
+function refocusState(page = globalThis.document) {
+  const held = page.activeElement;
+  if (held && held !== page.body && held.isConnected !== false) return;
+  const next = page.querySelector(STATE_BUTTONS);
+  if (next) next.focus();
+}
 
 // Todos os projetos, os ativos primeiro, com o avanço e o que falta. É lido à parte, depois que a tela desenhou.
 function Projects({ current, tick }) {
@@ -107,7 +118,7 @@ function Project({ p, today, tick, rights, onAsk, onUnlink }) {
         ${rights.link ? html`<button type="button" class="btn" data-test="project-link-open" onClick=${() => onAsk("link")}>${tr("Ligar")}</button>` : null}
         ${rights.remove ? html`<button type="button" class="btn" data-test="project-remove-open" onClick=${() => onAsk("remove")}>${tr("Remover")}</button>` : null}</div><//>
     <div class="kpis" data-test="project-progress">
-      <${Kpi} label=${tr("Stories")} value=${p.totals.total} text=${tr("{done} concluídas", { done: p.totals.done })} bar=${[["done", p.totals.done], ["blocked", p.totals.blocked], ["design", p.totals.remaining - p.totals.blocked]]} />
+      <${Kpi} label=${tr("Stories")} value=${p.totals.total} text=${trn("{n} concluída", "{n} concluídas", p.totals.done)} bar=${[["done", p.totals.done], ["blocked", p.totals.blocked], ["design", p.totals.remaining - p.totals.blocked]]} />
       <${Kpi} label=${tr("Falta")} value=${p.totals.remaining} text=${trn("{n} bloqueada", "{n} bloqueadas", p.totals.blocked)} />
       <${Kpi} label=${tr("Avanço")} value=${p.totals.total ? `${Math.round((p.totals.done / p.totals.total) * 100)}%` : "—"} /></div>
     <${Links} p=${p} writable=${rights.link} onUnlink=${onUnlink} />
@@ -133,13 +144,21 @@ export function ProjetoView({ tick, item }) {
   const [notice, setNotice] = useState(null);
   const [changes, setChanges] = useState(0);
   const selected = fits ? data.selected : null;
+  // O estado que o cartão mostrava ao salvar Pausar, Concluir ou Reativar: a releitura que o troca devolve o foco.
+  const left = useRef("");
+  const state = selected ? selected.state : "";
+  useEffect(() => {
+    if (!left.current || !state || state === left.current) return;
+    left.current = "";
+    refocusState();
+  }, [state]);
   const can = (name) => Boolean(data && data.writable && may(data, "portfolio/" + name));
   // Criar dentro do projeto é criar e ligar: os dois papéis, ou nenhum botão.
   const rights = { new: can("project-new"), edit: !creating && can("project-edit"), link: !creating && can("project-link"),
     remove: !creating && can("project-remove"), milestone: !creating && can("project-link") && can("milestone-new"),
     story: !creating && can("project-link") && Boolean(data && data.writable && may(data, "tarefas/capture")) };
   const dialog = asking && (asking.kind === "new" || (selected && asking.project.id === selected.id)) ? asking : null;
-  useEffect(() => { setAsking(null); }, [item]);
+  useEffect(() => { setAsking(null); left.current = ""; }, [item]);
   useEffect(() => { if (creating && rights.new) setAsking({ kind: "new" }); }, [creating, rights.new]);
   const reload = () => { res.reload(); setChanges((n) => n + 1); };
   const close = () => {
@@ -153,6 +172,7 @@ export function ProjetoView({ tick, item }) {
     if (!done) { reload(); return; }        // recusado por um valor que mudou: o diálogo fica
     setAsking(null);
     if (asking.kind === "new") { pick(done.project); reload(); return; }
+    if (!done.unchanged && ["active", "paused", "done"].includes(asking.kind)) left.current = state;
     said(done.unchanged ? tr("Nada mudou.") : tr("Projeto salvo."));
   };
   const unlink = async (body) => {

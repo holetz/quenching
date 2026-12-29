@@ -314,6 +314,9 @@ function BarTable({ bars, lines, steps }) {
 
 // ---- quadro -----------------------------------------------------------------------------------------------------
 
+// A rolagem que põe hoje a três quartos da linha do tempo visível (`room`), ou antes, o bastante para o rótulo caber.
+const todayScroll = (x, room, label) => Math.max(0, x - Math.max(0, Math.min(room * 0.75, room - label)));
+
 export function Frame({ data, axis, head, sub, children }) {
   const box = useRef(null);
   const [left, setLeft] = useState(LEFT);
@@ -332,7 +335,8 @@ export function Frame({ data, axis, head, sub, children }) {
     if (!el?.dataset || el.dataset.placed === data.zoom) return;   // sem `dataset`, não há rolagem
     el.dataset.placed = data.zoom;
     // Depois do quadro pintado: na primeira chamada a largura do conteúdo ainda pode não existir.
-    const place = () => { el.scrollLeft = Math.max(0, axis.x(parse(data.today)) - (el.clientWidth - named(el)) * 0.75); };
+    const label = () => (el.querySelector?.(".gantt-today span")?.offsetWidth || 0) + 8;
+    const place = () => { el.scrollLeft = todayScroll(axis.x(parse(data.today)), el.clientWidth - named(el), label()); };
     (globalThis.requestAnimationFrame || ((run) => run()))(place);
   };
   return html`<div class="gantt" ref=${(el) => { box.current = el; toToday(el); }} data-test="gantt" tabindex="0" role="region" aria-label=${tr("Linha do tempo das specs")}>
