@@ -282,8 +282,7 @@ def commit_base(remote: str) -> str:
         return ""
     shown = without_credentials(remote.strip())
     if is_github(shown):
-        # A URL may name the port (`ssh.github.com:443`); in the scp form what follows the colon is the owner.
-        slug = github_slug(re.sub(r"(github\.com):\d+/", r"\1/", shown) if "://" in shown else shown)
+        slug = github_slug(shown)
         names = slug.split("/")
         if len(names) != 2 or not all(_GITHUB_NAME_RE.fullmatch(n) and n not in (".", "..") for n in names):
             return ""
@@ -351,5 +350,10 @@ def is_github(remote: str) -> bool:
 
 def github_slug(remote: str) -> str:
     """Return `owner/name` for a github.com remote, or an empty string."""
-    match = _GITHUB_REMOTE_RE.search(remote) if is_github(remote) else None
+    if not is_github(remote):
+        return ""
+    # A URL may name the port (`ssh.github.com:443`); in the scp form what follows the colon is the owner.
+    if "://" in remote:
+        remote = re.sub(r"(github\.com):\d+/", r"\1/", remote)
+    match = _GITHUB_REMOTE_RE.search(remote)
     return f"{match.group(1)}/{match.group(2)}" if match else ""
