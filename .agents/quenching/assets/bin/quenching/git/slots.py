@@ -493,8 +493,8 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
     asked under the pool mutex): a free clean one, else a new one under the cap, else a held
     one whose session is not alive (`holder_state`, asked under the pool mutex), whose branch is
     merged, whose tree is clean, which holds no ignored content `release` would refuse on, and
-    where no process runs (released first; without `/proc` the process check is skipped). A reused slot's `.quenching/handoff/` is moved to the primary checkout
-    (`slot["handoff"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
+    where no process runs (released first; without `/proc` the process check is skipped). A reused slot's handoff and work area are moved to the primary checkout
+    (`slot["handoff"]`, `slot["workarea"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
     failed for a reason other than the cap (`git worktree add` itself, or the creation lock), kept
     only when no merged holder could be reused either."""
     inside = location(view["primary"]) == "inside"
@@ -508,10 +508,15 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: _unreferenced_head(slot["path"])):
                 if _dirty(slot["path"]) is False:
-                    slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
-                    slot["bootstrap"] = _clear_bootstrap(slot["path"])
-                    return slot
-                # Dirty: give it back to the pool still locked, so no cleanup can remove it.
+                    try:
+                        slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
+                        slot["bootstrap"] = _clear_bootstrap(slot["path"])
+                        # The next branch may track a path under the work area: move it first.
+                        slot["workarea"] = _move_workarea(slot["path"], view["primary"], None)
+                        return slot
+                    except OSError:
+                        pass  # nothing to take: a switch would overwrite what stayed
+                # Not taken: give it back to the pool still locked, so no cleanup can remove it.
                 _claim(cwd, slot["path"], reason, FREE_REASON)
         return None
 
@@ -906,6 +911,7 @@ def acquire(args) -> int:
                "branch": args.branch, "base": args.base, "start": start, "startSha": base_sha, **unread,
                "lock": reason, "freed": freed,
                "handoff": slot.get("handoff", []),
+               **({"workarea": slot["workarea"]} if slot.get("workarea") else {}),
                "bootstrapCleared": slot.get("bootstrap", []),
                "bootstrapRegenerated": regenerated,
                "paths": results or [],
@@ -1380,9 +1386,17 @@ def release(args) -> int:
             held, silent = _judge_release(slot, args)
             if held:
                 return refuse(held, args.json)
-            payload["handoff"] = _move_handoffs(path, view["primary"])
-            payload["workarea"] = _move_workarea(path, view["primary"],
-                                                 (slot.get("holder") or {}).get("spec"))
+            try:
+                payload["handoff"] = _move_handoffs(path, view["primary"])
+                payload["workarea"] = _move_workarea(path, view["primary"],
+                                                     (slot.get("holder") or {}).get("spec"))
+            except OSError as exc:
+                return refuse({"code": "git-worktree-release-move-failed", "path": path,
+                               "slot": slot["n"],
+                               "message": f"the files of {path} could not be moved to "
+                                          f"{view['primary']}: {exc} — nothing was deleted and the "
+                                          "slot stays held; make that folder writable and release "
+                                          "again"}, args.json)
             # Under `inside` a sibling slot is retired instead of going back to the pool. The HEAD
             # is read before the switch: a commit no ref reaches stays checked out there.
             retiring = location(view["primary"]) == "inside" \
