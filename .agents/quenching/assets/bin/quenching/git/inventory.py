@@ -10,8 +10,8 @@ none of them names, and a commit of one parent on the integration's own line, go
 dropped, never applied. Under `selective`, a commit missing from the primary holds every id named by
 anything that brought it (`_bringers`, spec 3331): `alsoNames` of its row holds each with what named
 it, so `named_in` says whom a row keeps from being delivered. Such an id gets no row of its own: it
-may be no spec. The commit holds it only while the primary lacks what the commit changes (`_lacked`,
-spec 3335).
+may be no spec. What frees it is the same work already on the primary (`_lacked`, spec 3335), or a
+person, who brings the commit or declares it: every text of a hold gives both.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha, or, under `selective`, with the sha of the integration's merge that brought it, the
@@ -157,10 +157,6 @@ def _commits(repo: str, *revs: str) -> tuple[list[dict], list[str]]:
     return rows, merges
 
 
-def _full(repo: str, name: str) -> str:
-    return _read(repo, "rev-parse", "--verify", f"{name}^{{commit}}").strip()
-
-
 def _bodies(repo: str, *argv: str, stdin: str | None = None) -> list[tuple[str, str]]:
     """`(sha, message)` of a `log`, apart by NUL, the one byte a message cannot hold."""
     fields = _read(repo, "log", "-z", "--format=%H%x00%B", *argv, "--", stdin=stdin).split("\0")
@@ -206,10 +202,6 @@ def _declare(repo: str, who: str, shas: list[str]) -> str:
         f'`git commit --allow-empty -m "declare {who} already promoted" '
         + " ".join(f'-m "(cherry picked from commit {sha})"' for sha in group) + "`"
         for group in [*groups, rest] if group)
-
-
-def _nothing(why: str) -> str:
-    return f"nothing to bring to the primary: {why}"
 
 
 def _remedy(repo: str, who: str, doubts: list[dict], pending: list[str]) -> str:
@@ -398,8 +390,7 @@ def _reverts(repo: str, release: str, integration: str,
                 same = {patch for name in here for patch, _ in _patches(repo, name, f"^{name}^1")}
                 hits |= {commit for patch, commit in ahead if patch in same}
             reverts.append({"sha": sha, "subject": body.partition("\n")[0], "on": on,
-                            "undoes": names, "hits": hits, "named": [_full(repo, n) for n in here],
-                            "undid": {s for s, _ in undone},
+                            "undoes": names, "hits": hits,
                             "specs": {_spec_of_subjects([{"subject": text.partition("\n")[0]}])
                                       for _, text in undone}})
     return standing, reverts
@@ -505,88 +496,6 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str], reverts: list[di
                     for sha in back}
 
 
-def _twins(repo: str, shas, others, paths: dict[str, list[str]]) -> dict[str, list[str]]:
-    """Of each of `shas`, those of `others` with its diff."""
-    alike: dict[tuple, list[str]] = {}
-    for other in others & paths.keys():
-        alike.setdefault(tuple(paths[other]), []).append(other)
-    near = {sha: [o for o in alike.get(tuple(paths[sha]), []) if o != sha] for sha in shas}
-    asked = {sha for sha, found in near.items() if found}.union(*near.values())
-    key = {sha: diff for diff, sha in _diffs(repo, "--no-walk", *sorted(asked))} if asked else {}
-    return {sha: [o for o in found if sha in key and key[sha] == key.get(o)] for sha, found in near.items()}
-
-
-def _spent(repo: str, tips: tuple[str, str], reverts: list[dict], absent: set[str],
-           copied_there: dict[str, list[str]], paths: dict[str, list[str]], globs: list[str]) -> dict[str, str]:
-    """`{sha: why}` of the commits of the range with nothing left to bring to the primary (spec 3335):
-    what a revert that stands on the integration undid, and a standing revert whose work undone is all
-    in `absent`, the commits the primary surely lacks, or whose copies there (`copied_there`) were
-    undone there too. A revert counts when it has one parent, comes after what it names and takes all
-    of it out, a duplicate it also comes after included; it stands when nothing later brings that back,
-    a revert of a revert or a copy that names it. What cannot be told is left out."""
-    release, integration = tips
-    mine = {r["sha"]: r for r in reverts if r["on"] == integration}
-    if not mine:
-        return {}
-    copied: dict[str, set[str]] = {}
-    # a copy on the primary counts once a back-merge brought it here, and so does a revert
-    for sha, body in _bodies(repo, "--grep=cherry picked from commit", integration):
-        for source in TRAILER_RE.findall(body):
-            copied.setdefault(source, set()).add(sha)
-    delta, merges = _deltas(repo, set(mine).union(*(r["undid"].union(r["named"]) for r in mine.values())))
-
-    def takes(sha: str, shas) -> bool:
-        return not copies.left_out([{path: (gone, came) for path, (came, gone) in delta.get(name, {}).items()}
-                                    for name in shas], [delta.get(sha, {})], globs)
-
-    # of a merge, what it changed and what its commits say must agree: one that landed twice did not
-    # come with it
-    whole = {sha for sha, r in mine.items()
-             if sha not in merges and len(r["named"]) == len(r["undoes"])
-             and all(_ancestor(repo, name, sha) for name in r["named"])
-             and takes(sha, r["named"]) and takes(sha, r["undid"] - merges)}
-    known: dict[str, str | None] = {}
-    named = set().union(*(mine[at]["undid"] for at in whole)) & paths.keys()
-    twins = {sha: [o for o in found if _same_work(repo, o, sha)]
-             for sha, found in _twins(repo, named, set(paths), paths).items()}
-    undone = {at: mine[at]["undid"].union(
-        o for sha in mine[at]["undid"] for o in twins.get(sha, ()) if _ancestor(repo, o, at)) for at in whole}
-
-    def back(sha: str) -> set[str]:
-        """What may have brought `sha` back after a revert of it."""
-        undoing = {at for at, r in mine.items() if sha in r["hits"] or sha in undone.get(at, ())}
-        named = {sha}.union(*(mine[at]["named"] for at in undoing))
-        return ({r["sha"] for r in reverts if r["hits"] & undoing
-                 and (r["on"] == integration or _ancestor(repo, r["sha"], integration))}
-                | {copy for name in named for copy in copied.get(name, ())})
-
-    def undid(sha: str) -> str | None:
-        """The standing revert that undid `sha`."""
-        if sha not in known:
-            known[sha] = None   # while it is being asked, it cannot be told
-            known[sha] = next((at for at in mine if sha in undone.get(at, ()) and all(
-                _ancestor(repo, later, at) or undid(later) for later in back(sha))), None)
-        return known[sha]
-
-    found = {sha: f"{by[:9]} undid it on the integration branch" for shas in undone.values()
-             for sha in shas if (by := undid(sha))}
-    for sha in whole - found.keys():   # a reapply, when what it brought back was undone once more after it
-        restored = [undid(c) if c else None for hit in undone[sha] for c in undone.get(hit, [""])]
-        if restored and all(by and _ancestor(repo, sha, by) for by in restored):
-            found[sha] = f"{restored[0][:9]} undid it on the integration branch"
-    # what an equal patch still on the primary puts in question is not surely absent
-    there = _still_there(repo, release, reverts)
-    asked = set().union(*undone.values())
-    absent = absent | {sha for sha in asked & copied_there.keys() if not any(map(there, copied_there[sha]))}
-    asked = asked & absent & paths.keys()
-    absent = absent - {sha for sha, same in _patch_matches(repo, release, asked, set()).items()
-                       if any(map(there, same))}
-    for sha in whole - found.keys():
-        if undone[sha] <= absent and all(undid(later) for later in back(sha)):
-            found[sha] = "it only undoes work that the primary never had"
-    return found
-
-
 def _same_work(repo: str, one: str, other: str) -> bool:
     """Whether two commits with the same diff are the same work, not the same lines added twice:
     neither is built on the other, and `one` applied over `other` changes nothing. A git that cannot
@@ -609,49 +518,31 @@ def _still_there(repo: str, release: str, reverts: list[dict]):
 
 
 def _lacked(repo: str, tips: tuple[str, str], brought: dict[str, dict[str, list[str]]],
-            owner: dict[str, str | None], spent: dict[str, str], doubts: dict[str, dict],
-            copied: dict[str, list[str]], paths: dict[str, list[str]], reverts: list[dict]) -> dict[str, dict[str, list[str]]]:
-    """`brought` of the missing commits, less the ids each no longer holds: the one place that says a
-    commit holds a spec that does not own it only while the primary lacks what it changes (spec 3335).
-    The primary lacks nothing of a commit
-
-    - in `spent`;
-    - whose paths are all the same at both tips, each followed to where a later commit moved it, unless
-      the commit is in doubt: an equal patch with no trailer is a person's to judge;
-    - for the specs whose own commit is the same work and is still on the primary, by a copy (`copied`)
-      or by its own sha (the equal patch of a doubt), or whose name is on such a commit of the range
-      (a squash)."""
-    release, integration = tips
-    held = {sha: {name for names in brought[sha].values() for name in names} - {owner.get(sha)}
-            for sha in brought.keys() & paths.keys() - copied.keys() - spent.keys()}
-    held = {sha: names for sha, names in held.items() if names}
-    kept = {sha: brought[sha] for sha in held}
-    if held:
-        differing = _differing(repo, release, integration)
-        delta, _ = _deltas(repo, set(held))
-        for sha in held.keys() - doubts.keys():
-            changed = delta.get(sha, {}).keys()
-            if not changed & differing and not any(
-                    old in changed and new in differing for old, new in _moved(repo, sha, integration)):
-                del held[sha], kept[sha]
-    there = _still_there(repo, release, reverts)
-    alike = _twins(repo, held.keys(), copied.keys(), paths)
-    same = {sha: [o for o in (*alike[sha], *doubts.get(sha, {}).get("primary", ()))
+            owner: dict[str, str | None], doubts: dict[str, dict], copied: dict[str, list[str]],
+            paths: dict[str, list[str]], reverts: list[dict]) -> dict[str, dict[str, list[str]]]:
+    """`brought` of the missing commits, less the specs whose own commit, or, by a copy, one of the
+    range that names them (a squash), is the same work and is still on the primary: by a copy
+    (`copied`) or by its own sha (the equal patch of a doubt). Nothing else frees a spec by itself: a
+    person brings the commit or declares it (spec 3335)."""
+    held = {sha for sha in brought.keys() & paths.keys() - copied.keys()
+            if {name for names in brought[sha].values() for name in names} - {owner.get(sha)}}
+    alike: dict[tuple, list[str]] = {}
+    for other in copied.keys() & paths.keys():
+        alike.setdefault(tuple(paths[other]), []).append(other)
+    near = {sha: alike[tuple(paths[sha])] for sha in held if tuple(paths[sha]) in alike}
+    key = {sha: diff for diff, sha in _diffs(repo, "--no-walk", *sorted({*near}.union(*near.values())))
+           } if near else {}
+    there = _still_there(repo, tips[0], reverts)
+    same = {sha: [o for o in (*(o for o in near.get(sha, ()) if sha in key and key[sha] == key.get(o)),
+                              *doubts.get(sha, {}).get("primary", ()))
                   if any(map(there, copied.get(o, [o]))) and _same_work(repo, sha, o)] for sha in held}
     wanted = {other for others in same.values() for other in others}
-    if wanted:
-        owners, named = _bringers(repo, tips, wanted, reverts)
-        for sha, others in same.items():
-            done = set().union(*(owners[o].union(*(named[o].values() if o in owner else ())) for o in others))
-            kept[sha] = {carrier: [n for n in names if n not in done] for carrier, names in kept[sha].items()}
-    return {sha: kept.get(sha, {}) for sha in brought}
-
-
-def _moved(repo: str, sha: str, tip: str) -> list[list[str]]:
-    """The `[old path, new path]` of each file of `sha` that `tip` has under another name."""
-    out = _read(repo, "-c", "core.quotePath=false", "diff-tree", "-r", "-M", "--diff-filter=R",
-                "--name-status", sha, tip, "--")
-    return [line.split("\t")[1:] for line in out.splitlines()]
+    owners, named = _bringers(repo, tips, wanted, reverts) if wanted else ({}, {})
+    kept = dict(brought)
+    for sha, others in same.items():
+        done = set().union(*(owners[o].union(*(named[o].values() if o in owner else ())) for o in others))
+        kept[sha] = {carrier: [n for n in names if n not in done] for carrier, names in brought[sha].items()}
+    return kept
 
 
 def _history(repo: str, tip: str) -> dict[str, dict]:
@@ -991,9 +882,6 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     doubts: dict[str, dict] = {}
     partial: dict[str, dict] = {}
     missing: set[str] = set()
-    paths: dict[str, list[str]] = {}
-    whole: dict[str, list[str]] = {}
-    spent: dict[str, str] = {}
     if promotion == "selective":
         inside = {c["sha"] for e in entries for c in e["commits"]}
         globs = declared_generated(cfg)[0]
@@ -1017,17 +905,15 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
         missing = inside - promoted
         matched = _patch_matches(repo, release, missing, set(owner))
         doubts = {**{sha: {"primary": found} for sha, found in matched.items()}, **partial}
-        paths = {c["sha"]: c["paths"] for e in entries for c in e["commits"]}
-        whole = {sha: made for sha, made in standing.items() if sha not in partial}
-        spent = _spent(repo, (release, integration), reverts, owner.keys() - promoted - partial.keys(),
-                       whole, paths, globs)
     in_range = set(owner.values()) - {None}
     why: dict[str, list[dict]] = {}   # the reverts of each spec's history
     hit = {sha for revert in reverts for sha in revert["hits"]}
     owners, brought = (_bringers(repo, (release, integration), hit, reverts, missing) if hit or missing
                        else ({}, {}))
     if missing:
-        brought = _lacked(repo, (release, integration), brought, owner, spent, doubts, whole, paths, reverts)
+        brought = _lacked(repo, (release, integration), brought, owner, doubts,
+                          {sha: made for sha, made in standing.items() if sha not in partial},
+                          {c["sha"]: c["paths"] for e in entries for c in e["commits"]}, reverts)
     for revert in reverts:
         revert["undone"] = in_range & revert["specs"].union(
             (owner.get(sha) for sha in revert["hits"]),
@@ -1071,16 +957,27 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
         payload["unownedDoubtful"] = [
             {**u, **maybe[u["sha"]], "remedy": _remedy(
                 repo, 'commit ' + u['sha'][:9], [{"sha": u["sha"], **maybe[u["sha"]]}], [u["sha"]])
-                + f"; else {u['remedy']}" if u["sha"] not in spent else
-                f"{_nothing(spent[u['sha']])}. If the primary is as it should be, on a branch cut from it run "
-                + _declare(repo, 'commit ' + u['sha'][:9], [u["sha"]]) + " and open its PR"}
+                + f"; else {u['remedy']}"}
             for u in payload["unowned"] if u["sha"] in maybe]
         payload["unowned"] = [
-            {**u, "remedy": _nothing(spent[u["sha"]]) if u["sha"] in spent else
-                "on a branch cut from the primary run `" + shell_line(
+            {**u, "remedy": "on a branch cut from the primary run `" + shell_line(
                 ["git", "cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", u["sha"]])
-                + f"` and open its PR. The next time, {u['remedy']}"}
+                + "` and open its PR, or, if the primary is as it should be, run "
+                + f"{_declare(repo, 'commit ' + u['sha'][:9], [u['sha']])} there. The next time, {u['remedy']}"}
             for u in payload["unowned"] if u["sha"] not in maybe]
+        here = [r for r in reverts if r["on"] == integration]
+        undoes, live = {r["sha"]: r["hits"] for r in here}, _live(here)[0]
+        for u in payload["unowned"] + payload["unownedDoubtful"]:
+            back = _restored(u["sha"], undoes)   # what a reapply brings
+            by = [r["sha"][:9] for r in live if r["hits"] & {u["sha"], *back}]
+            of = [name[:9] for r in here if r["sha"] == u["sha"] and not back for name in r["undoes"]]
+            if by or of:   # never the undone work as the first way
+                said = [f"the integration branch reverted it in {', '.join(by)}"] if by else []
+                said += [f"it reverts {', '.join(of)}"] if of else []
+                u["remedy"] = (
+                    f"{' and '.join(said)}. If the primary is as it should be, on a branch cut from it run "
+                    f"{_declare(repo, 'commit ' + u['sha'][:9], [u['sha']])} and open its PR. If something "
+                    "of it is still wanted there, bring it by hand, with that same trailer line")
     listed, waiting = [], []
     for spec, row in specs.items():
         there = standing.keys() - partial.keys() if spec in why else promoted
@@ -1093,8 +990,11 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
         row["commits"] = [{k: c[k] for k in ("sha", "at", "subject")} for c in pending]
         row["paths"] = sorted({p for c in pending for p in c["paths"]})
         if promotion == "selective":
-            row["alsoNames"] = _also_named((brought[c["sha"]] for c in pending
-                                            if owner[c["sha"]] in (spec, None)), spec)
+            mine = {c["sha"]: brought[c["sha"]] for c in pending if owner[c["sha"]] in (spec, None)}
+            row["alsoNames"] = _also_named(mine.values(), spec)
+            row["declare"] = {also["id"]: _declare(repo, f"the part of {also['id']}", [
+                sha for sha, by in mine.items() if any(also["id"] in names for names in by.values())])
+                for also in row["alsoNames"]}
         waiting.append((row, pending))
         if spec in why:
             row["reverts"] = [{**{k: r[k] for k in ("sha", "subject", "on", "undoes")},
@@ -1147,9 +1047,11 @@ def joint(payload: dict, chosen: list[str]) -> list[dict]:
                        if spec in chosen else
                        f"{other} has a part in commit {row['sha'][:9]}, which no spec owns and no promotion "
                        f"carries: {row['remedy']}" if spec is None else
-                       f"{other} has a part in what {merges} brought with spec {spec} and is delivered only "
-                       f"with it: promote spec {spec}"
-                       + (f" ({row['remedy']})" if row.get("remedy") else ""))
+                       f"{other} has a part in what {merges} brought with spec {spec}. If the primary is as it "
+                       f"should be, on a branch cut from it run {row['declare'][other]} and open its PR: that "
+                       f"part then counts as delivered for spec {spec} too. Else promote spec {spec}"
+                       + (f" ({reverted_text(row) if row.get('reverts') else row['remedy']})"
+                          if row.get("remedy") else ""))
             found.append({"spec": spec, **also, "message": message})
     return found
 

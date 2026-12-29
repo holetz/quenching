@@ -1,6 +1,6 @@
-"""A missing commit holds a spec that does not own it only while the primary lacks what the commit
-changes (spec 3335), over histories a team makes. Each one stands beside its twin, where a part is
-really missing and the spec is still refused."""
+"""A missing commit stops holding a spec that does not own it when the same work of that spec is on the
+primary (spec 3335); in every other case a person brings the commit or declares it, by the text of the
+refusal. Each history stands beside its twin, where a part is really missing."""
 from __future__ import annotations
 
 import shlex
@@ -67,10 +67,10 @@ class History(StampRepo):
         self.assertEqual((code, said.get("code")), (2, "sp-released-not-on-primary"), said)
         return said["remedy"]
 
-    def follow(self, text: str) -> int:
-        """Run every `git` command `text` prints, to the letter and in order, on a branch cut from the
-        primary, and land it; how many there were."""
-        commands = [c for c in text.split("`") if c.startswith("git ")]
+    def follow(self, text: str, way: str = "git ") -> int:
+        """Run every command `text` prints that starts with `way`, to the letter and in order, on a
+        branch cut from the primary, and land it; how many there were."""
+        commands = [c for c in text.split("`") if c.startswith(way)]
         git(self.repo, "checkout", "-q", "-B", "hand", "origin/main")
         for command in commands:
             git(self.repo, *shlex.split(command)[1:])
@@ -79,6 +79,15 @@ class History(StampRepo):
         git(self.repo, "branch", "-f", "main", "hand")
         git(self.repo, "fetch", "-q", "origin")
         return len(commands)
+
+    def declared(self, spec: str) -> str:
+        """The refusal of `spec`, its declaration followed to the stamp, the primary's files the same."""
+        text = self.held(spec)
+        before = git(self.repo, "rev-parse", "origin/main^{tree}")
+        self.assertGreater(self.follow(text, "git commit "), 0)
+        self.assertEqual(git(self.repo, "rev-parse", "origin/main^{tree}"), before)
+        self.delivered(spec)
+        return text
 
     def differ(self) -> list[str]:
         """The paths whose content is not the same on the two branches."""
@@ -127,8 +136,7 @@ class SameWork(History):
         self.deliver(self.mine)
         self.held(self.mine)
         self.deliver(self.theirs)   # half of that commit was there, so its copy is in part: a doubt
-        self.assertEqual(self.follow(self.held(self.mine)), 1)
-        self.delivered(self.mine)
+        self.declared(self.mine)
         self.assertIn("and more", git(self.repo, "show", "origin/main:app.txt"))
 
     def picked(self, change=None) -> None:
@@ -230,26 +238,6 @@ class SameWork(History):
             self.assertEqual(self.names(), [self.mine])
 
 
-class Moved(History):
-    def test_a_file_moved_later_is_still_missing(self):
-        self.squash({"old.txt": "a\nb\nc\nd\n"})
-        git(self.repo, "checkout", "-q", "develop")
-        git(self.repo, "mv", "old.txt", "new.txt")
-        self.flow.commit("chore: move")
-        self.flow.push()
-        self.held(self.mine)
-        for row in self.flow.inventory()["unowned"]:
-            self.follow(row["remedy"])
-        self.assertEqual(self.differ(), [])
-        self.delivered(self.mine)
-
-    def test_a_file_the_same_at_both_tips_holds_nobody(self):
-        self.squash({"app.txt": self.edited(("line 20\n", "line 20\nmine\n"))})
-        self.held(self.mine)
-        self.flow.hotfix({"app.txt": self.edited(("line 20\n", "line 20\nmine\n")), "h.txt": "h\n"})
-        self.delivered(self.mine)
-
-
 class Reverting(History):
     def revert(self, *shas: str, options: tuple = ()) -> str:
         git(self.repo, "checkout", "-q", "develop")
@@ -262,165 +250,125 @@ class Reverting(History):
         return [row["remedy"] for row in out["unowned"] + out["unownedDoubtful"]]
 
 
-class Undone(Reverting):
-    """A squash, or a merge, that a revert undid on the integration branch."""
+class StillMissing(Reverting):
+    """The primary lacks the work, though the paths or a revert say otherwise."""
 
-    def test_the_revert_that_names_the_spec_goes_with_what_it_undid(self):
-        self.squash({"sq.txt": "bad\n"})
-        git(self.repo, "revert", "--no-commit", "HEAD")
-        git(self.repo, "commit", "-q", "-m", "Merged PR 10: undo", "-m",
-            f"This reverts commit {self.flow.head()}.\n\nRelated work items: #{self.mine}")
-        self.squash({"sq.txt": "good\n"}, self.theirs)
+    WORK = "".join(f"work {n}\n" for n in range(9))
+
+    def bring(self) -> None:
+        for text in self.texts():
+            self.follow(text, "git cherry-pick ")
+        self.assertEqual(self.differ(), [])
         self.delivered(self.mine)
-        self.held(self.theirs)
 
-    def test_a_second_revert_after_a_redo_undoes_it(self):
+    def test_work_extracted_to_another_file(self):
+        self.squash({"app.txt": self.lines + self.WORK})
+        self.flow.direct({"app.txt": self.lines, "lib.txt": "header\n" + self.WORK}, "chore: extract")
+        self.held(self.mine)
+        self.bring()
+
+    def test_work_split_into_several_files(self):
+        self.squash({"mod.txt": self.WORK})
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "rm", "-q", "mod.txt")
+        for at in range(3):
+            self.flow.write(f"mod/{at}.txt", "".join(f"work {n}\n" for n in range(at * 3, at * 3 + 3)))
+        self.flow.commit("chore: split")
+        self.flow.push()
+        self.held(self.mine)
+        self.bring()
+
+    def test_a_merge_that_keeps_the_file_after_the_revert(self):
+        sha = self.squash({"feature.txt": "one\ntwo\n"})
+        self.on(self.other, {"feature.txt": "one\ntwo\nthree\n"}, f"{self.other}: 1.1 three", cut="develop")
+        undo = self.revert(sha)
+        git(self.repo, "merge", "--no-ff", "--no-commit", self.other, check=False)
+        self.flow.write("feature.txt", "one\ntwo\nthree\n")
+        git(self.repo, "commit", "-q", "--no-verify", "-m", f"Merge pull request #6 from o/{self.other}")
+        self.flow.push()
+        text = self.held(self.mine)
+        self.assertIn(undo[:9], text)
+        self.assertNotIn("cherry-pick", text)
+        self.flow.copy(sha)   # by hand, as the text says
+        self.delivered(self.mine)
+
+    def test_a_revert_the_primary_needs(self):
+        self.flow.hotfix({"app.txt": self.edited(("line 22\n", "line 22 fixed\n"))})
+        sha = self.squash({"app.txt": self.edited(("line 20\n", "line 20\nbad\n"))})
+        self.flow.hotfix({"app.txt": self.edited(
+            ("line 20\n", "line 20\nbad\n"), ("line 22\n", "line 22 fixed\n"))}, "fix: copied by hand")
+        undo = self.revert(sha)
+        for text in self.texts():
+            self.assertIn("If something of it is still wanted there", text)
+            self.assertNotIn("never", text)
+        self.held(self.mine)
+        self.flow.copy(undo)
+        self.assertNotIn("bad", git(self.repo, "show", "origin/main:app.txt"))
+        self.declared(self.mine)
+
+
+class Declared(Reverting):
+    """What the primary does not need is a person's to declare."""
+
+    def test_a_squash_reverted_and_redone_in_another_file(self):
+        undo = self.revert(self.squash({"bad.txt": "bad\n"}))
+        self.flow.spec(self.topic, {"good.txt": "good\n"})
+        self.deliver(self.mine)
+        text = self.declared(self.mine)
+        self.assertIn(f"reverted it in {undo[:9]}", text)
+        self.assertNotIn("cherry-pick", text)
+        self.assertEqual(self.differ(), [])
+        self.assertEqual([self.follow(t) for t in self.texts()], [1])   # the revert, declared too
+        self.assertEqual((self.texts(), self.differ()), ([], []))
+
+    def test_a_squash_reverted_and_redone_in_the_same_file(self):
+        self.revert(self.squash({"sq.txt": "bad\n"}))
+        self.squash({"sq.txt": "good\n"}, title="part two again")
+        self.assertEqual(self.follow(self.texts()[2], "git cherry-pick "), 1)
+        self.declared(self.mine)
+        self.assertEqual(self.differ(), [])
+
+    def test_a_revert_that_was_itself_reverted(self):
+        """The work is alive again, so its text brings it; undone once more, it no longer does."""
+        sha = self.squash({"sq.txt": "bad\n"})
+        self.revert(self.revert(sha))
+        text = self.held(self.mine)
+        self.assertEqual(self.follow(text, "git cherry-pick "), 2)   # the squash and the reapply
+        self.assertEqual(self.differ(), [])
+        self.delivered(self.mine)
+
+    def test_a_reapply_undone_once_more(self):
         sha = self.squash({"sq.txt": "bad\n"})
         self.revert(self.revert(sha))
         self.revert(sha)
-        self.flow.direct({"sq.txt": "other\n"}, "chore: another")
-        self.delivered(self.mine)
+        self.assertNotIn("git cherry-pick", " ".join(self.texts()))
+        self.declared(self.mine)
+        self.assertEqual(self.differ(), [])
 
-    def test_a_revert_that_leaves_a_file_holds(self):
-        sha = self.squash({"bad.txt": "bad\n", "keep.txt": "keep\n"})
-        git(self.repo, "revert", "--no-commit", sha)
-        git(self.repo, "reset", "-q", "HEAD", "keep.txt")
-        git(self.repo, "checkout", "-q", "HEAD", "--", "keep.txt")
-        git(self.repo, "commit", "-q", "-m", f"Revert part\n\nThis reverts commit {sha}.")
-        self.flow.push()
-        self.held(self.mine)
-
-    def test_a_copy_that_brings_it_back_holds(self):
-        sha = self.squash({"sq.txt": "bad\n"})
-        self.revert(sha)
-        git(self.repo, "checkout", "-q", "-b", self.other)
-        git(self.repo, "cherry-pick", "-x", sha)
-        self.merge(self.other)
-        self.assertIn(f"promote spec {self.theirs}", self.held(self.mine))
-
-    def test_a_merge_undone_whole_holds_nobody(self):
+    def test_a_merge_undone_whole(self):
         made = self.flow.spec(self.other, {"b.txt": "b\n"}, body=f"Related work items: #{self.mine}")
-        self.held(self.mine)
-        self.revert(made["merge"], options=("-m", "1"))
-        self.flow.direct({"b.txt": "other\n"}, "chore: another")
-        self.delivered(self.mine)
+        undo = self.revert(made["merge"], options=("-m", "1"))
+        text = self.declared(self.mine)
+        self.assertIn(undo[:9], text)
+        self.assertLess(text.index("git commit"), text.index("promote spec"))
 
-    def test_the_revert_of_a_merge_that_only_repeated_the_work_holds(self):
-        sha = self.squash({"sq.txt": "bad\n"})
-        git(self.repo, "checkout", "-q", "-b", "release/1.0", "main")
-        git(self.repo, "cherry-pick", "-x", sha)
-        self.on("release/1.0", {"r.txt": "r\n"}, "chore: notes")
-        self.revert(self.merge("release/1.0", "Merge branch 'release/1.0' into develop"), options=("-m", "1"))
-        self.assertEqual(self.differ(), ["sq.txt"])
-        self.held(self.mine)
+    def test_a_part_in_the_branch_of_another_spec(self):
+        self.flow.spec(self.other, {"b.txt": "b\n"}, body=f"Related work items: #{self.mine}, #{self.third}")
+        self.on(f"{self.other}-2", {"c.txt": "c\n"}, f"{self.other}: 1.2 more", cut="develop")
+        self.merge(f"{self.other}-2")
+        self.declared(self.mine)
+        row, = self.flow.inventory()["specs"]   # only the part that names the spec was declared
+        self.assertEqual((row["spec"], len(row["commits"]), row["paths"]), (self.theirs, 1, ["c.txt"]))
 
-    def test_a_duplicate_redone_after_the_revert_was_promoted_holds(self):
-        sha = self.squash({"sq.txt": "bad\n"})
-        first = self.revert(sha)
-        self.flow.copy(sha)
-        self.flow.copy(first)
-        git(self.repo, "checkout", "-q", "-b", "release/1.0", "main")
-        git(self.repo, "cherry-pick", "-x", sha)
-        self.merge("release/1.0", "Merge branch 'release/1.0' into develop")
-        self.assertEqual(self.differ(), ["sq.txt"])
-        self.held(self.mine)
+    def test_a_squash_never_brought(self):
+        self.squash({"sq.txt": "1\n"})
+        self.assertIn("git cherry-pick -x", self.declared(self.mine))
 
-    def test_a_copy_of_the_primary_merged_back_brings_it_back(self):
-        sha = self.squash({"sq.txt": "bad\n"})
-        self.revert(sha)
-        copy = self.flow.copy(sha)
-        self.flow.back_merge()
-        git(self.repo, "checkout", "-q", "main")
-        git(self.repo, "revert", "--no-edit", copy)
-        self.flow.push()
-        self.assertEqual(self.differ(), ["sq.txt"])
-        self.held(self.mine)
-
-
-class Texts(Reverting):
-    """Every command printed for an undone commit is run, and the two trees compared."""
-
-    def test_redone_in_another_file(self):
-        self.revert(self.squash({"bad.txt": "bad\n"}))
-        self.flow.spec(self.topic, {"good.txt": "good\n"})
-        self.deliver(self.mine)
-        self.delivered(self.mine)
-        self.assertEqual((self.names(), [self.follow(t) for t in self.texts()], self.differ()), ([], [0, 0], []))
-
-    def test_redone_in_the_same_file_and_every_text_followed(self):
-        self.revert(self.squash({"sq.txt": "bad\n"}))
-        self.squash({"sq.txt": "good\n"}, title="part two again")
-        text = self.held(self.mine)
-        self.assertEqual(self.follow(text), 1)
-        self.assertEqual(self.differ(), [])
-        self.delivered(self.mine)
-        self.assertEqual([self.follow(t) for t in self.texts()], [0, 0])
-
-    def test_a_revert_that_was_itself_reverted_holds(self):
-        self.revert(self.revert(self.squash({"sq.txt": "bad\n"})))
-        self.held(self.mine)
-        self.assertEqual([self.follow(t) for t in self.texts()], [1, 0, 0])   # the two reverts cancel out
-        self.assertEqual(self.differ(), [])
-        self.delivered(self.mine)
-
-    def test_the_revert_of_the_revert_of_the_revert_undoes_it(self):
-        sha = self.squash({"sq.txt": "bad\n"})
-        for _ in range(3):
-            sha = self.revert(sha)
-        self.flow.direct({"sq.txt": "other\n"}, "chore: another")
-        self.delivered(self.mine)
-        for text in self.texts():
-            self.follow(text)
-        self.assertEqual(self.differ(), [])
-
-    def test_an_undone_squash_the_primary_may_have_prints_only_a_declaration(self):
-        sha = self.squash({"sq.txt": "bad\n"})
+    def test_a_squash_brought_without_its_trailer(self):
+        sha = self.squash({"sq.txt": "1\n"})
         self.flow.hotfix({"m.txt": "m\n"})
         self.flow.copy(sha, trailer=False)
-        self.revert(sha)
-        text = self.flow.inventory()["unownedDoubtful"][0]["remedy"]
-        self.assertNotIn("cherry-pick -x", text)
-        before = git(self.repo, "rev-parse", "origin/main^{tree}")
-        self.assertEqual(self.follow(text), 1)
-        self.assertEqual(git(self.repo, "rev-parse", "origin/main^{tree}"), before)
-        self.assertEqual([self.follow(t) for t in self.texts()], [1])   # the revert, which is missing
-        self.assertEqual(self.differ(), ["m.txt"])
-
-    def test_the_primary_has_the_work_and_only_the_revert_is_missing(self):
-        sha = self.squash({"sq.txt": "bad\n"})
-        self.flow.copy(sha)
-        self.revert(sha)
-        self.assertEqual([self.follow(t) for t in self.texts()], [1])
-        self.assertEqual(self.differ(), [])
-
-    def test_a_duplicate_undone_with_the_commit_brings_nothing(self):
-        """The release branch copied the squash and was merged back; one revert took both out."""
-        sha = self.squash({"sq.txt": "bad\n"})
-        git(self.repo, "checkout", "-q", "-b", "release/1.0", "main")
-        git(self.repo, "cherry-pick", "-x", sha)
-        self.merge("release/1.0", "Merge branch 'release/1.0' into develop")
-        self.held(self.mine)
-        self.revert(sha)
-        self.flow.direct({"sq.txt": "other\n"}, "chore: another")
-        self.delivered(self.mine)
-        for text in self.texts():
-            self.follow(text)
-        self.assertEqual(self.differ(), [])
-
-    def test_a_reapply_undone_once_more_brings_nothing(self):
-        sha = self.squash({"sq.txt": "bad\n"})
-        first = self.revert(sha)
-        git(self.repo, "checkout", "-q", "main")
-        git(self.repo, "cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", "-X", "theirs", sha, first)
-        self.flow.push()
-        self.revert(first)
-        self.held(self.mine)
-        self.revert(sha)
-        self.flow.direct({"sq.txt": "other\n"}, "chore: another")
-        self.delivered(self.mine)
-        for text in self.texts():
-            self.follow(text)
-        self.assertEqual(self.differ(), [])
+        self.declared(self.mine)
 
 
 class Promotions(History):
