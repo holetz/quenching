@@ -83,36 +83,49 @@ def load(source: Path) -> dict[str, upgrade.Action]:
     return actions
 
 
-def run_check(check: dict, target: Path) -> tuple[str, int | None]:
-    """`(yes|no|unknown, exit)`. Only a JSON object on stdout with exit 0 or 1 is an answer: a
-    Python traceback also exits 1."""
+def _ask(words: list[str], target: Path) -> tuple[int | None, dict | None]:
+    """`(exit, JSON object on stdout)` of one run; `None` for what there is none of."""
     try:
         done = subprocess.run(
-            [sys.executable, catalog.ROUTER_PATH, *check["cq"], "--json"], cwd=target,
+            [sys.executable, catalog.ROUTER_PATH, *words, "--json"], cwd=target,
             stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=CHECK_SECONDS, check=False,
             # About the target, not the repository a variable names; and not even bytecode lands in it.
             env={**without_git_location(), "PYTHONDONTWRITEBYTECODE": "1"})
     except (OSError, subprocess.SubprocessError):
-        return upgrade.UNKNOWN, None
+        return None, None
     try:
-        answered = done.returncode in (0, 1) and isinstance(json.loads(done.stdout), dict)
+        document = json.loads(done.stdout)
     except (ValueError, RecursionError):
-        answered = False
-    if not answered:
-        return upgrade.UNKNOWN, done.returncode
-    return (upgrade.YES if done.returncode == check["yes"] else NO), done.returncode
+        document = None
+    return done.returncode, document if isinstance(document, dict) else None
 
 
-def answer(action: upgrade.Action, target: Path) -> tuple[str, dict | None]:
+def run_check(check: dict, target: Path, seen: dict | None = None) -> tuple[str, int | None]:
+    """`(yes|no|unknown, exit)`. Only a JSON object on stdout with exit 0 or 1 is an answer: a
+    Python traceback also exits 1. `seen` holds the runs of one deploy by their words, so the same
+    words run once and each `yes` is read from that exit."""
+    seen = {} if seen is None else seen
+    words = tuple(check["cq"])
+    if words not in seen:
+        seen[words] = _ask(check["cq"], target)
+    code, document = seen[words]
+    if code not in (0, 1) or document is None:
+        return upgrade.UNKNOWN, code
+    return (upgrade.YES if code == check["yes"] else NO), code
+
+
+def answer(action: upgrade.Action, target: Path,
+           seen: dict | None = None) -> tuple[str, dict | None]:
     """What the checks say of `action`, and the check that answered nothing, if one did.
 
     `done` is asked first: a finished action often no longer applies, and it must still count as
     finished for what it replaces."""
-    done, done_exit = run_check(action.done, target)
+    seen = {} if seen is None else seen
+    done, done_exit = run_check(action.done, target, seen)
     if done == upgrade.YES:
         return upgrade.DONE, None
-    applies, applies_exit = run_check(action.applies, target)
+    applies, applies_exit = run_check(action.applies, target, seen)
     if applies == NO:
         return upgrade.NOT_APPLICABLE, None
     for state, check, code in ((done, action.done, done_exit),
@@ -130,7 +143,8 @@ def evaluate(actions: dict[str, upgrade.Action], ids: list[str],
              target: Path) -> tuple[list[str], list[dict]]:
     """Run the checks of `ids`: the ids still pending, and one report entry for each. An unknown
     one withholds its steps and its command line."""
-    answers = {action_id: answer(actions[action_id], target) for action_id in ids}
+    seen: dict = {}
+    answers = {action_id: answer(actions[action_id], target, seen) for action_id in ids}
     kept = upgrade.settle(actions, {key: value[0] for key, value in answers.items()})
     report = []
     for action_id in kept:
