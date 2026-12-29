@@ -11,19 +11,38 @@ import os
 import re
 from collections.abc import Callable
 
-from quenching.common.config import (config_name, find_repo_root, hidden_config, load_config, origin_remote,
-                                     posix_path)
+from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config, load_config,
+                                     origin_remote, posix_path)
 from quenching.common.git import GIT_LOCATION_ENV, _git_run
 from quenching.common.remote import is_network, names_its_forge
 from quenching.specs.backends import _ask_tracker, named_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.backends.git import open_git_backend
 
-GIT_KEY = 'when no spec is left in a tracker, declare `"backend": "git"`'
-CARD_KEY = "declare `specs.card.provider` (`github` keeps the cards, `none` stops them)"
+# What `prove_no` accepts, for a person. It says what the proofs are and never what this clone lacks or
+# which step ends the refusal: nobody listed every reason a proof fails.
+PROOFS = (
+    "a no needs one of these proofs: git tracks {name} and it declares the answer (`specs.card.provider` for "
+    '`card-choice`, `"backend": "git"` for `tracker-store`, right only when no spec is left in a tracker); '
+    "`origin` is the one remote, with one address to fetch and to push, and its store, with every write of "
+    "this clone sent, owes nothing; that `origin` has no store, and the tracked {name} says "
+    '`"backend": "git"` or the host is a known forge with no spec in its tracker; or the repository names '
+    "no remote")
 
 # The settings, beside the remotes, whose value is the name of a remote, or an address.
 _NAMES_A_REMOTE = re.compile(r"remotes\..+|remote\.pushdefault|branch\..+\.(?:push)?remote", re.DOTALL)
+
+
+def refuse_unreadable(root: str) -> None:
+    """Refuse when the configuration file is there and gives no document. Each check asks it before anything
+    else: a file nobody read may declare the answer, so neither a yes nor a proof is looked for."""
+    envelope, hidden = load_config(root), hidden_config(find_repo_root(root))
+    why = envelope["unparseable"] or hidden and UNREADABLE
+    if why:
+        name = posix_path(config_name(hidden or envelope["path"]))
+        raise BackendRefusal({
+            "code": "sp-config-unparseable", "exit": 2, "config": name,
+            "message": f"{name} could not be read ({why}), so nobody can say what it declares"})
 
 
 def names_git(document: dict) -> bool:
@@ -100,7 +119,7 @@ def _proven(root: str, owes_nothing, declares, tracker_empty) -> bool:
         tracker_empty() if tracker_empty else not _ask_tracker(root, load_config(root), store))
 
 
-def prove_no(root: str, remedy: str, owes_nothing: Callable[[SpecBackend], bool], *,
+def prove_no(root: str, owes_nothing: Callable[[SpecBackend], bool], *,
              declares: Callable[[dict], bool] = lambda document: False,
              tracker_empty: Callable[[], bool] | None = None) -> None:
     """Return when a no holds for every clone of the repository; refuse otherwise. No proof holds while
@@ -120,6 +139,4 @@ def prove_no(root: str, remedy: str, owes_nothing: Callable[[SpecBackend], bool]
         "code": "sp-clone-unsure", "exit": 2,
         "message": "nothing seen from this clone proves a no that holds for every clone",
         "remedy": f"unset {', '.join(moved)}, which may point git to another repository" if moved else
-                  f"{remedy} in {name}, a file git tracks; or ask in a clone whose one remote is `origin`, "
-                  "with one address to fetch and to push, on a host known by name, and with every store "
-                  "write sent (`cq specs push`)"})
+                  PROOFS.format(name=name)})

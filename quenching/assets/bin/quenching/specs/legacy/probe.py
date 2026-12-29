@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from quenching.common.config import TRACKER_STORES as TRACKERS
-from quenching.common.config import config_name, load_config
+from quenching.common.config import load_config
 from quenching.common.git import deadline, unattended
 from quenching.specs.backends import TRACKER_ASK_S, config_refusal, named_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -46,12 +46,6 @@ def tracker_store(root: str) -> dict:
     """`{ok, inUse, provider, reason, count}`; `count` is null where no listing was needed. Raises
     `BackendRefusal` when the answer cannot be known."""
     envelope = load_config(root)
-    if envelope["unparseable"]:
-        name = config_name(envelope["path"])
-        raise BackendRefusal({
-            "code": "sp-config-unparseable", "exit": 2, "config": name,
-            "message": f"{name} could not be read ({envelope['unparseable']}), so nobody can say "
-                       "which store it names"})
     named = named_backend(envelope["document"])
     if named in TRACKERS:
         return _answer(True, "declared", named)

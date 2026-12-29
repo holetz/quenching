@@ -57,7 +57,8 @@ from quenching.common.git import _git, _git_run
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, shell_line
 from quenching.git import window
 from quenching.git.base import branch_flow
-from quenching.git.inventory import TRAILER_RE, InventoryRefusal, build_inventory, undone_in
+from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, joint, named_in,
+                                     undone_in)
 from quenching.git.release import (CHANGELOG, VERSION_RE, no_primary_checkout, person_push,
                                    provider_release)
 from quenching.specs.backends import open_backend
@@ -318,18 +319,23 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
 
     signals = {"select": (bool(members), {"members": ids})}
     if members:
-        landed = not pending and all(row["date"] for row in members)
-        undone = [r["spec"] for r in inventory["undone"] if r["spec"] in ids]
+        # a member with a part in the merge of a spec that is no member waits for that spec
+        elsewhere = [part for part in joint(inventory, ids) if part["id"] in ids]
+        waiting = sorted({*pending, *(part["id"] for part in elsewhere)})
+        landed = not waiting and all(row["date"] for row in members)
+        undone = list(dict.fromkeys(i for r in inventory["undone"] for i in named_in(r) if i in ids))
         unsure = [r["sha"] for r in inventory["undoneDoubtful"]
                   if not r["specs"] or set(r["specs"]) & set(ids)]
         promoted = landed and not undone and not unsure
-        seen = {"branch": branch, "missing": missing, "waiting": sorted(pending),
+        seen = {"branch": branch, "missing": missing, "waiting": waiting,
                 "reverted": [row["spec"] for row in inventory["reverted"] if row["spec"] in pending],
                 "doubtful": [row["spec"] for row in rows if row.get("doubts") and row["spec"] in pending],
                 "pr": record_of(conductor["info"], "pr").get("url") if conductor["composite"] else None,
                 "unreleased": [row["spec"] for row in members if not row["date"]]}
         if partial:
             seen["partial"] = partial
+        if elsewhere:
+            seen["joint"] = elsewhere
     else:
         same = _ask(repo, "diff", "--quiet", release, base, "--", answers=(0, 1))[0] == 0
         landed = not conductor and (same or _contained(repo, base, release))

@@ -60,7 +60,7 @@ from quenching.common.output import OK, REFUSAL, emit, emit_err, refuse
 from quenching.common.remote import without_credentials
 from quenching.git.copies import is_generated
 from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, copied_from,
-                                     doubt_text, reverted_text)
+                                     doubt_text, joint, reverted_text, waits_for)
 from quenching.specs.roles import is_agent_run
 
 REGENERATE_TIMEOUT_S = 900
@@ -526,6 +526,7 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     unknown = [s for s in wanted if s not in listed]
     if unknown or not wanted:
         held = [reverted_text(row) for row in inventory["reverted"] if row["spec"] in unknown]
+        held += [f"leave {sid} out of this call: {why}" for sid in unknown for why in waits_for(inventory, sid)]
         raise _stop("git-promotion-unknown-spec",
                     "every --specs id must be listed by `cq git inventory`",
                     unknown=unknown, listed=list(listed), remedy="; ".join(held) or _ABSENT_REMEDY)
@@ -591,6 +592,7 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     return {"branch": name, "base": base, "specs": [row["spec"] for row in rows],
             "resumed": bool(resume and exists),
             "doubts": [{"spec": row["spec"], **d} for row in rows for d in row["doubts"]],
+            "joint": joint(inventory, wanted),
             "applied": [a for a in applied if a.get("sha")],
             "skipped": skipped,
             **({"discarded": list(dict.fromkeys(unsettled.values())), "remedy": _ways_out(unsettled.values())}
@@ -623,6 +625,7 @@ def cmd_promotion_branch(args) -> int:
     lines += [f"in doubt {d['sha'][:7]} spec {d['spec']}: same patch as "
               f"{', '.join(p[:7] for p in d['primary'])}, and it changes nothing on the primary"
               for d in payload["doubts"]]
+    lines += [f"joint merge: {part['message']}" for part in payload["joint"]]
     if "discarded" in payload:
         lines.append(f"discarded (in a conflict, or unrecorded), not delivered: spec {', '.join(payload['discarded'])}: "
                      f"{payload['remedy']}")
