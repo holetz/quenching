@@ -19,8 +19,8 @@ call that ticks it.
 whatever the tick would refuse is refused before anything is staged. `--renew` (CLI only) then
 renews the spec's reservation.
 
-With `--task`, `warnings` names each committed path the task's `files:` does not declare, the
-deploy's mirrors aside. It never refuses and never changes the exit code.
+With `--task`, `warnings` names each committed path the task's `files:` does not declare, what the
+deploy generates aside. It never refuses and never changes the exit code.
 
 Exit 0 committed · 1 git refused the commit (HEAD unchanged), HEAD moved some other way
 (`head-unclear`), or it landed and the tick or the reservation did not follow or anything else
@@ -33,7 +33,9 @@ with the same answer).
 subject check stays: `subjectMatches` compares the recorded first line with the subject passed."""
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -256,9 +258,9 @@ def _unclear(args, spec: str | None, before: tuple[str, str], after: tuple[str, 
 
 
 def _task_refusal(spec: str, ident: str, subject: str,
-                  as_json: bool) -> tuple[str, int | None, list[str]]:
-    """`(spec id, None, files)` when `task --check` would accept this tick, asked before any
-    write; `files` is what the task declares."""
+                  as_json: bool) -> tuple[str, int | None, dict | None]:
+    """`(spec id, None, task)` when `task --check` would accept this tick, asked before any
+    write."""
     from quenching.git.pull import _spec_vs_head
     from quenching.specs.backends import open_backend
     from quenching.specs.commands.task import _find_task
@@ -269,17 +271,17 @@ def _task_refusal(spec: str, ident: str, subject: str,
     head = _git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
     bad = _spec_vs_head(spec, head)
     if bad:
-        return spec, _refused(as_json, bad["message"], bad["code"]), []
+        return spec, _refused(as_json, bad["message"], bad["code"]), None
     backend, err = open_backend(find_repo_root(os.getcwd()))
     info, err = (None, err) if err else backend.read_spec(spec)
     if err or not info:
         return spec, _refused(as_json, (err or {}).get("message", "no such spec"),
-                              (err or {}).get("code")), []
+                              (err or {}).get("code")), None
     sid = str(info["id"])
     blocked = backend.write_blocker()
     if blocked:
         return spec, _refused(as_json, f"{blocked}; the tick would fail after the commit",
-                              "sp-read-only"), []
+                              "sp-read-only"), None
     task = _find_task(info["tasks"], ident)
     if any(str(item["label"]) == ident for item in parse_items(info)):
         why = ("sp-link-derived-task", f"'{ident}' in {sid} is a member spec's item, never ticked")
@@ -294,38 +296,102 @@ def _task_refusal(spec: str, ident: str, subject: str,
     elif not SUBJECT_RE.match(subject) or scalar_break(subject):
         why = ("sp-bad-subject", "a commit subject must be one non-empty line")
     else:
-        return sid, None, task["files"]
-    return sid, _refused(as_json, why[1], why[0]), []
+        return sid, None, task
+    return sid, _refused(as_json, why[1], why[0]), None
 
 
-def _undeclared(top: str, committed: list[str], files: list[str]) -> list[str]:
-    """The committed paths no `files:` entry declares. The deploy's mirrors are left out by the
-    spec-verifier's scope rule: only where `quenching/` is touched, the manifest and its keys."""
-    from quenching.common.paths import repo_path
+_GLOB_RE = re.compile(r"(?<![^/])\*\*/|\*\*|[*?]|[^*?]+")
+_GLOB = {"**/": "(?:[^/]+/)*", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+
+
+def _entry_pattern(entry: str, prefix: str) -> re.Pattern:
+    """What one `files:` entry covers, as git names a path; `prefix` is the target root under the
+    top. An entry covers itself and what is under it, one ending in `/` only what is under it.
+    `*` and `?` stay in a segment, `**` crosses them, and any other character is literal."""
+    from quenching.common.paths import NEW_ANNOTATION_RE, repo_path
+
+    written = NEW_ANNOTATION_RE.sub("", entry.strip()).replace("\\", "/")
+    if not written:
+        return re.compile(r"(?!)")
+    path = repo_path(entry)
+    if path in ("", "."):
+        path, under = "", ".+"
+    elif written.endswith("/"):
+        path, under = path + "/", ".+"
+    else:
+        under = "(?:/.*)?"
+    glob = "".join(_GLOB.get(part) or re.escape(part) for part in _GLOB_RE.findall(path))
+    return re.compile(re.escape(prefix) + glob + under, re.DOTALL)
+
+
+def _target_root(top: str) -> tuple[str, str]:
+    """`(root, prefix)` of the target the command runs in: the nearest folder up to `top` holding
+    a configuration or a deploy manifest, else `top`. `prefix` is its path under `top`."""
+    from quenching.common.config import CONFIG_FILES
+    from quenching.common.deploy import MANIFEST
+
+    current = os.path.realpath(os.getcwd())
+    while current.startswith(top + os.sep):
+        if any(os.path.isfile(os.path.join(current, name)) for name in (*CONFIG_FILES, MANIFEST)):
+            return current, os.path.relpath(current, top).replace(os.sep, "/") + "/"
+        current = os.path.dirname(current)
+    return top, ""
+
+
+def _undeclared(root: str, prefix: str, committed: list[str], files: list[str]) -> list[str]:
+    """The committed paths no `files:` entry covers. What a deploy generates, its manifest and
+    the manifest's keys, is never declared and is left out."""
+    from quenching.common.deploy import MANIFEST
     from quenching.specs.commands.validate import _deploy_manifest_files
 
-    declared = [repo_path(entry) for entry in files]
-    out = [path for path in committed if not _covers(declared, path)]
-    if any(path.startswith("quenching/") for path in (*committed, *declared)):
-        mirrors = _deploy_manifest_files(top) | {".agents/.quenching-deploy.json"}
-        out = [path for path in out if path not in mirrors]
-    return out
+    generated = {prefix + path for path in _deploy_manifest_files(root) | {MANIFEST}}
+    patterns = [_entry_pattern(entry, prefix) for entry in files]
+    return [path for path in committed
+            if path not in generated and not any(p.fullmatch(path) for p in patterns)]
+
+
+def _remedy(task: dict, prefix: str, some: bool, refused: bool) -> str:
+    """How to declare the paths; `some` when `task add-files` takes any, `refused` when it
+    refuses any."""
+    if task["operational"]:
+        return "the task is `(operational)`, so `files:` cannot grow: leave the task checked"
+    if not some:
+        return "`task add-files` refuses every one of these paths: leave the task checked"
+    which = "the paths of `paths`" + (" that `refused` does not list" if refused else "")
+    if prefix:
+        which += f", each without its leading `{prefix}`,"
+    return (f"uncheck the task with `--reason`, `task add-files` {which} with `--reason`, then "
+            "check it again with the same subject and sha")
 
 
 def _scope_warnings(spec: str, ident: str, top: str, committed: list[str],
-                    files: list[str]) -> list[dict]:
+                    task: dict) -> list[dict]:
     """The warning for what the commit took beyond the task. The commit exists: a comparison
     that fails says nothing rather than change its answer."""
+    from quenching.specs.commands.task import _path_refusal
+
     try:
-        paths = _undeclared(top, committed, files)
+        root, prefix = _target_root(top)
+        paths = _undeclared(root, prefix, committed, task["files"])
+        refused = [path for path in paths if not path.startswith(prefix)
+                   or _path_refusal(path[len(prefix):], root)]
     except Exception:  # noqa: BLE001 — advice only
         return []
     if not paths:
         return []
+    first = ", ".join(paths[:5]) + (", …" if len(paths) > 5 else "")
+    count = f"{len(paths)} path{'s' if len(paths) > 1 else ''}"
     return [{"code": "git-commit-undeclared", "severity": "warn", "task": ident, "paths": paths,
-             "message": f"task {ident} of {spec} does not declare in `files:`: {', '.join(paths)}",
-             "remedy": "uncheck the task, `task add-files` the paths, then check it again with "
-                       "the same subject and sha"}]
+             **({"refused": refused} if refused else {}),
+             "message": f"task {ident} of {spec} does not declare in `files:`: {first} ({count})",
+             "remedy": _remedy(task, prefix, len(refused) < len(paths), bool(refused))}]
+
+
+def _scope_text(warning: dict) -> str:
+    """The warning as text, with the lists its remedy names: the call cannot be made again."""
+    lists = "".join(f"\n  {key}: {json.dumps(warning[key], ensure_ascii=False)}"
+                    for key in ("paths", "refused") if key in warning)
+    return f"\nwarning: {warning['message']} — {warning['remedy']}{lists}"
 
 
 def _tick(spec: str, ident: str, subject: str, sha: str) -> dict:
@@ -418,7 +484,7 @@ def _after_commit(args, spec: str, payload: dict, human: str) -> int:
     sha, subject, ident = payload["sha"], payload["subject"], args.task.strip()
     payload.update(spec=spec, task=ident)
     scope = payload.get("warnings", [])
-    human += "".join(f"\nwarning: {w['message']} — {w['remedy']}" for w in scope)
+    human += "".join(map(_scope_text, scope))
 
     def stop(reason: str, message: str) -> int:
         payload.update(ok=False, reason=reason, message=message)
@@ -476,7 +542,7 @@ def cmd_commit(args) -> int:
         if locked := stamp_refusal("the task tick", "--spec` and `--task"):
             return emit_err(args.json, locked)
         try:
-            spec, refused, files = _task_refusal(spec.strip(), task.strip(), subject, args.json)
+            spec, refused, declaring = _task_refusal(spec.strip(), task.strip(), subject, args.json)
         except Exception as exc:  # noqa: BLE001 — nothing is written yet: any failure refuses
             err = getattr(exc, "err", {})
             return _refused(args.json, f"the task could not be checked, so nothing was committed: "
@@ -556,7 +622,8 @@ def cmd_commit(args) -> int:
             if names:
                 payload["paths"] = committed
             if spec is not None:
-                payload["warnings"] = _scope_warnings(spec, task.strip(), top, committed, files)
+                payload["warnings"] = _scope_warnings(spec, task.strip(), top, committed,
+                                                       declaring)
         human = f"committed {sha[:7]} — {recorded}"
         if spec is not None:
             return _after_commit(args, spec, payload, human)

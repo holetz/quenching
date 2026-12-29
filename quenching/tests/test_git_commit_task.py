@@ -619,12 +619,18 @@ class UndeclaredPaths(CommitCase):
         self.assertEqual(["b.txt"], self.named("a.txt", "b.txt"))
 
     def test_the_text_output_names_it_too(self):
-        self.put("b.txt")
+        names = [f"n{i}.txt" for i in range(6)] + ["(x)/a.txt"]
+        for name in names:
+            self.put(name)
+        argv = [value for name in names for value in ("--path", name)]
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = git_main(["commit", "--subject", SUBJECT, "--path", "b.txt",
-                             "--spec", "1", "--task", "1.1"])
+            code = git_main(["commit", "--subject", SUBJECT, *argv, "--spec", "1", "--task", "1.1"])
         self.assertEqual(0, code)
-        self.assertIn("warning: task 1.1 of 1 does not declare in `files:`: b.txt", out.getvalue())
+        self.assertIn("warning: task 1.1 of 1 does not declare in `files:`: (x)/a.txt, n0.txt",
+                      out.getvalue())
+        # The commit is not made again with `--json`: the lists the remedy names are here.
+        self.assertIn(f"\n  paths: {json.dumps(sorted(names))}\n  refused: [\"(x)/a.txt\"]\n",
+                      out.getvalue())
 
     def test_a_path_staged_by_hand_is_compared_too(self):
         self.put("b.txt")
@@ -673,10 +679,158 @@ class UndeclaredPaths(CommitCase):
         self.assertEqual([".agents/old.py"],
                          self.named("quenching/a.py", ".agents", manifest))
 
-    def test_without_the_deploy_source_a_manifest_key_is_named(self):
+    # (files:, the committed paths, the ones named)
+    ENTRIES = (
+        ("lib", ["lib/a/b.md", "libs/a.md"], ["libs/a.md"]),
+        ("lib/", ["lib/a/b.md"], []),
+        ("lib/", ["lib"], ["lib"]),
+        ("a.txt", ["a.txt", "aXtxt"], ["aXtxt"]),
+        ("src/*.py", ["src/a.py", "src/c.txt", "src/d/b.py"], ["src/c.txt", "src/d/b.py"]),
+        ("src/*", ["src/a.py", "src/d/b.py", "x.py"], ["x.py"]),
+        ("src/**/*.py, n?.txt", ["n1.txt", "n10.txt", "src/a.py", "src/d/e/b.py"], ["n10.txt"]),
+        ("src/**", ["src/a.py", "src/d/b.py", "srcs/a.py"], ["srcs/a.py"]),
+        ("src/**/", ["src/a.py", "src/d/b.py"], []),
+        ("src/a**/b.py", ["src/a1/d/b.py", "src/ab.py"], ["src/ab.py"]),
+        ("**/b.py", ["b.py", "d/e/b.py", "d/ab.py"], ["d/ab.py"]),
+        ("packages/*/", ["packages/a/x.py", "packages/x.py"], ["packages/x.py"]),
+        ("packages/*/src", ["packages/a/src/x.py", "packages/a/t/x.py"], ["packages/a/t/x.py"]),
+        ("packages\\*\\", ["packages/a/x.py", "packages/x.py"], ["packages/x.py"]),
+        ("./src\\a.py (new)", ["src/a.py"], []),
+        ("app/[id]/page.tsx", ["app/[id]/page.tsx", "app/i/page.tsx"], ["app/i/page.tsx"]),
+        ("app/[id]/*.tsx", ["app/[id]/page.tsx", "app/i/page.tsx"], ["app/i/page.tsx"]),
+        (".", ["a.txt", "d/b.txt"], []),
+        ("(new)", ["a.txt"], ["a.txt"]),
+    )
+
+    def test_what_an_entry_covers(self):
+        for files, committed, expected in self.ENTRIES:
+            with self.subTest(files=files):
+                git(self.repo, "rm", "-rfq", "--ignore-unmatch", ".")
+                git(self.repo, "commit", "-qm", "empty", "--allow-empty")
+                self.declare(files)
+                for name in committed:
+                    self.put(name)
+                self.assertEqual(expected, self.named(*committed))
+
+    @unittest.skipIf(os.name == "nt", "a file name cannot hold a backslash")
+    def test_a_backslash_in_a_committed_name_is_a_character(self):
+        self.declare("src/*.py")
+        self.put("src\\a.py")
+        self.assertEqual(["src\\a.py"], self.named("src\\a.py"))
+
+    def test_without_the_deploy_source_the_generated_files_are_left_out(self):
         self.put(".agents/a.py")
         self.put(".agents/.quenching-deploy.json", json.dumps({"files": {".agents/a.py": "h"}}))
-        self.assertEqual([".agents/.quenching-deploy.json", ".agents/a.py"], self.named(".agents"))
+        self.put("hand.txt")
+        self.assertEqual(["hand.txt"], self.named(".agents", "hand.txt"))
+
+    def target(self, folder="sub"):
+        """A deploy of its own in `folder`, the current directory from here on."""
+        self.put(f"{folder}/.agents/.quenching-deploy.json",
+                 json.dumps({"files": {".agents/a.py": "h"}}))
+        self.put(f"{folder}/.agents/a.py")
+        os.chdir(folder)
+
+    def test_a_deploy_in_a_subfolder_leaves_its_generated_files_out(self):
+        self.put(".agents/a.py")
+        self.put("sub/hand.txt")
+        self.target()
+        self.assertEqual([".agents/a.py", "sub/hand.txt"],
+                         self.named(".agents", "hand.txt", "../.agents/a.py"))
+
+    def test_an_entry_is_read_from_the_target_root(self):
+        for folder in ("sub", "a[1]b"):
+            with self.subTest(folder=folder):
+                os.chdir(self.repo)
+                self.declare("app.py, src/*.py")
+                for name in ("app.py", f"{folder}/app.py", f"{folder}/src/a.py"):
+                    self.put(name, folder)
+                self.target(folder)
+                self.assertEqual(["app.py"], self.named("app.py", "src", "../app.py"))
+
+    def test_a_target_with_a_configuration_and_no_deploy_is_a_target(self):
+        self.declare("app.py")
+        self.put("sub/.agents/quenching.json", "{}")
+        self.put("sub/app.py")
+        os.chdir("sub")
+        self.assertEqual([], self.named("app.py"))
+
+    def test_from_a_folder_with_no_deploy_the_toplevel_manifest_is_read(self):
+        self.put(".agents/a.py")
+        self.put(".agents/.quenching-deploy.json", json.dumps({"files": {".agents/a.py": "h"}}))
+        self.put("d/hand.txt")
+        os.chdir("d")
+        self.assertEqual(["d/hand.txt"], self.named("hand.txt", "../.agents"))
+
+    def warning(self, *names, at="."):
+        """The one warning of a commit of `names`, made from the folder `at`."""
+        for name in names:
+            self.put(name)
+        os.chdir(os.path.join(self.repo, at))
+        argv = [value for name in names for value in ("--path", os.path.relpath(name, at))]
+        code, out = self.commit(*argv, "--spec", "1", "--task", "1.1")
+        self.assertEqual((0, True), (code, out["ticked"]), out)
+        return out["warnings"][0]
+
+    def test_the_message_counts_the_paths_and_names_at_most_five(self):
+        names = [f"n{i:02}.txt" for i in range(12)]
+        warning = self.warning(*names)
+        self.assertEqual(names, warning["paths"])
+        self.assertIn("(12 paths)", warning["message"])
+        self.assertEqual(names[:5], [n for n in names if n in warning["message"]])
+
+    def test_five_paths_are_all_named_in_the_message(self):
+        names = [f"n{i}.txt" for i in range(5)]
+        message = self.warning(*names)["message"]
+        self.assertEqual(names, [n for n in names if n in message])
+        self.assertNotIn("…", message)
+
+    def task_call(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["task", "1", *argv, "--json"])
+        self.assertEqual(0, code, out.getvalue())
+
+    def follow(self, warning, *paths):
+        """The remedy as written: uncheck, add the files and check again."""
+        self.assertEqual(2, warning["remedy"].count("--reason"), warning["remedy"])
+        files = [value for path in paths for value in ("--file", path)]
+        self.task_call("--uncheck", "1.1", "--reason", "undeclared")
+        self.task_call("--add-files", "1.1", *files, "--reason", "undeclared")
+        self.task_call("--check", "1.1", f"--subject={SUBJECT}", "--commit", self.head())
+        self.assertEqual(["a.txt", *paths], self.task()["files"])
+
+    def test_the_remedy_followed_word_for_word_declares_the_path(self):
+        warning = self.warning("b.txt")
+        self.assertNotIn("refused", warning)
+        self.assertNotIn("without its leading", warning["remedy"])
+        self.follow(warning, "b.txt")
+
+    def test_every_refused_path_is_listed_and_the_rest_can_be_added(self):
+        names = [f"(x)/{i}.txt" for i in range(8)]
+        warning = self.warning("app/[id]/page.tsx", "b.txt", *names)
+        self.assertEqual(names, warning["refused"])
+        self.assertIn("`refused`", warning["remedy"])
+        self.follow(warning, *[p for p in warning["paths"] if p not in warning["refused"]])
+
+    def test_nothing_to_add_leaves_the_task_checked(self):
+        for files, name in (("a.txt", "app/(auth)/page.tsx"), ("(operational)", "b.txt")):
+            with self.subTest(files=files):
+                self.declare(files)
+                remedy = self.warning(name)["remedy"]
+                self.assertNotIn("uncheck", remedy)
+                self.assertIn("leave the task checked", remedy)
+
+    def test_in_a_subfolder_the_remedy_is_written_from_the_target_root(self):
+        self.put("sub/.agents/quenching.json", "{}")
+        warning = self.warning("hand.txt", "sub/b.txt", at="sub")
+        self.assertEqual((["hand.txt", "sub/b.txt"], ["hand.txt"]),
+                         (warning["paths"], warning["refused"]))
+        self.assertIn("without its leading `sub/`", warning["remedy"])
+        self.follow(warning, "b.txt")
+        self.put("sub/b.txt", "again\n")
+        self.task_call("--uncheck", "1.1", "--reason", "commit it again")
+        self.assertEqual([], self.named("b.txt"))
 
     def test_a_comparison_that_fails_leaves_the_commit_as_it_was(self):
         self.put("b.txt")
