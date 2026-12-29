@@ -137,28 +137,23 @@ While an id is there:
   message;
 - `release status` keeps such a member in `waiting`, with the pair in `signal.joint`.
 
-**When it stops holding.** A missing commit holds a spec that does not own it only while the primary
-lacks what the commit changes (`inventory._lacked`). The primary lacks nothing of it when:
+**What frees it.** By itself, only an exact duplicate (`inventory._lacked`): the commit has, byte for
+byte, the diff of a commit of the same spec that is on the primary by a standing copy or by its own
+sha, with no revert there undoing it. A squash of the range that names the spec counts as its commit
+once a copy with the trailer brought it. Neither commit is built on the other, and applying one over
+the other changes nothing, so the same lines added twice in a file stay two works; below git 2.40 this
+cannot be asked, and the commit holds. A path equal at both tips or a revert on the integration frees
+nobody: the work may have moved to another file, or a merge may have kept it.
 
-- every path it changes is the same at both tips, a file moved later followed to its new name. A commit
-  in doubt still holds: an equal patch with no trailer is a person's to judge;
-- the same work is already there: a commit with the same diff, byte for byte, that the spec owns, or a
-  commit of the range that names the spec, is on the primary by a standing copy or by its own sha, and
-  no revert there undid it. Neither commit is built on the other, and applying one over the other
-  changes nothing, so the same lines added twice in a file stay two works;
-- a revert that stands on the integration undid it. The revert has one parent, comes after the commit
-  and takes out all that it names. It stands while nothing later brings the work back: a revert of it,
-  or a copy that names the commit, one a back-merge brought included.
+In every other case a person frees it, and the text of the refusal gives both ways: bring the commit
+(promote its owner, or the `git cherry-pick -x` of an `unowned` one), or, when the primary is as it
+should be, declare it with the empty commit that carries its trailer. Declaring a part that another spec
+owns counts it as delivered for the owner too. When a live revert on the integration names the commit,
+the text says which one and gives the declaration, with no command that brings it: what is still wanted
+is brought by hand. The text of the revert is the same; one that restores work still alive there keeps
+both ways. So a squash reverted and redone waits for its declaration.
 
-In any other case, or when git cannot tell (below 2.40 two equal diffs are not compared), it holds. The
-owner of a commit is not touched by this, nor are the rows of `undone`, whose work is off the primary.
-
-No text prints a command that brings an undone commit: the `remedy` of its row says that there is
-nothing to bring and names the revert, and one in doubt keeps only its declaration. The same goes for
-the revert, when the primary never had what it undoes: it holds nobody.
-
-The limits: work redone by a commit that names nobody and has no trailer holds nobody;
-a squash that names no id holds nobody, since git does not say whose it is; and a commit
+The limits: a squash that names no id holds nobody, since git does not say whose it is; and a commit
 that another spec's branch, cut from this one, took to the integration first holds this spec only by its
 own subject or line.
 
@@ -220,7 +215,7 @@ The payload is `{promotion, flow,
 remote, integrationBranch, releaseBranch, range, specs, doubtful, unowned, unownedDoubtful,
 reverted, undone, undoneDoubtful}` (`warnings[{code, message, globs}]` only when there is one); each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
-at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}], alsoNames[{id, merges}]}` (`alsoNames` under `selective`), in entry order; `at` is
+at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}], alsoNames[{id, merges}], declare{id: commands}}` (the last two under `selective`), in entry order; `at` is
 the commit's place in the integration's own order. A probable dependency is another listed spec that
 touched a path before this one's last commit there, so two specs may depend on each other: whoever
 selects decides, and the store (`dependsOn`, decisions) is joined by the consumer, never by the inventory.
