@@ -90,6 +90,7 @@ class ForcedPush(Repository):
                         "git commit -F - <<EOF\ngit push -f\nEOF\ngit push"):
             with self.subTest(command=command):
                 self.assertAsked(command, "/quenching-git push")
+        self.assertAsked("git push", 'git_external(verb="push")')
 
     def test_copilot_shape_and_an_unparseable_command(self):
         out = run("git push -f", self.root, key="toolArgs")
