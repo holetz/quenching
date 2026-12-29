@@ -527,6 +527,10 @@ def _w_record(args: dict) -> list[str]:
         if name != "branch":
             raise ToolArgs("`supersede` moves only `branch.work`")
         argv += ["--supersede", _text(args, "supersede", True)]
+    if args.get("remote") is not None:
+        if name != "released":
+            raise ToolArgs("`remote` is read only by `released`")
+        argv.append(f"--remote={_text(args, 'remote', True)}")
     return argv
 
 
@@ -745,7 +749,8 @@ WRITES: dict[str, tuple] = {
         f"write without asking. {', '.join(FREE_RECORDS)} write without asking. `outcome` "
         "is not here: `specs_promote` is its one writer. `supersede` (branch only, the reason) "
         "moves a recorded `work` to a rebuilt branch given in `fields`. `revoke` (`approved` "
-        "only, the reason) takes an approval back before the build starts, asked like a stamp.",
+        "only, the reason) takes an approval back before the build starts, asked like a stamp. "
+        "`remote` (released only) names the remote the promotion used.",
         _schema({"spec": SPEC, "name": {"type": "string",
                                          "enum": list(FREE_RECORDS + GATED_RECORDS)},
                  "fields": {"type": "object"},
@@ -756,6 +761,8 @@ WRITES: dict[str, tuple] = {
                                "description": "branch only: why the branch was rebuilt"},
                  "revoke": {"type": "string",
                             "description": "approved only: why the approval is taken back"},
+                 "remote": {"type": "string",
+                            "description": "released only: default origin"},
                  **OVERRIDE},
                 ["spec", "name"]),
         _w_record, None, _gate_record, _preflight_record),
