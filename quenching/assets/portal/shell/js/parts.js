@@ -144,12 +144,15 @@ export function Sections({ spec, sections, empty, retry }) {
 
 // O que falta escrever: primeiro o que falta para a spec ficar pronta, depois o resto. Numa concluída nada mais se escreve.
 export function unwrittenLine(s) {
+  // Num reparo, `Tasks` falta também quando um achado não tem a sua: a contagem ao lado não o diz.
+  const owed = (s.untasked || []).length
+    ? ". " + tr("Tasks precisa de uma task para cada achado do reparo, com o id no título; nenhuma cita {ids}", { ids: s.untasked.join(", ") }) : "";
   const names = (list) => list.map((m) => HEADING[m] || m).join(", ");
   const rest = s.phase === "plans" ? s.sections.filter((x) => (x.state === "absent" || x.state === "empty") && !s.missing.includes(x.heading))
     .map((x) => x.heading) : [];
   if (!s.missing.length) return rest.length ? tr("Por escrever: {rest}", { rest: names(rest) }) : "";
-  return rest.length ? tr("Faltam {missing}. Também por escrever: {rest}", { missing: names(s.missing), rest: names(rest) })
-    : tr("Faltam {missing}", { missing: names(s.missing) });
+  return (rest.length ? tr("Faltam {missing}. Também por escrever: {rest}", { missing: names(s.missing), rest: names(rest) })
+    : tr("Faltam {missing}", { missing: names(s.missing) })) + owed;
 }
 
 export const taskWord = (task, running) => (task.checked ? [tr("Feito"), "ok"] : task.blocked ? [tr("Bloqueada"), "critical"] : running ? [tr("Em curso"), "accent"] : [tr("A fazer"), "neutral"]);

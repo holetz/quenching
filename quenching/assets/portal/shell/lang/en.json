@@ -1373,6 +1373,7 @@
  "o projeto ainda liga {linked}, e nada foi removido: desligue antes, ou conclua ou pause o projeto": "the project still links {linked}, and nothing was removed: unlink them first, or conclude or pause the project",
   "o projeto `{id}` foi removido, e nada foi gravado: recarregue a página": "project `{id}` was removed, and nothing was written: reload the page",
   "o projeto {id} não existe mais": "project {id} no longer exists",
+  "Tasks precisa de uma task para cada achado do reparo, com o id no título; nenhuma cita {ids}": "Tasks needs one task for each finding of the repair, its id in the title; none names {ids}",
  "o projeto mudou depois que esta tela o leu, e nada foi gravado. Agora está assim: {now}. Confira e envie de novo": "the project changed after this screen read it, and nothing was written. It is now: {now}. Check it and send again",
  "objetivo": "goal",
  "specs": "specs",

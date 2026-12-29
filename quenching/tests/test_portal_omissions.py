@@ -59,5 +59,28 @@ class StepWords(unittest.TestCase):
         run("../js/parts.js", step + 'assert.match(Steps({items: [step]}), /o projeto x não existe mais/);\n')
 
 
+class Repair(portal_findings.Store):
+    def test_the_spec_page_gets_the_findings_no_task_names(self):
+        finding = self.new("a defect", "low", "review", "1", "--repro-command", "run it", "--repro-output", "it breaks")
+        self.ok("repair-set", "2", "--open", finding)
+        backend = GitBackend(self.path)
+        info = backend.read_spec(2)[0]
+        backend.write_spec(info, info["text"] + "\n## Tasks\n\n- [ ] 1.1 a task that names no finding\n")
+        backend.push()
+        store_loan._ANSWERS.clear()
+        spec = tarefas.Tarefas(loan=store_loan).spec(pm.PortalContext(self.path, "p"), {"id": "2"})
+        self.assertEqual([finding], spec["untasked"])
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class RepairWords(unittest.TestCase):
+    def test_the_line_of_what_is_missing_says_why_tasks_is(self):
+        run("../js/parts.js", '''
+const spec = {phase: "plans", sections: [], missing: ["Tasks"], untasked: ["20260101-00000000"]};
+assert.match(unwrittenLine(spec), /nenhuma cita 20260101-00000000/);
+assert.doesNotMatch(unwrittenLine({...spec, untasked: []}), /nenhuma cita/);
+''')
+
+
 if __name__ == "__main__":
     unittest.main()

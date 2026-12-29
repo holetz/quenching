@@ -793,6 +793,7 @@ class Tarefas(Panel):
             "assignee": people.get(who, who) if who else None, "claimed": _claimed(status.get("claim")),
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": tags_of(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
+            "untasked": list(ready.get("untasked") or ()),
             "approved": bool(records.get("approved")),
             **self._revocation(status, records, tasks, people),
             # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
