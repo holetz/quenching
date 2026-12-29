@@ -1299,8 +1299,8 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   the whole table once; approved rows are written in order and the first refusal stops the
   sequence.
 - **What it may write** is the chat's write contract minus two: `create`, `service`, `due`,
-  `record` (`costOfDelay`; `integrationDecision` in the cadence review), `team`, `area`, `owner`, `assignees`, `milestone`,
-  `milestone_order` (only from a request that names the milestone), `place`, `project_set`, `note` (the person's answer), `note_read`, `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
+  `record` (`costOfDelay`; `integrationDecision` in the cadence review), `team`, `area`, `owner`, `assignees`,
+  `effort` (only from a copied request), `milestone`, `milestone_order` (only from a request that names the milestone), `place`, `project_set`, `note` (the person's answer), `note_read`, `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
   (`priority`) stays `/quenching-specs autopilot`'s and the go of a spec (`approved`) stays
   `/quenching-specs develop`'s; the agent names those flows as next steps.
 - **The guard rails.** No number that no payload of the conversation carries:

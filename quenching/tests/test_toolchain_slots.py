@@ -417,9 +417,16 @@ class Hold(unittest.TestCase):
         busy = []
         steps = [lambda: busy.extend(slots._take(self.root, 2, 2)),
                  lambda: [slot.release() for slot in busy]]
-        with mock.patch.object(slots, "_HOLD_POLL", 100), \
-                fake_sleep(slots, wraps=lambda _: steps.pop(0)() if steps else time.monotonic()):
-            got, _ = self.take(read, timeout=0.2)
+        clock = [0.0]  # the test's own: a slow machine must not spend the deadline
+
+        def step(_):
+            clock[0] += 1
+            if steps:
+                steps.pop(0)()
+
+        with mock.patch.object(slots, "_HOLD_POLL", 100), fake_sleep(slots, wraps=step), \
+                mock.patch.object(slots.time, "monotonic", lambda: clock[0]):
+            got, _ = self.take(read, timeout=5)
         self.assertEqual(0, len(got), "a run started while the machine held")
         self.assertEqual(2, read.call_count)
 

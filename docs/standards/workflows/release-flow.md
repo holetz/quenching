@@ -159,6 +159,10 @@ on the decision sheet, before the tests. It is no stage of its own.
   the block: step 2 reads the integration branch for the sheet, and step 4 asks `release_status` again
   once the branch is pushed. A revision that names no commit (`tc-revision-unknown`, exit 2) stops the
   release. An invalid or misspelled policy in the commit due refuses `release_status` itself (exit 2).
+- **A branch that carries only part of the members is not the promotion branch.** `signal.branch`
+  stays null and `promote`'s signal names it in `partial` (`git-release-branch-partial`, with the
+  members it has no copy of). Step 4 opens no PR until a person answers for a discarded copy, or the
+  branch is built to the end.
 - **What the human approves becomes one maintenance spec and one PR** into the integration branch:
   patch and minor updates together, each major decided on its own. The spec owns the commits, so
   `selective` promotes them; an update merged without one stays `unowned`.
