@@ -218,7 +218,7 @@ class Named(Store):
         for remote in (None, "origin"):
             said = self.refused(spec, remote)
             self.assertNotIn("remote", said)
-            self.assertNotIn("--remote", said["message"] + said["remedy"])
+            self.assertIn("--remote <name>", said["message"])
         self.stamped(spec)
 
     def test_the_tool_takes_the_remote_for_released_alone(self):
@@ -367,9 +367,139 @@ class Named(Store):
         self.flow.spec(f"plan/{spec}-b", {"b.txt": "b\n"})
         self.up("main:develop")
         self.on_up("cherry-pick", "-x", self.source)
-        self.assertIn("by what `origin/develop` has of it", self.refused(spec)["message"])
+        self.assertIn("`up/main` lacks", self.refused(spec)["message"])
         self.on_up("cherry-pick", "-x", f"plan/{spec}-b")
         self.stamped(spec)
+
+    def commits(self, spec: str, *subjects: str) -> list[str]:
+        """The commits of a branch of `spec` cut from develop, one file each, merged nowhere."""
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "checkout", "-q", "-b", f"plan/{spec}-ff")
+        shas = []
+        for at, subject in enumerate(subjects):
+            self.flow.write(f"ff{at}.txt", f"{at}\n")
+            shas.append(self.flow.commit(subject))
+        return shas
+
+    def fast_forward(self, spec: str) -> None:
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--ff-only", f"plan/{spec}-ff")
+        self.flow.push()
+        self.up("develop")
+
+    def test_a_part_of_a_fast_forwarded_spec_is_refused(self):
+        """Verifier, case a: no merge names the spec, so the inventory lists nothing."""
+        for second in ("plan/{}-ff: 1.2 more", "a subject of no spec"):
+            for kept in (True, False):
+                if not kept and second.startswith("a "):
+                    continue   # only its branch says whose that commit is
+                with self.subTest(second=second, kept=kept):
+                    self.setUp()
+                    self.upstream()
+                    spec = self.new("ff")
+                    one, two = self.commits(spec, f"plan/{spec}-ff: 1.1 work", second.format(spec))
+                    self.fast_forward(spec)
+                    if not kept:
+                        git(self.repo, "branch", "-q", "-D", f"plan/{spec}-ff")
+                    self.on_up("cherry-pick", "-x", one)
+                    said = self.refused(spec)
+                    self.assertIn(f"lacks {two[:9]}", said["message"])
+                    self.assertIn(f"(cherry picked from commit {two})", said["remedy"])
+                    self.on_up("cherry-pick", "-x", two)
+                    self.stamped(spec)
+
+    def test_a_part_of_a_spec_merged_nowhere_is_refused(self):
+        """Verifier, case b; without its branch, nothing says what the whole spec is."""
+        self.upstream()
+        spec = self.new("loose")
+        one, two = self.commits(spec, f"plan/{spec}-ff: 1.1 work", "a subject of no spec")
+        self.on_up("cherry-pick", "-x", one)
+        self.assertIn(f"lacks {two[:9]}", self.refused(spec)["message"])
+        self.on_up("cherry-pick", "-x", two)
+        git(self.repo, "branch", "-q", "-m", f"plan/{spec}-ff", "kept")
+        self.assertIn("nothing proves", self.refused(spec)["message"])
+        git(self.repo, "branch", "-q", "-m", "kept", f"plan/{spec}-ff")
+        self.stamped(spec)
+
+    def test_a_fast_forward_of_both_branches_is_the_whole_spec(self):
+        self.upstream()
+        spec = self.new("ff")
+        self.commits(spec, f"plan/{spec}-ff: 1.1 work", f"plan/{spec}-ff: 1.2 more")
+        self.fast_forward(spec)
+        git(self.repo, "branch", "-q", "-D", f"plan/{spec}-ff")
+        self.refused(spec)
+        self.up("develop:main")
+        self.stamped(spec)
+
+    def test_a_copy_that_left_a_file_out_is_not_the_commit(self):
+        self.upstream()
+        spec = self.new("half")
+        git(self.repo, "checkout", "-q", "-b", f"plan/{spec}-ff", "develop")
+        self.flow.write("x.txt", "x\n")
+        self.flow.write("y.txt", "y\n")
+        sha = self.flow.commit(f"plan/{spec}-ff: 1.1 work")
+        self.on_up("cherry-pick", "-x", sha)
+        git(self.repo, "rm", "-q", "y.txt")
+        git(self.repo, "commit", "-q", "--no-verify", "--amend", "--no-edit")
+        git(self.repo, "push", "-q", "-f", "up", "HEAD:main")
+        self.refused(spec)
+
+    def test_the_shas_of_the_tasks_count_and_a_rebased_one_is_its_new_commit(self):
+        """The recorded sha is of a commit no branch has: another commit, then the same one rebased."""
+        spec = self.upstream()
+        self.promote_on(spec, "up")
+        git(self.repo, "checkout", "-q", "--detach", "develop~1")
+        self.flow.write("late.txt", "late\n")
+        late = self.flow.commit(f"plan/{spec}-a: 1.2 late")
+        git(self.repo, "checkout", "-q", "--detach", "main")
+        self.flow.write("a.txt", "a\n")
+        old = self.flow.commit(f"plan/{spec}-a: 1.1 work")
+        for sha, ok in ((late, False), (old, True)):
+            body = f"### 1. One\n- [x] 1.1 work\n  - files: a.txt\n  - verify: true\n  commit: {sha}\n"
+            proc = subprocess.run([sys.executable, CQ, "specs", "section", spec, "Tasks", "--write"],
+                                  cwd=self.repo, input=body, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            if ok:
+                self.stamped(spec)
+            else:
+                self.assertIn(f"lacks {late[:9]}", self.refused(spec)["message"])
+
+    def test_a_spec_that_reverts_its_own_commit_is_whole(self):
+        self.upstream()
+        spec = self.new("own")
+        self.commits(spec, f"plan/{spec}-ff: 1.1 work")
+        git(self.repo, "revert", "--no-edit", "HEAD")
+        self.flow.write("kept.txt", "kept\n")
+        self.flow.commit(f"plan/{spec}-ff: 1.2 more")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            f"Merge pull request #1 from owner/plan/{spec}-ff", f"plan/{spec}-ff")
+        self.up("develop", "develop:main")
+        self.stamped(spec)
+
+    def test_a_branch_that_went_on_after_its_merge_is_not_whole(self):
+        for target in ("develop", "main"):
+            with self.subTest(target=target):
+                self.setUp()
+                self.upstream()
+                spec = self.new("more")
+                one, two = self.commits(spec, f"plan/{spec}-ff: 1.1 work", f"plan/{spec}-ff: 1.2 more")
+                git(self.repo, "checkout", "-q", "--detach", target)
+                git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+                    f"Merge pull request #1 from owner/plan/{spec}-ff", one)
+                self.up(*{f"HEAD:{target}", "HEAD:main"})
+                self.assertIn(f"lacks {two[:9]}", self.refused(spec)["message"])
+
+    def test_a_refusal_about_origin_names_the_flag_only_beside_another_remote(self):
+        spec = self.new("alone")
+        self.flow.spec(f"plan/{spec}-a", {"a.txt": "a\n"})
+        alone = self.refused(spec, None)
+        self.assertNotIn("--remote", json.dumps(alone))
+        git(self.repo, "remote", "add", "up", self.flow.bare)
+        beside = self.refused(spec, None)
+        self.assertTrue(beside["message"].startswith(alone["message"]))
+        self.assertIn("--remote <name>", beside["message"][len(alone["message"]):])
+        self.assertEqual({**beside, "message": ""}, {**alone, "message": ""})
 
     def test_a_copy_reverted_on_up_is_no_evidence_until_the_revert_is_undone(self):
         spec = self.upstream()

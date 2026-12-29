@@ -242,10 +242,18 @@ be read (`sp-released-unread`); adding `version` to a stored date is not asked.
 
 **The stamp asks `origin` unless the caller names the remote** (`--remote <name>`, `remote` in the tool,
 with `released` alone); nothing in the clone records where a promotion ran. On another remote, not being
-listed proves nothing, since a remote that never heard of the spec lists nothing either. Its primary must
-also show the spec: a commit of its own, or a copy still standing with the `(cherry picked from commit
-<sha>)` line. What was reverted there is no evidence. When no merge of that remote's integration branch
-names the spec, `origin`'s integration branch says which commits it has.
+listed proves nothing: the inventory lists only what a merge names. Its primary must hold **every known
+commit of the spec**, itself or as a whole copy still standing with the `(cherry picked from commit <sha>)`
+line; one is not enough, and what was reverted there does not count.
+
+- The known commits are read from this clone: those of the merges that name the spec, those whose subject
+  names it on the integration branch of that remote or of `origin` (a fast-forward leaves no merge), those
+  of its work branch, and the shas its tasks record.
+- The recorded shas only add to the set. A conclude's commit is in no task, so they never prove it whole.
+- With no integration branch and no work branch that says which commits the spec has, the stamp is refused.
+- A commit rebased since, with the same subject and patch, counts as the one that is there.
+
+A refusal about `origin` names `--remote` only in a clone that has another remote.
 
 The integration branch stays ahead
 of the primary by design, so the release no longer waits for a promote. Under `selective` the
