@@ -99,6 +99,9 @@ call refuses when the index already holds a staged path outside them. Whatever t
 piped `verify:`, a store that cannot be read or would refuse the write) is refused before anything
 is staged.
 
+With `--task`, `warnings` names each committed path the task's `files:` does not declare, the
+deploy's mirrors aside; it never refuses and never changes the exit code (spec 3317).
+
 | What failed | Exit | What is left |
 | --- | --- | --- |
 | a refusal before the commit | 2 | HEAD, the index and the task as they were |
