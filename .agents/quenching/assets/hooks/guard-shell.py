@@ -1544,7 +1544,8 @@ class Ask(str):
     """A reason that needs a person's confirmation: it travels with the warnings, apart from them."""
 
 
-PUSH_ASK = "`git push` needs a person's confirmation: load `/quenching-git push`, or `/quenching-git pr-create` to open a PR."
+PUSH_ASK = ("`git push` needs a person's confirmation: a flow that holds `git_external(verb=\"push\")` calls it; "
+            "otherwise load `/quenching-git push`, or `/quenching-git pr-create` to open a PR.")
 LEASE_ASK = "a push over the remote branch needs a person's confirmation: load `/quenching-git push`."
 RELEASE_ASK = "a release push needs a person's confirmation: load `/quenching-git release`."
 DELETE_ASK = "deleting a branch needs a person's confirmation: load `/quenching-git cleanup`; never `-D`."

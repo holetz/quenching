@@ -113,11 +113,13 @@ class Stale(unittest.TestCase):
         self.assertNotIn("serverStale", fresh)
 
         self.install("second")
+        told = []
         for tool in (running.read, running.write):
             payload, failed = tool()
             self.assertFalse(failed, payload)
             self.assertEqual("second", payload["newCode"])
-            self.assertIn("reopen", payload["serverStale"])
+            told.append("reopen" in payload.get("serverStale", ""))
+        self.assertEqual([True, False], told)   # said once per server process
         self.install("third, longer")
         self.assertEqual("third, longer", running.read()[0]["newCode"])
         # `root` goes through as written.

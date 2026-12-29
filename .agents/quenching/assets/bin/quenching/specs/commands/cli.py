@@ -300,6 +300,7 @@ def _add_read(sub) -> None:
     sp.add_argument("--full", action="store_true",
                     help="the WHOLE document — never the default, because every caller "
                          "that did not need it pays for it in context on every later turn")
+    sp.hints = {"--section": "a section is read by `cq specs section <id> <heading>`"}
 
 
 def _add_section_and_fields(sub) -> None:
