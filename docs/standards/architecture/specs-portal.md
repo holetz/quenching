@@ -70,7 +70,8 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   asked for, like the page that waits for the start-up refresh: no timer, and nothing is fetched. At most three are
   asked at a time, so a provider CLI does not take the CPU from the page. A `MERGED` answer is also kept for
   the next run of this machine under the user's cache root (`specs/merged_prs.py`, keyed by the repository):
-  it only spares a lookup of the portal, and no write rests on it.
+  it only spares a lookup of the portal, and no write rests on it. A `CLOSED` answer is kept there too, and the
+  next run shows it while it asks again, since a closed PR can be reopened.
 - **One state per page** (spec 2994). A panel read, and the whole of `/api/shell`, runs inside
   `store_loan.one_read`: the first verb resolves the store's tip, the reservations and the remote, and the
   others answer from the same ones. The next page resolves them again. A write never runs inside it.

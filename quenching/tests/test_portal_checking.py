@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -59,6 +61,38 @@ class Waiting(unittest.TestCase):
         threading.Timer(0.05, release.set).start()
         self.assertEqual(0, lookups.wait(10))
         self.assertEqual((1, 1), (lookups.finished, lookups.failed()))
+
+
+class KeptAnswers(unittest.TestCase):
+    """The next run of the portal answers a closed PR at once and asks again; a reopened one is dropped."""
+
+    def setUp(self):
+        cache = tempfile.mkdtemp(prefix="quenching-pr-")
+        self.addCleanup(shutil.rmtree, cache, True)
+        env = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": cache, "LOCALAPPDATA": cache})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_of_the_portal(self, answer):
+        lookups, asked = DeferredLookups(), threading.Event()
+
+        def ask():
+            asked.wait(10)
+            return answer
+
+        first = lookups.get("k", ask, "repo", "7")
+        unanswered = lookups.unanswered()
+        asked.set()
+        deadline = time.monotonic() + 10
+        while not lookups.finished and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return first, unanswered
+
+    def test_a_closed_pr_answers_the_next_run_while_it_is_asked_again(self):
+        closed, reopened = ("CLOSED", "feat", "abc"), ("OPEN", "feat", "abc")
+        self.assertEqual((None, 1), self.run_of_the_portal(closed))
+        self.assertEqual((closed, 0), self.run_of_the_portal(reopened))
+        self.assertEqual((None, 1), self.run_of_the_portal(reopened))
 
 
 class Routes(unittest.TestCase):

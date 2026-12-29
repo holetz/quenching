@@ -101,7 +101,7 @@ class DeferredLookups:
         self._changed = 0
         self._seen = _Answers(0, self)      # what the read running now asked
         self.reads = 0
-        self._merged: dict[str, dict] = {}      # repository -> what earlier runs saw merged
+        self._merged: dict[str, dict] = {}      # repository -> what earlier runs saw merged or closed
         self._known: dict = {}      # key -> (answer or None, monotonic instant)
         self._asking: set = set()
         self._queue: Queue = Queue()
@@ -137,9 +137,12 @@ class DeferredLookups:
             self.reads += 1
             if repository and repository not in self._merged:
                 self._merged[repository] = merged_prs.load(repository)
-            if pr in self._merged.get(repository, ()):
-                return self._merged[repository][pr]
+            kept = self._merged.get(repository, {}).get(pr)
+            if kept and kept[0] == "MERGED":
+                return kept
             self._seen.keys.add(key)
+            if kept and key not in self._known:     # closed may be reopened: it answers and is asked again
+                self._known[key] = (kept, float("-inf"))
             held = self._known.get(key)
             if held is not None:
                 got, at = held
@@ -189,8 +192,8 @@ class DeferredLookups:
                 if not self._first():
                     self._idle.notify_all()
                 self._changed += got != before      # the same answer changes no read
-                if got and got[0] == "MERGED" and repository:
-                    merged_prs.add(repository, pr, got)
+                if got and repository:
+                    merged_prs.keep(repository, pr, got)
 
 
 # None keeps every lookup inline, as the CLI and the MCP server read.
