@@ -7,7 +7,10 @@ merge there is one spec's entry, identified in a chain: the branch its subject n
 `<branch>: merge (<strategy>)`), read by `workref.merged_spec`; then `Related work items: #<id>` in
 its body (Azure DevOps); then the anchor of its commits' subjects (`workref.is_own_subject`). A merge
 none of them names, and a commit of one parent on the integration's own line, go to `unowned` — never
-dropped, never applied.
+dropped, never applied. Under `selective`, the other ids a merge names (`workref.named_specs`) have a
+part in what it brought: `alsoNames` of the owner's row holds each with those merges while one of their
+commits is pending there, so `named_in` says whom a row keeps from being delivered (spec 3330). Such an
+id gets no row of its own: it may be no spec.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha, or, under `selective`, with the sha of the integration's merge that brought it, the
@@ -385,13 +388,32 @@ def _reverts(repo: str, release: str, integration: str,
     return standing, reverts
 
 
-def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, set[str]]:
-    """Of each of `shas`, the specs named by the merges that brought it to either tip: on each line of
-    history the first one that names a spec, read as `identify` reads the integration's own merges; by
-    its commits' subjects only when they agree."""
+def _names(spec: str, subject: str, body: str) -> list[str]:
+    """What a merge of `spec` names, its owner first."""
+    return list(dict.fromkeys([spec, *named_specs(subject, body)]))
+
+
+def _also_named(brought) -> list[dict]:
+    """`[{id, merges}]` of the ids that the `(merge, names)` of `brought` name after their owner."""
+    found: dict[str, dict] = {}
+    for merge, names in brought:
+        for other in names[1:]:
+            found.setdefault(other, {})[merge] = None
+    return [{"id": other, "merges": list(merges)} for other, merges in found.items()]
+
+
+def named_in(row: dict) -> list[str]:
+    """The ids a row keeps from being delivered: its spec and those its merges also name."""
+    return [row["spec"], *(also["id"] for also in row.get("alsoNames", []))]
+
+
+def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, dict[str, list[str]]]:
+    """Of each of `shas`, `{merge: names}` of the merges that brought it to either tip, the owner first:
+    on each line of history the first one that names a spec, read as `identify` reads the integration's
+    own merges; by its commits' subjects only when they agree."""
     bit = {sha: 1 << at for at, sha in enumerate(sorted(shas))}
     holds: dict[str, tuple[int, int]] = {}   # which of `shas` a commit reaches, and which no merge named yet
-    found: dict[str, set[str]] = {sha: set() for sha in shas}
+    found: dict[str, dict[str, list[str]]] = {sha: {} for sha in shas}
     for line in _read(repo, "rev-list", "--topo-order", "--reverse", "--parents", *tips, "--").splitlines():
         sha, *parents = line.split()
         reached = unnamed = bit.get(sha, 0)
@@ -408,7 +430,7 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, set
                 unnamed &= ~brought
                 for hit in shas:
                     if bit[hit] & brought:
-                        found[hit].add(spec)
+                        found[hit][sha] = _names(spec, subject, body)
         holds[sha] = reached, unnamed
     return found
 
@@ -608,7 +630,7 @@ def _revert_command(history: dict, shas: list[str]) -> str:
 
 
 def _undone(repo: str, release: str, integration: str,
-            reverts: list[dict]) -> tuple[list[dict], list[dict]]:
+            reverts: list[dict], selective: bool) -> tuple[list[dict], list[dict]]:
     """`(undone, doubtful)`: by spec, what a promote delivered and a revert of the primary's own
     still undoes; and the primary's commits that may undo some of it and do not say which. A revert a
     promote brought is the integration's intent. A later revert of the revert, or a primary commit
@@ -661,7 +683,8 @@ def _undone(repo: str, release: str, integration: str,
     brought = _bringers(repo, (release, integration), wanted) if wanted else {}
 
     def specs_of(commit: str) -> set[str | None]:
-        return brought[commit] or {_spec_of_subjects([history[commit]])}
+        return ({names[0] for names in brought[commit].values()}
+                or {_spec_of_subjects([history[commit]])})
 
     rows: dict[str | None, dict] = {}
     for commit in sorted(hits, key=lambda c: (at[c], order[c], history[c]["subject"])):
@@ -671,6 +694,9 @@ def _undone(repo: str, release: str, integration: str,
             row["reverts"] += [{k: r[k] for k in ("sha", "subject", "undoes")} for r in hits[commit]
                                if r["sha"] not in {seen["sha"] for seen in row["reverts"]}]
     for spec, row in rows.items():
+        if selective:
+            row["alsoNames"] = _also_named((merge, names) for c in row["commits"]
+                                           for merge, names in brought[c["sha"]].items() if names[0] == spec)
         who = f"spec {spec}" if spec else "the commit"
         row["remedy"] = (
             "merging the integration branch again brings nothing back, the commits are already "
@@ -679,7 +705,8 @@ def _undone(repo: str, release: str, integration: str,
             f"primary already has it some other way, declare that there: "
             f"{_settle(who, [c['sha'] for c in row['commits']])}")
     doubtful = [{"sha": sha, "subject": history[sha]["subject"], "reason": reason,
-                 "specs": sorted({s for c in commits for s in specs_of(c) if s}),
+                 "specs": sorted({s for c in commits for s in specs_of(c) if s}.union(
+                     *(names for c in commits for names in brought[c].values() if selective))),
                  "remedy": "a person reads it. If it undid a promote, run "
                            f"{_revert_command(history, [sha])} through a PR; if it did not, declare "
                            f"that on the primary: {_settle('commit ' + sha[:9], [sha])}"}
@@ -714,7 +741,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     now = now or datetime.now(timezone.utc)
     payload["range"] = f"{release}..{integration}"
     standing, reverts = _reverts(repo, release, integration, promotion == "selective")
-    payload["undone"], payload["undoneDoubtful"] = _undone(repo, release, integration, reverts)
+    payload["undone"], payload["undoneDoubtful"] = _undone(repo, release, integration, reverts,
+                                                           promotion == "selective")
     promoted = set(standing)
     if promotion != "selective":
         promoted |= {line[2:].strip() for line in _read(repo, "cherry", release, integration)
@@ -732,7 +760,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                                           else ("--no-walk", sha)))
         spec, how = identify(subject, body, commits) if merge else (None, None)
         entries.append({"merge": merge, "date": date, "subject": subject, "commits": commits,
-                        "inner": inner, "spec": spec, "how": how})
+                        "inner": inner, "spec": spec, "how": how,
+                        "names": _names(spec, subject, body) if spec else []})
     owner = {sha: e["spec"] for e in entries
              for sha in (*(c["sha"] for c in e["commits"]), *e["inner"], e["merge"])}
     doubts: dict[str, dict] = {}
@@ -765,7 +794,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     named = _bringers(repo, (release, integration), hit) if hit else {}
     for revert in reverts:
         revert["undone"] = in_range & revert["specs"].union(
-            (owner.get(sha) for sha in revert["hits"]), *(named[sha] for sha in revert["hits"]))
+            (owner.get(sha) for sha in revert["hits"]),
+            *({names[0] for names in named[sha].values()} for sha in revert["hits"]))
         revert["specs"] = revert["undone"] | in_range & {owner.get(revert["sha"])}
         for spec in revert["specs"]:
             why.setdefault(spec, []).append(revert)
@@ -787,6 +817,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
         unknown = entry["merge"] and not spec
         for c in entry["commits"]:
             c["at"] = at = at + 1
+            c["brought"] = entry["merge"], entry["names"]
             bearers = reached.get(c["sha"], set()) | ({spec} if spec else set())
             for bearer in bearers:
                 carries.setdefault(bearer, []).append(c)
@@ -817,6 +848,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                                   if c["sha"] in there and owner[c["sha"]] == spec]
         row["commits"] = [{k: c[k] for k in ("sha", "at", "subject")} for c in pending]
         row["paths"] = sorted({p for c in pending for p in c["paths"]})
+        if promotion == "selective":
+            row["alsoNames"] = _also_named(c["brought"] for c in pending if owner[c["sha"]] == spec)
         waiting.append((row, pending))
         if spec in why:
             row["reverts"] = [{**{k: r[k] for k in ("sha", "subject", "on", "undoes")},
@@ -849,7 +882,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
 def undone_in(repo: str, release: str, integration: str,
               selective: bool = False) -> tuple[list[dict], list[dict]]:
     """`_undone` alone, for who asks nothing about what still waits on the integration branch."""
-    return _undone(repo, release, integration, _reverts(repo, release, integration, selective)[1])
+    return _undone(repo, release, integration, _reverts(repo, release, integration, selective)[1], selective)
 
 
 def doubt_reason(doubt: dict) -> str:
@@ -905,7 +938,9 @@ def _human(payload: dict) -> str:
         lines.append(f"spec {row['spec']}  entered {row['entered'][:10]}  age {row['ageDays']}d  "
                      f"commits {len(row['commits'])}  depends-on? {deps}"
                      + (f"  partial: {len(row['promotedCommits'])} already on the primary"
-                        if row["promotedCommits"] else ""))
+                        if row["promotedCommits"] else "")
+                     + (f"  also named by its merges: {', '.join('#' + i for i in named_in(row)[1:])}"
+                        if row.get("alsoNames") else ""))
         if row["doubts"]:
             lines.append(f"doubt: {doubt_text(row)}")
     for row in payload["doubtful"]:
