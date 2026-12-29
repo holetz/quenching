@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts the core's panels behind loopback, token, Host/Origin, read-only and CSP gates, takes panels of the project only from a host, under a versioned contract, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py, quenching/assets/bin/quenching/common/language.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-28
+timestamp: 2026-12-29
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274/3276; epics 1768/1810, D1-A (2026-10-30), 732-D4
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274/3276, 3334; epics 1768/1810, D1-A (2026-10-30), 732-D4
 maintainer: quenching
 ---
 
@@ -407,10 +407,19 @@ one with nothing to choose is not drawn.
   `#/portfolio?team=x&owner=y&d=spec:12`. Only `js/address.js` reads and writes that query, and its `passes` is the one
   test of a row. A change replaces the entry of the history, so Back leaves the screen. Between two entries of one screen
   with the item open in either, the filters in force win: closing the panel never brings an old choice back.
-- **What can be chosen is one answer**: `offers`, of `portal/panels/offers.py`, from every open spec and the directory,
-  whatever the other filters are, the same in the three reads. A value it does not hold filters nothing, on the server
-  too, and the bar says "não encontrado aqui". One the screen or the mode does not take says "não se aplica aqui". Both
-  stay in the address until the person takes them out.
+- **A line needs one spec that passes every filter**, the one that picks the group of the mode included: a feature stays
+  by itself or by one story of its that passes all of them (spec 3334).
+- **What can be chosen is one answer**: `offers`, of `portal/panels/offers.py`, from every row the read brings, concluded
+  ones included, and the directory (projects, teams, people, types and milestones), whatever the other filters are. The
+  epics are the open ones, and the type of an epic is offered on the Portfólio alone, where an epic is a row. A value it
+  does not hold filters nothing, on the server too, and the bar says "não encontrado aqui". One the screen or the mode
+  does not take says "não se aplica aqui". Both stay in the address until the person takes them out.
+- **"Não encontrado aqui" is said only when everything was read** (spec 3334). One question answers it for all the lists,
+  `read_whole` of `reading.py` over `offers.READS` and what the screen adds in `also`: a read that is refused, that says
+  `storeRead` or that names something it could not read makes `offers.unread` true. Every value that is missing then stays
+  in force, on the server and on the screen, and the bar says "não lido aqui". A new source of a list goes into those
+  reads, never into a flag of its own. A project in force that cannot be resolved refuses, and "não há projeto" is said
+  only when the projects were read whole.
 - **The way between screens.** "Ver no Gantt" and "Ver no Portfólio" carry the whole choice, never the open item. The
   menu keeps the filters of the screen that is open and opens another one clean.
 - `done` is in the address only when the person chose, as `1` or `0`; without it the default is of each screen.
@@ -745,8 +754,8 @@ several teams has one row holding all their effort, and nothing ranks or totals 
   that waits or has no date, and one with no person, are counted apart, each with the list of them.
 - **The limit** is the person's `weeklyHours`, else `specs.weeklyHours`, 30 by default. There is no choice of unit
   or limit on the screen.
-- **Filters choose rows.** A filter of team picks who belongs to the team in the directory, or owns a spec of it
-  when the directory does not declare the team; any other picks who has a spec it chooses. None cuts the load of a row,
+- **Filters choose rows.** A filter of team picks who belongs to the team in the directory; any other picks who has a
+  spec it chooses, and of a team the directory does not declare that same spec has to be. None cuts the load of a row,
   and the screen says so. The read gives it in `load: {people, teams, specs}`, which no filter narrows: `chosen`
   marks what the project picks, and the screen applies the others.
 
