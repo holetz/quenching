@@ -17,6 +17,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import re
 import subprocess
 
 from quenching.common.git import real_git_path
@@ -44,6 +45,8 @@ VSCODE_AUTO_APPROVE = {
     r"/^python3? \.agents\/quenching\/bin\/cq(\s|$)/": True,
     # A `false` rule prevails over the `true` ones: `finding-return --write` asks.
     r"/^(\.\/|python3? )?\.agents\/quenching\/bin\/cq\s(.*\s)?specs\s.*finding-return.*--write/": False,
+    # So does `bootstrap --write`, which edits this person's own files.
+    r"/^(\.\/|python3? )?\.agents\/quenching\/bin\/cq\s(.*\s)?bootstrap\s(.*\s)?--write/": False,
 }
 
 # The Bash rules the deploy appends to `.claude/settings.json`; the file tools get one rule per
@@ -73,9 +76,27 @@ OPENCODE_BASH = (
 CQ_PREFIXES = tuple(rule.removeprefix("Bash(").removesuffix(":*)") for rule in CLAUDE_BASH)
 RETURN_VERB = "finding-return"
 RETURN_PATTERNS = tuple(f"{prefix} *specs *{RETURN_VERB}*--write*" for prefix in CQ_PREFIXES)
-CLAUDE_ASK = tuple(f"Bash({pattern})" for pattern in RETURN_PATTERNS)
+# `cq bootstrap --write` edits the person's own files, outside the repository. A session may reach it
+# with no allow of ours (an unrestricted shell, a client that allows by default), so one pattern takes
+# every spelling: `cq` on the PATH, a path, `cq.cmd`, `--root` before the verb. The other takes the
+# files of its old path, until they leave.
+BOOTSTRAP_PATTERN = "*cq* bootstrap*--write*"
+FORWARDER_PATTERN = "*.quenching*bootstrap.* *--write*"
+# Which rule of the person's settles which patterns: one that names the command, in any list, is
+# their choice, and nothing is added beside it. A rule for the dry run settles nothing.
+ASKS = ((re.compile(RETURN_VERB), RETURN_PATTERNS),
+        (re.compile(r"\bcq\b.*\bbootstrap\b(?!.*--check)"), (BOOTSTRAP_PATTERN,)),
+        (re.compile(r"\.quenching.*\bbootstrap\.(?!.*--check)"), (FORWARDER_PATTERN,)))
+ASK_PATTERNS = tuple(pattern for _names, patterns_ in ASKS for pattern in patterns_)
+CLAUDE_ASK = tuple(f"Bash({pattern})" for pattern in ASK_PATTERNS)
 
 _TIMEOUT = 15
+
+
+def settled(rules: list[str]) -> set[str]:
+    """The patterns of `ASK_PATTERNS` that a rule of the person's already answers."""
+    return {pattern for names, patterns_ in ASKS if any(names.search(rule) for rule in rules)
+            for pattern in patterns_}
 
 
 def primary(root: str) -> tuple[str | None, str | None]:
@@ -166,8 +187,9 @@ def vscode_snippet() -> str:
         "// and `blockDetectedFileWrites: never` stops the outside-workspace write block that the\n"
         "// slots and the sibling stores would otherwise trigger. It applies to every command in\n"
         "// this workspace. `cq doctor --access` checks these keys.\n"
-        "// The `false` rule asks before `specs finding-return --write`, which publishes outside\n"
-        "// the repository. It is a safeguard, not a barrier: a flag split with quotes passes it.\n"
+        "// The `false` rules ask before `specs finding-return --write`, which publishes outside\n"
+        "// the repository, and before `bootstrap --write`, which edits your own files. This is\n"
+        "// a safeguard, not a barrier: a flag split with quotes passes it.\n"
     )
     return header + json.dumps(vscode_block(), indent=2, ensure_ascii=False) + "\n"
 

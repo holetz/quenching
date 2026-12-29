@@ -481,7 +481,7 @@ class TheAskForTheSend(unittest.TestCase):
         self.assertEqual(len(access.CLAUDE_BASH), len(access.RETURN_PATTERNS))
 
     def test_a_recorded_older_pattern_gives_way_to_the_new_one(self):
-        older = [rule.replace("*specs *", "*specs ") for rule in self.ASK]
+        older = [rule.replace("*specs *", "*specs ") for rule in self.ASK if "finding-return" in rule]
         self.assertNotEqual(older, self.ASK)
         text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *older]}})
         merged = self.merge(text, recorded=older)
@@ -501,9 +501,17 @@ class TheAskForTheSend(unittest.TestCase):
         own = "Bash(.agents/quenching/bin/cq specs finding-return:*)"
         for name in ("allow", "ask", "deny"):
             merged = self.merge(json.dumps({"permissions": {name: [own]}}))
-            self.assertEqual([], merged.ask, name)
-            self.assertEqual([own] if name == "ask" else [],
+            rest = [rule for rule in self.ASK if "finding-return" not in rule]
+            self.assertEqual(rest, merged.ask, name)
+            self.assertEqual([own, *rest] if name == "ask" else rest,
                              load(merged)["permissions"].get("ask", []), name)
+
+    def test_the_per_user_setup_asks_unless_a_rule_of_the_users_names_it(self):
+        rule = f"Bash({access.BOOTSTRAP_PATTERN})"
+        self.assertIn(rule, self.merge(None).ask)
+        for own, left in (("Bash(cq bootstrap:*)", False), ("Bash(cq bootstrap --check)", True),
+                          ("Bash(npm run bootstrap)", True)):
+            self.assertEqual(left, rule in self.merge(json.dumps({"permissions": {"allow": [own]}})).ask, own)
 
     def test_only_a_recorded_ask_leaves(self):
         text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *self.ASK]}})

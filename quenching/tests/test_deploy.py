@@ -1355,7 +1355,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(0, code, payload)
         agents = self.target / ".opencode/agents"
         runner = (agents / "quenching-spec-runner.md").read_text(encoding="utf-8")
-        denied = "".join(f'    "{pattern}": deny\n' for pattern in access.RETURN_PATTERNS)
+        denied = "".join(f'    "{pattern}": deny\n' for pattern in access.ASK_PATTERNS)
         self.assertIn('  bash:\n    "*": allow\n' + denied, runner)
         for path in agents.glob("*.md"):
             if path.name != "quenching-spec-runner.md":
@@ -1382,13 +1382,15 @@ class Deploy(unittest.TestCase):
                          "--root . specs finding-return --write",
                          "specs --root=. finding-return --plan x --write",
                          "specs  finding-return --write",
+                         "bootstrap --write",
+                         "--root . bootstrap --cleanup-plugins --write",
                          # Accepted cost: the send is only quoted in an argument.
                          "specs finding-new --title 'specs finding-return --write'",
                          "specs finding-new --title 'finding-return with --write'"):
                 send = f"{call} {tail}"
                 self.assertEqual("ask", decide(project, send), send)
                 self.assertEqual("deny", decide(runner, send), send)
-            for tail in ("specs finding-return", "specs findings",
+            for tail in ("specs finding-return", "specs findings", "bootstrap", "bootstrap --check",
                          "specs finding-new --title 'about finding-return'"):
                 free = f"{call} {tail}"
                 self.assertEqual("allow", decide(project, free), free)
@@ -1410,12 +1412,12 @@ class Deploy(unittest.TestCase):
         self.assertEqual(4, opencode["experimental"]["subagent_depth"])
         self.assertNotIn("external_directory", opencode["permission"])
         self.assertEqual({**dict.fromkeys(access.OPENCODE_BASH, "allow"),
-                          **dict.fromkeys(access.RETURN_PATTERNS, "ask")},
+                          **dict.fromkeys(access.ASK_PATTERNS, "ask")},
                          opencode["permission"]["bash"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
         self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": [],
                           "bash": list(access.OPENCODE_BASH),
-                          "ask": list(access.RETURN_PATTERNS)}, manifest["opencodeConfig"])
+                          "ask": list(access.ASK_PATTERNS)}, manifest["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
     def test_write_records_again_the_extras_a_merge_dropped_from_the_manifest(self):

@@ -32,7 +32,7 @@ from urllib.parse import unquote
 from quenching.common import access
 from quenching.common.config import config_name_for
 from quenching.common.jsonc import jsonc_loads
-from quenching.common.output import CQArgumentParser
+from quenching.common.output import CQArgumentParser, shell_line
 from quenching.common.version import VERSION
 from quenching.deploy.keep import keep_json
 from quenching.deploy.opencode_rules import (allow_directories, extendable, external_access,
@@ -116,7 +116,7 @@ def launcher_text(checkout: str | None = None) -> str:
 def launcher_fallback(text: str) -> str | None:
     """The checkout a launcher the bootstrap wrote falls back to, while that checkout still has a `cq`:
     one that works for another repository of this person is kept."""
-    if "cq launcher installed by the quenching bootstrap" not in text:
+    if "launcher installed by the quenching bootstrap" not in text:
         return None
     pattern = (r'^set "dir=([^%\r\n]+)"\r?$' if WINDOWS
                else r'^exec "([^$\n]+)/\.agents/quenching/bin/cq" "\$@"$')
@@ -712,7 +712,7 @@ def _plan_plugin(name: str, documents: list, unread: list[str], entries: list[di
         return line("n/a", f"turned off by `{off[0]['target']}` in {off[0]['file']}")
     if choices.get(name) and not again and not dead:
         return line("n/a", ("left out" if choices[name] == "removed" else "you removed its entry")
-                    + f"; `cq bootstrap --write --with-plugin {name}` turns it on again")
+                    + f"; `{shell_line(['cq', 'bootstrap', '--write', '--with-plugin', name])}` turns it on again")
     if state == "foreign":
         return line("manual", f"{folder} was not written by the bootstrap, so it is not replaced: "
                     "move it away")

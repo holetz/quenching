@@ -184,15 +184,14 @@ def _additions(document: dict, key: str, patterns: list[str]) -> list[str]:
 def _asks(document: dict, patterns: list[str]) -> None:
     """Write the `ask` of each pattern under `permission.bash`, right after the deploy's last allow:
     the last matching rule decides, so it beats that allow and a rule of the user's after it beats
-    it. None is written when a rule of the user's names the verb, and a pattern an earlier `deny`
+    it. One whose command a rule of the user's names is not written, and a pattern an earlier `deny`
     matches is left out, so that no deny turns into an ask."""
     permission = document.get("permission")
     held = permission.get("bash") if isinstance(permission, dict) else None
     if not isinstance(held, dict):
         return
-    if any(access.RETURN_VERB in rule[2] and not (rule[2] in patterns and rule[3] == "ask")
-           for rule in _rules(document)):
-        return
+    settled = access.settled([rule[2] for rule in _rules(document)
+                              if not (rule[2] in patterns and rule[3] == "ask")])
     rules = list(held.items())
     after = [at for at, (pattern, effect) in enumerate(rules)
              if pattern in access.OPENCODE_BASH and effect == "allow"]
@@ -201,7 +200,7 @@ def _asks(document: dict, patterns: list[str]) -> None:
     at = after[-1] + 1
     earlier = [*_rules(document, before="bash"),
                *(("bash", "shell", pattern, effect) for pattern, effect in rules[:at])]
-    added = [(p, "ask") for p in patterns if p not in held
+    added = [(p, "ask") for p in patterns if p not in held and p not in settled
              and not any(rule[3] == "deny" for rule in _refusals(earlier, "bash", p))]
     if added:
         held.clear()

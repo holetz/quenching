@@ -459,7 +459,7 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
     deny: list[str] = []
     if recorded is not None:
         return {"subagentDepth": recorded.get("subagentDepth"), "externalDirectory": [],
-                "bash": list(access.OPENCODE_BASH), "ask": list(access.RETURN_PATTERNS),
+                "bash": list(access.OPENCODE_BASH), "ask": list(access.ASK_PATTERNS),
                 "denyTools": deny}, []
     warnings: list[str] = []
     depth: int | None = mcpfiles.SUBAGENT_DEPTH
@@ -489,7 +489,7 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
                         "written without checking which global keys it hides"
                         for path in unreadable if depth is not None)
     return {"subagentDepth": depth, "externalDirectory": [],
-            "bash": list(access.OPENCODE_BASH), "ask": list(access.RETURN_PATTERNS),
+            "bash": list(access.OPENCODE_BASH), "ask": list(access.ASK_PATTERNS),
             "denyTools": deny}, warnings
 
 

@@ -79,7 +79,7 @@ class DeclarationsTest(unittest.TestCase):
     def test_vscode_block_approves_the_entry_and_stops_the_write_block(self):
         block = access.vscode_block()
         self.assertEqual("never", block[access.BLOCK_WRITES])
-        self.assertEqual([True, True, True, False], list(block[access.AUTO_APPROVE].values()))
+        self.assertEqual([True, True, True, False, False], list(block[access.AUTO_APPROVE].values()))
         snippet = access.vscode_snippet()
         self.assertIn("chat.tools.terminal.autoApprove", snippet)
         self.assertIn("blockDetectedFileWrites", snippet)
@@ -88,10 +88,11 @@ class DeclarationsTest(unittest.TestCase):
         approve = access.vscode_block()[access.AUTO_APPROVE]
         deny = [re.compile(key[1:-1]) for key, value in approve.items() if value is False]
         for prefix in access.CQ_PREFIXES:
-            for tail in ("specs finding-return --write", "specs --json finding-return --plan x --write"):
+            for tail in ("specs finding-return --write", "specs --json finding-return --plan x --write",
+                         "bootstrap --write", "--root . bootstrap --cleanup-plugins --write"):
                 with self.subTest(command=f"{prefix} {tail}"):
                     self.assertTrue(any(rule.search(f"{prefix} {tail}") for rule in deny))
-            for tail in ("specs finding-return --json", "specs status 1"):
+            for tail in ("specs finding-return --json", "specs status 1", "bootstrap", "bootstrap --check"):
                 with self.subTest(command=f"{prefix} {tail}"):
                     self.assertFalse(any(rule.search(f"{prefix} {tail}") for rule in deny))
         self.assertIn("a safeguard, not a barrier", access.vscode_snippet())

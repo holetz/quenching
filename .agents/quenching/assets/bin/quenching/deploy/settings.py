@@ -386,7 +386,7 @@ def _merge_permissions(doc: dict, wanted: list[str] | None, recorded: list[str],
 
 def _merge_ask(doc: dict, wanted: list[str] | None, recorded: list[str], out: Merged) -> None:
     """Append the `permissions.ask` rules, and take out only the recorded ones no longer wanted.
-    A rule of the user's that names the verb, in any list, is their choice: nothing is added. A
+    A rule of the user's that names a command, in any list, is their choice: nothing is added for it. A
     recorded `ask` is the deploy's, so an older pattern gives way to the new one."""
     if not wanted and not recorded:
         return
@@ -403,16 +403,16 @@ def _merge_ask(doc: dict, wanted: list[str] | None, recorded: list[str], out: Me
     wanted = list(wanted or [])
     rules = [(name, rule) for name in ("allow", "ask", "deny")
              for rule in (current.get(name) if isinstance(current.get(name), list) else [])]
-    theirs = any(isinstance(rule, str) and access.RETURN_VERB in rule
-                 and not (name == "ask" and (rule in wanted or rule in recorded))
-                 for name, rule in rules)
+    settled = {f"Bash({pattern})" for pattern in access.settled(
+        [rule for name, rule in rules if isinstance(rule, str)
+         and not (name == "ask" and (rule in wanted or rule in recorded))])}
     kept = [rule for rule in ask if rule in wanted or rule not in recorded]
     changed = len(kept) != len(ask)
     for rule in wanted:
         if rule in kept:
             if rule in recorded:
                 out.ask.append(rule)
-        elif not theirs:
+        elif rule not in settled:
             kept.append(rule)
             out.ask.append(rule)
             changed = True
