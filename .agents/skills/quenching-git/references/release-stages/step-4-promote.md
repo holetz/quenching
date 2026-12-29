@@ -21,7 +21,7 @@ flow already holds; its back-merge is step 6 here.
   `empty`) is already declared on the branch by its own empty commit. One `discarded` in a conflict is
   not: its spec stays in `waiting` and is never stamped, until the person counts it as delivered, by
   name (promote.md), or takes it out of the release spec's `## Tasks`.
-- **`signal.partial` there** (`git-release-branch-partial`) → `partial.branch` carries no copy of
+- **`signal.partial` there** (`git-release-branch-partial`, given under `selective` only) → `partial.branch` carries no copy of
   `partial.specs`, so `signal.branch` is null and `vulnerabilityCheck: false` does not clear the check:
   open no PR. A `discarded` copy waits for the person's answer above, a branch not built to the end for
   `resume=true`; push, then read the status again.
