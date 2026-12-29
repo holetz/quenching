@@ -298,6 +298,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/isolation.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/landed.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/liveness.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/pr.py": "source",

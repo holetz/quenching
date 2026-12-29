@@ -219,12 +219,21 @@ def _release_work_refusal(root: str, work: str) -> dict | None:
                        f"worktree from `origin/{flow['base']}` (`/quenching-git branch <id>`)"}
 
 
-def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | None:
+def _listed(inventory: dict, spec: str) -> list[dict]:
+    """The rows of `inventory` that say the primary lacks `spec`, or may."""
+    rows = [row for key in ("specs", "doubtful", "reverted", "undone")
+            for row in inventory[key] if row["spec"] == spec]
+    return rows + [row for row in inventory["undoneDoubtful"] if spec in row["specs"]]
+
+
+def _released_refusal(root: str, spec: str, current, merged: dict,
+                      remote: str = "origin") -> dict | None:
     """Why a new or changed `released.date` is not written, or `None` when it may be.
 
     Under `shared.git.promotion: selective` the date says the spec is in production, so the
-    inventory is asked first, on the two branches just fetched: a spec it still lists as missing
-    from the primary, or in doubt, is not (spec 3304). What cannot be read refuses too."""
+    inventory of `remote` is asked first, on the two branches just fetched: a spec it still lists as
+    missing from the primary, or in doubt, is not (spec 3304). What cannot be read refuses too. A
+    remote other than `origin` must also show the spec on its primary (`_unshown`, spec 3316)."""
     day = merged.get("date")
     if not day or day == (current.get("date") if isinstance(current, dict) else current):
         return None
@@ -232,28 +241,38 @@ def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | Non
     from quenching.git.base import branch_flow
     from quenching.git.inventory import InventoryRefusal, build_inventory
 
+    other = remote != "origin"
+    where = f" on the remote `{remote}`" if other else ""
+
     def unread(why: str, **extra) -> dict:
         return {**extra, "code": "sp-released-unread",
                 "message": f"`released` is not stamped on spec {spec}: what the primary lacks "
-                           f"could not be read — {why}"}
+                           f"could not be read{where} — {why}"}
 
     try:
         cfg = load_repo_config(root, detect_provider_info=False)
         if declared_promotion(cfg) != "selective":
             return None
-        flow = branch_flow(root, cfg)
+        if other and remote not in _git_run(root, "remote")[1].splitlines():
+            return unread("this clone has no such remote", remote=remote, remedy=_OTHER_REMOTE)
+        flow = branch_flow(root, cfg, remote=remote)
         if flow["flow"] == "integration":
-            refs = [f"+refs/heads/{b}:refs/remotes/origin/{b}"
+            refs = [f"+refs/heads/{b}:refs/remotes/{remote}/{b}"
                     for b in (flow["releaseBranch"], flow["base"])]
-            code, _out, err = _git_run(root, "fetch", "--quiet", "--no-tags", "origin", *refs)
+            code, _out, err = _git_run(root, "fetch", "--quiet", "--no-tags", remote, *refs)
             if code != 0:
-                return unread(f"git fetch origin failed: {err.strip() or f'exit {code}'}")
-        inventory = build_inventory(root, cfg, flow)
+                return unread(f"git fetch {remote} failed: {err.strip() or f'exit {code}'}",
+                              **({"remote": remote, "remedy": _OTHER_REMOTE} if other else {}))
+        inventory = build_inventory(root, cfg, flow, remote)
+        rows = _listed(inventory, spec)
+        if other:
+            return _unshown(root, cfg, flow, remote, spec, rows)
     except (GitFlowRefusal, InventoryRefusal) as exc:
-        return unread(exc.err["message"], cause=exc.err["code"], remedy=exc.err.get("remedy"))
-    rows = [row for key in ("specs", "doubtful", "reverted", "undone")
-            for row in inventory[key] if row["spec"] == spec]
-    rows += [row for row in inventory["undoneDoubtful"] if spec in row["specs"]]
+        if other and exc.err["code"] == "git-flow-branch-missing":   # its text speaks of `origin`
+            return unread(f"this clone holds no `{remote}/{exc.err['base']}`", remote=remote,
+                          cause=exc.err["code"], remedy=f"`git fetch {remote}`; {_OTHER_REMOTE}")
+        return unread(exc.err["message"], cause=exc.err["code"], remedy=exc.err.get("remedy"),
+                      **({"remote": remote} if other else {}))
     if not rows:
         return None
     return {"code": "sp-released-not-on-primary",
@@ -262,6 +281,41 @@ def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | Non
             "remedy": "; ".join(row["remedy"] for row in rows if row.get("remedy")) or (
                 "promote it (/quenching-git promote); a copy discarded in a conflict counts only "
                 "by a person's answer to `cq git promotion-branch --resume --delivered`")}
+
+
+_OTHER_REMOTE = ("if the promotion ran on another remote, name it with `--remote <name>` (`remote` in "
+                 "the tool); without it, `origin` is asked")
+
+
+def _unshown(root: str, cfg: dict, flow: dict, remote: str, spec: str,
+             rows: list[dict]) -> dict | None:
+    """Why `remote`, not `origin`, does not have `spec` in production, or `None` when it does: its
+    inventory does not list the spec (`rows`), and its primary shows it. Where no merge of its
+    integration branch names the spec, `origin`'s says what the spec is."""
+    from quenching.git import landed
+    from quenching.git.inventory import build_inventory
+
+    primary, base = f"{remote}/{flow['releaseBranch']}", flow["base"]
+    integrations = [f"{remote}/{base}"]
+    if _git_run(root, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}")[0] == 0:
+        integrations.append(f"origin/{base}")
+    seen_by = f"`cq git inventory --remote {remote}`"
+    if not rows and len(integrations) > 1 and not landed.knows(root, integrations[0], spec):
+        rows = _listed(build_inventory(root, cfg, flow, remote, integration_remote="origin"), spec)
+        seen_by = f"by what `origin/{base}` has of it"
+    if rows:
+        why = f"it is still missing from `{primary}` or in doubt ({seen_by})"
+        ways = [row["remedy"] for row in rows if row.get("remedy")]
+    elif landed.shows(root, primary, integrations, spec):
+        return None
+    else:
+        why = (f"`{primary}` shows none of its commits, nor a copy with a `(cherry picked from commit "
+               "<sha>)` line")
+        ways = []
+    return {"code": "sp-released-not-on-primary", "remote": remote,
+            "message": f"`released` is not stamped on spec {spec}: {why}",
+            "remedy": "; ".join([*(ways or [f"promote it on `{remote}` (/quenching-git promote)"]),
+                                 _OTHER_REMOTE])}
 
 
 def record_field_value_error(rspec: dict, k: str, v: str) -> str | None:
@@ -653,6 +707,13 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                              "writtenBy": verb, "message": message}, f"refused: {message}")
         return 2
 
+    remote = getattr(args, "remote", None)
+    if remote is not None and (args.name != "released" or not args.set):
+        message = "--remote goes with `released --set`: it names the remote whose primary is asked"
+        out.emit(args.json, {"ok": False, "code": "sp-record-remote", "record": args.name,
+                             "message": message}, f"refused: {message}")
+        return 2
+
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
@@ -808,8 +869,8 @@ def cmd_record(args, root: str, out: Emitter) -> int:
         out.emit(args.json, {"ok": False, "record": args.name, **refusal},
                  f"refused: {refusal['message']}")
         return 2
-    if args.name == "released" and (refusal := _released_refusal(root, str(info["id"]),
-                                                                 current, merged)):
+    if args.name == "released" and (refusal := _released_refusal(
+            root, str(info["id"]), current, merged, "origin" if remote is None else remote)):
         out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refusal},
                  f"refused: {refusal['message']}"
                  + (f"\n{refusal['remedy']}" if refusal.get("remedy") else ""))

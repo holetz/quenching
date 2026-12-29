@@ -173,7 +173,7 @@ class TheAction(unittest.TestCase):
         """Walks the parser, so a flag added to a guarded verb is guarded or named here as one that writes nothing."""
         common = {"help", "json", "root", "as_role", "reason", "contract"}
         writes_nothing = {
-            "record": {"expect"}, "effort": {"why", "by", "expect", "only"},
+            "record": {"expect", "remote"}, "effort": {"why", "by", "expect", "only"},
             "team": {"expect"}, "owner": {"expect"}, "due": {"expect"},
             "milestone-set": {"expect_due", "expect_owner"}, "okr-set": {"expect"},
             "project-set": {"expect"}, "step-set": {"why", "by"}, "finding-return": {"plan", "by"},

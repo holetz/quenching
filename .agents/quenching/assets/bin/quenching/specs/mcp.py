@@ -511,6 +511,8 @@ def _by_as_field(args: dict) -> dict:
 
 def _w_record(args: dict) -> list[str]:
     name = _record_name(args)
+    if args.get("remote") is not None and name != "released":
+        raise ToolArgs("`remote` goes only with `released`")
     if args.get("revoke") is not None:
         if name != "approved":
             raise ToolArgs("`revoke` takes back only `approved`")
@@ -527,6 +529,8 @@ def _w_record(args: dict) -> list[str]:
         if name != "branch":
             raise ToolArgs("`supersede` moves only `branch.work`")
         argv += ["--supersede", _text(args, "supersede", True)]
+    if args.get("remote") is not None:
+        argv.append(f"--remote={_text(args, 'remote', True)}")
     return argv
 
 
@@ -756,6 +760,9 @@ WRITES: dict[str, tuple] = {
                                "description": "branch only: why the branch was rebuilt"},
                  "revoke": {"type": "string",
                             "description": "approved only: why the approval is taken back"},
+                 "remote": {"type": "string",
+                            "description": "released only: the remote whose primary is asked "
+                                           "(default origin)"},
                  **OVERRIDE},
                 ["spec", "name"]),
         _w_record, None, _gate_record, _preflight_record),

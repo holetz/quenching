@@ -700,8 +700,9 @@ def _age_days(iso: str, now: datetime) -> int | None:
 
 
 def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
-                    now: datetime | None = None) -> dict:
-    """The payload of `cq git inventory`; raises `GitFlowRefusal` or `InventoryRefusal`."""
+                    now: datetime | None = None, integration_remote: str | None = None) -> dict:
+    """The payload of `cq git inventory`; raises `GitFlowRefusal` or `InventoryRefusal`. The
+    integration branch is `remote`'s, or `integration_remote`'s when given."""
     promotion = resolve_promotion(cfg, flow)
     payload = {"promotion": promotion, "flow": flow["flow"], "remote": remote,
                "integrationBranch": flow["base"] if flow["flow"] == "integration" else None,
@@ -710,7 +711,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                "undone": [], "undoneDoubtful": []}
     if flow["flow"] != "integration":
         return payload
-    release, integration = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
+    release = f"{remote}/{flow['releaseBranch']}"
+    integration = f"{integration_remote or remote}/{flow['base']}"
     for ref in (release, integration):
         if not _git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}").strip():
             raise _refusal("git-inventory-ref-missing", f"`{ref}` is not a fetched ref",
