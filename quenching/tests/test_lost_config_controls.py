@@ -77,6 +77,14 @@ class LostFile(Repository):
         done = self.cq("git", "identity", "--staged")
         self.assertEqual((0, ""), (done.returncode, done.stderr))
 
+    def test_a_malformed_list_lets_only_the_staged_deletion_pass(self):
+        self.committed({"shared": {"gitIdentity": {"allowedEmails": []}}})
+        self.lose()
+        self.assertEqual(2, self.cq("git", "identity", "--staged").returncode)
+        self.git("rm", "--quiet", "--cached", NAME)
+        done = self.cq("git", "identity", "--staged")
+        self.assertEqual((0, ""), (done.returncode, done.stderr))
+
     def test_a_declared_block_still_refuses_a_token(self):
         self.committed(BLOCK)
         self.lose()
