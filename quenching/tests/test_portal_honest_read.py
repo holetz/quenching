@@ -277,8 +277,8 @@ class UnreadEpic(store.StoreCase, Screens):
         data = self.unread(epic=self.epic)
         self.assertEqual({self.alfa, self.beta, self.gama}, set(self.cards(data)))
         self.assertTrue(data["partial"])
-        with self.assertRaises(pm.Refused):
-            self.unread(epic=self.alfa)       # not an epic: still refused
+        found = self.unread(epic=self.alfa)       # not an epic: no filter offers it, so it narrows nothing
+        self.assertEqual((set(self.cards(self.unread())), False), (set(self.cards(found)), found["partial"]))
 
     def test_a_member_line_the_grammar_does_not_read_makes_a_floor_too(self):
         text = store.EPIC.format(a=self.alfa, b=self.beta, c=self.gama) + "* [ ] S4 Quatro — spec: #9\n"

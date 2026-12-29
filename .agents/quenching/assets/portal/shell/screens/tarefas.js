@@ -6,9 +6,9 @@
 import {
   detailHref,
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
-  Progress, SearchField, Select, STEP_WORD, ago, milestoneText, may, RoleNote, NotRead, LANGUAGE, StepPill, Checking, tr, trn,
-  useSelection,
-  SpecProjects, CaptureDialog, projectLabel, projectHref, NEW_PROJECT,
+  Progress, STEP_WORD, ago, milestoneText, may, RoleNote, NotRead, LANGUAGE, StepPill, Checking, tr, trn,
+  useSelection, FilterBar, useFilters, applied, passes, setFilters, carried,
+  SpecProjects, CaptureDialog, projectHref, NEW_PROJECT,
 } from "/static/js/kit.js";
 import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, DecideView } from "/static/screens/tarefas/detail.js";
 import { FindingsView, FindingView } from "/static/screens/tarefas/findings.js";
@@ -68,7 +68,9 @@ const COUNTS = [
   ["build", told("{n} em execução", "{n} em execução", "em execução: não se sabe"), (c) => c.lane === "build", tr("specs em execução")],
 ];
 
-const NO_FILTERS = { project: "", epic: "", tag: "", type: "", milestone: "", team: "", person: "" };
+// Os filtros que o servidor aplica; o texto é da página, sobre os cartões que ela já tem.
+const ASKED = ["project", "team", "owner", "type", "epic", "milestone", "tag"];
+const ACCEPTS = ["q", ...ASKED];
 
 const GROUPS = [["fila", tr("Fila")], ["step", tr("Etapa")], ["feature", tr("Feature")], ["milestone", tr("Marco")], ["team", tr("Time")],
   ["person", tr("Pessoa")], ["complexity", tr("Complexidade")]];
@@ -119,28 +121,26 @@ function Board({ tick, project, capture }) {
     try { localStorage.setItem(GROUP_KEY, next); } catch { /* uma janela privada guarda só para a página */ }
     setGroupState(next);
   };
-  const [filters, setFilters] = useState(NO_FILTERS);
-  const [text, setText] = useState("");
+  const filters = useFilters();
   const [only, setOnly] = useState("");
   const [notice, setNotice] = useState(null);
   const [capturing, setCapturing] = useState(Boolean(capture));
   const selection = useSelection(100);
   const [placing, setPlacing] = useState(null);   // as specs do diálogo de projetos aberto
-  const board = useResource(read("board", filters), tick);
+  const board = useResource(read("board", Object.fromEntries(ASKED.map((name) => [name, filters[name] || ""]))), tick);
   const [held, setHeld] = useState(null);   // o último board, para trocar de filtro sem apagar a barra
   const data = board.data || (board.loading ? held : null);
   useEffect(() => { if (board.data) setHeld(board.data); }, [board.data]);
   useEffect(() => { if (capture) setCapturing(true); }, [capture]);
 
   const cards = data ? Object.fromEntries([...data.columns.flatMap((c) => c.cards), ...data.done].map((c) => [c.id, c])) : {};
-  const q = text.trim().toLowerCase();
-  const matches = (c) => !q || c.title.toLowerCase().includes(q) || `#${c.id}`.includes(q);
+  const on = data ? applied(filters, ACCEPTS, data.offers) : {};
   const count = COUNTS.find(([id]) => id === only);
-  const laneCards = (lane) => (lane.lane === "done" ? data.done : lane.cards.map((id) => cards[id])).filter((c) => matches(c) && (!count || count[2](c)));
+  const laneCards = (lane) => (lane.lane === "done" ? data.done : lane.cards.map((id) => cards[id])).filter((c) => passes(c, { q: on.q }) && (!count || count[2](c)));
   const lanes = data ? data.lanes.map((lane) => ({ ...lane, shown: laneCards(lane) })).filter((lane) => !count || lane.shown.length) : [];
   // As concluídas do período são mais que as que aparecem; com um filtro da tela, só se contam as que aparecem.
   // Um cartão com veredito fica na coluna e fora da conta: não é uma entrega.
-  const counted = (lane) => (lane.count !== undefined && !q && !count ? lane.count : lane.shown.filter((c) => !c.verdict).length);
+  const counted = (lane) => (lane.count !== undefined && !on.q && !count ? lane.count : lane.shown.filter((c) => !c.verdict).length);
   const open = lanes.filter((l) => l.lane !== "done").reduce((n, l) => n + l.shown.length, 0);
 
   // A Fila: as abertas numa lista só, na ordem do ranking; a posição é a que o servidor conta, com qualquer filtro.
@@ -148,11 +148,10 @@ function Board({ tick, project, capture }) {
   // O que este agrupamento desenha. Sobre uma leitura incompleta, o vazio fala só do que foi lido.
   const shown = lanes.flatMap((l) => l.shown);
   const columns = data && group !== "fila" && group !== "step" ? grouped(group, shown, data) : [];
-  const filtered = Boolean(q || count || Object.values(filters).some(Boolean));
+  const filtered = Boolean(count || Object.keys(on).length);
   const none = filtered && !(group === "fila" ? queue : shown).length;
-  const clear = () => { setFilters(NO_FILTERS); setText(""); setOnly(""); };
-  const closeCapture = () => { setCapturing(false); if (capture) location.hash = viewHref("board"); };
-  const pick = (name) => (value) => setFilters({ ...filters, [name]: value });
+  const clear = () => { setFilters({}); setOnly(""); };
+  const closeCapture = () => { setCapturing(false); if (capture) location.hash = carried(viewHref("board")); };
   const all = data ? data.columns.flatMap((c) => c.cards) : [];
   const links = Boolean(data && data.writable && data.projects.length && may(data, "tarefas/project-link"));
   const picking = links ? { on: selection.has, toggle: (id) => selection.toggle(id, id), open: setPlacing } : null;
@@ -160,21 +159,14 @@ function Board({ tick, project, capture }) {
   return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: project }, { text: tr("Board") }]} title=${tr("Board")}
       aside=${tr("Stories deste repositório por etapa, feature, marco, time, pessoa ou complexidade. Feature, épico e marco são opcionais; o que não tem feature aparece como Avulsa.")}>
     <${ResourceView} resource=${{ ...board, data }}>${(d) => html`
-      <div class="toolbar" data-test="filters">
+      <div class="toolbar">
         <${Segmented} label=${tr("Agrupar por")} options=${GROUPS} value=${group} onPick=${setGroup} test="board-group" />
-        <${Select} label=${tr("Projeto")} value=${filters.project} all=${tr("Todos")} options=${d.projects.map((p) => [p.id, projectLabel(p)])} onPick=${pick("project")} test="filter-project" />
         ${d.writable && may(d, "portfolio/project-new") ? html`<a class="btn btn-small" data-test="board-new-project" href=${projectHref(NEW_PROJECT)}>${tr("Novo projeto")}</a>` : null}
-        <a class="btn btn-small" data-test="board-projects" href=${filters.project ? projectHref(filters.project) : "#/portfolio/projeto"}>${tr("Gerir projetos")}</a>
-        ${d.types.length ? html`<${Select} label=${tr("Tipo")} value=${filters.type} all=${tr("Todos")} options=${d.types.map((t) => [t.id, t.name])} onPick=${pick("type")} test="filter-type" />` : null}
-        <${Select} label=${tr("Épico")} value=${filters.epic} all=${tr("Todos")} options=${d.epics.map((e) => [e.id, e.title])} onPick=${pick("epic")} test="filter-epic" />
-        ${d.tags.length ? html`<${Select} label=${tr("Tag")} value=${filters.tag} all=${tr("Todas")} options=${d.tags.map((t) => [t, t])} onPick=${pick("tag")} test="filter-tag" />` : null}
-        ${d.milestones.length ? html`<${Select} label=${tr("Marco")} value=${filters.milestone} all=${tr("Todos")} options=${d.milestones.map((m) => [m.id, m.name])} onPick=${pick("milestone")} test="filter-milestone" />` : null}
-        ${d.teams.length ? html`<${Select} label=${tr("Time")} value=${filters.team} all=${tr("Todos")} options=${d.teams.map((t) => [t, d.team_names[t] || t])} onPick=${pick("team")} test="filter-team" />` : null}
-        ${d.people.length ? html`<${Select} label=${tr("Pessoa")} value=${filters.person} all=${tr("Todas")} options=${d.people.map((p) => [p, d.person_names[p] || p])} onPick=${pick("person")} test="filter-person" />` : null}
-        <${SearchField} label=${tr("Filtrar por título ou #id")} value=${text} onInput=${setText} test="filter-text" />
+        <a class="btn btn-small" data-test="board-projects" href=${on.project ? projectHref(on.project) : "#/portfolio/projeto"}>${tr("Gerir projetos")}</a>
         ${d.writable && may(d, "tarefas/capture") ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>${tr("Nova story")}</button>` : null}
         <span class="note end" data-test="shown">${trn("{open} de {total} specs abertas@@one", "{open} de {total} specs abertas", d.total, { open: floor(open, d.partial), total: d.total })}</span>
       </div>
+      <${FilterBar} filters=${filters} accepts=${ACCEPTS} offers=${d.offers} />
       <${EpicsUnread} epics=${d.epics_unread} retry=${board.reload} />
       <${Checking} n=${d.checking} />
       <${RoleNote} data=${d} writes=${[["tarefas/capture", tr("criar story")], ["tarefas/project-link", tr("pôr em projeto")]]} />
@@ -205,7 +197,7 @@ function Board({ tick, project, capture }) {
         ${lane.unread ? html`<${NotRead} reason=${lane.unread} retry=${board.reload} />` : lane.shown.length ? html`<ol>${lane.shown.map((card) => html`<${Card} card=${card} key=${card.id} pick=${picking} />`)}</ol>` : html`<p class="lane-empty">${lane.off ? tr("Passo {rule}.", { rule: lane.rule }) : d.partial ? tr("Nenhuma spec lida nesta etapa.") : tr("Nenhuma spec nesta etapa.")}</p>`}
       </section>`)}</div>`}`}<//>
     ${capturing && data && may(data, "tarefas/capture") ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject}
-      project=${may(data, "tarefas/project-link") ? data.projects.find((p) => p.id === filters.project) : null} onClose=${closeCapture} onDone=${(done, name) => {
+      project=${may(data, "tarefas/project-link") ? data.projects.find((p) => p.id === on.project) : null} onClose=${closeCapture} onDone=${(done, name) => {
         if (done) setNotice(done.project ? { kind: "ok", text: tr("#{id} criada no projeto {name}.", { id: done.spec, name }) } : madeNotice(done));
         board.reload();
       }} />` : null}

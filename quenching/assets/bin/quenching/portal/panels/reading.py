@@ -259,6 +259,14 @@ def person_of(row: Mapping[str, Any]) -> str | None:
     return found[0] if found else None
 
 
+def tags_of(row: Mapping[str, Any]) -> list[str]:
+    """The `tags`, a list or a comma-separated string."""
+    tags = row.get("tags")
+    if isinstance(tags, str):
+        tags = tags.split(",")
+    return [str(t).strip() for t in tags or () if str(t).strip()]
+
+
 def progress(tasks: object) -> dict[str, int]:
     counts = tasks if isinstance(tasks, Mapping) else {}
     return {"done": int(counts.get("checked") or 0), "total": int(counts.get("total") or 0)}

@@ -1,5 +1,5 @@
-"""The person filter and the quarter grouping of the Portfólio's epics table (spec 3157), drawn in node with the
-screen's own module."""
+"""The filters and the quarter grouping of the Portfólio's table (specs 3157 and 3326), drawn in node with the screen's
+own module."""
 import _paths  # noqa: F401
 import shutil
 import unittest
@@ -11,20 +11,24 @@ const slots = [];
 let at = 0;
 const useState = (first) => { const i = at++; if (!(i in slots)) slots[i] = first; return [slots[i], (v) => { slots[i] = v; }]; };
 const html = (parts, ...values) => ({parts, values});
-const Select = () => null, Segmented = () => null, SearchField = () => null;
+const Segmented = () => null;
 const write = async (name, body) => { globalThis.sent && globalThis.sent.push([name, body]); };
 const HEALTH = {"on-time": ["No prazo", "ok"], unread: ["Não julgada", "attention"]};
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const dayMonth = (d) => d || "";
 """
-OWN = ("html", "useState", "Select", "Segmented", "SearchField", "HEALTH", "byText", "dayMonth", "write")
+OWN = ("html", "useState", "Segmented", "HEALTH", "byText", "dayMonth", "write")
 TABLE = """
-const node = (id, level, extra = {}) => ({id, level, parent: null, title: "E" + id, health: undefined, team: null, person: null,
-  type_id: undefined, milestones: [], tags: [], also: [], tasks: {done: 0, total: 0}, ...extra});
+const node = (id, level, extra = {}) => ({id, level, parent: null, title: "E" + id, health: undefined, team: null, team_id: "", person: null,
+  person_id: null, type_id: undefined, in_epics: [], milestones: [], tags: [], also: [], tasks: {done: 0, total: 0}, ...extra});
 const epic = (id, extra = {}) => node(id, "epic", {health: "on-time", segments: {done: 0, build: 1, design: 0, blocked: 0},
   open_releases: 0, ...extra});
-let rows = [], tree, can = {};
-const render = () => { at = 0; tree = Table({rows, milestones: [], projects: [], allPeople: [], allTeams: [], can, onDone() {}}); };
+let rows = [], tree, can = {}, filters = {};
+// o que o painel oferece: os valores das linhas
+const offers = () => Object.fromEntries([["team", (r) => [r.team_id]], ["owner", (r) => [r.person_id || "-"]], ["type", (r) => [r.type_id]],
+  ["epic", (r) => r.in_epics], ["milestone", (r) => r.milestones], ["tag", (r) => r.tags]]
+  .map(([name, of]) => [name, [...new Set(rows.flatMap(of))].filter(Boolean).map((id) => ({id, name: id}))]));
+const render = () => { at = 0; tree = Table({rows, filters, offers: offers(), milestones: [], projects: [], allPeople: [], allTeams: [], can, onDone() {}}); };
 const draw = (given) => { rows = given; render(); };
 const nodes = (node, found = []) => {
   if (Array.isArray(node)) node.forEach((part) => nodes(part, found));
@@ -33,9 +37,10 @@ const nodes = (node, found = []) => {
 };
 // um template leva vários componentes: os atributos de um são os que vêm depois dele
 const prop = (node, name, from = 0) => node.values[node.parts.findIndex((p, i) => i >= from && i < node.values.length && p.endsWith(" " + name + "="))];
-const control = (label) => nodes(tree).flatMap((n) => n.values.flatMap((v, i) => (v === Select || v === Segmented ? [[n, i]] : [])))
+const control = (label) => nodes(tree).flatMap((n) => n.values.flatMap((v, i) => (v === Segmented ? [[n, i]] : [])))
   .find(([n, i]) => prop(n, "label", i) === label);
 const attr = (label, name) => { const [n, i] = control(label); return prop(n, name, i); };
+const choose = (given) => { filters = given; render(); };
 const pick = (label, value) => { attr(label, "onPick")(value); render(); };
 const options = (label) => attr(label, "options").map(([id, text]) => text);
 const drawn = () => nodes(tree).filter((n) => n.values[0] === Row).map((n) => prop(n, "row"));
@@ -43,11 +48,8 @@ const ids = () => drawn().map((r) => r.id);
 // cada linha da tabela, na ordem: o título de um grupo ou o id de uma spec
 const table = () => nodes(tree).flatMap((n) => (n.values[0] === Row ? [prop(n, "row").id]
   : n.parts.some((p) => p.includes('class="pf-group"')) ? [n.values[n.parts.findIndex((p) => p.endsWith("<strong>"))]] : []));
-const count = (word) => attr("Saúde", "options").find(([, text]) => text === word)[2];
-const search = (value) => {
-  const [n, i] = nodes(tree).flatMap((n) => n.values.flatMap((v, i) => (v === SearchField ? [[n, i]] : [])))[0];
-  prop(n, "onInput", i)(value); render();
-};
+const bar = (name) => { const [n, i] = nodes(tree).flatMap((n) => n.values.flatMap((v, i) => (v === FilterBar ? [[n, i]] : [])))[0]; return prop(n, name, i); };
+const counts = () => Object.fromEntries(bar("offers").health.map((o) => [o.id, o.count]));
 const context = () => nodes(tree).filter((n) => n.values[0] === Row).filter((n) => prop(n, "context")).map((n) => prop(n, "row").id);
 const tree3 = () => [epic("1"), node("2", "feature", {parent: "1", segments: {done: 0, build: 0, design: 1, blocked: 0}}),
   node("3", "story", {parent: "2", title: "Alvo"}), node("4", "story")];
@@ -60,64 +62,46 @@ class Table(unittest.TestCase):
         run("portfolio.js", TABLE + body, STUBS, OWN)
 
 
-class GoneOption(Table):
-    def test_a_team_or_type_that_is_no_longer_offered_stops_filtering(self):
+class ByFilter(Table):
+    def test_each_filter_leaves_its_rows_with_their_parents_as_context(self):
         self.table("""
-const typed = (id, team, kind) => epic(id, {team, type_id: kind, type: kind.toUpperCase()});
-for (const [label, chosen] of [["Time", "B"], ["Tipo", "bug"]]) {
-  draw([typed("1", "A", "feat"), typed("2", "B", "bug")]);
-  pick(label, chosen);
-  assert.deepEqual(ids(), ["2"]);
-  draw([typed("1", "A", "feat"), typed("3", "C", "docs")]);
-  assert.deepEqual(ids(), ["1", "3"]);
-  assert.equal(attr(label, "value"), "");
-  pick(label, "");
+draw([...tree3().slice(0, 2), node("3", "story", {parent: "2", title: "Alvo", team_id: "x", person_id: "ana", type_id: "bug", in_epics: ["1"],
+  milestones: ["m"], tags: ["ux"], health: "unread"}), node("4", "story", {team_id: "y", person_id: "bia", type_id: "feat", milestones: ["n"], tags: ["api"]})]);
+for (const given of [{q: "alvo"}, {q: "#3"}, {team: "x"}, {owner: "ana"}, {type: "bug"}, {milestone: "m"}, {tag: "ux"}, {health: "unread"}]) {
+  choose(given);
+  assert.deepEqual([ids(), context()], [["1", "2", "3"], ["1", "2"]], JSON.stringify(given));
 }
+choose({epic: "1"});
+assert.deepEqual([ids(), context()], [["1", "2", "3"], ["2"]]);
+choose({team: "x", owner: "bia"});
+assert.deepEqual(ids(), []);
 """)
 
-
-class ByPerson(Table):
-    def test_the_filter_is_offered_only_with_two_named_people(self):
+    def test_a_value_that_is_gone_filters_nothing(self):
         self.table("""
-for (const given of [[epic("1")], [epic("1", {person: "Ana"}), epic("2", {person: "Ana"}), epic("3")]]) {
-  draw(given);
-  assert.equal(control("Responsável"), undefined);
-}
-draw([epic("1", {person: "Bia"}), epic("2", {person: "Ana"})]);
-assert.deepEqual(options("Responsável"), ["Ana", "Bia"]);
+draw([epic("1", {team_id: "A"}), epic("2", {team_id: "B"})]);
+choose({team: "C", owner: "x", health: "zzz", done: "7"});
+assert.deepEqual(ids(), ["1", "2"]);
 """)
 
-    def test_a_choice_leaves_that_persons_epics_and_the_health_counts_follow(self):
+    def test_the_health_counts_follow_the_other_choices(self):
         self.table("""
-draw([epic("1", {person: "Ana"}), epic("2", {person: "Bia"}), epic("3"), epic("4", {person: "Ana", error: "x", health: "unread"})]);
-assert.deepEqual(options("Responsável"), ["Ana", "Bia", "Sem responsável"]);
-pick("Responsável", "p:Ana");
-assert.deepEqual(ids(), ["1", "4"]);
-assert.deepEqual([count("Todos"), count("No prazo"), count("Não julgada")], [2, 1, 1]);
-pick("Responsável", "-");
+draw([epic("1", {person_id: "ana"}), epic("2", {person_id: "bia"}), epic("3"), epic("4", {person_id: "ana", error: "x", health: "unread"})]);
+choose({owner: "ana", health: "unread"});
+assert.deepEqual(ids(), ["4"]);
+assert.deepEqual(counts(), {"on-time": 1, unread: 1});
+choose({owner: "-"});
 assert.deepEqual(ids(), ["3"]);
-assert.equal(count("Todos"), 1);
-pick("Responsável", "");
-assert.deepEqual(ids(), ["1", "2", "3", "4"]);
+assert.deepEqual(counts(), {"on-time": 1, unread: 0});
 """)
 
-    def test_a_name_never_collides_with_the_other_options(self):
+    def test_the_concluded_start_hidden_and_the_address_shows_them(self):
         self.table("""
-draw([epic("1", {person: "-"}), epic("2", {person: "Bia"}), epic("3")]);
-pick("Responsável", "p:-");
-assert.deepEqual(ids(), ["1"]);
-""")
-
-    def test_a_choice_whose_option_is_gone_filters_nothing(self):
-        self.table("""
-draw([epic("1", {person: "Ana"}), epic("2", {person: "Bia"}), epic("3", {person: "Cida"})]);
-pick("Responsável", "p:Cida");
-draw([epic("1", {person: "Ana"}), epic("2", {person: "Bia"})]);
-assert.deepEqual(ids(), ["1", "2"]);
-assert.equal(attr("Responsável", "value"), "");
-pick("Responsável", "p:Bia");
-draw([epic("1"), epic("2", {person: "Bia"})]);
-assert.deepEqual(ids(), ["1", "2"]);
+draw([epic("1", {segments: {done: 1, build: 0, design: 0, blocked: 0}}), node("4", "story")]);
+for (const [given, found] of [[{}, ["4"]], [{done: "1"}, ["1", "4"]], [{done: "0"}, ["4"]]]) {
+  choose(given);
+  assert.deepEqual([ids(), bar("done")], [found, given.done === "1"]);
+}
 """)
 
 
@@ -132,7 +116,7 @@ assert.deepEqual(nodes(tree).filter((n) => n.values[0] === Row).map((n) => prop(
     def test_a_filter_that_matches_a_story_shows_its_parents_as_context_and_out_of_the_count(self):
         self.table("""
 draw(tree3());
-search("alvo");
+choose({q: "alvo"});
 assert.deepEqual(ids(), ["1", "2", "3"]);
 assert.deepEqual(context(), ["1", "2"]);
 assert.deepEqual(nodes(tree).flatMap((n) => n.values).filter((v) => typeof v === "string" && v.startsWith("1 de ")), ["1 de 4 specs"]);
@@ -143,7 +127,7 @@ assert.deepEqual(nodes(tree).flatMap((n) => n.values).filter((v) => typeof v ===
 const many = Array.from({length: 20}, (_, i) => node(String(100 + i), "story"));
 draw([...tree3(), ...many]);
 assert.equal(ids().includes("2"), false);
-search("alvo");
+choose({q: "alvo"});
 assert.deepEqual(ids(), ["1", "2", "3"]);
 """)
 
@@ -188,7 +172,7 @@ draw([epic("1", own("2027-10-01")), epic("2", {error: "x", due: null, health: "u
 pick("Agrupar", "quarter");
 assert.deepEqual(table(), ["4º trimestre de 2026", "6", "1º trimestre de 2027", "4", "7", "4º trimestre de 2027", "1",
                            "Sem data própria", "3", "5", "Não lidos", "2"]);
-pick("Saúde", "unread");
+choose({health: "unread"});
 assert.deepEqual(table(), ["Não lidos", "2"]);
 """)
 
