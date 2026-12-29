@@ -11,6 +11,7 @@ import json
 import re
 
 from quenching.common.output import say as print
+from quenching.common.output import shell_line
 from quenching.common.config import GitFlowRefusal, declared_promotion
 from quenching.common.config import load_config as load_repo_config
 from quenching.common.git import _git_run
@@ -270,7 +271,7 @@ def _released_refusal(root: str, spec: str, current, merged: dict,
     except (GitFlowRefusal, InventoryRefusal) as exc:
         if other and exc.err["code"] == "git-flow-branch-missing":   # its text speaks of `origin`
             return unread(f"this clone holds no `{remote}/{exc.err['base']}`", remote=remote,
-                          cause=exc.err["code"], remedy=f"`git fetch {remote}`; {_OTHER_REMOTE}")
+                          cause=exc.err["code"], remedy=f"`{shell_line(['git', 'fetch', remote])}`; {_OTHER_REMOTE}")
         return unread(exc.err["message"], cause=exc.err["code"], remedy=exc.err.get("remedy"),
                       **({"remote": remote} if other else {}))
     if not rows:
@@ -299,7 +300,7 @@ def _unshown(root: str, cfg: dict, flow: dict, remote: str, spec: str,
     integrations = [f"{remote}/{base}"]
     if _git_run(root, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}")[0] == 0:
         integrations.append(f"origin/{base}")
-    seen_by = f"`cq git inventory --remote {remote}`"
+    seen_by = f"`{shell_line(['cq', 'git', 'inventory', '--remote', remote])}`"
     if not rows and len(integrations) > 1 and not landed.knows(root, integrations[0], spec):
         rows = _listed(build_inventory(root, cfg, flow, remote, integration_remote="origin"), spec)
         seen_by = f"by what `origin/{base}` has of it"

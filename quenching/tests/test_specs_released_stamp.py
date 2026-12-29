@@ -273,6 +273,13 @@ class Named(Store):
         self.assertNotIn("origin", said["message"])
         self.assertIn("git fetch up", said["remedy"])
 
+    def test_the_suggested_commands_quote_the_name_of_the_remote(self):
+        spec = self.upstream()
+        git(self.repo, "remote", "rename", "up", "u$(id)")
+        self.assertIn("cq git inventory --remote 'u$(id)'", self.refused(spec, "u$(id)")["message"])
+        git(self.repo, "update-ref", "-d", "refs/remotes/u$(id)/develop")
+        self.assertIn("git fetch 'u$(id)'", self.refused(spec, "u$(id)", "sp-released-unread")["remedy"])
+
     def test_r1_1_a_spec_up_never_had_is_refused_on_both(self):
         _a, b = self.two(publish=False)
         self.branch(b, "origin", "promo/up", "--resume")
