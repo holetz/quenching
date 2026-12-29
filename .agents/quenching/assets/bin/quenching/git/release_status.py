@@ -1,6 +1,6 @@
 """`cq git release status` — where a release stands, read from durable signals (spec 2701).
 
-A release runs up to five stages: `select`, `test`, `promote`, `publish` and `return`. The
+A release runs up to six stages: `select`, `test`, `promote`, `publish`, `after-deploy` and `return`. The
 configuration turns each one on, and nothing records its progress: the verb reads what the stages
 leave behind, so any session resumes a release from the answer.
 
@@ -20,6 +20,9 @@ leave behind, so any session resumes a release from the answer.
   Without a spec, a release waiting for its push or back-merge is `next` whatever the integration
   branch received since; one the provider lacks is `next` only while there is nothing new to
   release.
+* `after-deploy` (`specs.release.afterDeploy` in the commit being released, spec 3306): the target's
+  command confirmed the deploy and every step is done or skipped. Undeclared, the stage is not listed.
+  Without a spec, one the primary's tip still owes is `next` as a release under way is.
 * `return` (integration flow): the integration branch holds the primary, the release's window is
   closed and the release spec is archived.
 
@@ -55,7 +58,7 @@ from quenching.common.config import (GitFlowRefusal, check_flow_branches, load_c
                                      resolve_promotion)
 from quenching.common.git import _git, _git_run
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, shell_line
-from quenching.git import window
+from quenching.git import after_deploy, window
 from quenching.git.base import branch_flow
 from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, joint, named_in,
                                      undone_in)
@@ -462,6 +465,11 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
     conductor = _conductor(repo, spec) if spec else None
     signals = _signals(repo, remote, refs, cfg, flow, config, conductor, window.REMOTE in remotes,
                        enabled["publish"][0])
+    after, owed = after_deploy.stage(repo, remote, flow, conductor, enabled, signals, refs[1])
+    if after:
+        last = enabled.pop("return")
+        enabled |= {after_deploy.STAGE: (True, "specs.release.afterDeploy declared"), "return": last}
+        signals[after_deploy.STAGE] = (after["delivered"] and after["next"] is None, after)
     stages, reached = [], True
     for name, (on, why) in enabled.items():
         own, seen = signals[name]
@@ -474,6 +482,8 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
         if "unpushed" in pub or (pub["commitsAfter"] == 0 and "pending" in pub
                                  and not pub.get("newCommits")):
             pending = "publish"
+        elif owed:
+            pending = after_deploy.STAGE
         elif (flow["flow"] == "integration" and pub["commitsAfter"] == 0
               and not signals["return"][1]["contained"]):
             pending = "return"
@@ -497,7 +507,8 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
 
 
 def _human(payload: dict) -> str:
-    lines = [f"{'done' if s['done'] else 'open' if s['enabled'] else 'off':<5} {s['name']:<8} "
+    width = max(8, *(len(s["name"]) for s in payload["stages"]))
+    lines = [f"{'done' if s['done'] else 'open' if s['enabled'] else 'off':<5} {s['name']:<{width}} "
              f"{s['why']}" for s in payload["stages"]]
     seen = next(s["signal"] for s in payload["stages"] if s["name"] == "promote")
     lines += [f"{said} on the primary: {', '.join(seen[key])} (`cq git inventory` says how)"
@@ -512,6 +523,9 @@ def _human(payload: dict) -> str:
     if "pending" in pub:
         lines.append(f"provider release of {pub['pending']}: {pub['release']}"
                      + (f" ({pub['reason']})" if "reason" in pub else ""))
+    after = next((s["signal"] for s in payload["stages"] if s["name"] == after_deploy.STAGE), None)
+    if after and after["pending"]:
+        lines.append(f"steps after the deploy still to run: {', '.join(after['pending'])}")
     lines += [f"open release spec {r['spec']}: {r['title']} (pass --spec to resume it)"
               for r in payload.get("openReleases") or []]
     if "openReleasesError" in payload:
@@ -527,7 +541,7 @@ def cmd_status(args) -> int:
                                     "message": "not inside a git repository"})
     try:
         payload = release_status(repo, args.remote, str(args.spec) if args.spec else None)
-    except (StatusRefusal, GitFlowRefusal, InventoryRefusal, BackendRefusal) as exc:
+    except (StatusRefusal, after_deploy.AfterDeployRefusal, GitFlowRefusal, InventoryRefusal, BackendRefusal) as exc:
         return emit_err(args.json, exc.err)
     except window.WindowError as exc:
         return emit_err(args.json, {"code": "git-window-git", "exit": REFUSAL, "message": str(exc)})

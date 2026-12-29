@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Release flow — the conductor and the specs side
-description: "The staged release `/quenching-git release` conducts (select, test, promote, publish, return), what turns each stage on and the durable signal `cq git release status` resumes from, the release spec and the loop of a failed test; and its specs side: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
-resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/git/release_proof.py, quenching/assets/bin/quenching/git/release_files.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
+description: "The staged release `/quenching-git release` conducts (select, test, promote, publish, after-deploy, return), what turns each stage on and the durable signal `cq git release status` resumes from, the release spec and the loop of a failed test; and its specs side: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
+resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/git/release_proof.py, quenching/assets/bin/quenching/git/after_deploy.py, quenching/assets/bin/quenching/git/release_files.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
 tags: [workflows, specs, release, cost, tests]
-timestamp: 2026-12-28
+timestamp: 2026-12-29
 audience: both
 authority: current
-source: spec 2697 (epic 2702); specs 2698, 2700, 2701, 2772, 2808, 2815, 3063, 3149 and 3173; the decisions of 2697, 2700 and 2701 were taken with the human on 2026-12-21
+source: spec 2697 (epic 2702); specs 2698, 2700, 2701, 2772, 2808, 2815, 3063, 3149, 3173 and 3306; the decisions of 2697, 2700 and 2701 were taken with the human on 2026-12-21
 maintainer: quenching
 ---
 
@@ -23,7 +23,7 @@ sheet, the cuts and the consolidation of tests belong to the flow, never to the 
 
 ## The conductor
 
-A **release stage** is one of five steps, always in this order, and the configuration alone turns
+A **release stage** is one of six steps, always in this order, and the configuration alone turns
 each on:
 
 | Stage | On when | Done when (the durable signal) |
@@ -32,6 +32,7 @@ each on:
 | `test` | `specs.release.testCost` or `run` | `test-cost.json` exists, `testCost` has `by` and `actual` (only `run` declared: `verdict: pass`), and no member is reopened; or the members are already promoted |
 | `promote` | the integration flow | every member has `released.date` and none has a commit waiting on the integration branch, reverted there or not; with no spec, the primary holds the integration branch's content |
 | `publish` | `specs.release.publish`, else a `CHANGELOG.md` on the base or the primary | every member's `released.version` is a tag of the remote; with no spec, no commit of the primary follows its last version tag |
+| `after-deploy` | `specs.release.afterDeploy` in the commit released; undeclared, the stage is not listed | the deploy is confirmed and every step is `done` or `skipped` ([below](#the-steps-after-a-deploy)) |
 | `return` | the integration flow | the integration branch holds the primary, the window of this release is closed and the release spec is archived |
 
 So a trunk repository only publishes, and one with `promotion: merge` and no `specs.release` promotes,
@@ -263,6 +264,57 @@ sub-key refuses `sp-selective-config-invalid` (exit 2). Both commands are **anno
 `commands`, the flow prints the one that applies, and the agent conducting the release runs it. Unlike
 `testCost`, no verb needs their output to decide.
 
+## The steps after a deploy
+
+Some changes are complete only after a command runs against production, and some targets do something at
+the end of every release, such as announcing it. `specs.release.afterDeploy` declares both, and the
+`after-deploy` stage runs them (spec 3306):
+
+| Key | Value | Default |
+| --- | --- | --- |
+| `confirm` | the command that ends 0 once `{sha}`, or a later commit, is in production | required |
+| `steps` | the target's own: `{name, preview, apply, on?}`, run on every delivery `on` names (`release`, `hotfix`) | none; `on` is both |
+| `specSteps` | the path, with `{id}`, of the file where a spec declares its own: `{"version": 1, "steps": [{name, preview, apply}]}` | absent: specs declare none |
+| `runner` | `flow`, or `pipeline` where the target's pipeline runs the steps | `flow` |
+| `results` | with `pipeline` only: the command that prints what it ran | none |
+| `timeoutSeconds` | the limit of `confirm` and of `results` | `600` |
+
+```json
+{"specs": {"release": {"afterDeploy": {
+  "confirm": "scripts/is-deployed {sha}",
+  "steps": [{"name": "announce", "preview": "scripts/announce --dry-run {sha}", "apply": "scripts/announce {sha}"}],
+  "specSteps": "ops/after-deploy/{id}.json"}}}}
+```
+
+- **The declaration and the files are read from the commit on the primary**, never from the checkout: what
+  runs in production was reviewed, and a release older than the declaration owes nothing.
+- **The commands run from a checkout that holds that commit.** `confirm`, a preview and an apply answer
+  `checkout-behind` in one that lacks it, since its scripts would be older than what was deployed.
+- **Nothing runs before `confirm` ends 0.** The merge is not a deploy.
+- **The specs' steps come first**, in the order their files entered the integration branch, and the
+  target's last. A spec's step settled in one delivery is not owed by another; the target's run on each.
+- **`cq` runs `confirm` and `results`, whose answer decides, and only announces `preview` and `apply`.**
+  Both run with no shell, at the repository root, with
+  `{"version": 1, "delivery", "kind", "commit", "steps": [...]}` on stdin. `results` answers
+  `{"version": 1, "steps": [{"step", "state": "pending" | "done" | "failed", "reason"?}]}`.
+- **An apply needs a preview, a person's yes over it and every earlier step settled.** Neither `merge` nor
+  `autonomous` is that yes. Only a person skips a step, with a reason.
+- **`applying` is recorded before the apply runs.** A session that dies there leaves a result nobody knows:
+  a person settles it, and nothing starts it again. A failed step holds the next ones and starts again
+  from its preview.
+- **The record is the ref `refs/quenching/after-deploy/<delivery>` on `origin`**, moved with a lease, so of
+  two sessions one starts a step. It works on every spec store and for a release no spec conducts. A
+  record nobody can read is a refusal, never "nothing ran".
+- **`confirm` called again** on a delivery with a spec moves its record to the primary's tip, where a fix
+  of the steps is read; what was done stays done, and a preview is asked again.
+- **A hotfix takes the same steps from its conclude**, after the back-merge
+  (`cq git release steps --spec <id>`): its own file's and the target's whose `on` covers it.
+- **The stage comes after `publish`**, because a deploy may start from the tag, **and before `return`**,
+  which archives the spec a resume needs. So an unfinished step also keeps the release window open.
+
+`cq git release steps`, `confirm` and `step` are the verbs (`git_read(verb="release_steps")`,
+`git_external(verb="release_confirm")`, `git_external(verb="release_step")`).
+
 ## The record and the artifact
 
 The spec that conducts the release carries the summary and the table; the verb writes neither, and
@@ -347,4 +399,8 @@ store. It is a reminder: nothing schedules, opens or runs a release.
   every resume and have no test.
 - **Rerunning only what `covers` the fix** (2701 D6): the whole executor again would be safer, at the
   price of the whole list.
+- **Asking a person before each apply** (3306): no evidence settled whether the word `merge` should cover a
+  command against production, so the safe side is the default. A target that wants no question has its
+  pipeline run the steps.
+- **A ref, not a spec record** (3306): a release may have no spec, and two sessions must not both apply.
 - **No alert in the session hook**: that hook is a constant pointer that starts no process.

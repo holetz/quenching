@@ -108,6 +108,11 @@ CATALOG: dict[str, Row] = {
     "git_release_proof": Row("git", ("release", "proof"), "read", open_world=True),
     # The version files and the changelog of the remote (spec 3173): it may fetch.
     "git_release_files": Row("git", ("release", "files"), "read", open_world=True),
+    # What runs after a deploy (spec 3306): `confirm` runs a command of the target, and both push a ref.
+    "git_release_steps": Row("git", ("release", "steps"), "read", open_world=True),
+    "git_release_confirm": Row("git", ("release", "confirm"), "external",
+                               waits=frozenset({"not-deployed"})),
+    **_rows("git", "external", "release step"),
     # The selective promotion (spec 2696): the inventory reads the fetched refs, nothing remote.
     **_rows("git", "read", "inventory"),
     # A hotfix's preflight commands, listed for the agent; the primary brought back by PR (spec 2699).

@@ -44,6 +44,11 @@ the back-merge as **pending** with its `url` and `reason`, and on `back-merge-co
 `git_write(verb="refresh", base=<branch.base>)`, and after a hotfix also without `base`. Fast-forward only: it never discards a commit or change nor switches branch;
 `diverged` or `merge-refused` is reported, never forced.
 
+**Then run what the target declares after a deploy**, for the hotfix alone:
+`git_read(verb="release_steps", spec=<id>)`. `declared: false` or `next: null` → nothing to do. Else follow
+[after-deploy.md](.agents/quenching/references/git/after-deploy.md), read whole, with this spec's id. Steps left pending are reported by name, and undo nothing: a conclude of the
+archived hotfix resumes them.
+
 **Then give the worktree back.** A spec built in a **slot** (`../<repo>-slot-<n>`) needs nothing
 more: `reconcile` already released it in the row it archived (`slot.released`) — detached at the
 remote base, unlocked, its `.venv` kept warm for the next spec. A `slot.released: false` row keeps

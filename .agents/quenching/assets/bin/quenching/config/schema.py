@@ -450,6 +450,14 @@ _k("specs.release.workItemType", "string", None, "specs", "project", "cq git rel
    ("Release spec type", "The work item type of the release spec; absent, the target's default."),
    ("Tipo da spec de release", "O tipo de item de trabalho da spec de release; ausente, o padrão "
                                "do alvo."))
+_k("specs.release.afterDeploy", "object", None, "specs", "project",
+   "cq git release status, steps, confirm, step",
+   ("Steps after a deploy", "`confirm`: the command that says the deploy is there; `steps`: what runs at "
+                            "the end of every release and hotfix; `specSteps`: where a spec declares its "
+                            "own, with {id}. Absent, nothing runs."),
+   ("Passos depois do deploy", "`confirm`: o comando que diz que o deploy chegou; `steps`: o que roda no fim "
+                               "de todo release e hotfix; `specSteps`: onde uma spec declara os seus, com "
+                               "{id}. Ausente, nada roda."))
 _k("specs.release.uncheckedExceptions", "object", None, "specs", "project",
    "cq toolchain outdated",
    ("Dependencies let through unchecked", "A list of `{dependency, reason}` for what cannot be checked "

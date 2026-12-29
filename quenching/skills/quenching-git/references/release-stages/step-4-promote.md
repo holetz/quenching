@@ -34,6 +34,9 @@ flow already holds; its back-merge is step 6 here.
   or 2 stops before the PR, shown as in step 1.
 - A release spec (a composite) goes as `spec=<release>` on `pr_create` and `pr_merge`, which stamp its
   `pr` and `merge`. A spec conducting its own release passes no `spec=`: those records are its own PR's.
+- **An `after-deploy` stage is there** → the PR body also lists its `signal.steps`, in order, each with
+  its spec, `preview` and `apply`, under the heading `After the deploy`: who approves the PR sees what
+  will run in production. Read them after the promotion branch is pushed.
 - `waiting` empty with `unreleased` listed → the PR merged and only the stamps are missing: stamp
   `released.date` with `remote="<remote>"` and go on.
 
