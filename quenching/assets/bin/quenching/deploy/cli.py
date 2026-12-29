@@ -31,7 +31,7 @@ from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit,
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge as bridge_cmd
 from quenching.components.commands import migrate as migrate_cmd
-from quenching.deploy import bootstrap as deploy_bootstrap
+from quenching.deploy import forwarder
 from quenching.deploy import mcpfiles
 from quenching.deploy import rules as deploy_rules
 from quenching.deploy import settings as claude_settings
@@ -891,7 +891,7 @@ def plan(target: Path, built: dict, previous: dict | None,
     for rel in _strays(target, built, owned):
         changes.append(_change("edited" if not _leftover(target, rel, written)
                                and _uncommitted(target, rel) else "delete", rel))
-    # The generated per-user bootstraps live in `.quenching/`, which git ignores: a clone that lacks
+    # The bootstrap forwarders live in `.quenching/`, which git ignores: a clone that lacks
     # them is not drift (the CI checkout never has them), and a present copy that differs is stale but
     # local and regenerable: a warning, never a change, so a release leaves the gate green.
     stale_bootstrap = []
@@ -1476,7 +1476,7 @@ def _absent_bootstrap(target: Path, previous: dict | None) -> list[str]:
     """The warning for bootstrap files the manifest lists and this checkout lacks. Git ignores them,
     so a clone never has them: no drift, and the person who wants to run them needs the command."""
     listed = (previous or {}).get("bootstrap")
-    absent = [rel for rel in listed if rel in deploy_bootstrap.FILES and not (target / rel).exists()] \
+    absent = [rel for rel in listed if rel in forwarder.FILES and not (target / rel).exists()] \
         if isinstance(listed, list) else []
     return [f"{', '.join(absent)}: absent here (git-ignored, so a clone has none); "
             "`cq deploy --write` generates the per-user bootstrap"] if absent else []
@@ -1726,18 +1726,19 @@ def deploy_plan(target: Path, modules: list[str] | None = None) -> tuple[dict | 
     return None, _payload(target, state, False)
 
 
+def per_user_config(target: Path) -> tuple[list[str], bool]:
+    """`(harnesses, vscode)`: the known harnesses `target` was deployed for and whether it declares
+    VS Code, what `cq bootstrap` sets this user up for."""
+    harnesses = [h for h in recorded(read_manifest(str(target)), "harnesses") or HARNESSES if h in HARNESSES]
+    return harnesses, bool(workspace_settings.declared(str(target))[0]
+                           or "github" in _projections_option(target)[0])
+
+
 def write_bootstrap(target: Path, written: list[str] | None = None,
                     skip: set[str] | frozenset[str] = frozenset()) -> list[str]:
-    """Write the bootstrap files of `target`, and nothing else, from this `cq`'s own template.
-
-    The paths in `skip` are left as they are. It does not evaluate a deploy, which probes the interpreter prefix `target` declares: from
-    `target` it only reads which known harnesses and whether VS Code it declares."""
-    previous = read_manifest(str(target))
-    harnesses = [h for h in recorded(previous, "harnesses") or HARNESSES if h in HARNESSES]
-    vscode = (workspace_settings.declared(str(target))[0]
-              or "github" in _projections_option(target)[0])
-    files = deploy_bootstrap.files(deploy_tree.source_root(), VERSION, harnesses, vscode)
-    files = {rel: item for rel, item in files.items() if rel not in skip}
+    """Write the bootstrap forwarders of `target`, and nothing else, leaving the paths in `skip` as
+    they are."""
+    files = {rel: item for rel, item in forwarder.files().items() if rel not in skip}
     return _write_bootstrap(target, {"bootstrap": files}, written)
 
 

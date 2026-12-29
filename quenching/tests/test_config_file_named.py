@@ -217,18 +217,14 @@ class ConfigFileNamed(unittest.TestCase):
                    deployed, ("declare `shared.mcp.command`",))
 
         def bootstrap(root: str) -> str:
-            script = pathlib.Path(root, ".quenching", "bootstrap", "bootstrap.py")
-            script.parent.mkdir(parents=True)
-            source = (ASSETS / "bootstrap" / "bootstrap.py").read_text(encoding="utf-8")
-            script.write_text(source.replace("__CONFIG__", json.dumps(
-                {"version": "test", "harnesses": ["claude"], "vscode": False})), encoding="utf-8")
+            for name in ("cq", "cq.cmd"):
+                launcher = pathlib.Path(root, ".agents", "quenching", "bin", name)
+                launcher.parent.mkdir(parents=True, exist_ok=True)
+                launcher.touch()
             pathlib.Path(root, ".mcp.json").write_text(json.dumps(
                 {"mcpServers": {"quenching": {"command": "quenching-no-such-python"}}}),
                 encoding="utf-8")
-            done = subprocess.run([sys.executable, str(script), "--check"], capture_output=True,
-                                  encoding="utf-8", cwd=root,
-                                  env={**os.environ, "HOME": root, "USERPROFILE": root})
-            return done.stdout + done.stderr
+            return cq(root, "bootstrap", "--check", env={"HOME": root, "USERPROFILE": root})
 
         self.check({}, bootstrap, ("shared.mcp.command",), neither=True)
 
@@ -240,7 +236,6 @@ FIXED = {
     "bin/quenching/config/__init__.py", "bin/quenching/deploy/cli.py",
     "bin/quenching/deploy/mcpfiles.py", "bin/quenching/deploy/rules.py",
     "bin/quenching/deploy/tree.py", "bin/quenching/security/probe.py",
-    "bootstrap/bootstrap.py",
 }
 
 
@@ -262,8 +257,7 @@ class NoFixedName(unittest.TestCase):
             'a = f"{CONFIG_FILE} is bad"\nb = "in .agents/quenching.json"\nc = CONFIG_FILE')))
 
     def test_no_message_fixes_the_home(self):
-        sources = [CQ, ASSETS / "bootstrap" / "bootstrap.py",
-                   *(ASSETS / "bin" / "quenching").rglob("*.py")]
+        sources = [CQ, *(ASSETS / "bin" / "quenching").rglob("*.py")]
         self.assertGreater(len(sources), 100)
         bad = []
         for path in sources:

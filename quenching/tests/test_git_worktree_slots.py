@@ -1010,7 +1010,7 @@ class TheCeiling(SlotRepo):
         _code, got = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
         self._leave_bootstrap(got["path"])
-        with mock.patch("quenching.deploy.bootstrap.files", side_effect=TypeError("boom")):
+        with mock.patch("quenching.deploy.forwarder.files", side_effect=TypeError("boom")):
             code, out = self.run_verb("acquire", branch="plan/2-y")
         self.assertEqual(code, 0, out)
         self.assertIn("boom", out["bootstrapWarning"])
