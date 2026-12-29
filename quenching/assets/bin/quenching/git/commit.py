@@ -224,7 +224,7 @@ def _where(head: tuple[str, str] | None) -> str:
 
 def _unclear(args, spec: str | None, before: tuple[str, str], after: tuple[str, str] | None,
              done: subprocess.CompletedProcess | None, interrupted: bool,
-             changed: str | None = None) -> int:
+             changed: str | None = None, warnings: list[dict] | None = None) -> int:
     """HEAD moved in a way that is not this call's commit, or cannot be read: nothing is undone
     and nothing is ticked; say what HEAD was and is, and how to look and finish. `changed` is the
     subject a hook gave the commit of a `--spec` call, when only that differs."""
@@ -245,7 +245,8 @@ def _unclear(args, spec: str | None, before: tuple[str, str], after: tuple[str, 
         payload[name] = None if head is None else {"ref": head[0], "sha": head[1]}
     if spec is not None and changed is not None:
         ident = args.task.strip()
-        payload.update(spec=spec, task=ident, sha=after[1], subject=changed)
+        payload.update(spec=spec, task=ident, sha=after[1], subject=changed,
+                       warnings=warnings or [])
         message = (f"committed {after[1][:7]}, but a hook changed the subject to '{changed}', so "
                    f"task {ident} is not ticked and nothing was undone. Do not commit again; "
                    f"tick it with: {_tick_call(payload, spec, ident, args.renew)}")
@@ -259,7 +260,7 @@ def _unclear(args, spec: str | None, before: tuple[str, str], after: tuple[str, 
         if args.renew:
             message += f", then renew: {_renew_call(spec)}"
     payload["message"] = message
-    emit(args.json, payload, f"error: {message}")
+    emit(args.json, payload, f"error: {message}" + "".join(map(_scope_text, warnings or [])))
     return INTERRUPTED if interrupted else FINDINGS
 
 
@@ -344,45 +345,69 @@ def _target_root(top: str) -> tuple[str, str]:
     return top, ""
 
 
-def _undeclared(root: str, prefix: str, committed: list[str], files: list[str]) -> list[str]:
+def _compared(before: tuple[str, str], merged: list[str], sha: str) -> list[str]:
+    """The paths the commit is compared by: in a merge, only those that differ from every
+    parent, so what the other side merely brought is not named."""
+    # Plumbing: no user configuration (signatures, `log.showRoot`) changes its output.
+    against = ["-c", sha] if merged else [before[1] or "--root", sha]
+    return _listed("diff-tree", "-r", "--no-commit-id", "--name-only", "--no-renames",
+                   "--ignore-submodules=none", "-z", *against)
+
+
+def _undeclared(top: str, prefix: str, committed: list[str], files: list[str]) -> list[str]:
     """The committed paths no `files:` entry covers. What a deploy generates, its manifest and
-    the manifest's keys, is never declared and is left out."""
+    the manifest's keys, is never declared and is left out: the target's and that of every folder
+    holding a committed path."""
     from quenching.common.deploy import MANIFEST
     from quenching.specs.commands.validate import _deploy_manifest_files
 
-    generated = {prefix + path for path in _deploy_manifest_files(root) | {MANIFEST}}
+    folders = {prefix, ""}
+    for path in committed:
+        parts = path.split("/")[:-1]
+        folders.update("/".join(parts[:n + 1]) + "/" for n in range(len(parts)))
+    generated = {prefix + MANIFEST}
+    for folder in folders:
+        keys = _deploy_manifest_files(os.path.join(top, folder))
+        if keys:
+            generated.update(folder + path for path in keys | {MANIFEST})
     patterns = [_entry_pattern(entry, prefix) for entry in files]
     return [path for path in committed
             if path not in generated and not any(p.fullmatch(path) for p in patterns)]
 
 
-def _remedy(task: dict, prefix: str, some: bool, refused: bool) -> str:
+def _remedy(task: dict, prefix: str, some: bool, refused: bool, ticked: bool) -> str:
     """How to declare the paths; `some` when `task add-files` takes any, `refused` when it
-    refuses any."""
+    refuses any, `ticked` when the commit checked the task."""
+    leave = "leave the task checked" if ticked else "just tick the task"
     if task["operational"]:
-        return "the task is `(operational)`, so `files:` cannot grow: leave the task checked"
+        return f"the task is `(operational)`, so `files:` cannot grow: {leave}"
     if not some:
-        return "`task add-files` refuses every one of these paths: leave the task checked"
+        return f"`task add-files` refuses every one of these paths: {leave}"
     which = "the paths of `paths`" + (" that `refused` does not list" if refused else "")
     if prefix:
         which += f", each without its leading `{prefix}`,"
+    if not ticked:
+        return f"`task add-files` {which} with `--reason`, then tick the task"
     return (f"uncheck the task with `--reason`, `task add-files` {which} with `--reason`, then "
             "check it again with the same subject and sha")
 
 
-def _scope_warnings(spec: str, ident: str, top: str, committed: list[str],
-                    task: dict) -> list[dict]:
+def _scope_warnings(spec: str, ident: str, top: str, before: tuple[str, str], merged: list[str],
+                    sha: str, task: dict, ticked: bool = True) -> list[dict]:
     """The warning for what the commit took beyond the task. The commit exists: a comparison
     that fails says nothing rather than change its answer."""
     from quenching.specs.commands.task import _path_refusal
 
     try:
         root, prefix = _target_root(top)
-        paths = _undeclared(root, prefix, committed, task["files"])
-        refused = [path for path in paths if not path.startswith(prefix)
-                   or _path_refusal(path[len(prefix):], root)]
+        paths = _undeclared(top, prefix, _compared(before, merged, sha), task["files"])
     except Exception:  # noqa: BLE001 — advice only
         return []
+    try:
+        refused = [path for path in paths if not path.startswith(prefix)
+                   or _path_refusal(path[len(prefix):], root)]
+    except Exception:  # noqa: BLE001 — a name this locale cannot encode still gets listed
+        refused = []
     if not paths:
         return []
     first = ", ".join(paths[:5]) + (", …" if len(paths) > 5 else "")
@@ -390,7 +415,7 @@ def _scope_warnings(spec: str, ident: str, top: str, committed: list[str],
     return [{"code": "git-commit-undeclared", "severity": "warn", "task": ident, "paths": paths,
              **({"refused": refused} if refused else {}),
              "message": f"task {ident} of {spec} does not declare in `files:`: {first} ({count})",
-             "remedy": _remedy(task, prefix, len(refused) < len(paths), bool(refused))}]
+             "remedy": _remedy(task, prefix, len(refused) < len(paths), bool(refused), ticked)}]
 
 
 def _scope_text(warning: dict) -> str:
@@ -610,8 +635,10 @@ def cmd_commit(args) -> int:
     if changed and spec is None:
         ours = True
     if not ours:
+        warnings = _scope_warnings(spec, task.strip(), top, before, merged, after[1], declaring,
+                                   ticked=False) if changed else []
         return _unclear(args, spec, before, after, done, interrupted is not None,
-                        recorded if changed else None)
+                        recorded if changed else None, warnings)
     sha = after[1]
     payload = {"ok": True, "sha": sha, "subject": subject}
     try:
@@ -619,17 +646,11 @@ def cmd_commit(args) -> int:
             raise interrupted
         payload["subject"] = recorded
         payload["subjectMatches"] = recorded == subject
-        if names or spec is not None:
-            # Plumbing: no user configuration (signatures, `log.showRoot`) changes its output.
-            against = [before[1]] if before[1] else ["--root"]
-            committed = _listed("diff-tree", "-r", "--no-commit-id", "--name-only",
-                                "--no-renames", "--ignore-submodules=none", "-z",
-                                *against, sha)
-            if names:
-                payload["paths"] = committed
-            if spec is not None:
-                payload["warnings"] = _scope_warnings(spec, task.strip(), top, committed,
-                                                       declaring)
+        if names:       # over the first parent, a merge included: everything the commit took
+            payload["paths"] = _compared(before, [], sha)
+        if spec is not None:
+            payload["warnings"] = _scope_warnings(spec, task.strip(), top, before, merged, sha,
+                                                  declaring)
         human = f"committed {sha[:7]} — {recorded}"
         if spec is not None:
             return _after_commit(args, spec, payload, human)
