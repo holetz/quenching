@@ -46,13 +46,12 @@ from datetime import datetime, timezone
 from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.git import _git, _git_run, path_text
 from quenching.common.output import OK, REFUSAL, emit, emit_err, shell_line
-from quenching.common.workref import PR_FROM_RE, branch_spec, is_own_subject, merged_spec
+from quenching.common.workref import PR_FROM_RE, branch_spec, is_own_subject, merged_spec, named_specs
 from quenching.git import copies
 
 TRAILER_RE = re.compile(r"\(cherry picked from commit ([0-9a-f]{40})\)")
 _REVERTS_RE = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.M)   # `revert.reference` abbreviates
 _AZURE_PR_RE = re.compile(r"^Merged PR (\d+):")
-_WORK_ITEMS_RE = re.compile(r"Related work items:\s*#(\d+)")
 _SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _SAYS_REVERT_RE = re.compile(r"^(revert\b|This reverts )", re.I | re.M)
 _SQUASH_REMEDY = ("merge the spec's PR into the integration branch with a merge commit; "
@@ -93,12 +92,9 @@ def _spec_of_subjects(commits: list[dict]) -> str | None:
 
 def identify(subject: str, body: str, commits: list[dict]) -> tuple[str | None, str | None]:
     """`(spec id, how)` of one merge, `how` in `branch`, `workItem`, `subject`; `(None, None)`."""
-    spec = merged_spec(subject)
-    if spec:
-        return spec, "branch"
-    found = _WORK_ITEMS_RE.search(body or "")
-    if found:
-        return found[1], "workItem"
+    named = named_specs(subject, body)
+    if named:
+        return named[0], "branch" if merged_spec(subject) else "workItem"
     spec = _spec_of_subjects(commits)
     return (spec, "subject") if spec else (None, None)
 

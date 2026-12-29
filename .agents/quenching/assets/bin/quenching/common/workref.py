@@ -24,6 +24,8 @@ _SEMANTIC_OWN = re.compile(SEMANTIC + r"(?:\d+(?:\.\d+)+ |conclude |record |merg
 # The merge subjects a provider or git writes, which name the branch merged.
 PR_FROM_RE = re.compile(r"^Merge pull request #?(\d+) from (\S+?)(?: into \S+)?\s*$")
 _MERGE_BRANCH_RE = re.compile(r"^Merge (?:remote-tracking )?branch '([^']+)'")
+# The line Azure DevOps writes with every work item linked to the pull request, sometimes twice.
+_WORK_ITEMS_RE = re.compile(r"^(.*?)Related work items:(?:\s*(?=#))?(.*)$", re.M)
 
 
 def branch_spec(branch: str | None) -> str | None:
@@ -55,6 +57,15 @@ def merged_spec(subject: str) -> str | None:
     branch = _branch_of(subject)
     # GitHub writes `owner/branch`; a branch name may itself hold a slash.
     return branch_spec(branch) or branch_spec(branch.partition("/")[2])
+
+
+def named_specs(subject: str, body: str, *, inline: bool = True) -> list[str]:
+    """Every id a merge names, each once: the spec of its branch, then the `Related work items`. The
+    first one owns the merge; the others have a part in it, and may be no spec at all. A mention in
+    the middle of a line counts unless `inline` is False, for whom a name is a proof."""
+    items = [sid for line in _WORK_ITEMS_RE.finditer(body or "") if inline or not line[1]
+             for sid in re.findall(r"#(\d+)", line[2])]
+    return list(dict.fromkeys(filter(None, [merged_spec(subject), *items])))
 
 
 def is_own_subject(subject: str, spec: str) -> bool:
