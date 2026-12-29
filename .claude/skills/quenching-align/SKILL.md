@@ -67,7 +67,8 @@ on). Take what to do from this output alone, never from the pending file.
 - A `person` action, an `unknown` one and an id the deploy does not ship go to the report and stop
   nothing. An `unknown` one is named with its check and exit.
 - Then `.agents/quenching/bin/cq deploy --settle-actions --json` <!-- cli: no MCP tool for deploy -->
-  drops what is done; report what stays.
+  drops what is done; report what stays. On `written: false`, the main checkout, the ids in `settled`
+  are still recorded and leave the manifest at the next `cq deploy --write`: say so in the report.
 
 ### Applicability
 
