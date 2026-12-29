@@ -839,6 +839,41 @@ class UndeclaredPaths(CommitCase):
         self.task_call("--uncheck", "1.1", "--reason", "commit it again")
         self.assertEqual([], self.named("b.txt"))
 
+    def test_a_merge_names_only_what_differs_from_every_parent(self):
+        git(self.repo, "checkout", "-qb", "side")
+        self.put("brought.txt")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "side")
+        git(self.repo, "checkout", "-q", "plan/1-x")
+        self.put("mine.txt")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "mine")
+        git(self.repo, "merge", "-q", "--no-commit", "side")
+        self.put("by-hand.txt")
+        git(self.repo, "add", "by-hand.txt")
+        self.assertEqual(["by-hand.txt"], self.named())
+
+    def test_a_rewritten_subject_still_names_the_undeclared_path(self):
+        self.hook("commit-msg", 'echo rewritten > "$1"')
+        self.put("b.txt")
+        code, out = self.commit("--path", "b.txt", "--spec", "1", "--task", "1.1")
+        self.assertEqual((1, "head-unclear", ["b.txt"]),
+                         (code, out["reason"], out["warnings"][0]["paths"]), out)
+        self.assertNotIn("uncheck", out["warnings"][0]["remedy"])
+
+    def test_a_path_the_refusal_cannot_read_still_leaves_the_list(self):
+        self.put("b.txt")
+        with mock.patch("quenching.specs.commands.task._path_refusal",
+                        side_effect=UnicodeEncodeError("ascii", "ç", 0, 1, "no")):
+            self.assertEqual(["b.txt"], self.named("b.txt"))
+
+    def test_from_the_top_what_a_deploy_in_a_subfolder_generates_is_left_out(self):
+        self.put("sub/.agents/.quenching-deploy.json",
+                 json.dumps({"files": {".agents/a.py": "h"}}))
+        self.put("sub/.agents/a.py")
+        self.put("sub/hand.txt")
+        self.assertEqual(["sub/hand.txt"], self.named("sub"))
+
     def test_a_comparison_that_fails_leaves_the_commit_as_it_was(self):
         self.put("b.txt")
         with mock.patch("quenching.git.commit._undeclared", side_effect=OSError("unreadable")):
