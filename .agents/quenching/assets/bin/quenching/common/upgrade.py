@@ -205,7 +205,7 @@ def _old_list(target: Path) -> list:
     return document["pending"]
 
 
-def _main_checkout(target: Path) -> bool:
+def in_main_checkout(target: Path) -> bool:
     """Whether the target is in the main checkout of a clone; `False` with no git."""
     code, out, _err = _git_run(str(target), "rev-parse", "--git-dir", "--git-common-dir", raw=True)
     lines = out.split("\n")
@@ -219,7 +219,7 @@ def settle_ids(target: Path, keep: list[str]) -> bool:
     Never in the main checkout, whose branches share the uncommitted tree: an edit made on one would
     hide the action on the next. The next deploy asks the checks there. In a linked worktree the
     edit belongs to its branch and travels with it."""
-    manifest = None if _main_checkout(target) else read_manifest(str(target))
+    manifest = None if in_main_checkout(target) else read_manifest(str(target))
     if manifest is None:
         return False
     record_pending(manifest, keep)
