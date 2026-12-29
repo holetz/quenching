@@ -591,10 +591,6 @@ class Renew(CommitCase):
         self.assertTrue(out["retry"].endswith("&& .agents/quenching/bin/cq specs claim renew 1"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class UndeclaredPaths(CommitCase):
     def setUp(self):
         super().setUp()
@@ -686,3 +682,7 @@ class UndeclaredPaths(CommitCase):
         self.put("b.txt")
         with mock.patch("quenching.git.commit._undeclared", side_effect=OSError("unreadable")):
             self.assertEqual([], self.named("b.txt"))
+
+
+if __name__ == "__main__":
+    unittest.main()
