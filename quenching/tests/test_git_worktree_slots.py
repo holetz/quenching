@@ -827,6 +827,28 @@ class TheCeiling(SlotRepo):
         self.assertEqual(target.read_text(encoding="utf-8"), "slot\n")
         self.assertFalse(pathlib.Path(got["path"], ".quenching", "handoff").exists())
 
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs a folder this user cannot write")
+    def test_a_work_area_that_cannot_be_written_is_refused_by_name_and_keeps_the_file(self):
+        self.config({"min": 1, "max": 1})
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        self._leave_handoff(got["path"], "next.md", "slot\n")
+        work = pathlib.Path(got["path"], ".quenching", "notes.md")
+        work.write_text("mine\n", encoding="utf-8")
+        area = pathlib.Path(self.main, ".quenching")
+        area.mkdir(exist_ok=True)
+        area.chmod(0o500)
+        self.addCleanup(area.chmod, 0o700)
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, "git-worktree-slot-move-failed"), (code, out.get("code")), out)
+        self.assertEqual(str(area), out["folder"])
+        self.assertIn(str(area), out["message"])
+        self.assertIn("Permission denied", out["message"])
+        self.assertEqual(work.read_text(encoding="utf-8"), "mine\n")
+        self.assertEqual(pathlib.Path(got["path"], ".quenching", "handoff", "next.md")
+                         .read_text(encoding="utf-8"), "slot\n")
+        self.assertEqual(slots.survey(self.main)["slots"][0]["state"], "free")
+
     def _leave_bootstrap(self, path):
         info = _git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip()
         with open(info, "a", encoding="utf-8") as fh:

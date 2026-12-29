@@ -19,7 +19,7 @@ from quenching.specs.commands.steps import holding_waits, unread_note, waits_by_
 from quenching.specs.completeness import derive
 from quenching.specs.config import load_config
 from quenching.specs.members import read_members
-from quenching.specs.milestone_scope import ScopeIndex, read_infos
+from quenching.specs.milestone_scope import _PASSED, ScopeIndex, read_infos
 from quenching.specs.parse.deps import deps_of
 from quenching.specs.parse.epics import (block_of, block_said, inherited_blocks, member_state,
                                          parse_items, presentation_level, still_open)
@@ -53,19 +53,37 @@ def _ancestors(index: ScopeIndex, within: set[str]) -> dict[str, set[str]]:
     return out
 
 
-def _holders(index: ScopeIndex, within: set[str]) -> set[str]:
-    """The abandoned features outside `within` that hold a spec of it: no scope counts them, and
-    their `dependsOn` still holds what they list."""
-    return {c for c in index.members
-            if c not in within and index.passes(c) and within.intersection(_descend(index, c))}
+def _holders(index: ScopeIndex, within: set[str], levels: tuple) -> set[str]:
+    """The abandoned composites of `levels` outside `within` that hold a spec of it: no scope
+    counts them, and their `dependsOn` and `after:` still hold what they list."""
+    return {c for c in index.members if c not in within and index.passes(c, levels)
+            and within.intersection(_descend(index, c))}
+
+
+def _still_holds(index: ScopeIndex, holder: str, key: str, levels: tuple) -> bool:
+    """Whether what `holder` waits for still holds `key`. An abandoned epic holds through every
+    composite below it, up to where a member moved to a live one; any other holder unless `key`
+    itself moved out of it."""
+    if not (index.passes(holder, levels) and presentation_level(index.infos[holder]) == "epic"):
+        return not index.moved(holder, key)
+    seen, queue = {holder}, [holder]
+    while queue:
+        node = queue.pop(0)
+        for member in index.members.get(node, []):
+            if member not in seen and not index.moved(node, member, levels):
+                seen.add(member)
+                queue.append(member)
+    return key in seen
 
 
 def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[str, str],
               autonomous: bool, within: set[str], remote_open: list[str] = (),
-              history=None, steps: dict[str, list[dict]] | None = None) -> dict:
+              history=None, steps: dict[str, list[dict]] | None = None,
+              levels: tuple = ("feature",)) -> dict:
     """`{order, ready, leftOut, remaining, cycle}` over the stories of `scope`
     (`{id: {via, because}}`). `within` names the specs whose composites order and hold the stories.
-    `steps` is `{id: the human steps it waits for}`. Pure: `prs` carries the PR states the caller read."""
+    `steps` is `{id: the human steps it waits for}`; `levels` names the abandoned composites whose
+    waits still hold. Pure: `prs` carries the PR states the caller read."""
     day = iterations.today()
     reach = index if cfg.get("milestones") else None
 
@@ -74,7 +92,7 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
 
     stories = [k for k in scope
                if index.is_story(k) and state(k) not in ("done", "dropped", "missing")]
-    above = _ancestors(index, within | _holders(index, within))
+    above = _ancestors(index, within | _holders(index, within, levels))
     keys = {info["id"]: key for key, info, _ in
             order_front([{**index.infos[k], "id": k} for k in stories], cfg, day, reach, history)}
     # A feature's stories take, in item order, the ranking slots its stories earned.
@@ -88,7 +106,7 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
     def deps(key: str) -> list[str]:
         found: list[str] = []
         for holder in (key, *sorted(above.get(key, ()))):
-            if holder == key or not index.moved(holder, key):
+            if holder == key or _still_holds(index, holder, key, levels):
                 found += index.edges.get(holder, [])
         return [d for d in dict.fromkeys(found) if d != key and d not in above.get(key, ())]
 
@@ -203,11 +221,12 @@ def _cycle(edges: dict[str, list[str]]) -> list[str] | None:
     return find_cycle(edges) if edges else None
 
 
-def _prs(index: ScopeIndex, within: set[str], root: str) -> dict[str, str]:
+def _prs(index: ScopeIndex, within: set[str], root: str,
+         levels: tuple = ("feature",)) -> dict[str, str]:
     """The PR states of every spec a delivery is judged on: the set, what it depends on, and the
     members of a composite it depends on. A spec left out of the lookup would read `unverified`."""
     wanted = set(within)
-    for key in within | _holders(index, within):
+    for key in within | _holders(index, within, levels):
         for dep in index.edges.get(key, []):
             wanted.update((dep, *_descend(index, dep)))
     return pr_states({k: index.infos[k] for k in wanted if k in index.infos}, root)
@@ -275,8 +294,9 @@ def milestone_set(backend, milestone: str, cfg: dict, root: str,
     index = ScopeIndex(read_infos(backend), cfg)
     scope = index.of(milestone)
     waits = waits_by_spec(backend, index.infos)
-    built = build_set(index, scope, cfg, _prs(index, set(scope), root), autonomous, set(scope),
-                      history=agent_history(backend), steps=holding_waits(root, waits))
+    built = build_set(index, scope, cfg, _prs(index, set(scope), root, _PASSED), autonomous,
+                      set(scope), history=agent_history(backend),
+                      steps=holding_waits(root, waits), levels=_PASSED)
     _name_waits(built, waits)
     # A spec the scope cites and the store does not hold is work nothing here can run.
     missing = sorted(index.unresolved.get(milestone, ()))
