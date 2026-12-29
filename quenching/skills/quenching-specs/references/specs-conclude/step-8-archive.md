@@ -46,8 +46,7 @@ the back-merge as **pending** with its `url` and `reason`, and on `back-merge-co
 
 **Then run what the target declares after a deploy**, for the hotfix alone:
 `git_read(verb="release_steps", spec=<id>)`. `declared: false` or `next: null` → nothing to do. Else follow
-[step 5b of the release](.agents/skills/quenching-git/references/release-stages/step-5b-after-deploy.md)
-with this spec's id. Steps left pending are reported by name, and undo nothing: a conclude of the
+[after-deploy.md](.agents/quenching/references/git/after-deploy.md), read whole, with this spec's id. Steps left pending are reported by name, and undo nothing: a conclude of the
 archived hotfix resumes them.
 
 **Then give the worktree back.** A spec built in a **slot** (`../<repo>-slot-<n>`) needs nothing

@@ -1144,6 +1144,8 @@
 
     ".agents/quenching/references/front-align/mold.md": "source",
 
+    ".agents/quenching/references/git/after-deploy.md": "source",
+
     ".agents/quenching/references/git/commit.md": "source",
 
     ".agents/quenching/references/git/conventions.md": "source",
