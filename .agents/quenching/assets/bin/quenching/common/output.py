@@ -158,7 +158,10 @@ class NoAbbrevParser(argparse.ArgumentParser):
         it rise to the root, whose usage lists every verb and none of this one's arguments."""
         namespace, extra = self.parse_known_args(args, namespace)
         if extra:
-            _called(self, namespace).error(f"unrecognized arguments: {' '.join(extra)}")
+            called = _called(self, namespace)
+            hints = [hint for flag, hint in getattr(called, "hints", {}).items()
+                     if any(token.split("=", 1)[0] == flag for token in extra)]
+            called.error("; ".join([f"unrecognized arguments: {' '.join(extra)}", *hints]))
         return namespace
 
     def _print_message(self, message, file=None):
@@ -203,7 +206,13 @@ def _called(parser: argparse.ArgumentParser, namespace) -> argparse.ArgumentPars
 
 # The names tried that no tool carries.
 _NOT_TOOL_NAMES = {("specs", "check"): "specs task --check",
-                   ("git", "branch"): "git worktree acquire"}
+                   ("git", "branch"): "git worktree acquire",
+                   ("specs", "finding-add"): "specs finding-new",
+                   ("specs", "finding-list"): "specs findings",
+                   ("specs", "archive"): "specs promote",
+                   ("specs", "workarea"): "git workarea",
+                   ("specs", "search"): "specs list",
+                   ("config", "get"): "config show"}
 
 
 def _tool_paths() -> dict[str, tuple[str, ...]]:

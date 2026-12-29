@@ -51,6 +51,12 @@ def _git(*argv: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *argv], capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
+def _paths_name() -> str:
+    """The argument that names the paths, as the surface that called spells it."""
+    from quenching.mcp.server import in_tool_call   # deferred: only a refusal asks
+    return "`paths`" if in_tool_call() else "--path"
+
+
 def _index_lock_refusal(as_json: bool) -> int | None:
     """A present `index.lock` refuses by name, before git's raw fatal; the verb never removes it."""
     lock = os.path.abspath(_git("rev-parse", "--git-path", "index.lock").stdout.strip() or ".git/index.lock")
@@ -86,7 +92,7 @@ def _named_paths(paths: list[str]) -> tuple[str, list[str], str | None]:
         except ValueError:      # another drive on Windows
             name = ".."
         if not path.strip() or name in (".", "..") or name.startswith("../"):
-            return top, [], (f"--path {path!r} is blank, the repository root or outside the "
+            return top, [], (f"{_paths_name()} {path!r} is blank, the repository root or outside the "
                              "worktree; name the files to commit")
         names.append(name)
     return top, names, None
@@ -103,7 +109,7 @@ def _stage(top: str, names: list[str], as_json: bool) -> int | None:
                      "--no-renames", "-z")
     others = [path for path in staged if not _covers(names, path)]
     if others:
-        return _refused(as_json, "the index already holds staged paths that --path does not name, "
+        return _refused(as_json, f"the index already holds staged paths that {_paths_name()} does not name, "
                                  f"and the commit would carry them: {', '.join(others)}",
                         "git-commit-staged-outside", paths=others)
     # A removal already staged (`git rm`) is in neither tree: `git add` would refuse its name.
@@ -567,8 +573,8 @@ def cmd_commit(args) -> int:
                     return refused
             if _git("diff", "--cached", "--no-relative", "--ignore-submodules=none",
                     "--quiet").returncode == 0:
-                return _refused(args.json, "nothing is staged; name what to commit with --path, "
-                                           "or stage it first")
+                return _refused(args.json, f"nothing is staged; name what to commit with "
+                                           f"{_paths_name()}, or stage it first")
             attempted = True
             done = subprocess.run(["git", "commit", "-F", "-"], input=message + "\n",
                                   capture_output=True, text=True, encoding="utf-8",

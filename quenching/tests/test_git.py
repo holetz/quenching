@@ -1752,6 +1752,34 @@ class Audit(RepoCase):
         rewrites = _cq_json(self.repo, *self._reflog_args())["rewrites"]
         self.assertEqual(rewrites, {"branch": [], "head": []})
 
+    def _reuse_slot_for_a_renamed_branch(self, *before_rename):
+        """A slot that served another branch, then took this one under a former name."""
+        _run(self.wt, "checkout", "-q", "--detach")
+        _run(self.wt, "branch", "-D", "spec/1")
+        _run(self.wt, "checkout", "-q", "-b", "previous", "main")
+        _run(self.wt, "commit", "-q", "--allow-empty", "-m", "previous spec")
+        _run(self.wt, "checkout", "-q", "--detach", "main")
+        _run(self.wt, "checkout", "-q", "-b", "draft")
+        for step in before_rename:
+            _run(self.wt, *step)
+        _run(self.wt, "branch", "-m", "draft", "spec/1")
+        self._commit_more()
+
+    def test_head_rewrites_ignore_the_slot_history_of_a_renamed_branch(self):
+        self._reuse_slot_for_a_renamed_branch()
+        payload = _cq_json(self.repo, *self._reflog_args())
+        self.assertEqual(payload["rewrites"], {"branch": [], "head": []})
+        self.assertFalse([x for x in payload["reflog"]["head"] if "previous spec" in x])
+
+    def test_head_rewrites_keep_a_reset_made_under_the_former_name(self):
+        commit = ("commit", "-q", "--allow-empty", "-m", "drafted")
+        self._reuse_slot_for_a_renamed_branch(commit, ("reset", "-q", "--hard", "HEAD~1"),
+                                              ("checkout", "-q", "previous"),
+                                              ("checkout", "-q", "draft"))
+        head = _cq_json(self.repo, *self._reflog_args())["rewrites"]["head"]
+        self.assertEqual(len(head), 1)
+        self.assertTrue(head[0].startswith("reset"))
+
     def test_payload_puts_errors_and_complete_first(self):
         proc = self._audit("--worktree", self.wt, "--base", "main", "--branch", "spec/1")
         keys = list(json.loads(proc.stdout))
