@@ -440,6 +440,20 @@ class PartialBranch(ReleaseOfTwo):
     def test_a_leftover_hotfix_branch_is_not_partial_under_merge(self):
         self.assertNotIn("partial", self.seen("merge"))
 
+    def named_branches(self, spec: str) -> list:
+        payload = self.status(spec)
+        return [self.signal(payload, "promote")["branch"], self.signal(payload, "promote")["missing"],
+                self.signal(payload, "test")["branch"]]
+
+    def test_a_hotfix_branch_with_every_member_is_not_the_branch_under_merge(self):
+        self.seen("merge", "hotfix/urgent", 11, 12)
+        self.assertEqual([None, [], None], self.named_branches("90"))
+
+    def test_a_hotfix_branch_of_the_only_member_is_not_the_branch_with_no_promotion_declared(self):
+        self.seen(None)
+        self.member(11)
+        self.assertEqual([None, [], None], self.named_branches("11"))
+
     def test_a_hotfix_branch_is_still_partial_under_selective(self):
         self.assertEqual(["12"], self.seen("selective")["partial"]["specs"])
 
