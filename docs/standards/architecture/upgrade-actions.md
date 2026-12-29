@@ -7,7 +7,7 @@ tags: [architecture, deploy, upgrade, release]
 timestamp: 2026-12-28
 audience: both
 authority: current
-source: spec 3120; spec 3219; spec 3313
+source: spec 3120; spec 3219; spec 3313; spec 3318
 maintainer: quenching
 ---
 
@@ -52,33 +52,42 @@ reported, and its steps and command line are withheld. `done` is asked before `a
 
 A deploy asks about the actions above the installed version up to the new one, those at `next`, and
 the ids already pending. A fresh install is asked nothing. An installed version that is not `X.Y.Z`
-asks every action; one newer than the source adds nothing. An action hides what it replaces, through
+asks every action, and so does a manifest with no list; one newer than the source adds nothing. An
+action hides what it replaces, through
 the whole chain, while it is done, applicable or unknown; one that does not apply replaces nothing.
 The order is version, `next` last, then spec number, then id. There is no dependency field.
 
 ## The pending list
 
-The ids are in the deploy manifest, under `upgradePending`, absent when nothing is pending. That
+**The checks decide, a record never does.** An action leaves the list only when its own checks say
+done or not applicable on the tree in front of them. No answer is stored apart from the list, so a
+stale id costs one more check and never a lost action.
+
+The ids are in the deploy manifest, under `upgradePending`, `[]` when nothing is pending. That
 file is tracked, so a deploy made in a worktree brings its list to every clone with the merge, in the
 same write as the version. The key is no drift. Pending actions change no exit code of `cq deploy`
 or `cq doctor`, `--check` runs no check and names the recorded ids, and the source repository
 records nothing.
+
+A manifest without the key was written by a `cq` that does not know the list, 14.1.0 or earlier, and
+nobody can say what was pending. `--write` asks every shipped action again; `--actions` asks those up
+to the installed version, because a later one names verbs that target does not have yet. A fresh
+install writes `[]`, except over a manifest that cannot be read or beside an old list.
 
 `.agents/.quenching-upgrade.json`, where an earlier version kept the list, is still read; the next
 `--write` moves its ids to the manifest and deletes it, and one that cannot be read stops that write
 (`ct-upgrade-state`). While it is there and ignored, it holds the slot: never declare it regenerable.
 
 `cq deploy --actions` asks the recorded ids again and writes nothing (exit 0 none, 1 pending, 2
-refusal, a manifest that cannot be read included); `--settle-actions` drops what is done or no
-longer applies, and a settled action is not asked again:
+refusal, a manifest that cannot be read included). `--settle-actions` drops what is done or no
+longer applies:
 
-- in the main checkout the ids go to `quenching-upgrade.json` in the git directory of the clone,
-  which all its worktrees read. The manifest is left alone, so the protected branch stays clean, and
-  the next deploy takes them out of it;
-- in a linked worktree, or without git, they leave the manifest: the edit belongs to the branch and
-  travels with its merge.
+- in a linked worktree, or without git, those ids leave the manifest: the edit belongs to the branch
+  and travels with its merge;
+- in the main checkout nothing is written (`written: false`) and the next `--write` drops them. Git
+  carries an uncommitted edit from one branch to the next, where the action may still apply.
 
-Another clone settles for itself: `--actions` there asks the checks and lists nothing that is done.
+`cq doctor` runs no check, so it names a recorded id until one of those writes takes it out.
 
 ## Trust
 

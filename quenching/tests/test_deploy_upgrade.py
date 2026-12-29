@@ -85,6 +85,12 @@ class Base(unittest.TestCase):
         (self.target / MANIFEST).write_text(
             json.dumps({**self.manifest(), upgrade.MANIFEST_KEY: list(values)}))
 
+    def unmark(self) -> None:
+        """The manifest as a `cq` that does not know the list writes it."""
+        document = self.manifest()
+        document.pop(upgrade.MANIFEST_KEY, None)
+        (self.target / MANIFEST).write_text(json.dumps(document))
+
     def old_list(self, *values) -> pathlib.Path:
         path = self.target / upgrade.PENDING_LIST
         path.write_text(json.dumps({"schemaVersion": 1, "pending": list(values)}))
@@ -96,6 +102,31 @@ class Deploy(Base):
         self.ship("1-a", action())
         code, payload = self.deploy("--write")
         self.assertEqual((code, payload["upgrade"]["actions"], self.listed()), (0, [], None))
+        self.assertEqual(self.manifest()[upgrade.MANIFEST_KEY], [])
+
+    def test_a_write_with_nothing_pending_runs_no_check(self):
+        self.ship("1-a", action(version="0.9.0"))
+        self.installed()
+        with mock.patch.object(deploy_upgrade, "run_check", side_effect=AssertionError):
+            self.assertEqual(self.deploy("--write")[0], 0)
+            self.assertEqual(self.deploy("--write")[0], 0)
+        self.assertEqual(self.manifest()[upgrade.MANIFEST_KEY], [])
+
+    def test_a_write_over_a_manifest_with_no_list_asks_every_action_once(self):
+        self.ship("1-a", action(version="0.9.0"))
+        self.ship("2-b", action(version="0.9.0", **ALREADY_DONE))
+        self.installed()
+        self.unmark()
+        self.assertEqual(self.deploy("--write")[0], 0)
+        self.assertEqual(self.manifest()[upgrade.MANIFEST_KEY], ["1-a"])
+
+    def test_an_unreadable_manifest_is_replaced_by_one_that_claims_no_list(self):
+        self.ship("1-a", action(version="0.9.0"))
+        self.installed()
+        (self.target / MANIFEST).write_text("<<<<<<< HEAD")
+        self.assertEqual(self.deploy("--write", "--force")[0], 0)
+        self.assertNotIn(upgrade.MANIFEST_KEY, self.manifest())
+        self.assertEqual(self.deploy("--actions")[0], 1)
 
     def test_a_plan_writes_nothing_and_a_write_records_the_pending_ids(self):
         self.ship("1-run", action("command"))
@@ -170,7 +201,7 @@ class Deploy(Base):
         self.assertEqual(self.listed(), ["1-a"])
         self.ship("1-a", action(**ALREADY_DONE))
         self.assertEqual(self.deploy("--write")[0], 0)
-        self.assertNotIn(upgrade.MANIFEST_KEY, self.manifest())
+        self.assertEqual(self.manifest()[upgrade.MANIFEST_KEY], [])
 
     def test_nothing_from_the_target_reaches_the_report_but_an_id(self):
         self.ship("1-a", action())

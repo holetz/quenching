@@ -96,9 +96,9 @@ class PendingFile(Base):
         path.parent.mkdir(exist_ok=True)
         path.write_text(text)
 
-    def test_absent_is_empty_and_the_text_round_trips(self):
+    def test_absent_is_empty_and_ids_are_sorted_once(self):
         self.assertEqual(upgrade.read_pending(self.root), upgrade.Pending())
-        self.state(upgrade.pending_text(["2-b", "1-a", "2-b"]))
+        self.state(json.dumps({"schemaVersion": 1, "pending": ["2-b", "1-a", "2-b"]}))
         self.assertEqual(upgrade.read_pending(self.root), upgrade.Pending(("1-a", "2-b")))
 
     def test_values_that_are_not_ids_are_counted_and_dropped(self):
@@ -116,7 +116,7 @@ class PendingFile(Base):
                     upgrade.read_pending(self.root)
 
     def test_a_symlink_is_not_read(self):
-        (self.root / "other").write_text(upgrade.pending_text(["1-a"]))
+        (self.root / "other").write_text(json.dumps({"schemaVersion": 1, "pending": ["1-a"]}))
         (self.root / ".agents").mkdir()
         try:
             (self.root / upgrade.PENDING_LIST).symlink_to(self.root / "other")
@@ -147,6 +147,15 @@ class Selection(Base):
         self.assertEqual(upgrade.candidates(self.actions, None, "10.0.0", ["5-old"]), [])
         self.assertEqual(len(upgrade.candidates(self.actions, "8", "10.0.0")), 5)
         self.assertEqual(upgrade.candidates(self.actions, "11.0.0", "10.0.0", ["5-old"]), ["5-old"])
+
+    def test_a_manifest_with_no_list_is_asked_again(self):
+        every = ["5-old", "2-mid", "3-mid", "10-new", "1-soon"]
+        for installed in ("10.0.0", "11.0.0"):
+            self.assertEqual(upgrade.candidates(self.actions, installed, "10.0.0", marked=False),
+                             every)
+        self.assertEqual(sorted(upgrade.unrecorded(self.actions, "2.0.0")),
+                         ["2-mid", "3-mid", "5-old"])
+        self.assertEqual(sorted(upgrade.unrecorded(self.actions, "")), sorted(every))
 
     def test_replacement_covers_the_chain_unless_the_replacement_does_not_apply(self):
         actions = self.load(a20_a=action(version="1.0.0"),
