@@ -81,6 +81,10 @@ class ExecuteRecapTests(unittest.TestCase):
         self.assertIn("stops", sentence)
         self.assertIn("never launch", sentence)
 
+    def test_a_revocation_under_way_launches_no_runner(self):
+        returned = " ".join(read("via-runner.md").partition("**2. Relay")[2].split())
+        self.assertIn("a revocation under way: say so and stop", returned)
+
     def test_an_answered_block_still_launches_the_runner_again(self):
         returned = " ".join(read("via-runner.md").partition("**2. Relay")[2].split())
         self.assertIn("launch the runner again with the same brief", returned)
