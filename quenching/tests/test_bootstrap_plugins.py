@@ -24,9 +24,6 @@ class Case(unittest.TestCase):
     def machine(self, version="12.3.0", **kwargs):
         machine = Machine(["opencode"], version=version, plugins=True, **kwargs)
         self.addCleanup(machine.close)
-        cq = machine.repo / ".agents" / "quenching" / "bin" / "cq"
-        cq.parent.mkdir(parents=True)
-        cq.touch()
         machine.plugins = machine.home / ".local" / "share" / "quenching" / "plugins"
         machine.config = machine.home / ".config" / "opencode" / "opencode.json"
         return machine
@@ -50,7 +47,7 @@ class Case(unittest.TestCase):
         return {name: line for line, name in found}
 
     def backups(self, machine, pattern):
-        return sorted((machine.repo / ".quenching" / "bootstrap" / "backups").glob(f"*/{pattern}"))
+        return sorted(machine.backups.glob(f"*/{pattern}"))
 
 
 class Install(Case):
@@ -143,7 +140,7 @@ class LeftOut(Case):
             done = machine.run("--write")
             self.assertEqual(0, done.returncode)
             self.assertRegex(self.lines(done)["quenching-quota"],
-                             "^n/a .*left out; `bootstrap.sh --write --with-plugin quenching-quota`")
+                             "^n/a .*left out; `cq bootstrap --write --with-plugin quenching-quota`")
         self.assertEqual("removed", json.loads((machine.plugins / "state.json").read_text())["quenching-quota"])
 
     def test_it_comes_back_only_when_asked(self):
@@ -168,7 +165,7 @@ class LeftOut(Case):
         machine = self.machine()
         for argv in (("--without-plugin", "quenching-hud"),
                      ("--without-plugin", "quenching-cache", "--with-plugin", "quenching-cache")):
-            self.assertEqual(2, machine.run("--write", *argv).returncode)
+            self.assertEqual(3, machine.run("--write", *argv).returncode)  # the usage exit of `cq`
         self.assertEqual([], machine.tree())
 
 
@@ -212,7 +209,7 @@ class Versions(Case):
         mine.write_text("mine", encoding="utf-8")
         done = machine.run("--write")
         self.assertEqual(1, done.returncode)
-        self.assertRegex(self.lines(done)["quenching-cache"], "^manual .*was not written by this script")
+        self.assertRegex(self.lines(done)["quenching-cache"], "^manual .*was not written by the bootstrap")
         self.assertEqual([mine], list(mine.parent.iterdir()))
         self.assertEqual(self.copies(machine)[1:], self.listed(machine))
 
@@ -398,10 +395,10 @@ class Comments(Case):
         machine = self.machine()
         text = '{\n  "experimental": {"todo": true},\n  "plugins": ["mine"]\n}\n// end\n'
         self.write(machine, text, "opencode.jsonc")
-        script = machine.script.read_text(encoding="utf-8")
-        machine.script.write_text(script.replace("    result = splicer.result()\n",
-                                                 "    result = splicer.result().replace('// end', '')\n"),
-                                  encoding="utf-8")
+        keep = machine.script.with_name("keep.py")
+        script = keep.read_text(encoding="utf-8")
+        keep.write_text(script.replace("    result = splicer.result()\n",
+                                       "    result = splicer.result().replace('// end', '')\n"), encoding="utf-8")
         done = machine.run("--write")
         self.assertEqual(1, done.returncode, done.stdout + done.stderr)
         self.assertIn("would not keep every comment", done.stdout)
@@ -422,7 +419,8 @@ class Together(Case):
 
     def start(self, machine, *args):
         return subprocess.Popen(
-            [sys.executable, "-I", "-B", "-c", GUARD, str(machine.root), str(machine.script), *args],
+            [sys.executable, "-I", "-B", "-c", GUARD, str(machine.root), str(machine.entry),
+             "bootstrap", *args],
             env=machine.environment(), cwd=machine.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8")
 
@@ -442,8 +440,7 @@ class Together(Case):
         cache, quota = self.copies(first)
         self.assertEqual(["mine@1.0.0", quota, cache], [
             entry for entry in re.findall(r'^    "(.*?)"', first.config.read_text(encoding="utf-8"), re.M)])
-        self.assertEqual([Comments.TEXT], [path.read_text(encoding="utf-8") for machine in (first, second)
-                                           for path in self.backups(machine, "*opencode.jsonc")])
+        self.assertEqual([Comments.TEXT], [path.read_text(encoding="utf-8") for path in self.backups(first, "*opencode.jsonc")])
         self.assertEqual(0, first.run("--check").returncode)
 
     def test_a_write_that_waits_too_long_says_so_and_writes_nothing(self):
