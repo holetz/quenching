@@ -190,7 +190,7 @@ def _asks(document: dict, patterns: list[str]) -> None:
     held = permission.get("bash") if isinstance(permission, dict) else None
     if not isinstance(held, dict):
         return
-    settled = access.settled([rule[2] for rule in _rules(document)
+    settled = access.settled([(rule[3], rule[2]) for rule in _rules(document)
                               if not (rule[2] in patterns and rule[3] == "ask")])
     rules = list(held.items())
     after = [at for at, (pattern, effect) in enumerate(rules)

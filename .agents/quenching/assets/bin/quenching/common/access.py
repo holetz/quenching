@@ -45,8 +45,8 @@ VSCODE_AUTO_APPROVE = {
     r"/^python3? \.agents\/quenching\/bin\/cq(\s|$)/": True,
     # A `false` rule prevails over the `true` ones: `finding-return --write` asks.
     r"/^(\.\/|python3? )?\.agents\/quenching\/bin\/cq\s(.*\s)?specs\s.*finding-return.*--write/": False,
-    # So does `bootstrap --write`, which edits this person's own files.
-    r"/^(\.\/|python3? )?\.agents\/quenching\/bin\/cq\s(.*\s)?bootstrap\s(.*\s)?--write/": False,
+    # So does the per-user setup, which edits this person's own files, by the verb or by its old files.
+    r"/bootstrap[\s\S]*--write/": False,
 }
 
 # The Bash rules the deploy appends to `.claude/settings.json`; the file tools get one rule per
@@ -78,24 +78,25 @@ RETURN_VERB = "finding-return"
 RETURN_PATTERNS = tuple(f"{prefix} *specs *{RETURN_VERB}*--write*" for prefix in CQ_PREFIXES)
 # `cq bootstrap --write` edits the person's own files, outside the repository. A session may reach it
 # with no allow of ours (an unrestricted shell, a client that allows by default), so one pattern takes
-# every spelling: `cq` on the PATH, a path, `cq.cmd`, `--root` before the verb. The other takes the
-# files of its old path, until they leave.
-BOOTSTRAP_PATTERN = "*cq* bootstrap*--write*"
-FORWARDER_PATTERN = "*.quenching*bootstrap.* *--write*"
-# Which rule of the person's settles which patterns: one that names the command, in any list, is
-# their choice, and nothing is added beside it. A rule for the dry run settles nothing.
-ASKS = ((re.compile(RETURN_VERB), RETURN_PATTERNS),
-        (re.compile(r"\bcq\b.*\bbootstrap\b(?!.*--check)"), (BOOTSTRAP_PATTERN,)),
-        (re.compile(r"\.quenching.*\bbootstrap\.(?!.*--check)"), (FORWARDER_PATTERN,)))
-ASK_PATTERNS = tuple(pattern for _names, patterns_ in ASKS for pattern in patterns_)
+# every way in: `cq` on the PATH or by a path, the verb in quotes, and the files of its old path, also
+# called from their own folder. The cost: any command with `bootstrap` before a `--write` is caught.
+# A flag or a verb split by quotes, a variable and a script that holds the command pass it.
+BOOTSTRAP_PATTERN = "*bootstrap*--write*"
+# Which rule of the person's settles which patterns, by its lists and what it names: nothing is added
+# beside it. For the setup only an `allow` of the verb counts: a `deny` or an `ask` of one spelling
+# leaves the others open, and a rule for the dry run or for the old files settles nothing.
+ASKS = ((("allow", "ask", "deny"), re.compile(RETURN_VERB), RETURN_PATTERNS),
+        (("allow",), re.compile(r"\bcq\b.*\bbootstrap\b(?!.*--check)"), (BOOTSTRAP_PATTERN,)))
+ASK_PATTERNS = tuple(pattern for _effects, _names, patterns_ in ASKS for pattern in patterns_)
 CLAUDE_ASK = tuple(f"Bash({pattern})" for pattern in ASK_PATTERNS)
 
 _TIMEOUT = 15
 
 
-def settled(rules: list[str]) -> set[str]:
-    """The patterns of `ASK_PATTERNS` that a rule of the person's already answers."""
-    return {pattern for names, patterns_ in ASKS if any(names.search(rule) for rule in rules)
+def settled(rules: list[tuple[str, str]]) -> set[str]:
+    """The patterns of `ASK_PATTERNS` that a rule of the person's, `(effect, rule)`, already answers."""
+    return {pattern for effects, names, patterns_ in ASKS
+            if any(effect in effects and names.search(rule) for effect, rule in rules)
             for pattern in patterns_}
 
 

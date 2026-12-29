@@ -1384,6 +1384,8 @@ class Deploy(unittest.TestCase):
                          "specs  finding-return --write",
                          "bootstrap --write",
                          "--root . bootstrap --cleanup-plugins --write",
+                         '"bootstrap" --write',
+                         "--root . 'bootstrap' --write",
                          # Accepted cost: the send is only quoted in an argument.
                          "specs finding-new --title 'specs finding-return --write'",
                          "specs finding-new --title 'finding-return with --write'"):
@@ -1395,6 +1397,9 @@ class Deploy(unittest.TestCase):
                 free = f"{call} {tail}"
                 self.assertEqual("allow", decide(project, free), free)
                 self.assertEqual("allow", decide(runner, free), free)
+        for old in ("sh bootstrap.sh", "./bootstrap.sh", "python3 bootstrap.py", "python3 -m bootstrap"):
+            self.assertEqual("deny", decide(runner, f"{old} --write"), old)
+            self.assertEqual("allow", decide(runner, f"{old} --check"), old)
         for usual in ("python3 - <<'E'\nprint(1)\nE",
                       'echo "$(git rev-parse HEAD)"',
                       "for f in a b; do cat $f | head -1; done",

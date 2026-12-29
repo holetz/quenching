@@ -95,6 +95,11 @@ class DeclarationsTest(unittest.TestCase):
             for tail in ("specs finding-return --json", "specs status 1", "bootstrap", "bootstrap --check"):
                 with self.subTest(command=f"{prefix} {tail}"):
                     self.assertFalse(any(rule.search(f"{prefix} {tail}") for rule in deny))
+        for call in ("sh bootstrap.sh", "python3 bootstrap.py", '.agents/quenching/bin/cq "bootstrap"',
+                     ".agents/quenching/bin/cq 'bootstrap'", ".agents/quenching/bin/cq bootstrap \\\n "):
+            with self.subTest(command=call):
+                self.assertTrue(any(rule.search(f"{call} --write") for rule in deny))
+                self.assertFalse(any(rule.search(f"{call} --check") for rule in deny))
         self.assertIn("a safeguard, not a barrier", access.vscode_snippet())
 
     def test_copilot_invocation_lists_existing_siblings_only(self):

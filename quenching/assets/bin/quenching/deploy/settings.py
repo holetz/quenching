@@ -404,7 +404,7 @@ def _merge_ask(doc: dict, wanted: list[str] | None, recorded: list[str], out: Me
     rules = [(name, rule) for name in ("allow", "ask", "deny")
              for rule in (current.get(name) if isinstance(current.get(name), list) else [])]
     settled = {f"Bash({pattern})" for pattern in access.settled(
-        [rule for name, rule in rules if isinstance(rule, str)
+        [(name, rule) for name, rule in rules if isinstance(rule, str)
          and not (name == "ask" and (rule in wanted or rule in recorded))])}
     kept = [rule for rule in ask if rule in wanted or rule not in recorded]
     changed = len(kept) != len(ask)

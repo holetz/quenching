@@ -22,6 +22,10 @@ ARGV = ["python3", ".agents/quenching/assets/bin/cq", "mcp"]
 OURS = list(access.OPENCODE_BASH)
 ASKS = list(access.ASK_PATTERNS)
 CQ = ".agents/quenching/bin/cq"
+# The old files called from their own folder, and the verb in quotes: how a plain line reaches the setup.
+FROM_THE_FOLDER = ("sh bootstrap.sh", "./bootstrap.sh", "python3 bootstrap.py", 'python3 "bootstrap.py"',
+                   "python3 -m bootstrap", "bootstrap.cmd", ".\\bootstrap")
+QUOTED = (f'{CQ} "bootstrap"', f"{CQ} 'bootstrap'", f'python3 {CQ} --root . "bootstrap"', f"{CQ}\tbootstrap")
 COMMANDS = [CQ, f"{CQ} specs list", f"{CQ} git push origin main", f"./{CQ} git push",
             f"python3 {CQ} git push", f"python {CQ} doctor", f"{CQ} rm -rf x",
             "git status", "git push origin main", "rm -rf x"]
@@ -270,19 +274,24 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
                 self.assertEqual("ask", decide(target.doc, f"{call} bootstrap {tail}"), call)
             self.assertNotEqual("ask", decide(target.doc, f"{call} bootstrap --check"), call)
         for old in ("python3 .quenching/bootstrap/bootstrap.py", "/srv/repo/.quenching/bootstrap/bootstrap.sh",
-                    ".quenching\\bootstrap\\bootstrap.cmd"):
+                    ".quenching\\bootstrap\\bootstrap.cmd", *FROM_THE_FOLDER, *QUOTED):
             self.assertEqual("ask", decide(target.doc, f"{old} --write"), old)
             self.assertNotEqual("ask", decide(target.doc, f"{old} --check"), old)
+        for unrelated in ("sh bootstrap.sh", "./scripts/bootstrap.sh --yes", "npm run bootstrap", "prettier --write a.css"):
+            self.assertNotEqual("ask", decide(target.doc, unrelated), unrelated)
         for free in (f"{CQ} deploy --target . --write", f"{CQ} git commit --subject 'feat(bootstrap): 1.1 x'"):
             self.assertEqual("allow", decide(target.doc, free), free)
 
     def test_a_rule_of_the_users_for_the_setup_settles_it_and_one_for_the_check_does_not(self):
-        for own, left in ((f"{CQ} bootstrap *", False), (f"{CQ} bootstrap --check*", True),
-                          ("npm run bootstrap*", True), (".quenching/bootstrap/bootstrap.sh *", True)):
-            target = Target(self, json.dumps({"permission": {"bash": {own: "allow"}}}))
+        for own, effect, left in ((f"{CQ} bootstrap *", "allow", False), (f"{CQ} bootstrap *", "deny", True),
+                                  (f"{CQ} bootstrap --check*", "allow", True), ("npm run bootstrap*", "allow", True),
+                                  (".quenching/bootstrap/bootstrap.sh *", "allow", True)):
+            target = Target(self, json.dumps({"permission": {"bash": {own: effect}}}))
             target.deploy()
-            self.assertEqual(left, access.BOOTSTRAP_PATTERN in target.doc["permission"]["bash"], own)
-        self.assertNotIn(access.FORWARDER_PATTERN, target.doc["permission"]["bash"])
+            self.assertEqual(left, access.BOOTSTRAP_PATTERN in target.doc["permission"]["bash"], (own, effect))
+            self.assertEqual("ask" if left else "allow", decide(target.doc, f'{CQ} "bootstrap" --write'), (own, effect))
+        # A rule of theirs comes after ours, so the old script they allowed still runs unasked.
+        self.assertEqual("allow", decide(target.doc, ".quenching/bootstrap/bootstrap.sh --write"))
 
     def test_an_earlier_deny_never_becomes_an_ask(self):
         target = Target(self, json.dumps({"permission": {"*": "deny", "bash": {}}}))

@@ -509,9 +509,20 @@ class TheAskForTheSend(unittest.TestCase):
     def test_the_per_user_setup_asks_unless_a_rule_of_the_users_names_it(self):
         rule = f"Bash({access.BOOTSTRAP_PATTERN})"
         self.assertIn(rule, self.merge(None).ask)
-        for own, left in (("Bash(cq bootstrap:*)", False), ("Bash(cq bootstrap --check)", True),
-                          ("Bash(npm run bootstrap)", True)):
-            self.assertEqual(left, rule in self.merge(json.dumps({"permissions": {"allow": [own]}})).ask, own)
+        for name, own, left in (("allow", "Bash(cq bootstrap:*)", False), ("deny", "Bash(cq bootstrap:*)", True),
+                                ("allow", "Bash(cq bootstrap --check)", True), ("allow", "Bash(npm run bootstrap)", True)):
+            self.assertEqual(left, rule in self.merge(json.dumps({"permissions": {name: [own]}})).ask, (name, own))
+
+    def test_the_setup_asks_from_its_old_folder_and_with_the_verb_in_quotes(self):
+        def asked(command):
+            return any(fnmatch.fnmatchcase(command, rule.removeprefix("Bash(").removesuffix(")")) for rule in self.ASK)
+
+        for call in ("sh bootstrap.sh", "./bootstrap.sh", "python3 bootstrap.py", "python3 -m bootstrap",
+                     '.agents/quenching/bin/cq "bootstrap"', "cq 'bootstrap'", "cq bootstrap"):
+            self.assertTrue(asked(f"{call} --write"), call)
+            self.assertTrue(asked(f"{call} --cleanup-plugins --write"), call)
+            self.assertFalse(asked(f"{call} --check"), call)
+            self.assertFalse(asked(call), call)
 
     def test_only_a_recorded_ask_leaves(self):
         text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *self.ASK]}})

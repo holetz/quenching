@@ -1744,8 +1744,7 @@
       "Bash(python3 .agents/quenching/bin/cq:*)"
     ],
     "ask": [
-      "Bash(*.quenching*bootstrap.* *--write*)",
-      "Bash(*cq* bootstrap*--write*)",
+      "Bash(*bootstrap*--write*)",
       "Bash(./.agents/quenching/bin/cq *specs *finding-return*--write*)",
       "Bash(.agents/quenching/bin/cq *specs *finding-return*--write*)",
       "Bash(python .agents/quenching/bin/cq *specs *finding-return*--write*)",
@@ -1768,8 +1767,7 @@
       "./.agents/quenching/bin/cq *specs *finding-return*--write*",
       "python3 .agents/quenching/bin/cq *specs *finding-return*--write*",
       "python .agents/quenching/bin/cq *specs *finding-return*--write*",
-      "*cq* bootstrap*--write*",
-      "*.quenching*bootstrap.* *--write*"
+      "*bootstrap*--write*"
     ]
   }
 }
