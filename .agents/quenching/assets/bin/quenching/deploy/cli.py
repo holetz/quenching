@@ -308,7 +308,8 @@ def _change(change: str, rel: str) -> dict:
 
 
 def _without_commit(document: dict | None) -> dict | None:
-    return {k: v for k, v in document.items() if k != "sourceCommit"} \
+    """The manifest less what is no drift: the source commit and the pending upgrade actions."""
+    return {k: v for k, v in document.items() if k not in ("sourceCommit", upgrade.MANIFEST_KEY)} \
         if isinstance(document, dict) else document
 
 
@@ -1215,10 +1216,8 @@ def _write_bootstrap(target: Path, built: dict, written: list[str] | None = None
     return written
 
 
-def _write_upgrade(target: Path, keep: list[str] | None) -> None:
-    """Leave `keep` as the target's pending list, and no file when it is empty."""
-    if keep is None:
-        return
+def _write_old_list(target: Path, keep: list[str]) -> None:
+    """Leave `keep` in the list file an earlier version wrote, and no file when it is empty."""
     path = target / upgrade.PENDING_LIST
     if not keep:
         _unlink_owned(target, upgrade.PENDING_LIST)
@@ -1289,11 +1288,15 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> str | 
         if pointer.is_file() and pointer.read_text(encoding="utf-8").strip() == "@AGENTS.md":
             pointer.unlink()
     (target / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
-    # Before the manifest: an interrupted write still reads the old version and lists the same.
-    _write_upgrade(target, built.get("upgrade"))
+    # The version and its pending actions land in one replace: an interrupted write still reads the
+    # old version and lists the same.
+    if built.get("upgrade") is not None:
+        upgrade.record_pending(built["manifest"], built["upgrade"])
     # Every text goes out as bytes: the deployed tree is LF on Windows too, and a merged user
     # file goes out with the line endings its text already carries.
     _replace(target / MANIFEST, dumps_hash_manifest(built["manifest"]).encode("utf-8"))
+    if built.get("upgrade") is not None:
+        _unlink_owned(target, upgrade.PENDING_LIST)
     record = target / WRITTEN
     if (deploy_tree.SOURCE_DERIVED in built["manifest"]["files"].values()
             and _contained(target, record) and not record.is_symlink()):
@@ -1383,21 +1386,24 @@ def _actions_main(target: Path, args) -> int:
     # The source repository records nothing, so it has nothing to ask about.
     if not deploy_tree.self_hosted(target):
         refusal, actions = _upgrade_actions()
-        refusal = refusal or _link_refusal(target, {upgrade.PENDING_LIST})
+        holders = {MANIFEST, upgrade.PENDING_LIST}
+        refusal = refusal or _link_refusal(target, holders)
         if refusal:
             return refuse(refusal, args.json, [])
-        if _escaping(target, {upgrade.PENDING_LIST}):
-            return refuse({"code": "ct-upgrade-state", "path": upgrade.PENDING_LIST,
-                           "message": f"a symlink takes {upgrade.PENDING_LIST} outside the target",
+        escaping = _escaping(target, holders)
+        if escaping:
+            return refuse({"code": "ct-upgrade-state", "path": escaping[0]["path"],
+                           "message": f"a symlink takes {escaping[0]['path']} outside the target",
                            "remedy": "replace the symlink by a regular file or folder"},
                           args.json, [])
         try:
             pending = upgrade.read_pending(target)
         except upgrade.StateError as exc:
-            return refuse({"code": "ct-upgrade-state", "path": upgrade.PENDING_LIST,
+            return refuse({"code": "ct-upgrade-state",
                            "message": f"{exc}; nothing was written",
-                           "remedy": f"restore {upgrade.PENDING_LIST} from git, or delete it to "
-                                     "forget what was pending"}, args.json, [])
+                           "remedy": f"restore {MANIFEST} from git; {upgrade.PENDING_LIST}, which "
+                                     "an earlier version wrote, may also be deleted to forget "
+                                     "what it lists"}, args.json, [])
         from quenching.deploy import upgrade as deploy_upgrade
         known = [action_id for action_id in pending.ids if action_id in actions]
         unknown = [action_id for action_id in pending.ids if action_id not in actions]
@@ -1405,7 +1411,9 @@ def _actions_main(target: Path, args) -> int:
         report = {"actions": found, "unknownIds": unknown, "ignored": pending.ignored}
         if args.settle_actions and (pending.ids or pending.ignored):
             settled = sorted(set(known) - set(kept))
-            _write_upgrade(target, [*kept, *unknown])
+            upgrade.settle_ids(target, settled, [*kept, *unknown])
+            if (target / upgrade.PENDING_LIST).is_file():
+                _write_old_list(target, [*kept, *unknown])
     left = bool(report["actions"] or report["unknownIds"])
     payload = {"ok": True, "target": str(target), "upgrade": report}
     if args.settle_actions:
@@ -1503,7 +1511,7 @@ def _upgrade_state(args, target: Path, previous: dict | None,
         return refusal, None
     from quenching.deploy import upgrade as deploy_upgrade
     try:
-        pending = upgrade.read_pending(target)
+        pending = upgrade.read_pending(target, versioned=previous is not None)
     except upgrade.StateError as exc:
         remedy = (f"restore {upgrade.PENDING_LIST} from git, or delete it to forget what was "
                   "pending")
@@ -1519,7 +1527,7 @@ def _upgrade_state(args, target: Path, previous: dict | None,
         return None, empty
     installed = previous.get("version")
     installed = installed if isinstance(installed, str) else ""
-    ids = upgrade.candidates(actions, installed, new, pending.ids)
+    ids = upgrade.candidates(actions, installed, new, pending.ids, upgrade.settled(target))
     kept, report = deploy_upgrade.evaluate(actions, ids, target)
     if actions and not upgrade.VERSION_SHAPE.fullmatch(installed):
         state["warnings"] = ["the installed version is not X.Y.Z: every upgrade action was "

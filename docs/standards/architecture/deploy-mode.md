@@ -95,7 +95,8 @@ instead of reinstall `core`. An explicit flag always wins; the manifest is a def
 authority over the plan.
 
 The recorded version also selects the [upgrade actions](upgrade-actions.md) the deploy asks about;
-it records the pending ids in `.agents/.quenching-upgrade.json` and runs none of them.
+it records the pending ids in the manifest (`upgradePending`), where they are no drift, and runs
+none of them.
 
 The manifest is the authority for what deploy owns. A generated file must be listed before it may
 be overwritten; a file at a generated path that the manifest does not own is a conflict

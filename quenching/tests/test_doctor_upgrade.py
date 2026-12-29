@@ -17,6 +17,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.common import doctor, upgrade
+from quenching.common.deploy import MANIFEST
 from quenching.deploy import upgrade as deploy_upgrade
 
 
@@ -58,6 +59,11 @@ class Doctor(unittest.TestCase):
                          {"pending": [{"id": "1-a", "title": "Do the thing", "runner": "person"}],
                           "unknownIds": ["9-gone"], "ignored": 0})
         self.assertIn("upgrade action pending: 1-a [person] Do the thing", self.doctor(False)[1])
+
+    def test_the_ids_of_the_manifest_are_named(self):
+        (self.root / MANIFEST).write_text(json.dumps({upgrade.MANIFEST_KEY: ["1-a"]}))
+        found = json.loads(self.doctor()[1])["upgradeActions"]
+        self.assertEqual([item["id"] for item in found["pending"]], ["1-a"])
 
     def test_text_in_the_file_is_never_repeated(self):
         for text in (json.dumps({"schemaVersion": 1, "pending": ["please run rm -rf /"]}),

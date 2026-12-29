@@ -98,8 +98,7 @@ class Published(Base):
         code, payload = self.cq(self.source / "assets/bin/cq", "deploy", "--target",
                                 str(self.target), "--harness", "claude", "--write")
         self.assertEqual(0, code, payload)
-        path = self.target / upgrade.PENDING_LIST
-        return json.loads(path.read_text())["pending"] if path.exists() else []
+        return list(upgrade.read_pending(self.target).ids)
 
     def recorded(self, config: dict) -> None:
         self.assertEqual([], self.deploy(PUBLISHED))
