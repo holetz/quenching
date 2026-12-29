@@ -13,12 +13,13 @@ from pathlib import Path
 
 import _paths  # noqa: F401 — must precede the `quenching` imports
 from _surface import assert_tool_call
-from quenching.specs.commands.read import STATUS_FIELDS
+from quenching.specs import contract
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCES = ROOT / "quenching/skills/quenching-specs/references"
 STEPS = REFERENCES / "specs-execute"
 RECAP = "step-3b-recap.md"
+STATUS_KEYS = set(contract.load_contract()["$defs"]["specStatus"]["properties"])
 
 
 def read(name: str) -> str:
@@ -43,6 +44,22 @@ class ExecuteRecapTests(unittest.TestCase):
         self.assertLess(step_2.index("step-3-settle-the-approval.md"),
                         step_2.index('specs_external(verb="claim_acquire"'))
 
+    def test_the_approval_comes_back_to_the_claim(self):
+        paragraph = next(p for p in read("step-2-tree-isolation-state.md").split("\n\n")
+                         if "step-3-settle-the-approval.md" in p)
+        self.assertIn("come back", paragraph)
+
+    def test_a_held_or_waiting_spec_stops_before_the_recap(self):
+        recap = read(RECAP)
+        before = recap[:recap.index("**1. Read.**")]
+        for said in ("`claim`", "`live`", "`mine`", "`steps`", "`open`", "`proposed`", "**stop**"):
+            self.assertIn(said, before)
+        self.assertLessEqual({"claim", "steps"}, STATUS_KEYS)
+
+    def test_the_marks_of_files_are_no_path(self):
+        self.assertIn("`(new)`", read(RECAP))
+        self.assertIn("`(operational)`", read(RECAP))
+
     def test_the_person_approves_refines_or_stops(self):
         recap = read(RECAP)
         answers = re.findall(r"(?m)^- \*\*(\w+)\*\* →", recap)
@@ -60,7 +77,7 @@ class ExecuteRecapTests(unittest.TestCase):
     def test_the_log_counts_from_the_day_no_refinement_moves(self):
         # `records.refined.date` is stamped again by the refinement this step offers.
         self.assertIn('--since="<developed>', read(RECAP))
-        self.assertIn("developed", STATUS_FIELDS)
+        self.assertIn("developed", STATUS_KEYS)
 
     def test_the_log_sees_a_merge_of_older_commits(self):
         # `--since` reads the commit date: without the merges, a PR written before the spec was

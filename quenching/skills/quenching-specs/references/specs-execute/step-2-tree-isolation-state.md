@@ -48,7 +48,7 @@ as that task's interrupted attempt** and go on, per
 outside → **refuse to start**, per the same section. Offer to commit or stash.
 
 **`approved` unset, outside `autonomous`** → settle it now, by [step 3](.agents/skills/quenching-specs/references/specs-execute/step-3-settle-the-approval.md):
-a stop there leaves no reservation and no worktree.
+a stop there leaves no reservation and no worktree. On an approval, come back here and reserve.
 
 **Reserve the build before any isolation** (only the build reserves):
 
