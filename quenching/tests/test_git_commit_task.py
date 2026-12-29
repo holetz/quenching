@@ -673,10 +673,88 @@ class UndeclaredPaths(CommitCase):
         self.assertEqual([".agents/old.py"],
                          self.named("quenching/a.py", ".agents", manifest))
 
-    def test_without_the_deploy_source_a_manifest_key_is_named(self):
+    # (files:, the committed paths, the ones named)
+    ENTRIES = (
+        ("lib", ["lib/a/b.md", "libs/a.md"], ["libs/a.md"]),
+        ("lib/", ["lib/a/b.md"], []),
+        ("lib/", ["lib"], ["lib"]),
+        ("a.txt", ["a.txt", "aXtxt"], ["aXtxt"]),
+        ("src/*.py", ["src/a.py", "src/c.txt", "src/d/b.py"], ["src/c.txt", "src/d/b.py"]),
+        ("src/*", ["src/a.py", "src/d/b.py", "x.py"], ["x.py"]),
+        ("src/**/*.py, n?.txt", ["n1.txt", "n10.txt", "src/a.py", "src/d/e/b.py"], ["n10.txt"]),
+        ("src/**", ["src/a.py", "src/d/b.py", "srcs/a.py"], ["srcs/a.py"]),
+        ("src/**/", ["src/a.py", "src/d/b.py"], []),
+        ("src/a**/b.py", ["src/a1/d/b.py", "src/ab.py"], ["src/ab.py"]),
+        ("**/b.py", ["b.py", "d/e/b.py", "d/ab.py"], ["d/ab.py"]),
+        ("packages/*/", ["packages/a/x.py", "packages/x.py"], ["packages/x.py"]),
+        ("packages/*/src", ["packages/a/src/x.py", "packages/a/t/x.py"], ["packages/a/t/x.py"]),
+        ("packages\\*\\", ["packages/a/x.py", "packages/x.py"], ["packages/x.py"]),
+        ("./src\\a.py (new)", ["src/a.py"], []),
+        ("app/[id]/page.tsx", ["app/[id]/page.tsx", "app/i/page.tsx"], ["app/i/page.tsx"]),
+        ("app/[id]/*.tsx", ["app/[id]/page.tsx", "app/i/page.tsx"], ["app/i/page.tsx"]),
+        (".", ["a.txt", "d/b.txt"], []),
+        ("(new)", ["a.txt"], ["a.txt"]),
+    )
+
+    def test_what_an_entry_covers(self):
+        for files, committed, expected in self.ENTRIES:
+            with self.subTest(files=files):
+                git(self.repo, "rm", "-rfq", "--ignore-unmatch", ".")
+                git(self.repo, "commit", "-qm", "empty", "--allow-empty")
+                self.declare(files)
+                for name in committed:
+                    self.put(name)
+                self.assertEqual(expected, self.named(*committed))
+
+    @unittest.skipIf(os.name == "nt", "a file name cannot hold a backslash")
+    def test_a_backslash_in_a_committed_name_is_a_character(self):
+        self.declare("src/*.py")
+        self.put("src\\a.py")
+        self.assertEqual(["src\\a.py"], self.named("src\\a.py"))
+
+    def test_without_the_deploy_source_the_generated_files_are_left_out(self):
         self.put(".agents/a.py")
         self.put(".agents/.quenching-deploy.json", json.dumps({"files": {".agents/a.py": "h"}}))
-        self.assertEqual([".agents/.quenching-deploy.json", ".agents/a.py"], self.named(".agents"))
+        self.put("hand.txt")
+        self.assertEqual(["hand.txt"], self.named(".agents", "hand.txt"))
+
+    def target(self, folder="sub"):
+        """A deploy of its own in `folder`, the current directory from here on."""
+        self.put(f"{folder}/.agents/.quenching-deploy.json",
+                 json.dumps({"files": {".agents/a.py": "h"}}))
+        self.put(f"{folder}/.agents/a.py")
+        os.chdir(folder)
+
+    def test_a_deploy_in_a_subfolder_leaves_its_generated_files_out(self):
+        self.put(".agents/a.py")
+        self.put("sub/hand.txt")
+        self.target()
+        self.assertEqual([".agents/a.py", "sub/hand.txt"],
+                         self.named(".agents", "hand.txt", "../.agents/a.py"))
+
+    def test_an_entry_is_read_from_the_target_root(self):
+        for folder in ("sub", "a[1]b"):
+            with self.subTest(folder=folder):
+                os.chdir(self.repo)
+                self.declare("app.py, src/*.py")
+                for name in ("app.py", f"{folder}/app.py", f"{folder}/src/a.py"):
+                    self.put(name, folder)
+                self.target(folder)
+                self.assertEqual(["app.py"], self.named("app.py", "src", "../app.py"))
+
+    def test_a_target_with_a_configuration_and_no_deploy_is_a_target(self):
+        self.declare("app.py")
+        self.put("sub/.agents/quenching.json", "{}")
+        self.put("sub/app.py")
+        os.chdir("sub")
+        self.assertEqual([], self.named("app.py"))
+
+    def test_from_a_folder_with_no_deploy_the_toplevel_manifest_is_read(self):
+        self.put(".agents/a.py")
+        self.put(".agents/.quenching-deploy.json", json.dumps({"files": {".agents/a.py": "h"}}))
+        self.put("d/hand.txt")
+        os.chdir("d")
+        self.assertEqual(["d/hand.txt"], self.named("hand.txt", "../.agents"))
 
     def test_a_comparison_that_fails_leaves_the_commit_as_it_was(self):
         self.put("b.txt")

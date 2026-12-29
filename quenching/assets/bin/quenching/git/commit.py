@@ -19,8 +19,8 @@ call that ticks it.
 whatever the tick would refuse is refused before anything is staged. `--renew` (CLI only) then
 renews the spec's reservation.
 
-With `--task`, `warnings` names each committed path the task's `files:` does not declare, the
-deploy's mirrors aside. It never refuses and never changes the exit code.
+With `--task`, `warnings` names each committed path the task's `files:` does not declare, what the
+deploy generates aside. It never refuses and never changes the exit code.
 
 Exit 0 committed · 1 git refused the commit (HEAD unchanged), HEAD moved some other way
 (`head-unclear`), or it landed and the tick or the reservation did not follow or anything else
@@ -34,6 +34,7 @@ subject check stays: `subjectMatches` compares the recorded first line with the 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -298,18 +299,54 @@ def _task_refusal(spec: str, ident: str, subject: str,
     return sid, _refused(as_json, why[1], why[0]), []
 
 
-def _undeclared(top: str, committed: list[str], files: list[str]) -> list[str]:
-    """The committed paths no `files:` entry declares. The deploy's mirrors are left out by the
-    spec-verifier's scope rule: only where `quenching/` is touched, the manifest and its keys."""
-    from quenching.common.paths import repo_path
+_GLOB_RE = re.compile(r"(?<![^/])\*\*/|\*\*|[*?]|[^*?]+")
+_GLOB = {"**/": "(?:[^/]+/)*", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+
+
+def _entry_pattern(entry: str, prefix: str) -> re.Pattern:
+    """What one `files:` entry covers, as git names a path; `prefix` is the target root under the
+    top. An entry covers itself and what is under it, one ending in `/` only what is under it.
+    `*` and `?` stay in a segment, `**` crosses them, and any other character is literal."""
+    from quenching.common.paths import NEW_ANNOTATION_RE, repo_path
+
+    written = NEW_ANNOTATION_RE.sub("", entry.strip()).replace("\\", "/")
+    if not written:
+        return re.compile(r"(?!)")
+    path = repo_path(entry)
+    if path in ("", "."):
+        path, under = "", ".+"
+    elif written.endswith("/"):
+        path, under = path + "/", ".+"
+    else:
+        under = "(?:/.*)?"
+    glob = "".join(_GLOB.get(part) or re.escape(part) for part in _GLOB_RE.findall(path))
+    return re.compile(re.escape(prefix) + glob + under, re.DOTALL)
+
+
+def _target_root(top: str) -> tuple[str, str]:
+    """`(root, prefix)` of the target the command runs in: the nearest folder up to `top` holding
+    a configuration or a deploy manifest, else `top`. `prefix` is its path under `top`."""
+    from quenching.common.config import CONFIG_FILES
+    from quenching.common.deploy import MANIFEST
+
+    current = os.path.realpath(os.getcwd())
+    while current.startswith(top + os.sep):
+        if any(os.path.isfile(os.path.join(current, name)) for name in (*CONFIG_FILES, MANIFEST)):
+            return current, os.path.relpath(current, top).replace(os.sep, "/") + "/"
+        current = os.path.dirname(current)
+    return top, ""
+
+
+def _undeclared(root: str, prefix: str, committed: list[str], files: list[str]) -> list[str]:
+    """The committed paths no `files:` entry covers. What a deploy generates, its manifest and
+    the manifest's keys, is never declared and is left out."""
+    from quenching.common.deploy import MANIFEST
     from quenching.specs.commands.validate import _deploy_manifest_files
 
-    declared = [repo_path(entry) for entry in files]
-    out = [path for path in committed if not _covers(declared, path)]
-    if any(path.startswith("quenching/") for path in (*committed, *declared)):
-        mirrors = _deploy_manifest_files(top) | {".agents/.quenching-deploy.json"}
-        out = [path for path in out if path not in mirrors]
-    return out
+    generated = {prefix + path for path in _deploy_manifest_files(root) | {MANIFEST}}
+    patterns = [_entry_pattern(entry, prefix) for entry in files]
+    return [path for path in committed
+            if path not in generated and not any(p.fullmatch(path) for p in patterns)]
 
 
 def _scope_warnings(spec: str, ident: str, top: str, committed: list[str],
@@ -317,7 +354,7 @@ def _scope_warnings(spec: str, ident: str, top: str, committed: list[str],
     """The warning for what the commit took beyond the task. The commit exists: a comparison
     that fails says nothing rather than change its answer."""
     try:
-        paths = _undeclared(top, committed, files)
+        paths = _undeclared(*_target_root(top), committed, files)
     except Exception:  # noqa: BLE001 — advice only
         return []
     if not paths:
