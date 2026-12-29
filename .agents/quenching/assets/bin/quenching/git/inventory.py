@@ -456,7 +456,7 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str], reverts: list[di
     owners: dict[str, set[str]] = {sha: set() for sha in wanted}
     inside: dict[str, dict[str, list[str]]] = {sha: {} for sha in wanted}
     brought: dict[str, dict[str, list[str]]] = {sha: {} for sha in wanted}
-    for row in _read(repo, "rev-list", "--topo-order", "--reverse", "--parents", *tips, "--").splitlines():
+    for row in _read(repo, "log", "--topo-order", "--reverse", "--format=%H %P", *tips, "--").splitlines():
         sha, *parents = row.split()
         reached = bit.get(sha, 0)
         unnamed, landed = reached if sha in shas else 0, 0
@@ -884,6 +884,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                 row = {"sha": c["sha"], "subject": c["subject"], "merge": entry["merge"],
                        "reason": "unidentified" if unknown else "single-parent",
                        "remedy": _UNKNOWN_REMEDY if unknown else _SQUASH_REMEDY}
+                if promotion == "selective":
+                    row["alsoNames"] = _also_named([brought[c["sha"]]], None)
                 payload["unowned"].append(row)
     if promotion == "selective" and payload["unowned"]:
         # no verb promotes these, so any equal patch is a doubt, whatever its trailer names
@@ -895,7 +897,10 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                 repo, 'commit ' + u['sha'][:9], [{"sha": u["sha"], **maybe[u["sha"]]}], [u["sha"]])
                 + f"; else {u['remedy']}"}
             for u in payload["unowned"] if u["sha"] in maybe]
-        payload["unowned"] = [u for u in payload["unowned"] if u["sha"] not in maybe]
+        payload["unowned"] = [
+            {**u, "remedy": "on a branch cut from the primary run `git cherry-pick -x --allow-empty "
+                            f"--keep-redundant-commits {u['sha']}` and open its PR. The next time, {u['remedy']}"}
+            for u in payload["unowned"] if u["sha"] not in maybe]
     listed, waiting = [], []
     for spec, row in specs.items():
         there = standing.keys() - partial.keys() if spec in why else promoted
@@ -947,17 +952,21 @@ def undone_in(repo: str, release: str, integration: str,
 
 def joint(payload: dict, chosen: list[str]) -> list[dict]:
     """The rows with something pending that name other ids, where only one side is among `chosen`:
-    `[{spec, id, merges, message}]`, `spec` the owner, the only one ever promoted for it."""
+    `[{spec, id, merges, message}]`, `spec` the owner, the only one ever promoted for it, or None for a
+    commit no spec owns, which a person brings by hand."""
     found = []
-    for row in payload["specs"] + payload["doubtful"] + payload["reverted"]:
+    for row in (payload["specs"] + payload["doubtful"] + payload["reverted"] + payload["unowned"]
+                + payload["unownedDoubtful"]):
         for also in row.get("alsoNames", []):
-            spec, other = row["spec"], also["id"]
+            spec, other = row.get("spec"), also["id"]
             if (spec in chosen) == (other in chosen):
                 continue
             merges = ", ".join(sha[:9] for sha in also["merges"])
             message = (f"what {merges} brought with spec {spec} is also of {other}, a spec or another work "
                        f"item that is not in this call: {other} is delivered once the inventory names it nowhere"
                        if spec in chosen else
+                       f"{other} has a part in commit {row['sha'][:9]}, which no spec owns and no promotion "
+                       f"carries: {row['remedy']}" if spec is None else
                        f"{other} has a part in what {merges} brought with spec {spec} and is delivered only "
                        f"with it: promote spec {spec}"
                        + (f" ({row['remedy']})" if row.get("remedy") else ""))
@@ -966,7 +975,8 @@ def joint(payload: dict, chosen: list[str]) -> list[dict]:
 
 
 def waits_for(payload: dict, sid: str) -> list[str]:
-    """Why `sid` is not delivered by what a merge of another spec brought, with the way out of each."""
+    """Why `sid` is not delivered while a commit of another spec, or of none, names it, with the way
+    out of each."""
     return [part["message"] for part in joint(payload, [sid]) if part["id"] == sid]
 
 
@@ -1038,7 +1048,9 @@ def _human(payload: dict) -> str:
         lines.append(f"doubtful undone: {row['sha'][:9]} {row['subject']} (specs "
                      f"{', '.join(row['specs']) or '-'}): {row['reason']}: {row['remedy']}")
     for row in payload["unowned"]:
-        lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})")
+        lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})"
+                     + (f"  names: {', '.join('#' + a['id'] for a in row['alsoNames'])}"
+                        if row.get("alsoNames") else ""))
     for row in payload["unownedDoubtful"]:
         lines.append(f"doubtful unowned: {row['sha'][:9]} {row['subject']}: {doubt_reason(row)}: "
                      f"{row['remedy']}")

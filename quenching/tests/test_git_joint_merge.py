@@ -293,6 +293,49 @@ class Held(TwoSpecs):
         self.assertEqual((code, said["code"]), (2, "sp-released-not-on-primary"), said)
         return said["remedy"]
 
+    def test_a_squash_holds_who_it_names_and_the_text_followed_delivers_it(self):
+        self.flow.direct({"sq.txt": "1\n"}, f"Merged PR 9: part two\n\nRelated work items: #{self.other}")
+        self.flow.direct({"sq.txt": "2\n"}, f"plan/{self.other}-b: merge (squash)")
+        for _ in range(2):   # one text for each commit, in the order they apply
+            self.by_hand(self.refused(self.other))
+        self.delivered(self.other)
+
+    def test_a_squash_the_primary_may_have_is_a_doubt_with_its_way_out(self):
+        sha = self.flow.direct({"sq.txt": "1\n"}, f"Merged PR 9: part two\n\nRelated work items: #{self.other}")
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(sha, trailer=False)
+        remedy = self.refused(self.other)
+        self.assertIn("equal patch", remedy)
+        self.by_hand(remedy)
+        self.delivered(self.other)
+
+    def test_a_squash_inside_the_branch_of_another_spec_holds_too(self):
+        outer = f"plan/{self.owner}-a"
+        self.branch(outer, "develop", "a.txt")
+        self.flow.write("b.txt", "b\n")
+        self.flow.commit(f"Merged PR 9: part two\n\nRelated work items: #{self.other}")
+        self.merge(outer, "develop")
+        self.assertIn(f"promote spec {self.owner}", self.refused(self.other))
+        self.promote(self.owner)
+        self.land()
+        self.delivered(self.other)
+
+    def test_a_squash_that_names_no_id_holds_nobody(self):
+        self.flow.direct({"sq.txt": "1\n"}, f"part two of {self.other} (#9)")
+        self.delivered(self.other)
+
+    def test_a_squashed_reapply_holds_both_and_the_text_followed_delivers_them(self):
+        made = self.merged_together()["commit"]
+        self.flow.copy(made)
+        self.flow.copy(self.revert(made, "undo", azure(self.owner, self.other)))
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "revert", "--no-edit", "HEAD^2")
+        self.flow.push()
+        self.refused(self.owner)
+        self.refused(self.other)
+        self.flow.copy(self.flow.head("develop"))
+        self.delivered(self.owner, self.other)
+
     def test_a_pending_revert_holds_the_owner_only(self):
         made = self.merged_together()["commit"]
         self.flow.copy(made)
@@ -342,6 +385,17 @@ class Status(ReleaseOfTwo):
         self.flow.copy(made["commit"])
         seen = self.signal(self.status("90"), "promote")
         self.assertEqual((seen["waiting"], "joint" in seen), ([], False))
+
+    def test_a_member_with_a_squash_on_the_integration_is_still_waiting(self):
+        self.promote_both()
+        for spec in (11, 12):
+            self.member(spec, released="{date: 2026-12-22}")
+        sha = self.flow.direct({"sq.txt": "1\n"}, "Merged PR 9: part two\n\nRelated work items: #11")
+        seen = self.signal(self.status("90"), "promote")
+        self.assertEqual((seen["waiting"], [p["spec"] for p in seen["joint"]]), (["11"], [None]))
+        self.assertIn(f"git cherry-pick -x --allow-empty --keep-redundant-commits {sha}", seen["joint"][0]["message"])
+        self.flow.copy(sha)
+        self.assertEqual(self.signal(self.status("90"), "promote")["waiting"], [])
 
     def test_an_undone_part_names_the_member_once(self):
         shas = [self.flow.spec(branch, {f"{at}.txt": "x\n"}, subject=SUBJECT, body=azure(*names), task="tweak")
