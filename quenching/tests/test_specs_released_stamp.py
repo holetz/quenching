@@ -15,7 +15,7 @@ from test_git_inventory import CQ, SELECTIVE, Flow, git
 DAY = "2026-07-01"
 
 
-class Stamp(unittest.TestCase):
+class StampRepo(unittest.TestCase):
     def setUp(self):
         self.flow = Flow(self)
         self.repo = self.flow.repo
@@ -71,6 +71,8 @@ class Stamp(unittest.TestCase):
         self.land()
         return gone, beside
 
+
+class Stamp(StampRepo):
     def test_a_discarded_spec_is_refused_and_nothing_is_written(self):
         gone, beside = self.discard()
         code, said = self.stamp(gone)
