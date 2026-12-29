@@ -45,6 +45,9 @@ def cmd_identity(args) -> int:
                "allowedEmails": allow or [], "findings": [f.as_dict() for f in found]}
     text = (f"identity gate ({mode}): no {identity.KEY} declared; nothing judged"
             if allow is None else identity.render("identity gate", mode, found))
+    if warning := identity.lost_warning(root):
+        payload["warnings"] = [warning]
+        print(f"identity gate: warning: {warning}", file=sys.stderr)
     emit(args.json, payload, text)
     if found or not args.leak:
         return 1 if found else 0

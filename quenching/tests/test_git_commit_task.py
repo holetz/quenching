@@ -133,6 +133,13 @@ class Paths(CommitCase):
         code, out = self.commit("--path", "seed.txt")
         self.assertEqual((0, ["seed.txt"]), (code, out.get("paths")))
 
+    def test_nothing_staged_names_the_argument_of_the_surface_that_called(self):
+        for tool, named in ((False, "with --path,"), (True, "with `paths`,")):
+            with mock.patch("quenching.mcp.server.in_tool_call", return_value=tool):
+                code, out = self.commit()
+            self.assertEqual(2, code, out)
+            self.assertIn(named, out["message"])
+
     def test_what_another_session_left_staged_refuses_and_stays(self):
         self.write("theirs.txt")
         git(self.repo, "add", "theirs.txt")

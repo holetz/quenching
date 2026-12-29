@@ -81,6 +81,7 @@ from quenching.portal.panel import (ACTIONS, HOST_WRITES, Action, Caller, Panel,
 from quenching.portal.panels import all_panels
 from quenching.portal.words import Written, language as spoken, noted, speaking, tr
 
+CHECKED_WAIT = 25.0   # how long `GET /api/checked` holds the page
 STORE = "portal.store"  # the capability name `cq` lends under
 TOKEN_HEADER = "X-Quenching-Token"
 #: The language the page was drawn in: until it is loaded again, it is answered in the words it shows.
@@ -585,6 +586,10 @@ class Portal:
             return _validated(headers, self.shell())
         if method == "GET" and route == ["search"]:
             return _validated(headers, self.search())
+        if method == "GET" and route == ["checked"]:
+            # held until the provider answered what a read asked: the end of that read, not another one
+            waited = getattr(self.lender, "await_lookups", None)
+            return _json(200, {"checking": waited(CHECKED_WAIT) if waited else 0})
         if method == "GET" and route == ["send"]:
             return _json(200, {"unsent": self._unsent(self.context()).get("unsent")})
         if method == "POST" and route == ["refresh"]:
@@ -788,6 +793,9 @@ class Portal:
         asked = [(guest, self._ask(guest)) for guest in self.mounted.panels]
         carded = [(guest, self._ask(guest, "carded")) for guest in self.mounted.panels if guest.offers("card")]
         cards = []
+        pending = getattr(self.lender, "pending_lookups", None)
+        finished = getattr(self.lender, "finished_lookups", None)
+        ended = finished() if finished else 0
         with self.lock, self._one_read():
             for panel in self.panels:
                 if isinstance(panel, Guest):
@@ -826,7 +834,10 @@ class Portal:
         for item in inbox:
             if f"{item['panel']}/{item['action'].get('write')}" in denied.get("denied", {}):
                 item["action"] = {}
+        # asked during this read and maybe answered before its end: the page reads once more
+        checking = (pending() if pending else 0) + (finished() - ended if finished else 0)
         return {**self._frame(ctx, rows), **user, "inbox": inbox, "today": today[:MAX_TODAY], "cards": cards,
+                **({"checking": checking} if checking else {}),
                 **self._store_read(), **({"today_since": since} if since else {}),
                 **({"today_unread": missed} if missed else {}), **self._unsent(ctx), **denied}
 

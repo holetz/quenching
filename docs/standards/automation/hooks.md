@@ -225,6 +225,13 @@ on a finding alone. In the shipped hooks the identity check reads the same file 
 hook with its own one line, so the leak check says nothing there; `cq git leak` called by a
 repository's own hooks is where the `block` shows.
 
+**A lost configuration file goes on judging.** With no file in the working tree, the version `HEAD`
+tracks still answers: its `shared.gitIdentity.allowedEmails` judges the emails and its `leakCheck:
+block` still refuses, each with a warning naming the `git restore` that brings the file back. Neither
+refuses on the loss alone, so the commit that deletes the file on purpose passes with an allowed
+email, and once it is committed nothing is declared. The file is looked for from the asked folder up
+to the git top.
+
 **`pre-commit` starts `cq` once for both.** `cq git identity --staged --leak` judges the identity
 first and, when it is clean, runs `cq git leak --staged`: 0 goes on, 1 or 2 is the identity refusal and
 10 the leak one. Any other code is no answer (a `cq` without the flag, a killed process), and the hook

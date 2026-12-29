@@ -44,7 +44,13 @@ class UnknownVerb(unittest.TestCase):
                  ("specs", "section-write", "1"): "cq specs section",
                  ("specs", "statu"): "cq specs status",
                  ("git", "pr-view", "1"): "cq git pr view",
-                 ("git", "branch"): "cq git worktree acquire"}
+                 ("git", "branch"): "cq git worktree acquire",
+                 ("specs", "finding-add"): "cq specs finding-new",
+                 ("specs", "finding-list"): "cq specs findings",
+                 ("specs", "archive"): "cq specs promote",
+                 ("specs", "workarea"): "cq git workarea",
+                 ("specs", "search"): "cq specs list",
+                 ("config", "get"): "cq config show"}
         for argv, command in cases.items():
             with self.subTest(argv=argv):
                 run = cq(*argv)
@@ -52,6 +58,12 @@ class UnknownVerb(unittest.TestCase):
                 self.assertIn(f"did you mean `{command}`?", run.stderr)
                 self.assertEqual(len(run.stderr.splitlines()), 1, run.stderr)
                 self.assertLessEqual(len(run.stdout + run.stderr), 300)
+
+    def test_show_with_a_section_names_the_verb_that_reads_one(self):
+        for argv in (("--section", "Problem"), ("--section=Problem",)):
+            run = cq("specs", "show", "1", *argv)
+            self.assertEqual(run.returncode, USAGE, run.stderr)
+            self.assertIn("cq specs section <id> <heading>", run.stderr)
 
     def test_without_a_suggestion_each_verb_is_listed_once(self):
         run = cq("specs", "zzz")
