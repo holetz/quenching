@@ -8,7 +8,7 @@ from test_portal_gantt_bars import check
 from test_portal_gantt_done import ITEMS
 import test_portal_findings as portal_findings  # its cases, not imported by name, run in their own module
 import test_portal_project_writes as project_writes  # the same
-from test_portal_screens import run
+from test_portal_screens import SCREENS, run
 from quenching.portal import panel as pm
 from quenching.portal.panels import portfolio, tarefas
 from quenching.specs import store_loan
@@ -97,6 +97,16 @@ const spec = {phase: "plans", sections: [], missing: ["Tasks"], untasked: ["2026
 assert.match(unwrittenLine(spec), /nenhuma cita 20260101-00000000/);
 assert.doesNotMatch(unwrittenLine({...spec, untasked: []}), /nenhuma cita/);
 ''')
+
+
+class Layout(unittest.TestCase):
+    """The rules `scripts/portal_round.py` shows at 1440 px with the panel open."""
+
+    def test_the_portfolio_shrinks_beside_the_panel_and_the_request_card_clears_the_close_button(self):
+        sheet = (SCREENS.parent / "portal.css").read_text("utf-8")
+        at = sheet.index("@container (min-width: 480px) and (max-width: 940px)")
+        self.assertIn(".pf-table { min-width: 0; }", sheet[at:sheet.index("\n}", at)])
+        self.assertIn(".detail-close + .card { clear: right; }", sheet)
 
 
 if __name__ == "__main__":
