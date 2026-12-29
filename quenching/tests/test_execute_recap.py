@@ -2,12 +2,15 @@
 
 It pins what breaks: the recap is reached from step 3 alone, the approval is settled before the
 claim, an `autonomous` run never reaches it, the person has the three answers, and the `git log`
-date carries a time. How the recap reads is not pinned; see
+hides no change. How the recap reads is not pinned; see
 `docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin.
 """
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -68,16 +71,21 @@ class ExecuteRecapTests(unittest.TestCase):
                          contains=('name="approved"', 'by="human-in-context"'))
         self.assertIn("references/develop.md", recap)
 
-    def test_the_log_date_carries_a_time(self):
-        # A bare `--since=<date>` takes the current time of day and drops that day's commits.
-        since = re.search(r'--since="([^"]+)"', read(RECAP))
-        self.assertIsNotNone(since)
-        self.assertTrue(since.group(1).endswith("T00:00:00Z"), since.group(1))
-
-    def test_the_log_counts_from_the_day_no_refinement_moves(self):
-        # `records.refined.date` is stamped again by the refinement this step offers.
-        self.assertIn('--since="<developed>', read(RECAP))
-        self.assertIn("developed", STATUS_KEYS)
+    def test_the_log_starts_when_the_capture_day_begins_anywhere(self):
+        # The capture day is local to who captured: at UTC+14 it begins at 10:00Z of the day before.
+        since = re.search(r'--since="(<date>[^"]*)"', read(RECAP)).group(1)
+        self.assertIn("date", STATUS_KEYS)
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*argv, at=""):
+                return subprocess.run(
+                    ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.test", *argv],
+                    env={**os.environ, "GIT_COMMITTER_DATE": at or "2026-12-31T00:00:00Z"},
+                    capture_output=True, text=True, check=True).stdout.split()
+            git("init", "-q")
+            for at in ("2026-12-28T09:59:59Z", "2026-12-28T10:00:00Z", "2026-12-28T23:30:00Z"):
+                git("commit", "-q", "--allow-empty", "-m", at, at=at)
+            self.assertEqual(["2026-12-28T23:30:00Z", "2026-12-28T10:00:00Z"],
+                             git("log", "--format=%s", "--since=" + since.replace("<date>", "2026-12-29")))
 
     def test_the_log_sees_a_merge_of_older_commits(self):
         # `--since` reads the commit date: without the merges, a PR written before the spec was
