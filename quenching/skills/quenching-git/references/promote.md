@@ -90,8 +90,8 @@ history: report its `reverts` (sha, `on` which branch, what it `undoes`) and its
 names a spec left out, or whose `dependsOn` (`specs_read(verb="status", spec=<id>)`) names one still
 listed, goes on the sheet as a warning; never add it yourself. So does each `joint` row of the answer below, by its
 `message`: a merge also names an id left out (another spec, or no spec at all), or a chosen spec has a part
-in the merge of one left out, and then it is not delivered by this promotion. `unowned` commits are listed and
-never promoted. Compose the branch name with `gitConventions.branchName` (`git_read(verb="conventions")`), else `promote/<YYYY-MM-DD>`, then build it in a clean checkout:
+in the merge of one left out or in an `unowned` commit (`spec` null), and then it is not delivered by this
+promotion. `unowned` commits are never promoted: a person brings one by its `remedy`. Compose the branch name with `gitConventions.branchName` (`git_read(verb="conventions")`), else `promote/<YYYY-MM-DD>`, then build it in a clean checkout:
 ```text
 git_write(verb="promotion_branch", specs=["<id>", "<id>"], name="<branch>")
 ```
