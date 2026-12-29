@@ -14,7 +14,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.plan import _emit_json, _ids, fetch_first, unknown
-from quenching.specs.commands.projects import read_projects, unknown_project
+from quenching.specs.commands.projects import _is_entry, read_projects, unknown_project
 from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import element_path, revise, valid_id
@@ -182,9 +182,19 @@ def _unknown_link(backend, root: str, cfg: dict, asked: dict) -> dict | None:
 
 
 def _change(ident: str, said: dict, *, given: dict, asked: dict, move: str | None, text: str | None,
-            by_agent: bool, person: str | None, by: str | None, why: str | None):
-    """The `change(current, specs)` the store runs, again over the newer view after a lost push."""
-    def write(current: dict | None, specs: dict):
+            by_agent: bool, person: str | None, by: str | None, why: str | None,
+            file_projects: list | None = None):
+    """The `change(current, specs)` the store runs, again over the newer view after a lost push.
+    With the projects of that view, a link to one that is gone is refused; `file_projects` is the
+    repository file's list, which stands for a key the store does not declare."""
+    def write(current: dict | None, specs: dict, projects: dict | None = None):
+        if projects is not None:
+            listed = specs.get("projects")
+            listed = file_projects if listed is None else listed
+            listed = listed if isinstance(listed, list) else []
+            for wanted in asked.get("add_projects", []):
+                if wanted not in projects and not any(_is_entry(e, wanted) for e in listed):
+                    raise BackendRefusal(unknown_project(wanted, [], False))
         before = current or {"id": ident}
         state = model.state_of(before) if current else None
         if by_agent and (move or state not in (None, "proposed") or "remove" in asked):
@@ -296,7 +306,8 @@ def cmd_step_set(args, root: str, out: Emitter) -> int:
     by_agent = is_agent_run() and not by
     backend.update_element("step", ident, _change(
         ident, said, given=given, asked=asked, move=move, text=text, by_agent=by_agent,
-        person=person, by=by, why=why))
+        person=person, by=by, why=why, file_projects=cfg["fileDeclared"].get("projects")),
+        beside="project" if asked.get("add_projects") else None)
     item = model.with_state([said.pop("item")])[0]
     out.emit(args.json, {"ok": True, "step": item, **said},
              "\n".join([_line(item)] + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]))

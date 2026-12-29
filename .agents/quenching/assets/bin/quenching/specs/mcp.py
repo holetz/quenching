@@ -629,8 +629,8 @@ def _w_link_move(args: dict) -> list[str]:
     if not isinstance(specs, list) or not 1 <= len(specs) <= MAX_MEMBERS:
         raise ToolArgs(f"`specs` must be a list of 1 to {MAX_MEMBERS} spec ids")
     argv = ["link", "move", *(_id({"spec": s}, "spec", True) for s in specs), *_override(args)]
-    for key in ("from", "to", "group", "after"):
-        value = _text(args, key) if key in ("group", "after") else _id(args, key, False)
+    for key in ("from", "to", "group", "after", "session"):
+        value = _id(args, key, False) if key in ("from", "to") else _text(args, key)
         if value:
             argv += [f"--{key}", value]
     return argv
@@ -799,7 +799,8 @@ WRITES: dict[str, tuple] = {
         "seen in (omit for a spec with none; refused `sp-link-moved` when it changed), `to` the one "
         "that takes them (omit to leave them loose).",
         _schema({"specs": {"type": "array", "items": SPEC}, "from": SPEC, "to": SPEC,
-                 "group": {"type": "string"}, "after": {"type": "string"}, **OVERRIDE},
+                 "group": {"type": "string"}, "after": {"type": "string"},
+                 "session": {"type": "string"}, **OVERRIDE},
                 ["specs"]), _w_link_move, None, None, None),
     "specs_discover": (
         "Append a `blocked:`, `unblocked:`, `decision:` or `claim:` line to the spec; a finding is "

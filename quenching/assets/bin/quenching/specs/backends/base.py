@@ -114,7 +114,8 @@ class SpecBackend:
         """`(elements, unreadable ids)` of one kind."""
         raise BackendRefusal(elements_unsupported(self.name))
 
-    def update_element(self, kind: str, ident: str, change, sync: bool = True) -> None:
+    def update_element(self, kind: str, ident: str, change, sync: bool = True,
+                       reads: str | None = None, beside: str | None = None) -> None:
         """Write one element and the configuration with it, as `change` returns them."""
         raise BackendRefusal(elements_unsupported(self.name))
 

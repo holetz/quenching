@@ -102,6 +102,16 @@ class Move(unittest.TestCase):
             got = self.refused("sp-link-claimed", "3", source="1", dest="2")
         self.assertIn("builder", got["message"])
 
+    def test_a_claim_of_the_session_the_caller_names_holds_nothing(self):
+        lease = {"holder": "here:s1", "label": None, "expires": "2999-01-01T00:00:00Z",
+                 "mine": True, "live": True}
+        with mock.patch.object(claims, "reading", lambda _, i: lease if i == "1" else None), \
+                mock.patch.object(claims, "session_id", lambda explicit=None: explicit or claims.NONE):
+            self.refused("sp-link-claimed", "3", source="1", dest="2")
+            rc, got = run(epic_cmd.cmd_epic, self.b, link_cmd="move", specs=["3"], source="1",
+                          dest="2", after=None, group=None, session="s1")
+        self.assertEqual(0, rc, got)
+
     def archive(self, spec_id):
         self.b.docs[spec_id] = ("archive", self.b.docs[spec_id][1])
 

@@ -767,6 +767,25 @@ class EpicCards(GitStoreFixture):
         self._write(20, lambda t: t + "\n<!-- note -->\n")
         self.assertEqual([], self._asked())
 
+    def test_an_unreadable_member_costs_only_its_own_composite_the_card(self):
+        self._epic("One", 20)                                               # 22
+        self._epic("Two", 20, 21)                                           # 23
+        self._push()
+        self._approve(20)
+        view = self.backend._view()
+        bad = view.blobs[self.backend._index(view)[21][1]]
+        real = self.backend._texts
+
+        def texts(blobs, *args):
+            if bad in blobs:
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+            return real(blobs, *args)
+
+        with mock.patch.object(self.backend, "_texts", texts):
+            asked, result = self._push()
+        self.assertEqual([20, 22], [n for n, _ in asked])
+        self.assertEqual([23], [f["id"] for f in result["cardFailures"]])
+
     def test_a_failed_holder_search_is_a_card_failure_and_never_a_failed_push(self):
         self._epic("Epic", 20)
         self._push()
