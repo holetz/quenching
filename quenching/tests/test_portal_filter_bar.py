@@ -56,6 +56,28 @@ await bar("#/portfolio");
 assert.deepEqual(drawn(), ["text", "team"]);
 """)
 
+    def test_the_owner_filter_stays_with_nobody_to_choose_and_says_why_only_when_the_list_was_read(self):
+        self.bar("""
+const lines = () => by("filter-owner")[0].all((n) => n.tagName === "OPTION" || n.localName === "option")
+  .map((o) => [o.text.trim(), Boolean(o.disabled || o.attrs.disabled)]);
+offers.owner = [];
+await bar("#/portfolio");
+assert.deepEqual(drawn(), ["text", "project", "team", "owner", "epic", "tag", "health", "done"]);
+assert.deepEqual(lines(), [["Todos", false], ["nenhum responsável declarado", true]]);
+await bar("#/portfolio?owner=none");
+assert.deepEqual(applied({ owner: "none" }, ALL, offers), {});
+offers.unread = true;
+await bar("#/portfolio");
+assert.deepEqual(lines(), [["Todos", false]]);
+offers.unread = false;
+offers.owner = [named("ana", "Ana")];
+await bar("#/portfolio");
+assert.deepEqual(lines(), [["Todos", false], ["Ana", false]]);
+accepts = ["q", "team"];
+await bar("#/portfolio");
+assert.equal(by("filter-owner").length, 0);
+""")
+
     def test_a_choice_goes_to_the_address_beside_the_open_item_and_its_chip_takes_it_out(self):
         self.bar("""
 await bar("#/portfolio?d=spec:9");

@@ -401,7 +401,8 @@ age) lives in `portal/panels/reading.py`.
 **The filter bar (spec 3326).** The Board, the Portfólio and the Gantt draw one bar, `FilterBar` of `js/filters.js`,
 whose table holds the label, the order and the "all" text of each filter once: `q` (title or #id), `project`, `team`,
 `owner`, `type`, `epic`, `milestone`, `tag`, `health` and `done`. A screen says which it accepts and passes the options;
-one with nothing to choose is not drawn.
+one with nothing to choose is not drawn, except `owner`, which is always there with "Todos": when everything was read and
+there is no declared person and no spec with an owner, a disabled line of its list says "nenhum responsável declarado".
 
 - **The address holds the choice**, by the ids of the store, beside the open item:
   `#/portfolio?team=x&owner=y&d=spec:12`. Only `js/address.js` reads and writes that query, and its `passes` is the one

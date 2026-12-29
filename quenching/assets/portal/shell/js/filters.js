@@ -58,8 +58,12 @@ export function FilterBar({ filters, accepts, offers, done }) {
     if (name === "done") return html`<label class="field"><input type="checkbox" data-test="filter-done" checked=${done}
       onChange=${(e) => set("done", e.target.checked ? "1" : "0")} /> ${label}</label>`;
     const options = offered(name, offers);
-    return options.length ? html`<${Select} label=${label} value=${valid[name] || ""} all=${all} test=${"filter-" + name} onPick=${(value) => set(name, value)}
-      options=${options.map((o) => [o.id, o.count === undefined ? nameOf(name, o) : `${nameOf(name, o)} (${o.count})`])} />` : null;
+    // O de responsável fica mesmo sem ninguém para escolher, e a lista diz por quê; uma que não foi lida inteira não
+    // prova que não há ninguém.
+    const empty = name === "owner" && !options.length;
+    const none = empty && !offers.unread ? [["none", tr("nenhum responsável declarado"), true]] : [];
+    return options.length || empty ? html`<${Select} label=${label} value=${valid[name] || ""} all=${all} test=${"filter-" + name} onPick=${(value) => set(name, value)}
+      options=${[...options.map((o) => [o.id, o.count === undefined ? nameOf(name, o) : `${nameOf(name, o)} (${o.count})`]), ...none]} />` : null;
   };
   const chip = ([name, label]) => {
     const option = offered(name, offers).find((o) => o.id === filters[name]);
