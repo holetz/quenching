@@ -592,18 +592,25 @@ def _reapproval_refusal(backend, info: dict, by: str) -> dict | None:
                        f"approves it: by={' or by='.join(PERSON_BY)}, not by={by}"}
 
 
-def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
-    """Why `branch:` is not stamped: a revocation under way, or one that stands. A remote that
-    does not answer leaves what the clone holds to judge, as an unreserved build goes on."""
+def _revoking_refusal(root: str, info: dict) -> dict | None:
+    """Why neither `approved:` nor `branch:` is stamped while a revocation is under way. A remote
+    that does not answer refuses nothing, as an unreserved build goes on."""
     if str(info["id"]).isdigit():
         try:
-            store = claims.Store(root)
-            sha, lease = store.read(info["id"])
-            if sha and claims.revoking(claims.view(lease, "", claims.now())):
-                return {"code": "sp-record-revoking",
-                        "message": "the approval is being revoked now; read the spec again"}
+            sha, lease = claims.Store(root).read(info["id"])
         except claims.ClaimError:
-            pass
+            return None
+        if sha and claims.revoking(claims.view(lease, "", claims.now())):
+            return {"code": "sp-record-revoking",
+                    "message": "the approval is being revoked now; read the spec again"}
+    return None
+
+
+def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
+    """Why `branch:` is not stamped: a revocation under way, or one that stands."""
+    if refusal := _revoking_refusal(root, info):
+        return refusal
+    if str(info["id"]).isdigit():
         try:
             info = backend.read_spec_fetched(int(info["id"])) or info
         except (AttributeError, BackendRefusal):
@@ -706,6 +713,11 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                   "message": f"`{args.name}:` declares no fields — its one writer is "
                          f"{rspec.get('writtenBy', 'another command')}"},
                  f"refused: `{args.name}:` is not written through this command")
+        return 2
+    # Before the write-once answer: the approval being taken back still reads as given.
+    if args.name == "approved" and (refusal := _revoking_refusal(root, info)):
+        out.emit(args.json, {"ok": False, "record": args.name, **refusal},
+                 f"refused: {refusal['message']}")
         return 2
     if rspec.get("writeOnce") and current and supersede is None:
         if _restates(current, args.set):
