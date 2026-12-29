@@ -92,6 +92,9 @@ const stateOf = (items) => ["blocked", "unmerged", "build", "unread", "design", 
 const isConcluded = (i) => Boolean(i.concluded) || ["done", "dropped"].includes(i.state);
 const unhidden = (i) => !i.hidden;
 const visible = (rows) => rows.filter((r) => unhidden(r.item));
+// A contagem de linhas de um grupo e, quando há, a das concluídas que ele não desenha.
+const linesText = (rows, hidden) => [trn("{n} linha", "{n} linhas", rows.length),
+  hidden ? trn("{n} concluída oculta", "{n} concluídas ocultas", hidden) : ""].filter(Boolean).join(" · ");
 
 // ---- linhas por modo --------------------------------------------------------------------------------------------
 
@@ -160,6 +163,8 @@ export function groupsOf(data, mode, filters) {
   };
   // Fora do agrupamento por épico, uma feature com story aberta continua membro, e as stories ficam sob ela.
   const seen = (i) => unhidden(i.level === "feature" ? featureRow(i.id).item : i);
+  // As linhas concluídas que o painel manda não desenhar: contadas no grupo inteiro, como as outras.
+  const concealed = (rows) => rows.length - visible(rows).length;
   if (mode === "epicos") {
     const byEpic = data.epics.map((e, n) => {
       const listed = Object.values(items).filter((i) => i.epics.includes(e.id));
@@ -179,21 +184,27 @@ export function groupsOf(data, mode, filters) {
       return { key: e.id, date: String(n + 1).padStart(2, "0"), title: e.title, sub: [lead, counts, bar ? `${Math.round(bar.share * 100)}%` : ""].filter(Boolean).join(" · "),
         bar, rows: visible(kept(rows)), chosen: kept(rows).length, due: next && next.due, href: detailHref("spec", e.id) };
     }).filter((g) => g.chosen);
-    const loose = Object.values(items).filter((i) => i.level !== "epic" && seen(i) && !i.epics.length
-      && !i.features.some((f) => items[f] && items[f].epics.length));
-    const rows = visible(rowsOf(loose));
-    const outside = { key: "none", title: tr("Fora de épico"), sub: trn("{n} linha", "{n} linhas", rows.length), bar: groupBar(rows), rows: kept(rows) };
-    return picked(outside.rows.length ? [...byEpic, outside] : byEpic);
+    // Fora de épico: a spec sem épico e a aberta cujos épicos já foram concluídos, que nenhum grupo acima desenha.
+    const drawn = new Set(data.epics.map((e) => e.id));
+    const loose = Object.values(items).filter((i) => {
+      const held = [...i.epics, ...i.features.flatMap((f) => (items[f] ? items[f].epics : []))];
+      return i.level !== "epic" && (isConcluded(i) ? !held.length : !held.some((id) => drawn.has(id)));
+    });
+    const rows = visible(rowsOf(loose.filter(seen)));
+    const all = rowsOf(loose);
+    const outside = { key: "none", title: tr("Fora de épico"), sub: linesText(rows, concealed(all)), bar: groupBar(rows), rows: kept(rows) };
+    return picked(kept(all).length ? [...byEpic, outside] : byEpic);
   }
   const byTeam = new Map();
-  Object.values(items).filter((i) => i.level !== "epic" && seen(i)).forEach((i) => {
+  Object.values(items).filter((i) => i.level !== "epic").forEach((i) => {
     const key = i.team_id || "-";
     byTeam.set(key, [...(byTeam.get(key) || []), i]);
   });
   return picked([...byTeam].map(([key, members]) => {
-    const rows = visible(rowsOf(members));
-    return { key, title: members[0].team || tr("Sem time"), sub: trn("{n} linha", "{n} linhas", rows.length), bar: groupBar(rows), rows: kept(rows) };
-  })).filter((g) => g.rows.length).sort((a, b) => (a.key === "-") - (b.key === "-") || a.title.localeCompare(b.title, LANGUAGE));
+    const rows = visible(rowsOf(members.filter(seen)));
+    const all = rowsOf(members);
+    return { key, title: members[0].team || tr("Sem time"), sub: linesText(rows, concealed(all)), bar: groupBar(rows), rows: kept(rows), chosen: kept(all).length };
+  })).filter((g) => g.chosen).sort((a, b) => (a.key === "-") - (b.key === "-") || a.title.localeCompare(b.title, LANGUAGE));
 }
 
 function alsoText(data, id, here) {
