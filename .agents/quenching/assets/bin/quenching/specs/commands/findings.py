@@ -54,9 +54,29 @@ def _no_spec(given) -> BackendRefusal:
 
 
 # -- findings ------------------------------------------------------------------- #
+def _held(args, root: str, out: Emitter) -> int:
+    """How many findings in state `spec` each open spec holds, which no list of the open ones shows.
+    Of the log, only the files of the open specs are read."""
+    held = model.sift(_store(root).list_findings(held=True))
+    taken = [model.taker(f) for f in held["closed"] if f["status"]["state"] == "spec"]
+    said = {str(spec): taken.count(spec) for spec in sorted(set(taken))
+            if held["phases"].get(spec) == "plans"}
+    unreadable = {"unreadable": held["unreadable"]} if held["unreadable"] else {}
+    text = ["  ".join(f"#{spec}: {n}" for spec, n in said.items()) or "no open spec holds a finding"]
+    if unreadable:
+        text.insert(0, f"not read: {', '.join(held['unreadable'])} — `cq specs doctor`")
+    out.emit(args.json, {"ok": True, "held": said, **unreadable}, "\n".join(text))
+    return 0
+
+
 def cmd_findings(args, root: str, out: Emitter) -> int:
     ident, state = args.finding, args.state
     others = [f for f in ("state", "closed", "path", "overdue") if getattr(args, f)]
+    if args.held:
+        if ident or others or args.spec or args.theme or args.count:
+            return out.emit_err(args.json, _refusal("sp-scope-conflict",
+                                                    "`--held` takes no other filter"))
+        return _held(args, root, out)
     if args.count and (ident or others) or ident and (others or args.spec or args.theme):
         return out.emit_err(args.json, _refusal(
             "sp-scope-conflict", "`--count` takes `--spec` and `--theme` alone, and one finding "
@@ -107,17 +127,25 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
 # -- findings-log and findings-settle --------------------------------------------- #
 def _owed(root: str, write: bool) -> dict:
     """`{findings, to}`: how many findings the store owes the log or their outcome, and the state
-    each is, or would be, left in. A store with no findings owes none."""
+    each is, or would be, left in; `unreadable` names the ones of the log it cannot read, when any.
+    A store with no findings owes none."""
     backend, err = open_backend(root)
     if err:
         raise BackendRefusal({"exit": 2, **err})
     rows = backend.end_findings(write=write) if hasattr(backend, "end_findings") else []
     to = {state: sum(r["state"] == state for r in rows) for state in ("spec", "resolved", "open")}
-    return {"findings": len(rows), "to": {state: n for state, n in to.items() if n}}
+    lost = getattr(backend, "unsettled_findings", [])
+    return {"findings": len(rows), "to": {state: n for state, n in to.items() if n},
+            **({"unreadable": lost} if lost else {})}
 
 
 def _counted(said: dict) -> str:
     return ", ".join(f"{n} {state}" for state, n in said["to"].items())
+
+
+def _not_read(said: dict) -> str:
+    return f"\nnot read: {', '.join(said['unreadable'])} — `cq specs doctor`" if "unreadable" in said \
+        else ""
 
 
 def cmd_findings_log(args, root: str, out: Emitter) -> int:
@@ -130,14 +158,16 @@ def cmd_findings_log(args, root: str, out: Emitter) -> int:
         said = {"findings": 0, "to": {}}        # a repository with no store owes it nothing
     out.emit(args.json, {"ok": not said["findings"], **said},
              f"{said['findings']} finding(s) a spec took to settle ({_counted(said)}): `cq specs "
-             "findings-settle`" if said["findings"] else "every finding a spec took is in the log")
+             "findings-settle`" + _not_read(said) if said["findings"] else
+             "every finding a spec took is in the log" + _not_read(said))
     return 1 if said["findings"] else 0
 
 
 def cmd_findings_settle(args, root: str, out: Emitter) -> int:
     said = _owed(root, write=True)
     out.emit(args.json, {"ok": True, **said}, f"{said['findings']} finding(s) settled: "
-             f"{_counted(said)}" if said["findings"] else "nothing to settle")
+             f"{_counted(said)}" + _not_read(said) if said["findings"] else
+             "nothing to settle" + _not_read(said))
     return 0
 
 

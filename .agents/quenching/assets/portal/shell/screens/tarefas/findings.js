@@ -96,12 +96,26 @@ function Row({ row }) {
 
 const sorted = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
+// Os achados que uma spec aberta guarda não vêm na lista: o número e os endereços delas vêm de `held`.
+function Held({ held }) {
+  const specs = Object.keys(held);
+  if (!specs.length) return null;
+  const total = specs.reduce((sum, id) => sum + held[id], 0);
+  return html`<p class="note" data-test="findings-held">
+    ${trn("{n} achado está numa spec aberta e aparece no detalhe dela:", "{n} achados estão em specs abertas e aparecem no detalhe de cada uma:", total)}
+    ${specs.map((id) => html` <a href=${specHref(id)}>#${id}</a> (${held[id]})`)}</p>`;
+}
+
 function List({ data, filters }) {
   const rows = data.findings;
   const open = rows.filter((r) => !CLOSED.includes(r.state));
   const partial = data.unreadable.length > 0;
+  // O que só o registro das specs abertas não pôde ler deixa incerto apenas o número "Com spec".
+  const heldLost = data.heldUnreadable || [];
   const shown = rows.filter((r) => matches(r, filters));
   const set = (name) => (value) => go({ ...filters, [name]: value });
+  const held = data.held || {};
+  const inSpecs = Object.values(held).reduce((sum, n) => sum + n, 0);
   // Um achado que virou spec não está em nenhuma lista: aparece no detalhe dela.
   const states = Object.keys(STATE).filter((s) => s !== "spec").filter((s) => !CLOSED.includes(s) || filters.closed || CLOSED.includes(filters.state));
   const options = (values, current) => sorted([...values, current]).map((v) => [v, plain(v)]);
@@ -110,7 +124,7 @@ function List({ data, filters }) {
     <div class="kpis" role="group" aria-label=${tr("Números dos achados abertos")}>${NUMBERS.map(([id, label, test]) => html`
       <a class=${"kpi" + (filters.n === id ? " kpi-marked" : "")} data-test="number" data-number=${id || "open"} href=${listHref({ ...filters, n: id })}
           aria-current=${filters.n === id ? "true" : undefined}>
-        <span class="kpi-label">${label}</span><span class="kpi-line"><span class="kpi-value">${floor(open.filter(test).length, partial)}</span></span></a>`)}</div>
+        <span class="kpi-label">${label}</span><span class="kpi-line"><span class="kpi-value">${floor(open.filter(test).length + (id === "spec" ? inSpecs : 0), partial || (id === "spec" && heldLost.length > 0))}</span></span></a>`)}</div>
     <div class="toolbar" data-test="filters">
       <${Select} label=${tr("Estado")} value=${filters.state} all=${tr("Todos")} options=${states.map((s) => [s, STATE[s]])} onPick=${set("state")} test="filter-state" />
       <${Select} label=${tr("Severidade")} value=${filters.severity} all=${tr("Todas")} options=${Object.entries(SEVERITY).map(([k, [w]]) => [k, w])} onPick=${set("severity")} test="filter-severity" />
@@ -124,7 +138,8 @@ function List({ data, filters }) {
       <span class="note end" role="status" data-test="shown">${partial && !shown.length ? tr("Número de achados desconhecido")
         : trn("{n} achado", "{n} achados", shown.length, { n: floor(shown.length, partial) })}</span>
     </div>
-    <${Unreadable} ids=${data.unreadable} />
+    <${Unreadable} ids=${[...data.unreadable, ...heldLost]} />
+    ${filters.n === "spec" ? html`<${Held} held=${held} />` : null}
     ${shown.length ? html`<${Card} flush><ul class="queue" data-test="findings-list">${shown.map((r) => html`<${Row} row=${r} key=${r.id} />`)}</ul><//>`
       : filtered ? html`<div class="lane-empty board-none" role="status" data-test="findings-none">
           <span>${partial ? tr("Nenhum achado lido combina com o filtro.") : tr("Nenhum achado combina com o filtro.")}</span>

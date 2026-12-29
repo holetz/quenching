@@ -269,18 +269,19 @@ def _step_findings(root: str, cfg: dict) -> list[dict]:
 
 def _finding_findings(root: str) -> list[dict]:
     """The findings of the registry (`quenching.specs.findings`) nobody can read, and the ids with
-    more than one file. Of one that is not open only the path is read."""
+    more than one file. The open ones and the log are read; of a closed one only the path."""
     backend = _element_store(root)
     if backend is None:
         return []
-    held = backend.list_findings()
+    held = backend.list_findings(log=True)
     if not held["ids"]:
         return []
     from quenching.specs import findings
     held = findings.sift(held)
     return [_finding("sp-element-unreadable", "warn", f"the finding `{ident}` on the store branch "
                      "is no JSON object or holds what no finding holds, so no list shows it", id=ident,
-                     remedy="edit or remove its file under `specs/artifacts/_findings/`")
+                     remedy="edit or remove its file under `specs/artifacts/_findings/` or "
+                            "`specs/artifacts/_findings-log/`")
             for ident in held["unreadable"]] + [
         _finding("sp-finding-both-folders", "warn", f"the finding `{ident}` has more than one "
                  "file, and reads as the one that is not open", id=ident,

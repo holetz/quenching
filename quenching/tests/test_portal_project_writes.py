@@ -84,6 +84,13 @@ class Portal(okrs.VerbFixture):
 
 
 class Creation(Portal):
+    def test_an_email_in_the_name_or_the_goal_is_refused_naming_the_field(self):
+        for fields, word in (({"goal": "falar com ana@example.com"}, "Objetivo"), ({"name": "Programa ana@example.com"}, "Nome")):
+            status, data = self.post("project-new", {"name": "Programa Novo", "form_key": "k1", **fields})
+            self.assertEqual((422, "sp-project-email"), (status, data["code"]), data)
+            self.assertIn(f"o campo {word} tem um e-mail", data["message"])
+            self.assertNotIn("example.com", data["message"])
+
     def test_a_creation_links_what_was_picked_and_is_said_by_the_screen(self):
         self.assertEqual({"ok": True, "project": "programa-novo"}, self.make(goal="Entregar", owner="ana", epics=[self.epic],
                                                                  specs=[self.loose], milestones=["m1"]))

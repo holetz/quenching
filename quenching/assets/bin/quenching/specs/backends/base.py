@@ -125,10 +125,10 @@ class SpecBackend:
     # -- findings (`quenching.specs.findings`; only the git store holds them) -- #
     def list_findings(self, closed: bool = False, ident: str | None = None,
                       spec: int | None = None, most: int | None = None,
-                      before_log: bool = False) -> dict:
+                      before_log: bool = False, log: bool = False, held: bool = False) -> dict:
         """The open findings and, with `closed`, all the others, or with `spec` the ones that spec
-        took, the newest `most` of them, and with `before_log` every one closed out of the log; or
-        the one named."""
+        took, the newest `most` of them, with `before_log` every one closed out of the log and with
+        `log` the whole log, with `held` the log of the open specs; or the one named."""
         raise BackendRefusal(elements_unsupported(self.name))
 
     def near_findings(self, item: dict) -> dict:

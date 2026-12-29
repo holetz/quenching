@@ -164,5 +164,5 @@ def lines(report: list[dict], unknown_ids: list[str], ignored: int) -> list[str]
     if unknown_ids:
         out.append("  ids this cq does not ship, kept and not followed: " + ", ".join(unknown_ids))
     if ignored:
-        out.append(f"  {ignored} value(s) in {upgrade.PENDING_LIST} are not action ids: ignored")
+        out.append(f"  {ignored} value(s) in the upgrade pending list are not action ids: ignored")
     return out
