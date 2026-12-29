@@ -10,7 +10,8 @@ from __future__ import annotations
 import os
 
 from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config,
-                                     load_config, namespace, repeated_key, repository_document)
+                                     load_config, lost_config, namespace, passed_over_config,
+                                     repeated_key, repository_document)
 from quenching.common.opencode_guard import (GITHOOKS, _hooks_path, _hooks_text, guard_report,
                                              hooks_call)
 
@@ -26,6 +27,21 @@ HOOK_CONTROLS = (
 )
 
 
+def _lost_block_mode(root: str) -> str | None:
+    """The cause, when the file is gone and the version `HEAD` tracks declares `block`."""
+    held = lost_config(root)
+    if not held:
+        return None
+    name, document, restore = held
+    try:
+        if document["shared"]["git"]["leakCheck"] != "block":
+            return None
+    except (KeyError, TypeError):
+        return None
+    return (f"{name} is gone from the working tree and HEAD still declares {LEAK_KEY} `block` (run "
+            f"`{restore}`, or commit the deletion if it was meant)")
+
+
 def leak_mode(root: str) -> tuple[str, list[str], str | None]:
     """`(mode, warnings, unreadable)` of `shared.git.leakCheck`, read raw from the repository's own
     file so no user or local layer relaxes a declared block. A file that is there and cannot be read
@@ -37,6 +53,8 @@ def leak_mode(root: str) -> tuple[str, list[str], str | None]:
     if not reason and info.get("name") == "file" and not info.get("present"):
         if hidden := hidden_config(find_repo_root(root)):
             path, reason = hidden, UNREADABLE
+        elif lost := _lost_block_mode(find_repo_root(root)):
+            return "block", [f"{lost}, so the leak check counts as `block`"], lost
     document = document or {}
     if not reason and "shared" in document:
         if not isinstance(document["shared"], dict):
@@ -80,6 +98,9 @@ def declared_controls(root: str) -> tuple[dict, str | None]:
     git = shared.get("git") if isinstance(shared.get("git"), dict) else {}
     identity = shared.get("gitIdentity")
     mode, _, unreadable = leak_mode(root)
+    # The identity check refuses over a file the one read hides, so nothing here is known either.
+    if not unreadable and (passed := passed_over_config(root)):
+        unreadable = f"{passed[1] or config_name(passed[0])} cannot be read ({UNREADABLE})"
     declared = {"protectBranches": git.get("protectBranches") is True,
                 "subjectPatterns": bool(git.get("subjectPatterns")),
                 "gitIdentity": isinstance(identity, dict) and "allowedEmails" in identity,

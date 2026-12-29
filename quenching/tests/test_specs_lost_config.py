@@ -612,7 +612,7 @@ class AFileThatHeadStillTracks(Hosted):
         self.store_branch()
         self.committed(STRICT)
         self.refused(self.open_portal(), "sp-role-policy-unread",
-                     "git restore --source=HEAD --staged --worktree -- :/.agents/quenching.json")
+                     "git restore --ignore-skip-worktree-bits --source=HEAD --staged --worktree -- :/.agents/quenching.json")
         _sh(self.path, "rm", "--quiet", "--cached", ".agents/quenching.json")
         _sh(self.path, "commit", "--quiet", "--no-verify", "-m", "drop it")
         self.new_process()
@@ -652,7 +652,7 @@ class AFileThatHeadStillTracks(Hosted):
             _sh(self.path, "commit", "--quiet", "--no-verify", "-m", "drop")
 
     def test_the_printed_command_names_a_folder_below_the_top_from_the_top(self):
-        """`find_repo_root` does not answer such a folder once its file is gone, so it is given."""
+        """The command runs from another folder, so its pathspec starts at the top."""
         app, other = (os.path.join(self.path, name) for name in ("app", "other"))
         path = os.path.join(app, ".agents", "quenching.json")
         os.makedirs(os.path.dirname(path))
@@ -663,8 +663,7 @@ class AFileThatHeadStillTracks(Hosted):
         _sh(self.path, "add", "app")
         _sh(self.path, "commit", "--quiet", "--no-verify", "-m", "declare")
         _sh(self.path, "rm", "--quiet", "app/.agents/quenching.json")
-        with mock.patch.object(config_mod, "find_repo_root", return_value=app):
-            self.restore(config_mod._lost_restriction(app)["message"], other)
+        self.restore(config_mod._lost_restriction(app)["message"], other)
         self.assertTrue(os.path.isfile(path))
 
     def test_a_lost_file_that_restricted_nothing_refuses_nothing(self):
