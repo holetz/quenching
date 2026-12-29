@@ -13,6 +13,43 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 14.4.0
+
+Minor release about what happens after a deploy, and about answers that leave nothing out. A release or a hotfix can now run the
+target's own steps once the deploy is confirmed; the portal and the `cq specs` and `cq git` verbs say what they hid, dropped or got wrong.
+
+**Before you upgrade.** Nothing to do beyond `cq deploy`: no upgrade action, and the new key `specs.release.afterDeploy` is optional.
+
+### Added
+
+- A release and a hotfix can run commands of the target once their deploy is confirmed. New key `specs.release.afterDeploy`: `confirm` says the deploy is there, `steps` run at the end of every release and hotfix (announcing it, for one), and `specSteps` is the file where a spec declares its own. Each step has a preview and an apply, a person says yes before the apply, a failed step holds the next ones, and a resume never repeats what is done. `cq git release status` names the pending steps, and the new verbs are `cq git release steps`, `confirm` and `step`. No evidence recommends the key: only the target knows what it runs after a deploy. A target that declares nothing sees no change (spec 3306).
+
+Targets: deploy
+
+### Fixed
+
+- The portal says what it left out: the Gantt draws an open spec whose epic is concluded and counts the concluded lines a team or "Fora de épico" hides; a human step naming a removed project says so on the Gantt and the spec page; the page of a repair names the findings no task covers; a damaged file of the findings log no longer turns the open counts into floors; a resent milestone form names a milestone; and the Portfólio shows every column beside the detail panel. No upgrade action (spec 3340).
+- `cq specs`: `status --fields steps` answers, `record humanTime --set outside=` takes what `effort --outside` takes, `link move --session` lets a session move its own claimed specs, a spec document that is not UTF-8 and an unreadable finding are refused by name, one unreadable member costs only its own epic the card update, the scope of a milestone or project passes abandoned epics, and a project cannot be removed while a step is being linked to it. No upgrade action (spec 3341).
+- The undeclared-path warning of `cq git commit --task` names in a merge only what differs from every parent, comes with the answer when a hook rewrites the subject, survives a path the locale cannot encode, and leaves out what a deploy in a subfolder generates (spec 3342).
+- Taking a free worktree slot moves its work-area files to the primary checkout instead of letting the new branch overwrite them, and `cq git worktree release` onto a checkout it cannot write refuses (`git-worktree-release-move-failed`) instead of ending in a traceback (spec 3342).
+- The knowledge check reads a wrapped plain `description` whole; half 3 of the citation check accepts the standards the design brand pack installs; `proof` keeps its floor note for a coverage artifact `ratchet` cannot read, and `proof status` prints the conditional notes in Python projects too. No upgrade action (spec 3345).
+- An `origin` in the form `ssh://git@ssh.github.com:443/owner/repo` now names its repository, as the other GitHub forms do; an address with a bracket or a second `@` names none. No upgrade action (spec 3358).
+- `cq specs next --milestone` no longer offers a story whose abandoned epic still waits for another spec, by `dependsOn` or `after:` (spec 3360).
+- `cq git worktree acquire` names the folder it cannot write when a free slot's files cannot be moved (`git-worktree-slot-move-failed`), instead of saying every slot is held (spec 3360).
+
+Targets: deploy
+
+### Pull requests
+
+- fix(specs): A milestone run waits for what an abandoned epic waits for, and acquire names the folder it cannot write (#1801, spec 3360)
+- feat(release): A release runs the post-deploy steps its specs declare (#1799, spec 3306)
+- fix(portal): The portal hides no row, reason or column in silence (#1796, spec 3340)
+- fix(git): cq git names what a task commit left undeclared and a worktree slot loses no file (#1793, spec 3342)
+- fix(checks): The checks raise no false warning and drop no note, and two gaps of the tests close (#1794, spec 3345)
+- fix(specs): The cq specs verbs answer right for members, sessions, races and damaged files (#1795, spec 3341)
+- fix(remote): cq reads the repository of an ssh address on port 443 (#1792, spec 3358)
+- Back-merge main → develop (2026-12-29) (#1798)
+
 ## 14.3.0
 
 Minor release about the per-user setup and what `cq` prints. The setup that a deploy generated as a script is now a verb,
