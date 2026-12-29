@@ -66,7 +66,7 @@ minutes in all, then report to the person.
 **Once the promote PR merged, stamp the day the carried specs reached production** — each spec id
 the PR body lists, with the merge day (UTC):
 ```text
-specs_write(verb="record", spec=<id>, name="released", fields={"date": "<YYYY-MM-DD>"})
+specs_write(verb="record", spec=<id>, name="released", fields={"date": "<YYYY-MM-DD>"}, remote="<remote>")
 ```
 `specs_read(verb="flow")` reads it as the lead time to production and as the wait of the specs still
 awaiting the promote. The stamp is idempotent: a spec that already carries `released` is left as
@@ -120,7 +120,7 @@ git_external(verb="pr_create", base=<releaseBranch>, head=<branch>, title="<titl
 git_external(verb="pr_merge", url=<url>, wait=<seconds>)
 ```
 The PR follows `shared.ci.enforce` and a `full` gate record, as the whole-branch promote does. Once
-it merged, stamp `released` **only on the ids passed to the verb, less the ones in its last
+it merged, stamp `released`, with the same `remote`, **only on the ids passed to the verb, less the ones in its last
 `discarded`** — never on every merge of the range, which keeps the specs left behind. The verb refuses
 one the inventory still lists (`sp-released-not-on-primary`): report its `remedy`. The integration
 branch stays ahead of the primary by design: the inventory, not the commit count, says what is still to promote. **Done when:** the
