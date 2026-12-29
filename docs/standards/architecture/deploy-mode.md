@@ -7,7 +7,7 @@ tags: [architecture, deploy, installation, agents, skills, bridge]
 timestamp: 2026-12-29
 audience: both
 authority: current
-source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740, 3350; lineage in ADR 0017, ADR 0019 and ADR 0022
+source: deploy-mode implementation (2026-10-28); specs 2126, 2160, 2168, 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740, spec 3350; lineage in ADR 0017, ADR 0019 and ADR 0022
 maintainer: quenching
 ---
 
