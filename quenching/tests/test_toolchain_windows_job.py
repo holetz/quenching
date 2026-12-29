@@ -36,7 +36,7 @@ def _selection(*tests: str, complete: bool = False) -> affected.Selection:
 class TheSelection(unittest.TestCase):
     def test_a_focused_test_starts_the_job(self):
         for name in ("test_windows_tools", "test_session_live", "test_windows_links",
-                     "test_toolchain_slots"):
+                     "test_windows_bootstrap", "test_toolchain_slots"):
             test = f"quenching/tests/{name}.py"
             self.assertEqual([test], windows_job.needed(_selection(test)))
 

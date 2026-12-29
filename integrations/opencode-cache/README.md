@@ -89,7 +89,8 @@ the OpenCode service: with it closed, nothing compacts.
 
 ## Install
 
-In a repository with the quenching deploy, `.quenching/bootstrap/bootstrap.sh --write` copies it to
+In a repository with the quenching deploy, `cq bootstrap --write` (`.agents/quenching/bin/cq bootstrap
+--write` while `cq` is not on the `PATH`) copies it to
 `~/.local/share/quenching/plugins/quenching-cache` and lists it in your global configuration; add
 `--without-plugin quenching-cache` to leave it out for good. It needs no `npm ci`: OpenCode supplies
 what it imports.
