@@ -35,7 +35,7 @@ flow already holds; its back-merge is step 6 here.
 - A release spec (a composite) goes as `spec=<release>` on `pr_create` and `pr_merge`, which stamp its
   `pr` and `merge`. A spec conducting its own release passes no `spec=`: those records are its own PR's.
 - `waiting` empty with `unreleased` listed → the PR merged and only the stamps are missing: stamp
-  `released.date` and go on.
+  `released.date` with `remote="<remote>"` and go on.
 
 **The merge asks for its own declaration.** The word `merge` in the input, or the yes on the sheet that
 shows the PR, the specs and the test verdict, authorizes it. With `autonomous` alone, open the PR and
