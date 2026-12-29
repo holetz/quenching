@@ -52,18 +52,30 @@ reported, and its steps and command line are withheld. `done` is asked before `a
 
 A no takes the action off the list of every clone, so a check that reads the store, a tracker or a
 remote gives one only through `prove_no` (`quenching/assets/bin/quenching/specs/proven_no.py`), on one
-of these proofs. A yes needs none.
+of these proofs. A yes needs none. The question is about the repository of the target: the deploy runs
+the checks without the variables that point git elsewhere (`GIT_LOCATION_ENV`: `GIT_DIR`,
+`GIT_WORK_TREE`, `GIT_CONFIG` and the like), and no proof holds while one of them is set.
 
 1. **File**: the tracked configuration file declares the answer: `"backend": "git"` for the move of the
    specs, `specs.card.provider` for the cards. Tracked is what git lists as an ordinary file, with no
-   `skip-worktree` or `assume-unchanged`.
-2. **Store**: `origin` is the one remote, its address is SSH or HTTP, its store branch was fetched for
-   this question, the clone holds no write that it did not send, and the store owes nothing.
+   `skip-worktree` or `assume-unchanged`; an edit not yet committed counts, and goes in the same commit
+   as the manifest.
+2. **Store**: `origin` is the one remote and has one address, its store branch was fetched for this
+   question, the clone holds no write that it did not send, and the store owes nothing. One address is
+   one `url`, no `pushurl`, and the same SSH or HTTP address from git to fetch and to push, after
+   `insteadOf` and `pushInsteadOf`. One remote means that nothing names another: not
+   `remote.pushDefault`, the `remote` or `pushRemote` of a branch, a remote group, a file of
+   `.git/remotes` or `.git/branches`, nor a `remote.*` setting that comes from the environment.
 3. **Empty host**: the same, with no store branch after the fetch, and either the tracked file says
    `"backend": "git"`, or the host is by its own name GitHub (its tracker asked, and empty), Azure DevOps
    (no placement declared, or its tracker empty), `gitlab.com` or `bitbucket.org`. What the file
    declares counts when it is tracked, or when there is none and git would not ignore one.
-4. **Alone**: git read the repository and lists no remote.
+4. **Alone**: git read the repository, and nothing in it names a remote, in the sense of proof 2.
+
+The other variables stay as they are. `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS` carry settings the
+fetch needs, so only a `remote.*` among them stops a proof; `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and
+`GIT_CONFIG_NOSYSTEM` choose the person's own settings, and git is asked for the addresses with them in
+force; `GIT_CEILING_DIRECTORIES` can hide a repository and never shows another.
 
 **Everything else is exit 2, `sp-clone-unsure`, and the action stays pending.** The list is closed: to
 answer no in one more case, add a proof that holds for every clone, never a reason to doubt to code
@@ -111,8 +123,9 @@ longer applies:
   and travels with its merge;
 - in the main checkout nothing is written (`written: false`) and the next `--write` drops them. Git
   carries an uncommitted edit from one branch to the next, where the action may still apply. A
-  `--write` there that leaves an action out of the list has one warning, in the text and in the JSON,
-  that names it and asks for the manifest to be committed on this branch before a switch.
+  `--write` there that takes a recorded id off the list has one warning, in the text and in the JSON,
+  that names it and asks for the manifest, and the configuration file when it has changes, to be
+  committed on this branch before a switch.
 
 `cq doctor` runs no check, so it names a recorded id until one of those writes takes it out.
 
