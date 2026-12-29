@@ -37,7 +37,7 @@ resolved, or the run stopped on one of them.
 git fetch <remote> <base> <releaseBranch>
 git log --merges --format='%H%x09%s' <remote>/<releaseBranch>..<remote>/<base>
 ```
-`git_read(verb="inventory")` lists `undone` or `undoneDoubtful` → a revert on the primary took out, or
+`git_read(verb="inventory", remote="<remote>")` lists `undone` or `undoneDoubtful` → a revert on the primary took out, or
 may have, what an earlier promote delivered: report each `remedy` and **stop**, stamping nothing.
 Merging again brings nothing back, so the person reverts that revert through a PR into the primary; a
 sub-agent returns `needs-human:`.
@@ -66,7 +66,7 @@ minutes in all, then report to the person.
 **Once the promote PR merged, stamp the day the carried specs reached production** — each spec id
 the PR body lists, with the merge day (UTC):
 ```text
-specs_write(verb="record", spec=<id>, name="released", fields={"date": "<YYYY-MM-DD>"})
+specs_write(verb="record", spec=<id>, name="released", fields={"date": "<YYYY-MM-DD>"}, remote="<remote>")
 ```
 `specs_read(verb="flow")` reads it as the lead time to production and as the wait of the specs still
 awaiting the promote. The stamp is idempotent: a spec that already carries `released` is left as
@@ -80,7 +80,7 @@ caller's, and this flow never infers it. Read what the integration branch carrie
 git fetch <remote> <base> <releaseBranch>
 ```
 ```text
-git_read(verb="inventory")   # specs[{spec, merge, entered, ageDays, commits, paths, probableDependencies, doubts}], doubtful, unowned, unownedDoubtful, reverted[{spec, reverts, commits, remedy}], undone, undoneDoubtful
+git_read(verb="inventory", remote="<remote>")   # specs[{spec, merge, entered, ageDays, commits, paths, probableDependencies, doubts}], doubtful, unowned, unownedDoubtful, reverted[{spec, reverts, commits, remedy}], undone, undoneDoubtful
 ```
 An id the inventory does not list in `specs` → stop and name it. One in `doubtful`, and every row of
 `unownedDoubtful`, is in doubt (an equal patch, or a copy in part): report its `doubts` and `remedy`; a person picks
@@ -91,7 +91,7 @@ names a spec left out, or whose `dependsOn` (`specs_read(verb="status", spec=<id
 listed, goes on the sheet as a warning; never add it yourself. `unowned` commits are listed and
 never promoted. Compose the branch name with `gitConventions.branchName` (`git_read(verb="conventions")`), else `promote/<YYYY-MM-DD>`, then build it in a clean checkout:
 ```text
-git_write(verb="promotion_branch", specs=["<id>", "<id>"], name="<branch>")
+git_write(verb="promotion_branch", specs=["<id>", "<id>"], name="<branch>", remote="<remote>")
 ```
 Exit 2 `git-promotion-conflict` → a source file conflicts: show the files and the original diff,
 and the policy — **the primary prevails** (a hotfix already there is kept); the human resolves and
@@ -104,7 +104,7 @@ resolution of a conflict dropped every change of a commit, so its spec was not d
 older version cannot say why the copy is empty). Show the
 person each spec and the `remedy`: leave it out, build again under another name to bring the changes, or
 count it as delivered all the same. Only that last answer, naming the spec, is sent back:
-`git_write(verb="promotion_branch", specs=[…], name="<branch>", resume=true, delivered=["<id>"], by="human-in-context")`.
+`git_write(verb="promotion_branch", specs=[…], name="<branch>", remote="<remote>", resume=true, delivered=["<id>"], by="human-in-context")`.
 Never send it without the person's words, `autonomous` included: with nobody to ask, the spec stays out.
 Nothing in `applied` and nothing `declared` → the branch has no PR to open: report it and stop.
 
@@ -113,14 +113,15 @@ commits copied (the payload's `applied`, source → copy) and the ones declared 
 with `declared`), each `discarded` one named as such: not delivered, or delivered by a person's answer.
 Then, on step 3's confirmation:
 ```text
-git_external(verb="push", branch=<branch>)
+git_external(verb="push", branch=<branch>, remote="<remote>")
 git_external(verb="pr_create", base=<releaseBranch>, head=<branch>, title="<title>", body="<body>")
 git_external(verb="pr_merge", url=<url>, wait=<seconds>)
 ```
 The PR follows `shared.ci.enforce` and a `full` gate record, as the whole-branch promote does. Once
 it merged, stamp `released` **only on the ids passed to the verb, less the ones in its last
 `discarded`** — never on every merge of the range, which keeps the specs left behind. The verb refuses
-one the inventory still lists (`sp-released-not-on-primary`): report its `remedy`. The integration
+one the inventory still lists, or that the primary of a `remote` other than `origin` does not show
+(`sp-released-not-on-primary`): report its `remedy`. The integration
 branch stays ahead of the primary by design: the inventory, not the commit count, says what is still to promote. **Done when:** the
 promotion PR merged and the promoted specs carry `released`, or the stop is reported with what
 resumes it.
