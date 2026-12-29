@@ -133,6 +133,31 @@ def hidden_config(repo_root: str) -> str | None:
     return next(filter(something_at, paths), None)
 
 
+def lost_config(root: str) -> tuple[str, dict, str] | None:
+    """`(name, document, restore)` of a configuration `HEAD` tracks from `root` up to the top of its
+    repository: its path from the top, what `HEAD` holds and the command that brings it back. Ask it
+    only with no file to read: it costs git processes."""
+    parts = _git(root, "rev-parse", "--show-prefix").strip().split("/")[:-1]
+    paths = ["".join(f"{part}/" for part in parts[:depth]) + name
+             for depth in range(len(parts), -1, -1)
+             for name in reversed(CONFIG_FILES_IN_GIT)]                     # legacy first
+    held = _git(root, "ls-tree", "-z", "--full-tree", "--name-only", "HEAD", "--", *paths).split("\0")
+    name = next((path for path in paths if path in held), None)
+    if not name:
+        return None
+    try:
+        document = json.loads(_git(root, "cat-file", "blob", f"HEAD:{name}"))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(document, dict):
+        return None
+    # `:/` is the git top: right from any folder, with no path of this machine; `--source=HEAD`
+    # brings back a deletion already staged, and the last flag a path a sparse checkout leaves out.
+    restore = shell_line(["git", "restore", "--ignore-skip-worktree-bits", "--source=HEAD",
+                          "--staged", "--worktree", "--", f":/{name}"])
+    return name, document, restore
+
+
 def passed_over_config(root: str) -> tuple[str, str | None] | None:
     """`(path, name)` of a configuration that cannot be read and that the file read hides: a
     checkout's own under the one it belongs to, named by its path, or the legacy one beside the

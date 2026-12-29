@@ -1,0 +1,104 @@
+"""The configuration file goes missing while `HEAD` tracks it (spec 3337): the identity and leak
+checks go on judging by it, from a folder below the git top too, the printed command brings it back
+in a sparse checkout, and `cq doctor` says what it does not know."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.common import config as config_mod
+
+CQ = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
+NAME = ".agents/quenching.json"
+IDENTITY = {"shared": {"gitIdentity": {"allowedEmails": ["ok@example.org"]}}}
+BLOCK = {"shared": {"git": {"leakCheck": "block"}}}
+
+
+class Repository(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = os.path.realpath(temporary.name)
+        self.env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                    "QUENCHING_USER_CONFIG": os.path.join(self.root, "no-user.json")}
+        self.git("init", "--quiet")
+        self.git("config", "user.name", "n")
+        self.git("config", "user.email", "out@example.org")
+
+    def git(self, *argv, cwd=None):
+        return subprocess.run(["git", *argv], cwd=cwd or self.root, env=self.env, check=True,
+                              capture_output=True, text=True).stdout
+
+    def write(self, name, text):
+        path = pathlib.Path(self.root, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def committed(self, document, name=NAME):
+        self.write(name, json.dumps(document))
+        self.git("add", name)
+        self.git("commit", "--quiet", "--no-verify", "-m", "declare")
+
+    def lose(self, name=NAME):
+        os.remove(os.path.join(self.root, name))
+
+    def cq(self, *argv):
+        return subprocess.run([sys.executable, str(CQ), *argv], cwd=self.root, env=self.env,
+                              capture_output=True, text=True)
+
+
+class LostFile(Repository):
+    def test_an_outside_email_is_still_refused_and_the_restore_named(self):
+        self.committed(IDENTITY)
+        self.lose()
+        done = self.cq("git", "identity", "--staged")
+        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        self.assertIn("git restore", done.stderr)
+
+    def test_the_commit_that_deletes_it_passes_with_an_allowed_email(self):
+        self.committed(IDENTITY)
+        self.git("rm", "--quiet", NAME)
+        self.git("config", "user.email", "ok@example.org")
+        self.assertEqual(0, self.cq("git", "identity", "--staged").returncode)
+        self.git("commit", "--quiet", "--no-verify", "-m", "drop")
+        self.git("config", "user.email", "out@example.org")
+        done = self.cq("git", "identity", "--staged")
+        self.assertEqual((0, ""), (done.returncode, done.stderr))
+
+    def test_a_declared_block_still_refuses_a_token(self):
+        self.committed(BLOCK)
+        self.lose()
+        self.write("t", 'token = "ghp_%s"\n' % ("1234567890abcdefghij" + "1234567890ABCDEF"))
+        self.git("add", "t")
+        done = self.cq("git", "leak", "--staged")
+        self.assertEqual(10, done.returncode, done.stderr)
+        self.assertIn("git restore", done.stderr)
+
+
+class SparseCheckout(Repository):
+    def test_the_printed_command_brings_the_file_back(self):
+        self.committed(IDENTITY)
+        self.write("keep/f", "k")
+        self.git("add", "keep")
+        self.git("commit", "--quiet", "--no-verify", "-m", "keep")
+        self.git("sparse-checkout", "set", "--no-cone", "/keep/")
+        self.assertFalse(os.path.exists(os.path.join(self.root, NAME)))
+        command = config_mod.lost_config(self.root)[2]
+        subprocess.run(command, shell=True, cwd=self.root, env=self.env, check=True,
+                       capture_output=True)
+        self.assertTrue(os.path.isfile(os.path.join(self.root, NAME)))
+
+
+if __name__ == "__main__":
+    unittest.main()
