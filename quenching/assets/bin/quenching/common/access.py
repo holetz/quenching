@@ -30,7 +30,7 @@ CLAUDE_LOCAL = ".claude/settings.local.json"
 VSCODE = ".vscode/settings.json"
 OPENCODE_GLOBAL_NAMES = ("opencode.json", "opencode.jsonc", "config.json")
 BOOTSTRAP_HINT = ("the slot and store grants are per machine: run "
-                  "`.quenching/bootstrap/bootstrap.sh --write` (bootstrap.cmd on Windows)")
+                  "`.agents/quenching/bin/cq bootstrap --write` (cq.cmd on Windows)")
 
 AUTO_APPROVE = "chat.tools.terminal.autoApprove"
 BLOCK_WRITES = "chat.tools.terminal.blockDetectedFileWrites"

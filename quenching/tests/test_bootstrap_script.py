@@ -861,7 +861,7 @@ class TheAccessItems(unittest.TestCase):
                 self.assertEqual(self.patterns, item["missingPatterns"])
                 self.assertEqual(self.patterns, item["unwrittenPatterns"])
                 self.assertIn(f"remedy: repair {refusal} first", text)
-                self.assertNotIn("bootstrap.sh --write", text)
+                self.assertNotIn("cq bootstrap --write", text)
 
     def test_every_unreadable_global_file_is_named(self):
         machine, refusal, _untouched = self.beside_an_unreadable_file("invalid JSON", lambda p: [])

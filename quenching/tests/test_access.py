@@ -168,7 +168,7 @@ class ReportTest(unittest.TestCase):
         value = access.report(self.repo)
         self.assertEqual(3, len(value["opencode"]["missingPatterns"]))
         self.assertEqual(9, len(value["claude"]["missingRules"]))
-        self.assertIn("bootstrap.sh --write", access.human(value))
+        self.assertIn("cq bootstrap --write", access.human(value))
 
     def test_a_deny_or_ask_of_the_users_is_their_choice_not_a_missing_grant(self):
         self.project_cq_only()
@@ -183,7 +183,7 @@ class ReportTest(unittest.TestCase):
         text = access.human(value)
         self.assertIn(f"your choice: {denied}", text)
         self.assertNotIn(f"missing pattern: {denied}", text)
-        self.assertIn("bootstrap.sh --write", text)
+        self.assertIn("cq bootstrap --write", text)
 
     def test_only_the_users_refusals_names_no_bootstrap_for_opencode(self):
         self.project_cq_only()
@@ -230,7 +230,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual([], item["unwrittenPatterns"])
         self.assertIn(f"missing pattern: {slots} — your rule(s)", text)
         self.assertNotIn("your choice", text)
-        self.assertIn("bootstrap.sh --write", text)
+        self.assertIn("cq bootstrap --write", text)
 
     def test_a_partial_deny_the_bootstrap_will_not_write_over_names_no_remedy_for_it(self):
         slots, inside, store = self.family()
@@ -306,7 +306,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(self.family(), item["missingPatterns"])
         self.assertEqual({}, item["userRules"])
         self.assertNotIn("your choice", text)
-        self.assertIn("bootstrap.sh --write", text)
+        self.assertIn("cq bootstrap --write", text)
         # Nor does it turn a partial deny of the global config into a whole one.
         item, _text = self.opencode_under(
             {"external_directory": {slots.replace("*", "x/*"): "deny"}},

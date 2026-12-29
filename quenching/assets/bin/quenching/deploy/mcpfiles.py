@@ -107,7 +107,7 @@ def unrunnable_warning(prefix: list[str] | tuple[str, ...],
     return (f"{why}{found}, so the MCP server and the hooks it calls fail to start; the deploy "
             f"keeps `{shown}` so machines do not flap: set `{ENV}` on this machine to the "
             f"absolute path of a Python that runs (the `.mcp.json` server reads it; "
-            f"`.quenching/bootstrap/bootstrap.py --write` finds one and sets it), declare "
+            f"`cq bootstrap --write` finds one and sets it), declare "
             f"`shared.mcp.command` (e.g. {example}) in the repository config "
             f"`{config}`, or put a real `{prefix[0]}` on the PATH (on Windows: turn "
             f"off its App execution alias under Settings > Apps > Advanced app settings)")

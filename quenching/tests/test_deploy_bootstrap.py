@@ -64,7 +64,7 @@ class Generated(Deployed):
         if os.name != "nt":
             self.assertTrue(os.access(self.target / forwarder.SH, os.X_OK))
         self.assertIn(b"\r\n", (self.target / forwarder.CMD).read_bytes())
-        self.assertTrue(any("bootstrap.sh --check" in line for line in payload["suggestions"]))
+        self.assertTrue(any("bin/cq bootstrap --check" in line for line in payload["suggestions"]))
 
     @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
     def test_a_link_at_a_bootstrap_file_is_a_conflict_and_nothing_is_written_through_it(self):
@@ -93,14 +93,8 @@ class Generated(Deployed):
             (self.target / rel).unlink()
         code, payload = self.deploy("--check")
         self.assertEqual(0, code, payload["changes"])
-        absent = [line for line in payload["warnings"] if "absent here" in line]
-        self.assertEqual(1, len(absent), payload["warnings"])
-        for said in (*forwarder.FILES, "`cq deploy --write` generates"):
-            self.assertIn(said, absent[0])
-        _code, payload = self.deploy("--write")
-        self.assertFalse([line for line in payload["warnings"] if "absent here" in line])
-        self.assertFalse([line for line in self.deploy("--check")[1]["warnings"]
-                          if "absent here" in line])
+        self.assertFalse([line for line in payload["warnings"] if DIR in line])
+        self.deploy("--write")
         (self.target / forwarder.SCRIPT).write_text("# stale\n", encoding="utf-8")
         code, payload = self.deploy("--check")
         self.assertEqual(0, code, payload["changes"])

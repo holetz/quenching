@@ -1472,16 +1472,6 @@ def _guard_missing(harnesses: list[str], built: dict, previous: dict | None) -> 
                       "deploy`) or a wheel that carries the plugin"}
 
 
-def _absent_bootstrap(target: Path, previous: dict | None) -> list[str]:
-    """The warning for bootstrap files the manifest lists and this checkout lacks. Git ignores them,
-    so a clone never has them: no drift, and the person who wants to run them needs the command."""
-    listed = (previous or {}).get("bootstrap")
-    absent = [rel for rel in listed if rel in forwarder.FILES and not (target / rel).exists()] \
-        if isinstance(listed, list) else []
-    return [f"{', '.join(absent)}: absent here (git-ignored, so a clone has none); "
-            "`cq deploy --write` generates the per-user bootstrap"] if absent else []
-
-
 def _upgrade_actions() -> tuple[dict | None, dict | None]:
     """The actions of the running payload, `(refusal, None)` or `(None, actions)`."""
     from quenching.deploy import upgrade as deploy_upgrade   # reads the MCP catalog
@@ -1664,7 +1654,6 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
                           *_emptied_rules_warnings(target),
                           *built.get("warnings", []),
                           *_identity_hooks_warnings(target),
-                          *([] if args.write else _absent_bootstrap(target, previous)),
                           *upgrades["warnings"],
                           # The plugin this very deploy writes is no absence to warn about.
                           *([] if f"{deploy_tree.OPENCODE_PLUGIN}/package.json" in built["tree"]
@@ -1806,8 +1795,8 @@ def main(argv: list[str], before_write=None) -> int:
             result["warnings"] = [*result["warnings"], reopen]
         result["suggestions"] = [*result.get("suggestions", []),
                                  "per-user setup the deploy cannot do (not run by the deploy): "
-                                 "`.quenching/bootstrap/bootstrap.sh --check` "
-                                 "(`bootstrap.cmd` on Windows), then `--write`"]
+                                 "`.agents/quenching/bin/cq bootstrap --check` "
+                                 "(`cq.cmd` on Windows), then `--write`"]
         compile_warning = _precompile(target, hooks_python)
         if compile_warning:
             result["warnings"] = [*result["warnings"], compile_warning]
