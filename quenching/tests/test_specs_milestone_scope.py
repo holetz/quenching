@@ -119,6 +119,18 @@ class TheScope(Store):
         self.write(3, "spec: #4", "spec: #4\n- [ ] S2 Two — spec: #9")
         self.assertEqual(("feature", "3"), self.scope("near")[8])
 
+    def test_the_stories_of_an_abandoned_sub_epic_stay(self):
+        self.backend.create_spec("archive", doc("sub", "level: epic\noutcome: abandoned",
+                                                "- [ ] S1 A — spec: #10"))          # 8
+        self.backend.create_spec("plans", doc("top", "level: epic\nmilestone: far",
+                                              "- [ ] S1 A — spec: #8"))             # 9
+        self.backend.create_spec("plans", doc("under the sub-epic"))                 # 10
+        index = load_scope(self.backend, load_config(self.root))
+        self.assertIn("10", index.of("far"))
+        self.assertNotIn("8", index.of("far"))
+        self.assertIn("10", index.of_project({"id": "p", "epics": ["9"]}))
+        self.assertEqual(([], []), index.composition(9))
+
     def test_a_story_with_a_live_holder_follows_it(self):
         self.backend.create_spec("plans", doc("moved"))
         self.backend.create_spec("archive", doc("given up", "outcome: abandoned", "- [ ] S1 A — spec: #8"))
