@@ -137,18 +137,19 @@ While an id is there:
   message;
 - `release status` keeps such a member in `waiting`, with the pair in `signal.joint`.
 
-**What frees it.** By itself, only an exact duplicate (`inventory._lacked`): the commit has, byte for
-byte, the diff of a commit of the same spec that is on the primary by a standing copy or by its own
-sha, with no revert there undoing it. A squash of the range that names the spec counts as its commit
-once a copy with the trailer brought it. Neither commit is built on the other, and applying one over
-the other changes nothing, so the same lines added twice in a file stay two works; below git 2.40 this
-cannot be asked, and the commit holds. A path equal at both tips or a revert on the integration frees
-nobody: the work may have moved to another file, or a merge may have kept it.
+**What frees it.** By itself, only the primary's own answer (`inventory._applied`): applying the commit
+to the tip of the primary changes nothing. It is one `git merge-tree --write-tree` for each commit that
+holds an id it does not own. It writes loose objects, which `git gc` clears, and never the index, the
+files or a ref. No merge driver takes part, declared (`merge=ours`) or built in (`union`): it could keep
+the primary's side and hide a missing change. A conflict holds, so a line beside it edited later on the
+primary waits for a declaration; so do a commit in doubt, one with no parent, and any commit below git
+2.40, which cannot be asked. A work moved to another file, or kept by a merge after its revert, is not
+there yet, and holds.
 
 In every other case a person frees it, and the text of the refusal gives both ways: bring the commit
 (promote its owner, or the `git cherry-pick -x` of an `unowned` one), or, when the primary is as it
-should be, declare it with the empty commit that carries its trailer. Declaring a part that another spec
-owns counts it as delivered for the owner too. When a live revert on the integration names the commit,
+should be, declare it with the empty commit that carries its trailer. A declaration counts for
+every spec with a part in those commits, and its text names them. When a live revert on the integration names the commit,
 the text says which one and gives the declaration, with no command that brings it: what is still wanted
 is brought by hand. The text of the revert is the same; one that restores work still alive there keeps
 both ways. So a squash reverted and redone waits for its declaration.
@@ -215,7 +216,7 @@ The payload is `{promotion, flow,
 remote, integrationBranch, releaseBranch, range, specs, doubtful, unowned, unownedDoubtful,
 reverted, undone, undoneDoubtful}` (`warnings[{code, message, globs}]` only when there is one); each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
-at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}], alsoNames[{id, merges}], declare{id: commands}}` (the last two under `selective`), in entry order; `at` is
+at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}], alsoNames[{id, merges}], declare{id: text}}` (the last two under `selective`), in entry order; `at` is
 the commit's place in the integration's own order. A probable dependency is another listed spec that
 touched a path before this one's last commit there, so two specs may depend on each other: whoever
 selects decides, and the store (`dependsOn`, decisions) is joined by the consumer, never by the inventory.
