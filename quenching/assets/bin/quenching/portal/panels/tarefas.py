@@ -27,7 +27,7 @@ from quenching.specs.parse import execution
 from quenching.specs.directory import WEEKLY_HOURS
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
-from quenching.portal.panels.reading import (LANES, Window, age_days, closings, day_before, window, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
+from quenching.portal.panels.reading import (LANES, Window, age_days, archivings, closings, day_before, window, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, tags_of, wave_title,
                                              abandoned, delivered, moved, state_of,
                                              VERDICT_WORD, checking, pr_verdicts,
@@ -570,12 +570,14 @@ class Tarefas(Panel):
         closed, why, window_ = self._concluded(ctx, rule)
         # The concluded cards give values too, read under a filter as well: one of theirs is never unknown here.
         offered = offers.offered(self._verb, ctx, [*everything, *(row for row, _ in (closed or ())[:MAX_DONE])], config,
-                                 milestones)
+                                 milestones, also=(archivings(window_.earliest),) if window_.earliest else ())
         asked, text = offers.taken(query, offered), query.get("q", "").strip().lower()
         epic, wanted = asked["epic"], asked["milestone"]
         waiting_on: dict[str, list[str]] = {}
         short = False       # the filter's epic was not read whole: what is counted is a floor
-        if epic:
+        if epic and not offers.holds(offered, "epic", epic):     # not read: only the store's index can say who it lists
+            items, short = [], True
+        elif epic:
             try:
                 comp = self._composition(ctx, epic)
                 items, short = comp["items"], bool(comp.get("malformedTasks"))
@@ -583,6 +585,7 @@ class Tarefas(Panel):
                 if composites is None or epic not in {e["id"] for e in unread}:
                     raise
                 items, short = [], True
+        if epic:
             waiting_on = {str(i["spec"]): [str(a) for a in i.get("waitingOn") or ()] for i in items if i.get("spec")}
             # The epic's own members, and the stories of the features among them.
             own = set(waiting_on) | {member for member, listed in (composites or {}).items() if short

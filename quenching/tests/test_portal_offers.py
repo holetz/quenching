@@ -2,8 +2,10 @@
 import json
 import os
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.portal.panel import Refused
 from quenching.portal.panels import offers, portfolio, tarefas
 from quenching.specs import store_loan
 from test_portal_honest_read import Refusing
@@ -158,6 +160,130 @@ class Offers(StoreCase):
             "\n---", "\nlevel: epic\nworkItemType: epic\n---", 1))
         self.assertEqual({"board": False, "portfolio": True, "gantt": False}, {
             read: "epic" in [o["id"] for o in data["offers"]["type"]] for read, data in self.reads().items()})
+
+    #: A value of each filter that nobody has.
+    MISSING = {"project": "p9", "team": "gone", "owner": "zeca", "type": "gone", "epic": "999999", "milestone": "m9", "tag": "gone"}
+    PLAIN = [name for name in MISSING if name != "project"]     # a project in force is resolved, and refuses
+    NOTICE = {"storeRead": {"code": "sp-store-read-refused", "refusal": "sp-git-fetch-failed", "message": "x"}}
+
+    def said(self, change):
+        """`store_loan.verb` with each answer passed through `change(argv, payload)`."""
+        real = store_loan.verb
+
+        def verb(root, argv, stdin=None):
+            code, payload = real(root, argv, stdin)
+            return change(argv, payload) or (code, payload)
+        return mock.patch.object(store_loan, "verb", verb)
+
+    def screens(self):
+        return (("board", self.tasks.board), ("portfolio", self.folio.portfolio), ("gantt", self.folio.gantt))
+
+    def kept(self):
+        """On the three reads every missing value stays in force, and none turns into the whole list."""
+        for name, read in self.screens():
+            data = read(self.ctx, {})
+            with self.subTest(read=name):
+                self.assertIs(True, data["offers"].get("unread"))
+                self.assertEqual({**self.MISSING, "project": ""}, offers.taken({**self.MISSING, "project": ""}, data["offers"]))
+        for name in self.PLAIN:
+            with self.subTest(board=name):
+                data = self.tasks.board(self.ctx, {name: self.MISSING[name]})
+                self.assertEqual((self.MISSING[name], 0), (data["filters"][name], data["shown"]))
+
+    def project_refuses(self, *said, code="sp-element-unreadable", value="p9"):
+        for name, read in self.screens():
+            with self.subTest(read=name, project=value), self.assertRaises(Refused) as caught:
+                read(self.ctx, {"project": value})
+            self.assertEqual(code, caught.exception.code)
+            for words in said:
+                self.assertIn(words, caught.exception.message)
+
+    def test_a_refused_fetch_keeps_every_filter_on_the_three_reads(self):
+        with self.said(lambda argv, payload: (0, {**payload, **self.NOTICE}) if payload.get("ok") is not False else None):
+            self.kept()
+            self.project_refuses("não pôde ser lido", "pode existir")
+
+    def test_each_read_of_the_lists_that_fails_alone_keeps_every_filter(self):
+        """Each source by itself, in each way its verb says it was not read whole."""
+        issue = {"code": "sp-element-unreadable", "id": "m7", "key": "milestones"}
+        rows = lambda payload: [{**payload["specs"][0], "unreadable": "sp-git-read"}, *payload["specs"][1:]]  # noqa: E731
+        ways = {"storeRead": lambda payload: self.NOTICE}
+        only = [(argv, "storeRead", ways["storeRead"]) for argv in offers.READS]
+        only += [(("projects",), "unreadable", lambda payload: {"unreadable": ["p7"]}),
+                 (("list", "--full"), "row", lambda payload: {"specs": rows(payload)}),
+                 (("list", "--full", "--phase", "all"), "row", lambda payload: {"specs": rows(payload)}),
+                 (("config",), "milestone", lambda payload: {"planIssues": [issue]}),
+                 (("config",), "refused", lambda payload: {"planIssues": [{**issue, "code": "sp-store-read-refused"}]}),
+                 (("config",), "directory", lambda payload: {"directoryIssues": [{"code": "sp-directory-malformed", "key": "people"}]}),
+                 (("config",), "branch", lambda payload: {"configUnread": {"code": "sp-role-policy-unread"}}),
+                 (("config",), "file", lambda payload: {"unparseable": "line 1"})]
+        for source, way, change in only:
+            with self.subTest(source=source, way=way), \
+                    self.said(lambda argv, payload: (0, {**payload, **change(payload)}) if tuple(argv) == source else None):
+                self.kept()
+
+    def test_the_schedule_of_the_gantt_and_the_activity_of_the_board_count_too(self):
+        with self.said(lambda argv, payload: (0, {**payload, **self.NOTICE}) if argv[0] == "schedule" else None):
+            self.assertIs(True, self.folio.gantt(self.ctx, {})["offers"].get("unread"))
+        for way in (self.NOTICE, {"skipped": 1}):
+            said = {"count": 0, "omitted": 0, "events": [], **way}
+            with self.subTest(way=way), self.said(lambda argv, payload: (0, said) if argv[0] == "activity" else None):
+                data = self.tasks.board(self.ctx, {"owner": "caio"})
+                self.assertEqual((True, "caio", 0), (data["offers"].get("unread"), data["filters"]["owner"], data["shown"]))
+
+    def test_the_activity_of_the_board_that_is_refused_keeps_every_filter(self):
+        self.feed(refuse=("activity",))
+        for name in self.PLAIN:
+            with self.subTest(filter=name):
+                data = self.tasks.board(self.ctx, {name: self.MISSING[name]})
+                self.assertEqual((True, self.MISSING[name], 0), (data["offers"].get("unread"), data["filters"][name], data["shown"]))
+
+    def test_a_store_that_keeps_no_activity_was_read_whole(self):
+        said = (2, {"ok": False, "code": "sp-activity-unsupported", "message": "x"})
+        with self.said(lambda argv, payload: said if argv[0] == "activity" else None):
+            data = self.tasks.board(self.ctx, {"owner": "zeca"})
+        self.assertEqual((None, ""), (data["offers"].get("unread"), data["filters"]["owner"]))
+
+    def test_the_other_reads_of_the_lists_refuse_the_whole_screen(self):
+        for source in ("config", "milestones", "list"):
+            self.feed(refuse=(source,))
+            for name, read in self.screens():
+                with self.subTest(source=source, read=name), self.assertRaises(Refused):
+                    read(self.ctx, {"owner": "zeca"})
+
+    def test_a_whole_read_says_nothing_of_it_and_a_value_nobody_has_is_not_in_force(self):
+        self.feed()
+        for name, read in self.screens():
+            with self.subTest(read=name):
+                held = read(self.ctx, {})["offers"]
+                self.assertNotIn("unread", held)
+                self.assertEqual(dict.fromkeys(self.MISSING, ""), offers.taken(self.MISSING, held))
+
+    def test_a_refused_read_of_the_projects_refuses_a_project_and_keeps_the_others(self):
+        whole = self.reads(team="web")
+        self.feed(refuse=("projects",))
+        for value in ("p1", "gone"):
+            self.project_refuses(code="sp-git-read", value=value)
+        self.kept()
+        for read, data in self.reads(team="web").items():
+            with self.subTest(read=read):
+                self.assertEqual([], data["offers"]["project"])
+                self.assertEqual(whole[read].get("shown"), data.get("shown"))
+
+    def test_a_project_beside_one_that_could_not_be_read_may_exist_and_the_ones_read_still_filter(self):
+        with self.said(lambda argv, payload: (0, {**payload, "unreadable": ["p9"]}) if argv == ["projects"] else None):
+            for value in ("p9", "gone"):
+                self.project_refuses("não pôde ser lido", value=value)
+            for name, read in self.screens():
+                with self.subTest(read=name):
+                    self.assertEqual("p1", read(self.ctx, {"project": "p1"})["filters"]["project"])
+
+    def test_an_epic_that_is_not_in_the_list_shows_what_the_index_says_it_lists(self):
+        epic = self.epic_of("Pronto", "done")
+        with self.said(lambda argv, payload: (0, {**payload, **self.NOTICE}) if argv == ["config"] else None):
+            data = self.tasks.board(self.ctx, {"epic": epic})
+        self.assertEqual((epic, True), (data["filters"]["epic"], data["partial"]))
+        self.assertEqual([self.delta], [c["id"] for col in data["columns"] for c in col["cards"]])
 
 
 if __name__ == "__main__":

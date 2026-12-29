@@ -98,12 +98,36 @@ def window(rule: Rule, rows) -> Window:
     return Window(since, release)
 
 
+def read_whole(verb: Verb, *reads: tuple[str, ...]) -> bool:
+    """Whether each of `reads`, the arguments of a verb, was answered whole. One that was refused, that stands on a store
+    read that was refused (`storeRead`) or that names something it could not read was not, and nobody can then say that a
+    value does not exist. A store that keeps no activity has none to miss."""
+    for argv in reads:
+        try:
+            said = verb(*argv)
+        except Refused as error:
+            if error.code == "sp-activity-unsupported":
+                continue
+            return False
+        issues = (*(said.get("planIssues") or ()), *(said.get("directoryIssues") or ()))
+        if any(said.get(k) for k in ("storeRead", "unreadable", "skipped", "configUnread", "unparseable")) \
+                or any(r.get("unreadable") for r in said.get("specs") or ()) \
+                or any(str(i.get("code")).endswith(("-read-refused", "-unreadable", "-malformed")) for i in issues):
+            return False
+    return True
+
+
+def archivings(since: str) -> tuple[str, ...]:
+    """The read of the activity feed that `closings` makes."""
+    # The store files an event under its UTC day: ask from the day before and keep the local day's.
+    return "activity", "--kind", "archive", "--since", day_before(since), "--limit", str(MAX_EVENTS)
+
+
 def closings(verb: Verb, since: str) -> dict[str, str]:
     """`{id: at}` of the latest archiving of each spec the activity feed holds from the local day `since` on, newest
     first. One read of the feed, whatever the number of specs."""
-    # The store files an event under its UTC day: ask from the day before and keep the local day's.
     found: dict[str, str] = {}
-    feed = verb("activity", "--kind", "archive", "--since", day_before(since), "--limit", str(MAX_EVENTS))
+    feed = verb(*archivings(since))
     for event in reversed(feed.get("events") or ()):
         at = str(event.get("at") or "")
         if local_day(at) >= since:

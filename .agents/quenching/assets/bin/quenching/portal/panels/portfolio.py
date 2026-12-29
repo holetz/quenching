@@ -1088,7 +1088,8 @@ class Portfolio(Panel):
         milestones = self._milestones(ctx)
         concluded = [everything[i] for n in every_node if (i := str(n["id"])) in everything and i not in specs
                      and everything[i].get("level") != "epic"]      # an epic is no line here
-        offered = offers.offered(self._verb, ctx, [*specs.values(), *concluded], config, milestones)
+        offered = offers.offered(self._verb, ctx, [*specs.values(), *concluded], config, milestones,
+                                 also=(("schedule", "--all"),))
         project = offers.taken(query, offered)["project"]
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
