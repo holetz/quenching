@@ -263,7 +263,7 @@ def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | Non
         "by a person's answer to `cq git promotion-branch --resume --delivered`")
     return {"code": "sp-released-not-on-primary",
             "message": f"`released` is not stamped on spec {spec}: the inventory still lists it, or "
-                       f"a merge or a commit that names it, as missing from `{flow['releaseBranch']}` or in doubt (`cq git inventory`)",
+                       f"a merge that names it, as missing from `{flow['releaseBranch']}` or in doubt (`cq git inventory`)",
             "remedy": "; ".join([*([own] if rows else []), *parts])}
 
 

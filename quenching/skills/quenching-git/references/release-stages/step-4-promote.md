@@ -16,8 +16,7 @@ flow already holds; its back-merge is step 6 here.
   `needs-human:`). The promote is not done while it is listed.
 - **`signal.joint` is there** → a member has a part in the merge of a spec outside the release: it stays in
   `waiting` and is never stamped until that spec is promoted too. Show each `message`: the person adds
-  that spec to the release or takes the member out. With `spec` null no spec owns the commit: the person
-  brings it by hand, as the `message` says.
+  that spec to the release or takes the member out.
 - **`promotion: merge`** → its steps 2 and 3, the whole integration branch.
 - **`selective`** → its §Selective promotion with the members' ids. `signal.branch` names the branch
   step 3 built and pushed: go to the PR, after the check below. `signal.missing` lists commits it lacks: a fix that

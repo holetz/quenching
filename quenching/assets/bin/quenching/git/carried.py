@@ -11,7 +11,7 @@ import os
 import re
 
 from quenching.common.git import SAFE, _git_run
-from quenching.common.workref import commit_specs
+from quenching.common.workref import _MERGE_BRANCH_RE, PR_FROM_RE, branch_spec, named_specs
 
 _BACK_MERGE = re.compile(r"back-merge/\d{4}-\d{2}-\d{2}")
 _REV = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})(?:\^1)?")
@@ -37,7 +37,14 @@ def names(subject: str, body: str, sid: str) -> bool:
     """Whether a commit names the spec: its branch in a merge subject or as the `<branch>: `
     prefix, or its id on a `Related work items:` line. A bare semantic subject names no spec, and
     a revert, which takes the work out, is no proof."""
-    return not subject.startswith("Revert ") and sid in commit_specs(subject, body, inline=False)
+    if subject.startswith("Revert "):
+        return False
+    if not (PR_FROM_RE.match(subject) or _MERGE_BRANCH_RE.match(subject)):
+        # `named_specs` also reads a subject with no `: `, which is prose here
+        prefix, colon, _ = subject.partition(": ")
+        if not colon or re.search(r"\s", prefix) or not branch_spec(prefix):
+            subject = ""
+    return sid in named_specs(subject, body, inline=False)
 
 
 def carries(cwd: str, sid: str, base: str, head: str) -> tuple[bool, str]:

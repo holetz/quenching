@@ -102,9 +102,7 @@ branch carries and the primary does not, read from git alone over
 spec's entry, identified in a chain: the branch its subject names, a local
 `<branch>: merge (<strategy>)` included, read as a work branch (`plan/<id>-…`, `<type>/<id>-…`); `Related work items: #<id>` in its body; the anchor of its commits'
 subjects. `shared.git.branchPattern` never identifies a spec. What a merge names is decided in one place (`workref.named_specs`), which `cq git pr --spec` reads too: the
-spec of its branch, then every id of its `Related work items:` lines, each once: the list right after
-the colon (`#1, #2`), which the first word that is no id ends, so a line that opens with prose names
-nobody. A merge none of them names, and a
+spec of its branch, then every id of its `Related work items:` lines, each once. A merge none of them names, and a
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha; in `merge` mode also when `git cherry` finds an
@@ -113,33 +111,17 @@ the trailer of a copy made from it: that one was inherited. A copy made without 
 what it inherited, which nothing tells apart from its own, so it counts. A back-merge brings the
 copies, which the range no longer lists.
 
-**What a missing commit holds** (`selective` only). A commit missing from the primary, or in doubt
-there, holds every id named by anything that brought it to the integration branch, and none of them is
-delivered before it. One function answers it (`inventory._bringers`). What brought a commit is:
+**A joint merge** (`selective` only). The first id a merge names owns its commits and has the row. The
+others have a part in it and may be no spec at all, a parent work item, so none gets a row: the owner's
+row, in `undone` too, says `alsoNames[{id, merges[]}]` while a commit of those merges is pending or in
+doubt. Until then the other id is not delivered, whatever its own merges say:
 
-- the merge that landed it on the branch's own line, and each merge inside that one that brought it
-  there: a stacked pull request, at any depth. A sync of the integration into a topic branch lands
-  nothing;
-- the commit itself when it has one parent (a squash), by its `Related work items:` line or by a
-  `<branch>: ` subject;
-- for a reapply, a revert of a revert, what brought the work it restores. A pending plain revert holds
-  only the specs it lists: the primary still has the others' work whole.
-
-The first id a merge names owns its commits and has the row. The others may be no spec at all, a
-parent work item, so none gets a row: the row of the commit, in `undone`, `unowned` and
-`unownedDoubtful` too, says `alsoNames[{id, merges[]}]`, `merges` being the shas that name the id.
-While an id is there:
-
-- `released` is refused on it (`sp-released-not-on-primary`), and the remedy names the spec to promote,
-  or, for a commit no spec owns, the `git cherry-pick -x` that brings it by hand;
+- `released` is refused on it (`sp-released-not-on-primary`), and the remedy names the spec to promote;
 - `promotion-branch` and `window open` answer `joint[{spec, id, merges, message}]` when only one side was
-  chosen (`spec` is `null` for a commit no spec owns), and refuse an id that has no row, with the same
-  message;
+  chosen, and refuse an id that lives only in another spec's merge, naming that spec;
 - `release status` keeps such a member in `waiting`, with the pair in `signal.joint`.
 
-The limits: a squash that names no id holds nobody, since git does not say whose it is; and a commit
-that another spec's branch, cut from this one, took to the integration first holds this spec only by its
-own subject or line.
+A squash (one parent) and a merge inside the merged branch are not read for this.
 
 **A copy in part** (`selective` only; `merge` mode trusts the trailer, whole or not). A trailer proves
 a commit promoted when some copy naming it is **whole**: path by path, it adds and removes all the
