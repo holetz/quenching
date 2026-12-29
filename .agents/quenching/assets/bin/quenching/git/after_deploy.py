@@ -19,6 +19,8 @@ release window is (`window.py`), so of two sessions only one starts a step. A de
 `release-<id>`, `hotfix-<id>` (a spec whose `branch.base` is the primary) or, for a release no spec
 conducts, `commit-<sha>`. A spec's step settled in one delivery is not owed by another.
 
+`confirm`, a preview and an apply are refused in a checkout that lacks the commit deployed.
+
 Exit 0 ok · 1 not deployed yet, a step out of order or failed, the swap lost · 2 refusal."""
 from __future__ import annotations
 
@@ -30,7 +32,8 @@ import subprocess
 import tempfile
 
 from quenching.common import revision
-from quenching.common.config import CONFIG_FILE, GitFlowRefusal, load_config
+from quenching.common.config import (CONFIG_FILE, CONFIG_FILES_IN_GIT, DEFAULT_PROVIDER, GitFlowRefusal,
+                                     active_provider, load_config)
 from quenching.common.git import _git, _git_run
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.git import window
@@ -47,6 +50,7 @@ from quenching.specs.selective import load_after_deploy, resolve_steps
 REFS = "refs/quenching/after-deploy"
 FILE = "after-deploy.json"
 STAGE = "after-deploy"
+KEY = "afterDeploy"
 SETTLED = ("done", "skipped")
 STATES = ("pending", "previewed", "applying", "failed", *SETTLED)
 STDERR_LIMIT = 500
@@ -61,8 +65,21 @@ class AfterDeployRefusal(Exception):
         self.err = {"code": code, "exit": REFUSAL, "message": message, **extra}
 
 
+def _named_at(repo: str, sha: str) -> bool:
+    """Whether a configuration file of the commit, wherever it sits, names the key at all. Asked first, so
+    a commit that never names it is never refused for how its configuration is kept."""
+    names = sorted({f":(top,glob)**/{path.rpartition('/')[2]}" for path in CONFIG_FILES_IN_GIT})
+    code, out, err = _git_run(repo, "grep", "--quiet", "--text", "-F", "-e", KEY, sha, "--", *names)
+    if code not in (0, 1):
+        raise window.WindowError(f"git grep failed: {(err or out).strip()}")
+    return code == 0
+
+
 def declared_at(repo: str, sha: str) -> dict | None:
     """`specs.release.afterDeploy` as the commit declares it, None when it does not."""
+    provider = active_provider()[0]
+    if provider is not None and provider.name == DEFAULT_PROVIDER and not _named_at(repo, sha):
+        return None
     with tempfile.TemporaryDirectory(prefix="cq-after-deploy-") as folder:
         try:
             snapshot = revision.materialize(repo, sha, folder, only=revision.is_configuration)
@@ -289,6 +306,14 @@ def _save(repo: str, found: dict, commit: str, steps: dict[str, dict], at: str) 
     return window._swap(repo, new, held[0], f"{REFS}/{found['delivery']}")
 
 
+def _behind(args, repo: str, commit: str, found: dict) -> int | None:
+    """The finding of a checkout that lacks the commit: a command run in it would take older files."""
+    if _git_run(repo, "merge-base", "--is-ancestor", commit, "HEAD")[0] == 0:
+        return None
+    return _finding(args, "checkout-behind", f"this checkout does not hold {commit[:12]}, the commit "
+                    "deployed: run the commands from a clean checkout that does", found)
+
+
 def _called(repo: str, command: str, found: dict, timeout: int) -> tuple[str | None, str]:
     """`(stdout, "")` of a command that ended 0, `(None, why)` otherwise."""
     request = {"version": 1, **{k: found[k] for k in ("delivery", "kind", "commit")},
@@ -337,6 +362,8 @@ def _confirm(args, repo: str, spec: str | None, found: dict) -> int:
     if command is None:
         return _finding(args, "template", "`confirm` carries a placeholder this delivery has no value "
                         f"for: {declared['confirm']}", found)
+    if (behind := _behind(args, repo, commit, found)) is not None:
+        return behind
     _out, why = _called(repo, command, {**found, "commit": commit}, declared["timeoutSeconds"])
     if why:
         return _finding(args, "not-deployed", f"the deploy is not confirmed: `{command}` {why}", found)
@@ -409,6 +436,9 @@ def _step(args, repo: str, spec: str | None, found: dict) -> int:
                                  "in a ref every clone reads")
     if why := _out_of_order(args, row, found):
         return _finding(args, "out-of-order", why, found)
+    if args.result in ("previewed", "applying"):
+        if (behind := _behind(args, repo, found["commit"], found)) is not None:
+            return behind
     at = claims._stamp(claims.now())
     state = {"state": args.result, "at": at, **({"reason": reason} if reason else {}),
              **({"approvedBy": "human-in-context"} if args.approved else {})}

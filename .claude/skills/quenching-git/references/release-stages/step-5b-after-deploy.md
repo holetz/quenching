@@ -9,6 +9,10 @@ git_read(verb="release_steps", spec=<id>, remote="<remote>")
 `declared: false` → nothing to do. Else `steps` holds each one in order with its `state`, `preview` and
 `apply`, and `next` says where to go on: a step `done` or `skipped` never runs again.
 
+**Work from a clean checkout that holds `commit`**, the primary's for one: every command below runs the
+files of the checkout, and `checkout-behind` is the refusal of one that lacks it. Name it as `root=` on
+each call and run each command there.
+
 **a. Confirm the deploy.** The merge or the tag alone is not a deploy.
 ```text
 git_external(verb="release_confirm", spec=<id>, remote="<remote>")

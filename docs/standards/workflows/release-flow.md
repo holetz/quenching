@@ -288,6 +288,8 @@ the end of every release, such as announcing it. `specs.release.afterDeploy` dec
 
 - **The declaration and the files are read from the commit on the primary**, never from the checkout: what
   runs in production was reviewed, and a release older than the declaration owes nothing.
+- **The commands run from a checkout that holds that commit.** `confirm`, a preview and an apply answer
+  `checkout-behind` in one that lacks it, since its scripts would be older than what was deployed.
 - **Nothing runs before `confirm` ends 0.** The merge is not a deploy.
 - **The specs' steps come first**, in the order their files entered the integration branch, and the
   target's last. A spec's step settled in one delivery is not owed by another; the target's run on each.

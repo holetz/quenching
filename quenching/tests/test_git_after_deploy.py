@@ -51,7 +51,6 @@ class AfterDeploy(Release):
         git(self.repo, "checkout", "-q", "main")
         git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge branch 'develop'", "develop")
         self.flow.push()
-        git(self.repo, "checkout", "-q", "develop")
         return self.flow.head("main")
 
     def verb(self, *argv: str, spec: str | None = None, code: int = 0) -> dict:
@@ -87,6 +86,21 @@ class Undeclared(AfterDeploy):
         self.assertNotIn(STAGE, [s["name"] for s in payload["stages"]])
 
 
+    def test_how_a_configuration_is_kept_refuses_only_who_names_the_key(self):
+        """A linked configuration folder cannot be read from a commit: no change for who declares none."""
+        self.flow.write("kept/quenching.json", json.dumps({"shared": {"git": INTEGRATION}}))
+        os.symlink("kept", os.path.join(self.repo, ".agents"))
+        git(self.repo, "add", ".agents")
+        self.flow.commit("chore: link the configuration")
+        self.flow.push()
+        self.assertNotIn(STAGE, [s["name"] for s in self.status()["stages"]])
+        self.flow.write("kept/quenching.json", json.dumps({"shared": {"git": INTEGRATION}, "specs": {
+            "release": {"afterDeploy": {"confirm": "true"}}}}))
+        self.flow.commit("chore: declare the steps")
+        self.flow.push()
+        self.assertEqual("git-after-deploy-unreadable", self.status(code=2)["code"])
+
+
 class EveryRelease(AfterDeploy):
     """`promotion: merge`, no conducting spec: the target's step runs whatever the release carries."""
 
@@ -114,6 +128,18 @@ class EveryRelease(AfterDeploy):
         self.assertIsNone(self.record("target/announce", "applying", "done")["next"])
         self.assertEqual("return", self.status()["next"])
         self.verb("step", "--step", "target/announce", "--result", "previewed", code=1)
+
+    def test_a_checkout_without_the_commit_runs_nothing(self):
+        self.declare()
+        self.promote()
+        self.deployed.touch()
+        git(self.repo, "checkout", "-q", "develop")
+        self.assertEqual("checkout-behind", self.verb("confirm", code=1)["reason"])
+        git(self.repo, "checkout", "-q", "main")
+        self.verb("confirm")
+        git(self.repo, "checkout", "-q", "develop")
+        held = self.verb("step", "--step", "target/announce", "--result", "previewed", code=1)
+        self.assertEqual("checkout-behind", held["reason"])
 
     def test_the_next_release_runs_the_step_again(self):
         self.declare()
