@@ -3695,17 +3695,27 @@ class GitBackend(SpecBackend):
         holders: list[dict] = []
         search_failures: list[dict] = []
 
-        def search_failed(exc: Exception) -> None:
+        def search_failed(exc: Exception, ids: list | None = None) -> None:
             cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
-            search_failures.extend(cards.card_refusal(sid, "updated", cause).err for sid in moved)
+            search_failures.extend(cards.card_refusal(sid, "updated", cause).err
+                                   for sid in ids or moved)
 
         if moved:
             try:
                 named = [sid for sid in self._naming(after, moved) if sid not in changed
                          and new_index.get(sid, ("",))[0] == "plans"]
                 keys = {str(sid) for sid in moved}
+                try:
+                    found = load([(new, new_index, named)])[0]
+                except (BackendRefusal, UnicodeDecodeError):     # read around the bad ones
+                    found = {}
+                    for sid in named:
+                        try:
+                            found.update(load([(new, new_index, [sid])])[0])
+                        except (BackendRefusal, UnicodeDecodeError) as exc:
+                            search_failed(exc, [sid])
                 # A reviewed or executing composite keeps its lane whatever its members do.
-                holders = [info for info in load([(new, new_index, named)])[0].values()
+                holders = [info for info in found.values()
                            if not info["frontmatter"].get("reviewed")
                            and info["stage"] != "executing"
                            and any(str(i["spec"]) in keys for i in parse_items(info))]
@@ -3723,11 +3733,16 @@ class GitBackend(SpecBackend):
 
         try:
             read = read_members(wanted | members_of(holders))
-        except (BackendRefusal, UnicodeDecodeError) as exc:
+        except (BackendRefusal, UnicodeDecodeError):
             if not holders:
                 raise
-            search_failed(exc)
-            holders, read = [], read_members(wanted)
+            read, held, holders = read_members(wanted), holders, []
+            for info in held:        # only the composite that lists the bad member loses its card
+                try:
+                    read.update(read_members(members_of([info])))
+                    holders.append(info)
+                except (BackendRefusal, UnicodeDecodeError) as exc:
+                    search_failed(exc, [info["id"]])
         at_new = {**read, **new_docs}
         # An unchanged spec reads the same at both tips.
         at_old = {**{sid: info for sid, info in at_new.items() if sid not in changed},
