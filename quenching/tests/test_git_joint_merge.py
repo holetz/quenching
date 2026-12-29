@@ -165,6 +165,29 @@ class Verbs(StampRepo):
         self.flow.push()
         self.assertIn("git revert", self.refused(self.other))
 
+    def test_a_rebased_stack_holds_no_spec_already_on_the_primary(self):
+        """The branch of `other` is cut from the first version of the two commits of `owner`, which is
+        rebased and merged before it: the integration branch keeps both versions."""
+        mine, theirs = f"plan/{self.owner}-a", f"plan/{self.other}-b"
+        git(self.repo, "checkout", "-q", "-b", mine, "develop")
+        for at, text in enumerate(("one\n", "one, better\n"), 1):
+            self.flow.write("lib.txt", text)
+            self.flow.commit(f"{mine}: 1.{at} work")
+        git(self.repo, "checkout", "-q", "-b", theirs)
+        self.flow.write("b.txt", "b\n")
+        self.flow.commit(f"{theirs}: 1.1 work")
+        self.flow.direct({"c.txt": "c\n"}, "chore: move develop")
+        git(self.repo, "rebase", "-q", "develop", mine)
+        for branch in (mine, theirs):
+            git(self.repo, "checkout", "-q", "develop")
+            git(self.repo, "merge", "-q", "--no-ff", "-m", f"Merge pull request #1 from o/{branch}", branch)
+        self.flow.push()
+        self.refused(self.owner)
+        self.promote(self.owner)
+        self.land()
+        self.assertEqual(self.stamp(self.owner)[0], 0)
+        self.refused(self.other)
+
 
 class Window(WindowRepo):
     def test_open_names_the_other_side(self):
