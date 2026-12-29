@@ -885,6 +885,31 @@ def undone_in(repo: str, release: str, integration: str,
     return _undone(repo, release, integration, _reverts(repo, release, integration, selective)[1], selective)
 
 
+def joint(payload: dict, chosen: list[str]) -> list[dict]:
+    """The joint merges with something pending of which only one side is among `chosen`:
+    `[{spec, id, merges, message}]`, `spec` the owner, the only one ever promoted for it."""
+    found = []
+    for row in payload["specs"] + payload["doubtful"] + payload["reverted"]:
+        for also in row.get("alsoNames", []):
+            spec, other = row["spec"], also["id"]
+            if (spec in chosen) == (other in chosen):
+                continue
+            merges = ", ".join(sha[:9] for sha in also["merges"])
+            message = (f"the merge {merges} of spec {spec} also names {other}, a spec or another work item "
+                       f"that is not in this call: {other} is delivered once the inventory names it nowhere"
+                       if spec in chosen else
+                       f"{other} has a part in the merge {merges} of spec {spec} and is delivered only "
+                       f"with it: promote spec {spec}"
+                       + (f" ({row['remedy']})" if row.get("remedy") else ""))
+            found.append({"spec": spec, **also, "message": message})
+    return found
+
+
+def waits_for(payload: dict, sid: str) -> list[str]:
+    """Why `sid` is not delivered by what a merge of another spec brought, with the way out of each."""
+    return [part["message"] for part in joint(payload, [sid]) if part["id"] == sid]
+
+
 def doubt_reason(doubt: dict) -> str:
     """One commit's doubt, in the words every refusal uses."""
     there = ", ".join(p[:9] for p in doubt["primary"])

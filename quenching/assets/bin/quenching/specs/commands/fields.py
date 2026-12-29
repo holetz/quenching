@@ -230,7 +230,7 @@ def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | Non
         return None
     # deferred: `quenching.git` imports `cmd_record`
     from quenching.git.base import branch_flow
-    from quenching.git.inventory import InventoryRefusal, build_inventory
+    from quenching.git.inventory import InventoryRefusal, build_inventory, named_in, waits_for
 
     def unread(why: str, **extra) -> dict:
         return {**extra, "code": "sp-released-unread",
@@ -251,17 +251,20 @@ def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | Non
         inventory = build_inventory(root, cfg, flow)
     except (GitFlowRefusal, InventoryRefusal) as exc:
         return unread(exc.err["message"], cause=exc.err["code"], remedy=exc.err.get("remedy"))
-    rows = [row for key in ("specs", "doubtful", "reverted", "undone")
+    rows = [row for key in ("specs", "doubtful", "reverted")
             for row in inventory[key] if row["spec"] == spec]
+    rows += [row for row in inventory["undone"] if spec in named_in(row)]
     rows += [row for row in inventory["undoneDoubtful"] if spec in row["specs"]]
-    if not rows:
+    parts = waits_for(inventory, spec)
+    if not rows and not parts:
         return None
+    own = "; ".join(row["remedy"] for row in rows if row.get("remedy")) or (
+        "promote it (/quenching-git promote); a copy discarded in a conflict counts only "
+        "by a person's answer to `cq git promotion-branch --resume --delivered`")
     return {"code": "sp-released-not-on-primary",
-            "message": f"`released` is not stamped on spec {spec}: the inventory still lists it as "
-                       f"missing from `{flow['releaseBranch']}` or in doubt (`cq git inventory`)",
-            "remedy": "; ".join(row["remedy"] for row in rows if row.get("remedy")) or (
-                "promote it (/quenching-git promote); a copy discarded in a conflict counts only "
-                "by a person's answer to `cq git promotion-branch --resume --delivered`")}
+            "message": f"`released` is not stamped on spec {spec}: the inventory still lists it, or "
+                       f"a merge that names it, as missing from `{flow['releaseBranch']}` or in doubt (`cq git inventory`)",
+            "remedy": "; ".join([*([own] if rows else []), *parts])}
 
 
 def record_field_value_error(rspec: dict, k: str, v: str) -> str | None:
