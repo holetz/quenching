@@ -3,7 +3,7 @@
 At start the server keeps a fingerprint of its sources and imports all of them, so nothing it
 runs afterwards is read from a tree that changed. Once the disk differs, a call goes to a fresh
 server (the same command line, the same protocol: `initialize`, one `tools/call`), and its answer
-is returned with `serverStale`. When no such child can answer, a write is refused with
+is returned, the first one with `serverStale`. When no such child can answer, a write is refused with
 `mcp-server-stale` and a read is answered by the code in memory, both saying to reopen.
 """
 from __future__ import annotations
@@ -66,6 +66,7 @@ class Guard:
     def __init__(self, command: list[str], base: str = BIN):
         """`command` is the `cq` arguments that start this same server."""
         self.base, self.command = base, command
+        self.told = False   # the reopen notice is said once: a session cannot reopen itself
         self.stats = _stats(base)
         self.digests = {path: _digest(path) for path in self.stats}
 
@@ -114,7 +115,10 @@ class Guard:
             return server._result(message.get("id"), {
                 "content": [{"type": "text", "text": server.dump(payload)}], "isError": True})
         reply["id"] = message.get("id")
-        return _noted(reply, REOPEN)
+        if not self.told or "error" in reply:   # an error may be what the old tool list caused
+            self.told = True
+            reply = _noted(reply, REOPEN)
+        return reply
 
     def _cli(self, name: str, args: dict) -> str:
         """The same verb through the CLI, which always runs the code on disk."""

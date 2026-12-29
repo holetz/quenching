@@ -103,13 +103,16 @@ class ResumeOfARegisteredSpec(SlotRepo):
 
     def setUp(self):
         super().setUp()
+        _git(self.main, "config", "user.name", "t")
+        _git(self.main, "config", "user.email", "t@example.invalid")
         with open(os.path.join(self.main, ".agents", "quenching.json"), "w") as fh:
             json.dump({"backend": "git", "shared": {"worktreeSlots": {"min": 1, "max": 3}}}, fh)
         _git(self.main, "branch", "release-x")
         _git(self.main, "push", "-q", "origin", "release-x")
         self.store(dependency_phase="archive")
 
-    def store(self, dependency_phase):
+    def store(self, dependency_phase, late=None):
+        """`late` adds one more spec that records no branch."""
         work = tempfile.mkdtemp(dir=self.base)
         _git(self.base, "clone", "-q", self.origin, work)
         if _git(work, "ls-remote", "origin", "quenching"):
@@ -121,7 +124,8 @@ class ResumeOfARegisteredSpec(SlotRepo):
         dependency = "specs/archive" if dependency_phase == "archive" else "specs"
         for folder, name, extra in (
                 ("specs", "7", 'dependsOn: ["5"]\nbranch: {base: main, work: plan/7-a}\n'),
-                (dependency, "5", "")):
+                (dependency, "5", ""),
+                *([("specs", late, "")] if late else [])):
             os.makedirs(os.path.join(work, folder), exist_ok=True)
             with open(os.path.join(work, folder, f"{name}.md"), "w") as fh:
                 fh.write(f"---\ntitle: t\ndate: 2026-01-01\n{extra}---\n# t\n")
@@ -153,6 +157,16 @@ class ResumeOfARegisteredSpec(SlotRepo):
                          {"ok": True, "unchanged": True,
                           "value": {"base": "main", "work": "plan/7-a"}})
         stamp.assert_not_called()
+
+    def test_a_slot_that_already_holds_the_branch_stamps_the_missing_record(self):
+        # The branch was cut before the spec existed: a slot holds it, and nothing records it.
+        first = self.run_verb("acquire", branch="fix/8-late", base="main")[1]
+        self.store(dependency_phase="archive", late="8")
+        code, out = self.run_verb("acquire", branch="fix/8-late", base="main", spec="8")
+        self.assertEqual((0, first["path"], True), (code, out.get("path"), out.get("reused")), out)
+        record = {"base": "main", "work": "fix/8-late"}
+        self.assertEqual(out["branchRecord"], {"ok": True, "value": record})
+        self.assertEqual(slots.recorded_branch(self.main, "8"), record)
 
     def test_another_base_is_why_the_stamp_could_not_take_a_recorded_spec(self):
         self.assertFalse(worktree._stamp_branch("7", "release-x", "plan/7-a")["ok"])

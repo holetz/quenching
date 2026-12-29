@@ -300,6 +300,7 @@ def _add_read(sub) -> None:
     sp.add_argument("--full", action="store_true",
                     help="the WHOLE document — never the default, because every caller "
                          "that did not need it pays for it in context on every later turn")
+    sp.hints = {"--section": "a section is read by `cq specs section <id> <heading>`"}
 
 
 def _add_section_and_fields(sub) -> None:
@@ -803,6 +804,8 @@ def _add_record_promote_task(sub) -> None:
                     help="approved only: take the approval back before the build starts, keeping "
                          "the trail in `revoked` and `## Execution` (`--set by=human-in-context` "
                          "when the person said it in the conversation)")
+    sp.add_argument("--remote", metavar="NAME",
+                    help="released only: the remote the promotion used (default: origin)")
     sp.add_argument("--expect", metavar="VERSION",
                     help="approved only: stamp only if the title and sections still have this "
                          "version")

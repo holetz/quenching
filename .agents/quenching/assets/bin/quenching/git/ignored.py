@@ -27,8 +27,9 @@ DEFAULT_REGENERABLE = (
     # The gate's own directory: `cq proof run` rewrites `record.json` on every run, and
     # the logs and repro scripts a verification leaves beside it are output, not work (spec 2348).
     ".quenching/gate/",
-    # `cq deploy --write` regenerates the per-user bootstrap here on every run (deploy/bootstrap.py).
-    ".quenching/bootstrap",
+    # `cq deploy --write` writes these forwarders on every run (deploy/forwarder.py). Never the folder:
+    # `backups/` beside them holds the person's own files, from before `cq bootstrap`.
+    ".quenching/bootstrap/bootstrap.py", ".quenching/bootstrap/bootstrap.sh", ".quenching/bootstrap/bootstrap.cmd",
 )
 
 

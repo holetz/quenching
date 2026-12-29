@@ -4,7 +4,7 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-27
+timestamp: 2026-12-29
 audience: both
 authority: current
 source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250
@@ -305,8 +305,9 @@ A built-in list of unambiguous Python caches applies before the key and cannot b
 root caches `cq` writes itself, `.quenching/git-base-cache.json` and `.quenching/git-ci-cache.json`, the
 gate's own output at the root — `.quenching/gate/`, where `cq proof run` rewrites the gate
 record `record.json` on every run, the logs `.quenching/gate.log` and `.quenching/gate-<id>.log`
-(`.quenching/gate*.log`) and the exit file a detached gate writes beside them (`.quenching/gate*.exit`) — and the per-user bootstrap `cq deploy --write` regenerates, `.quenching/bootstrap/`, so a slot that only
-holds them is released clean. `build/` and
+(`.quenching/gate*.log`) and the exit file a detached gate writes beside them (`.quenching/gate*.exit`) — and the three bootstrap forwarders `cq deploy --write` regenerates, `bootstrap.py`, `bootstrap.sh` and
+`bootstrap.cmd` in `.quenching/bootstrap/`, so a slot that only holds them is released clean. The
+`backups/` an earlier version left beside them are the person's files, and no rule covers them. `build/` and
 `dist/` are deliberately absent because they can hold a file written by hand; a target that
 regenerates them declares them. The key adds to the defaults and never replaces them, so an absent
 key still lets the built-in caches go.
@@ -503,7 +504,9 @@ cannot judge is warned about and judges nothing. What the hook judges is owned b
 `shared.git.leakCheck` is `warn` (the default) or `block`: what the shipped `pre-commit` and `pre-push`
 do when what is being committed or pushed looks like a leaked secret. It is a project key, read from
 the repository file only, so no user or local layer relaxes a declared `block`, and it takes effect
-with no new deploy. Another value, or a file that cannot be read, warns and says so. `cq doctor`
+with no new deploy. Another value, or a file that cannot be read, warns and says so, and a file lost from
+the working tree is judged by its version at `HEAD` ([hooks.md](../automation/hooks.md) §The leak check
+of the shipped githooks). `cq doctor`
 reports a declared `block` whose hooks do not run in the clone. What the hooks judge is owned by
 [hooks.md](../automation/hooks.md) §The leak check of the shipped githooks.
 

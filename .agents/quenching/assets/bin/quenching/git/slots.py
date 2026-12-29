@@ -723,6 +723,11 @@ def recorded_branch(cwd: str, spec: str) -> dict:
         return {}
 
 
+def _record_line(spec: str, stamp: dict) -> str:
+    return (f"`branch` record stamped for spec {spec}" if stamp["ok"]
+            else f"`branch` record not stamped: {stamp['message']}")
+
+
 def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
     from quenching.git.worktree import _link, _link_lines, _record_refusal, _setup, _stamp_branch
@@ -774,8 +779,16 @@ def acquire(args) -> int:
             if not mine:
                 return refuse({**payload, "code": "git-worktree-branch-held"}, args.json)
             payload["markerRefusal"] = mark_primary(tree["path"])
-            emit(args.json, payload, f"slot: {tree['path']} (already holds {args.branch})")
-            return 0
+            human = f"slot: {tree['path']} (already holds {args.branch})"
+            stamp = _stamp_branch(args.spec, args.base, args.branch) if stamping else (
+                {"ok": True, "unchanged": True, "value": recorded} if args.spec else None)
+            if stamp:
+                payload["branchRecord"] = stamp
+                payload["ok"] = stamp["ok"]
+            if stamping:
+                human += "\n" + _record_line(args.spec, stamp)
+            emit(args.json, payload, human)
+            return 0 if payload["ok"] else FINDINGS
     # Only now: a slot the branch already holds is a build under way, which no step or open
     # dependency refuses.
     if open_deps and not allow_open:
@@ -922,8 +935,7 @@ def acquire(args) -> int:
     if link_refusal:
         human.append(f"link refused: {link_refusal.get('message')}")
     if stamping:
-        human.append(f"`branch` record stamped for spec {args.spec}" if stamp["ok"]
-                     else f"`branch` record not stamped: {stamp['message']}")
+        human.append(_record_line(args.spec, stamp))
     if setup:
         human.append(f"setup ran: {setup['command']}" if setup["ok"]
                      else f"setup failed (exit {setup['exit']}): {setup['command']}")
@@ -1035,7 +1047,7 @@ def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
 def _tracked_bootstrap(path: str) -> set[str]:
     """The bootstrap files git tracks in the slot, which are the branch's own content: neither
     removed nor rewritten. All of them when git cannot say."""
-    from quenching.deploy.bootstrap import DIR, FILES
+    from quenching.deploy.forwarder import DIR, FILES
 
     code, out, _err = _git_run(path, *SAFE, "ls-files", "-z", "--", DIR)
     return set(FILES) if code != 0 else set(FILES) & set(out.split("\0"))
@@ -1046,7 +1058,7 @@ def _clear_bootstrap(path: str) -> list[str]:
     `.quenching/bootstrap/`: a previous branch's copy reads as drift to `cq deploy --check`, while
     an absent one does not, and `cq deploy --write` regenerates it. Only those regular files git
     does not track, and the folder only once empty."""
-    from quenching.deploy.bootstrap import DIR, FILES
+    from quenching.deploy.forwarder import DIR, FILES
 
     cleared = []
     tracked = _tracked_bootstrap(path)

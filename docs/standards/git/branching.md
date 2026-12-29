@@ -102,7 +102,9 @@ branch carries and the primary does not, read from git alone over
 spec's entry, identified in a chain: the branch its subject names, a local
 `<branch>: merge (<strategy>)` included, read as a work branch (`plan/<id>-…`, `<type>/<id>-…`); `Related work items: #<id>` in its body; the anchor of its commits'
 subjects. `shared.git.branchPattern` never identifies a spec. What a merge names is decided in one place (`workref.named_specs`), which `cq git pr --spec` reads too: the
-spec of its branch, then every id of its `Related work items:` lines, each once. A merge none of them names, and a
+spec of its branch, then every id of its `Related work items:` lines, each once; on a line, only the list
+right after the colon counts (`#<id>` or `AB#<id>`, separated by blanks, `,`, `;` or `and`). It ends at
+anything else, and the prose after it names nobody. A merge none of them names, and a
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha; in `merge` mode also when `git cherry` finds an
@@ -249,7 +251,8 @@ the copy is `discarded` by whatever route it came out empty.
 **The PR into the primary.** `/quenching-git promote` under `selective` takes the chosen ids, builds
 the branch, pushes it and opens its PR under `shared.ci.enforce` and a `full` record, stamps
 `released` only on the ids it promoted, and back-merges as above. `cq specs record <id> released`, the
-MCP tool included, fetches both branches and refuses a new or changed `date` on a spec the inventory
+MCP tool included, fetches both branches from the remote the promotion used (`--remote`, default
+`origin`) and refuses a new or changed `date` on a spec the inventory
 still lists as missing from the primary or in doubt (`sp-released-not-on-primary`), or when it cannot
 be read (`sp-released-unread`); adding `version` to a stored date is not asked. The integration branch stays ahead
 of the primary by design, so the release no longer waits for a promote. Under `selective` the

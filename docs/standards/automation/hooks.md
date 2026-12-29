@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-27
+timestamp: 2026-12-29
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); spec 3159 (branch creation in the primary checkout); lineage in ADR 0004
@@ -224,6 +224,14 @@ that file as the cause, and `cq doctor` reports no `leakCheck` control for it. T
 on a finding alone. In the shipped hooks the identity check reads the same file first and stops the
 hook with its own one line, so the leak check says nothing there; `cq git leak` called by a
 repository's own hooks is where the `block` shows.
+
+**A lost configuration file goes on judging.** With no file in the working tree, the version `HEAD`
+tracks still answers: its `shared.gitIdentity.allowedEmails` judges the emails and its `leakCheck:
+block` still refuses, each with a warning naming the `git restore` that brings the file back. Neither
+refuses on the loss alone, so the commit that deletes the file on purpose passes with an allowed
+email, and once it is committed nothing is declared. A list `HEAD` holds malformed refuses while the
+file is only missing from the working tree; with the deletion staged it declares nothing, so that
+commit passes. The file is looked for from the asked folder up to the git top.
 
 **`pre-commit` starts `cq` once for both.** `cq git identity --staged --leak` judges the identity
 first and, when it is clean, runs `cq git leak --staged`: 0 goes on, 1 or 2 is the identity refusal and
@@ -727,8 +735,9 @@ It updates nothing: the worktree is the human's to rebase.
 **`warn-deploy-health`.** A `SessionStart` body of `quenching-specs`, same sources, 30-second timeout.
 It asks whether *this install* is whole and whether the user's machine can run `cq`, with no `cq`
 process and no `fetch`. **Bootstrap:** `shutil.which("cq")` on the session's `PATH`; absent → the
-bootstrap did not run, and the message carries `python3 .quenching/bootstrap/bootstrap.py --write` when
-that file exists, else the deploy command. **Deploy lockstep**, the file-level equivalent of
+bootstrap did not run, and the message says that the person runs
+`.agents/quenching/bin/cq bootstrap --write` (`cq.cmd` on Windows) when that launcher exists, else it
+carries the deploy command. **Deploy lockstep**, the file-level equivalent of
 `cq deploy --check`: it reads `.agents/.quenching-deploy.json` and reports drift when the manifest
 `version` differs from `.agents/quenching/VERSION`, a recorded file is missing, a recorded sha256
 matches neither the raw bytes nor the bytes with CRLF folded to LF (the two the deploy accepts), or,

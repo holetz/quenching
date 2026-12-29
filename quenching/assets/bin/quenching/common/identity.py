@@ -18,8 +18,8 @@ import subprocess
 from fnmatch import fnmatchcase
 
 from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config,
-                                     load_config, namespace, passed_over_config,
-                                     repeated_key)
+                                     load_config, lost_config, namespace,
+                                     passed_over_config, repeated_key)
 from quenching.common.leak import Finding, _commits_to_push, _git
 
 KEY = "shared.gitIdentity.allowedEmails"
@@ -73,6 +73,36 @@ def _unread_user_layer(path: str, reason: str) -> ConfigUnreadable:
     return ConfigUnreadable(path, reason, "repair the JSON (an object, UTF-8 without a BOM)", **said)
 
 
+def _lost_block(root: str) -> tuple[dict, str] | None:
+    """`(shared, warning)` when the file is gone and the version `HEAD` tracks declares a list: it
+    goes on judging. A refusal instead would also stop the commit that deletes the file on purpose."""
+    held = lost_config(root)
+    if not held:
+        return None
+    name, document, restore = held
+    shared = document.get("shared")
+    block = shared.get("gitIdentity") if isinstance(shared, dict) else None
+    try:
+        if _patterns(block) is None:
+            return None
+    except AllowlistInvalid:
+        # A malformed list refuses every commit, the one that deletes the file included.
+        if _git(root, "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "--",
+                f":(top){name}"):
+            return None
+    return shared, (f"{name} is gone from the working tree and HEAD still declares {KEY}, so that "
+                    f"list is judged; run `{restore}`, or commit the deletion if it was meant")
+
+
+def lost_warning(root: str) -> str | None:
+    """What to say when the list judged is the one `HEAD` holds."""
+    config = load_config(root, detect_provider_info=False)
+    if config["present"] or config["source"] != "file" or hidden_config(find_repo_root(root)):
+        return None
+    lost = _lost_block(root)
+    return lost[1] if lost else None
+
+
 def _declared(root: str) -> dict:
     """The `shared` namespace, once the repository's own file is known to say what it declares.
     What is absent declares nothing; what is there and cannot be read raises `ConfigUnreadable`."""
@@ -85,6 +115,8 @@ def _declared(root: str) -> dict:
     if not config["present"] and config["source"] == "file":
         if hidden := hidden_config(find_repo_root(root)):
             raise _hidden(hidden)
+        if lost := _lost_block(root):
+            return lost[0]
     elif config["source"] == "file":
         if passed := passed_over_config(root):
             raise _hidden(passed[0], name=passed[1])
@@ -105,7 +137,11 @@ def _declared(root: str) -> dict:
 
 def load_allowlist(root: str) -> list[str] | None:
     """The declared patterns, or `None` when the repository declares none."""
-    block = _declared(root).get("gitIdentity")
+    return _patterns(_declared(root).get("gitIdentity"))
+
+
+def _patterns(block: object) -> list[str] | None:
+    """The patterns a `gitIdentity` block declares, `None` where it declares none."""
     if block is None:
         return None
     if not isinstance(block, dict):

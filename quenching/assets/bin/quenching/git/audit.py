@@ -249,8 +249,9 @@ def _reflog(cwd: str, ref: str, env: dict[str, str] | None = None,
         held = {line.split(" ", 1)[0] for line in
                 _lines(cwd, "reflog", "show", "--format=%H %gs", f"refs/heads/{branch}", env=env,
                        cache=cache)}
-        since = _since_switch(entries, branch, held)
-        if len(since) < len(entries) and not _discarded_by_switch(cwd, entries, len(since), branch, env, errors):
+        names = _branch_names(cwd, branch, env, cache)
+        since = _since_switch(entries, names, held)
+        if len(since) < len(entries) and not _discarded_by_switch(cwd, entries, len(since), branch, names, env, errors):
             shown, forced = _slot_view(entries, len(since))
     kept = []
     for i in shown:
@@ -290,36 +291,51 @@ def _slot_view(entries: list[list[str]], c: int) -> tuple[list[int], set[int]]:
     return list(range(c + 1)) + sorted(keep), forced
 
 
-def _since_switch(entries: list[list[str]], branch: str, held: set[str]) -> list[list[str]]:
+def _branch_names(cwd: str, branch: str, env: dict[str, str] | None,
+                  cache: dict | None = None) -> set[str]:
+    """`branch` and the names it had before a rename, read from its own reflog (newest first). A
+    slot's `HEAD` reflog names the branch as it was called when the switch happened."""
+    names, current = {branch}, branch
+    for line in _lines(cwd, "reflog", "show", "--format=%H %gs", f"refs/heads/{branch}", env=env,
+                       cache=cache):
+        m = re.match(r"\S+ Branch: renamed refs/heads/(.+) to refs/heads/(.+)$", line)
+        if m and m.group(2) == current:
+            current = m.group(1)
+            names.add(current)
+    return names
+
+
+def _since_switch(entries: list[list[str]], names: set[str], held: set[str]) -> list[list[str]]:
     """The `HEAD` reflog entries (newest first) that belong to the audited branch's life: those newer
-    than the last `checkout: moving from <x> to <branch>` whose new sha the branch ref itself held
+    than the last `checkout: moving from <x> to <one of its names>` whose new sha the branch ref itself held
     (`held`, the shas of its own reflog). A slot is reused across specs, so what came before that
     switch is another branch's history. A forged subject whose sha the branch never held is no
     boundary, so a hand-made move cannot hide what precedes it. No such switch keeps every entry."""
     want = "checkout: moving from "
     for i, (sha, subject) in enumerate(entries):
-        if subject.startswith(want) and subject.endswith(f" to {branch}") and sha in held:
+        if subject.startswith(want) and subject.rsplit(" ", 1)[-1] in names and sha in held:
             return entries[:i]
     return entries
 
 
-def _on_branch(entries: list[list[str]], i: int, branch: str) -> bool:
+def _on_branch(entries: list[list[str]], i: int, names: set[str]) -> bool:
     """Whether the old-part rewrite at `i` happened on `branch`: the nearest older `checkout: moving`
     entry moved onto it; with none older, the next newer one leaves it. `checkout --orphan` and
-    `branch -m` change the branch with no checkout entry, so a root commit or a rename of `branch`
-    before that newer checkout keeps the rewrite: its `from` no longer names where it happened."""
+    `branch -m` change the branch with no checkout entry, so a root commit or a rename to one of
+    `names` before that newer checkout keeps the rewrite: its `from` no longer names where it
+    happened."""
     for _sha, subject in entries[i + 1:]:
         if subject.startswith("checkout: moving"):
-            return subject.endswith(f" to {branch}")
+            return subject.rsplit(" ", 1)[-1] in names
     for _sha, subject in reversed(entries[:i]):
-        if subject.startswith(("commit (initial)", f"Branch: renamed refs/heads/{branch} to ")):
+        if subject.startswith(("commit (initial)", *(f"Branch: renamed refs/heads/{n} to " for n in names))):
             return True
         if subject.startswith("checkout: moving"):
-            return subject.startswith(f"checkout: moving from {branch} to ")
+            return subject.split(" ")[3] in names
     return True
 
 
-def _own_commits(entries: list[list[str]], branch: str) -> set[str]:
+def _own_commits(entries: list[list[str]], branch: str, names: set[str]) -> set[str]:
     """The shas `HEAD` committed while it sat on `branch`, read from the `HEAD` reflog (newest first)
     by following the `checkout: moving from <x> to <y>` subjects. Before the first checkout the
     current branch is that checkout's `<x>`, or `branch` itself when there is none: a worktree
@@ -336,12 +352,12 @@ def _own_commits(entries: list[list[str]], branch: str) -> set[str]:
         m = re.match(r"checkout: moving from .+ to (.+)$", subject)
         if m:
             current = m.group(1)
-        elif subject.startswith("commit") and current == branch:
+        elif subject.startswith("commit") and current in names:
             own.add(sha)
     return own
 
 
-def _discarded_by_switch(cwd: str, entries: list[list[str]], i: int, branch: str,
+def _discarded_by_switch(cwd: str, entries: list[list[str]], i: int, branch: str, names: set[str],
                          env: dict[str, str] | None, errors: list[dict] | None) -> str:
     """The switch onto `branch` at entry `i` is a slot's boundary, but one that throws the branch's own
     commits away (`checkout --detach; branch -D X; checkout -b X <older>`) is a rewrite: where `HEAD`
@@ -361,7 +377,7 @@ def _discarded_by_switch(cwd: str, entries: list[list[str]], i: int, branch: str
     between = set(out.split())
     if not between:
         return ""
-    dropped = between & _own_commits(entries, branch)
+    dropped = between & _own_commits(entries, branch, names)
     if not dropped:
         return ""
     return (f"{entries[i][1]} {old[:12]}..{new[:12]} (discards {len(dropped)} commit(s) of {branch})")
@@ -434,10 +450,11 @@ def _rewrites(cwd: str, ref: str, env: dict[str, str] | None = None,
         held = {line.split(" ", 1)[0] for line in
                 _lines(cwd, "reflog", "show", "--format=%H %gs", f"refs/heads/{branch}", env=env,
                        cache=cache)}
-        boundary = len(_since_switch(entries, branch, held))
+        names = _branch_names(cwd, branch, env, cache)
+        boundary = len(_since_switch(entries, names, held))
         discarded = ""
         if boundary < len(entries):
-            discarded = _discarded_by_switch(cwd, entries, boundary, branch, env, errors)
+            discarded = _discarded_by_switch(cwd, entries, boundary, branch, names, env, errors)
     found = []
     if branch is not None and discarded:
         found.append(discarded)
@@ -451,7 +468,7 @@ def _rewrites(cwd: str, ref: str, env: dict[str, str] | None = None,
         if i >= boundary:
             if not _REWRITE_SUBJECT.match(subject):
                 continue                          # the older part counts only its amend, reset and rebase entries
-            if not _on_branch(entries, i, branch):
+            if not _on_branch(entries, i, names):
                 continue                          # another spec's rewrite: history in `reflog.head`, no finding
         if batched is not None:
             if not batched[(older, sha)]:

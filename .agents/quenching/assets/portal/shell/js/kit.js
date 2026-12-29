@@ -493,7 +493,7 @@ export function Segmented({ label, options, value, onPick, test }) {
 export function Select({ label, value, onPick, all, options, test }) {
   return html`<label class="field">${label} <select value=${value} data-test=${test} onChange=${(e) => onPick(e.target.value)}>
     ${all === undefined ? null : html`<option value="">${all}</option>`}
-    ${options.map(([id, text]) => html`<option value=${id}>${text}</option>`)}</select></label>`;
+    ${options.map(([id, text, off]) => html`<option value=${id} disabled=${Boolean(off)}>${text}</option>`)}</select></label>`;
 }
 
 // Uma lista cuja escolha grava: nada acontece até o botão (ou Enter nele). Uma lista fechada muda com a seta ou com uma
@@ -618,8 +618,15 @@ export function NotRead({ reason, retry }) {
 }
 
 // PRs que o provedor ainda não respondeu: enquanto isso as specs deles aparecem como não lidas.
-export const Checking = ({ n }) => (n ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.",
-  "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.", n)}</p>` : null);
+// Avisa o shell de que a tela mostra PRs sem resposta: ele espera as respostas e relê.
+export function useAwaited(n) {
+  useEffect(() => { if (n) window.dispatchEvent(new Event("portal:checking")); }, [n]);
+}
+export function Checking({ n }) {
+  useAwaited(n);
+  return n ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não lidas. A tela relê quando as respostas chegarem.",
+    "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não lidas. A tela relê quando as respostas chegarem.", n)}</p>` : null;
+}
 
 // ---- esforço (spec 2803) -------------------------------------------------------------------------------------
 

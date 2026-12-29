@@ -14,9 +14,11 @@ Read-only: nothing here writes a file.
 """
 from __future__ import annotations
 
+import fnmatch
 import glob
 import json
 import os
+import re
 import subprocess
 
 from quenching.common.git import real_git_path
@@ -29,7 +31,7 @@ CLAUDE_LOCAL = ".claude/settings.local.json"
 VSCODE = ".vscode/settings.json"
 OPENCODE_GLOBAL_NAMES = ("opencode.json", "opencode.jsonc", "config.json")
 BOOTSTRAP_HINT = ("the slot and store grants are per machine: run "
-                  "`.quenching/bootstrap/bootstrap.sh --write` (bootstrap.cmd on Windows)")
+                  "`.agents/quenching/bin/cq bootstrap --write` (cq.cmd on Windows)")
 
 AUTO_APPROVE = "chat.tools.terminal.autoApprove"
 BLOCK_WRITES = "chat.tools.terminal.blockDetectedFileWrites"
@@ -44,6 +46,8 @@ VSCODE_AUTO_APPROVE = {
     r"/^python3? \.agents\/quenching\/bin\/cq(\s|$)/": True,
     # A `false` rule prevails over the `true` ones: `finding-return --write` asks.
     r"/^(\.\/|python3? )?\.agents\/quenching\/bin\/cq\s(.*\s)?specs\s.*finding-return.*--write/": False,
+    # So does the per-user setup, which edits this person's own files, by the verb or by its old files.
+    r"/bootstrap[\s\S]*--write/": False,
 }
 
 # The Bash rules the deploy appends to `.claude/settings.json`; the file tools get one rule per
@@ -73,9 +77,39 @@ OPENCODE_BASH = (
 CQ_PREFIXES = tuple(rule.removeprefix("Bash(").removesuffix(":*)") for rule in CLAUDE_BASH)
 RETURN_VERB = "finding-return"
 RETURN_PATTERNS = tuple(f"{prefix} *specs *{RETURN_VERB}*--write*" for prefix in CQ_PREFIXES)
-CLAUDE_ASK = tuple(f"Bash({pattern})" for pattern in RETURN_PATTERNS)
+# `cq bootstrap --write` edits the person's own files, outside the repository. A session may reach it
+# with no allow of ours (an unrestricted shell, a client that allows by default), so one pattern takes
+# every way in: `cq` on the PATH or by a path, the verb in quotes, and the files of its old path, also
+# called from their own folder. The cost: any command with `bootstrap` before a `--write` is caught.
+# A flag or a verb split by quotes, a variable and a script that holds the command pass it.
+BOOTSTRAP_PATTERN = "*bootstrap*--write*"
+
+
+def _allows_setup(rule: str) -> bool:
+    """Whether an `allow` names the setup and covers `cq bootstrap --write`: the rule, with its entry
+    point and the options it spells taken out, is matched against that command."""
+    text = re.sub(r":\*$", " *", rule.removeprefix("Bash(").removesuffix(")"))
+    text = re.sub(r"^(?:python3? )?\S*\bcq(?:\.cmd)?(?: --root[= ]\S+)?(?= )", "cq", text)
+    text = re.sub(r"bootstrap [^;&|]*--write", "bootstrap --write", text)
+    # The final space is for `--write *`, which also takes the command with nothing after it.
+    return "bootstrap" in text and any(fnmatch.fnmatchcase(f"cq bootstrap --write{end}", text) for end in ("", " "))
+
+
+# Which rule of the person's, `(effect, rule)`, settles which patterns: nothing is added beside it. For
+# the setup a `deny` or an `ask` of one spelling leaves the others open, and so does an `allow` of less
+# than the write.
+ASKS = ((lambda _effect, rule: RETURN_VERB in rule, RETURN_PATTERNS),
+        (lambda effect, rule: effect == "allow" and _allows_setup(rule), (BOOTSTRAP_PATTERN,)))
+ASK_PATTERNS = tuple(pattern for _settles, patterns_ in ASKS for pattern in patterns_)
+CLAUDE_ASK = tuple(f"Bash({pattern})" for pattern in ASK_PATTERNS)
 
 _TIMEOUT = 15
+
+
+def settled(rules: list[tuple[str, str]]) -> set[str]:
+    """The patterns of `ASK_PATTERNS` that a rule of the person's, `(effect, rule)`, already answers."""
+    return {pattern for settles, patterns_ in ASKS if any(settles(effect, rule) for effect, rule in rules)
+            for pattern in patterns_}
 
 
 def primary(root: str) -> tuple[str | None, str | None]:
@@ -166,8 +200,10 @@ def vscode_snippet() -> str:
         "// and `blockDetectedFileWrites: never` stops the outside-workspace write block that the\n"
         "// slots and the sibling stores would otherwise trigger. It applies to every command in\n"
         "// this workspace. `cq doctor --access` checks these keys.\n"
-        "// The `false` rule asks before `specs finding-return --write`, which publishes outside\n"
-        "// the repository. It is a safeguard, not a barrier: a flag split with quotes passes it.\n"
+        "// The `false` rules ask before `specs finding-return --write`, which publishes outside\n"
+        "// the repository, and before `bootstrap --write`, which edits your own files. VS Code\n"
+        "// asks only once this block is in the workspace settings. This is a safeguard, not a\n"
+        "// barrier: a flag split with quotes, a variable or a script with the command passes it.\n"
     )
     return header + json.dumps(vscode_block(), indent=2, ensure_ascii=False) + "\n"
 

@@ -63,10 +63,15 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
 - **PR states of epic members.** A `merge:` record naming the member's PR answers `MERGED` with no
   lookup. The rest are asked on background threads (`defer_lookups`) and answered from memory:
   `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
-  the member is unverified, and the Portfólio says how many PRs are still being asked. At most three are
+  the member is unverified, and the page says how many PRs are still being asked. Waiting is not a failed read:
+  while first lookups are pending and none failed, unread specs do not mark the portfolio summary partial.
+  `/api/shell` says `checking` (pending, or ended during that read), and the page asks `GET /api/checked`, held
+  for up to 25 s until no first lookup is pending, then reads again once. It is the end of the read the person
+  asked for, like the page that waits for the start-up refresh: no timer, and nothing is fetched. At most three are
   asked at a time, so a provider CLI does not take the CPU from the page. A `MERGED` answer is also kept for
   the next run of this machine under the user's cache root (`specs/merged_prs.py`, keyed by the repository):
-  it only spares a lookup of the portal, and no write rests on it.
+  it only spares a lookup of the portal, and no write rests on it. A `CLOSED` answer is kept there too, and the
+  next run shows it while it asks again, since a closed PR can be reopened.
 - **One state per page** (spec 2994). A panel read, and the whole of `/api/shell`, runs inside
   `store_loan.one_read`: the first verb resolves the store's tip, the reservations and the remote, and the
   others answer from the same ones. The next page resolves them again. A write never runs inside it.
@@ -401,7 +406,8 @@ age) lives in `portal/panels/reading.py`.
 **The filter bar (spec 3326).** The Board, the Portfólio and the Gantt draw one bar, `FilterBar` of `js/filters.js`,
 whose table holds the label, the order and the "all" text of each filter once: `q` (title or #id), `project`, `team`,
 `owner`, `type`, `epic`, `milestone`, `tag`, `health` and `done`. A screen says which it accepts and passes the options;
-one with nothing to choose is not drawn.
+one with nothing to choose is not drawn, except `owner`, which is always there with "Todos": when everything was read and
+there is no declared person and no spec with an owner, a disabled line of its list says "nenhum responsável declarado".
 
 - **The address holds the choice**, by the ids of the store, beside the open item:
   `#/portfolio?team=x&owner=y&d=spec:12`. Only `js/address.js` reads and writes that query, and its `passes` is the one

@@ -19,10 +19,12 @@ from typing import Iterable
 from quenching.mcp import catalog
 
 # Top-level verbs of the `cq` router that are not pillars: they pass only through EXCEPTIONS.
-ROUTER_VERBS = ("deploy", "modules")
+ROUTER_VERBS = ("deploy", "bootstrap", "modules")
 
 EXCEPTIONS: dict[tuple[str, ...], str] = {
     ("deploy",): "installs the surface into a target; the operator runs it",
+    ("bootstrap",): "edits the person's own files outside the repository: a person starts it, and no "
+                    "agent grant may reach it",
     ("modules",): "`tools/list` already answers which pillars are present",
     ("specs", "verify-ran"): "a shell filter of the `verify:` chain's own output; a tool call has no stream",
     ("mcp",): "the server itself",
@@ -99,7 +101,7 @@ def covered() -> set[tuple[str, ...]]:
 
 
 # A verb no generated grant may reach, through a tool or through the shell residue below.
-DENIED = {("specs", "claim", "take"), ("specs", "finding-return")}
+DENIED = {("bootstrap",), ("specs", "claim", "take"), ("specs", "finding-return")}
 # A verb a generated grant holds only when the source grant names it: a wider prefix keeps the
 # grants it always expanded to.
 NAMED_ONLY = {("proof", "run")}
@@ -156,12 +158,14 @@ def cli_residue(prefix: tuple[str, ...],
     if prefix in SHELL_TOO:
         return [prefix]
     if not prefix:
-        out: list[tuple[str, ...]] = [(verb,) for verb in (*ROUTER_VERBS, "mcp")]
+        out: list[tuple[str, ...]] = [(verb,) for verb in (*ROUTER_VERBS, "mcp") if (verb,) not in DENIED]
         for pillar in catalog.router().PILLARS:
             out.extend(path for path in cli_residue((pillar,), mount) or [] if path not in out)
         return out
     # Read before the pillar's parser: the reviewer is granted `proof run` in a target that did not
     # install the proof module too.
+    if prefix in DENIED:
+        return []
     if prefix[0] in ROUTER_VERBS or prefix == ("mcp",) or prefix in NAMED_ONLY:
         return [prefix]
     if prefix[0] not in catalog.router().PILLARS:

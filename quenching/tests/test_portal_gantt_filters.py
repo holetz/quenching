@@ -167,7 +167,7 @@ const found = (name) => page.all((n) => n.attrs[name]).map((n) => n.attrs[name])
 assert.deepEqual(found("data-bar"), ["2", "2"]);
 assert.deepEqual([found("data-step"), found("data-step-row"), found("data-bar-row")], [["a"], ["a"], ["2"]]);
 assert.deepEqual(chips(), { team: "Time: Web", type: "Tipo: gone não encontrado aqui", health: "Saúde: Atrasado não se aplica aqui" });
-assert.deepEqual([Boolean(by("filter-done")[0].attrs.checked), drawn()], [false, ["text", "team", "tag", "done"]]);
+assert.deepEqual([Boolean(by("filter-done")[0].attrs.checked), drawn()], [false, ["text", "team", "owner", "tag", "done"]]);
 await fire(by("filter-done")[0], "change", { checked: true });
 assert.ok(calls.includes("GET " + base + "&done=1"));
 assert.equal(chips().done, "Mostrar concluídas: sim");
