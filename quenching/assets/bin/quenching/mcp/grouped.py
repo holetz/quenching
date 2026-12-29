@@ -62,6 +62,7 @@ WHEN = {
     "git_pr_record": "records on a spec a PR opened elsewhere",
     "git_prune": "removes one item `stale` reported",
     "git_release_publish": "the GitHub Release, after `release_push`",
+    "git_release_steps": "the steps after a deploy, their commands and state",
     "git_back_merge": "brings the primary back into the integration branch by PR",
     "specs_parallel": "proves a `[P]` task group's files are disjoint",
     "specs_estimate": "how much reading a build takes, per task section",

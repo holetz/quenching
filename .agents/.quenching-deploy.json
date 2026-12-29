@@ -264,6 +264,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/__init__.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/after_deploy.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/audit.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/azure_pull.py": "source",

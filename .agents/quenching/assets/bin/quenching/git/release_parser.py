@@ -45,3 +45,25 @@ def add_parser(sub) -> None:
                                       "requests share CHANGELOG.md; writes nothing")
     pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
+    pp = rel.add_parser("steps", help="what runs after the deploy of a release or a hotfix, and how far it "
+                                      "got; writes nothing")
+    _delivery(pp)
+    pp = rel.add_parser("confirm", help="run the target's command that says the deploy is there and record "
+                                        "it; where a pipeline runs the steps, read their results")
+    _delivery(pp)
+    pp = rel.add_parser("step", help="record how far one step got; `steps` shows its commands, which cq "
+                                     "never runs")
+    pp.add_argument("--step", required=True, metavar="KEY", help="the `step` of a row of `release steps`")
+    pp.add_argument("--result", required=True,
+                    choices=("previewed", "applying", "done", "failed", "skipped"),
+                    help="`applying` goes in before the apply runs, `done` or `failed` after it")
+    pp.add_argument("--approved", action="store_true",
+                    help="a person said yes: `applying` over the preview, or `skipped`")
+    pp.add_argument("--reason", metavar="TEXT", help="why it failed or is skipped")
+    _delivery(pp)
+
+
+def _delivery(pp) -> None:
+    pp.add_argument("--spec", metavar="ID", help="the conducting spec, or the spec of the hotfix")
+    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
+    pp.add_argument("--json", action="store_true", help="machine-readable output")
