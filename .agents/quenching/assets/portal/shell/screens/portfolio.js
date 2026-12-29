@@ -144,6 +144,8 @@ function Table({ rows, milestones, projects, allPeople, allTeams, can, onDone })
   const holding = useResource(can.place && projects.length && chosen.length ? `/api/panels/tarefas/project-holding?specs=${encodeURIComponent(chosen.join(","))}` : "");
   const offered = bulkProjects(projects, holding.data, chosen);
   const adding = wanted.projects.filter((id) => offered.some((p) => p.id === id));
+  // Com projeto escolhido e sem a leitura (a caminho ou em falha), "Adicionar" espera: senão a escolha se perderia calada.
+  const waiting = !holding.data && wanted.projects.length > 0;
   const selectable = Boolean(can.team || can.owner || can.place);
   // O que a tela mostrava em cada uma vai junto: o painel só grava por cima disso.
   const set = (name, field, key, value) => run(name, { specs: chosen, [field]: value,
@@ -176,7 +178,7 @@ function Table({ rows, milestones, projects, allPeople, allTeams, can, onDone })
         onApply=${(id) => set("epic-team", "team", "team_id", id)} test="bulk-team" />` : null}
       ${can.place && milestones.length ? html`<${MultiPick} label=${tr("Marcos")} options=${milestones.map((m) => [m.id, m.name])} chosen=${wanted.milestones} onChange=${(ids) => setWanted({ ...wanted, milestones: ids })} test="bulk-milestones" />` : null}
       ${can.place && offered.length ? html`<${MultiPick} label=${tr("Projetos")} options=${offered.map((p) => [p.id, projectLabel(p)])} chosen=${adding} onChange=${(ids) => setWanted({ ...wanted, projects: ids })} test="bulk-projects" />` : null}
-      ${can.place && (wanted.milestones.length || adding.length) ? html`<button type="button" class="btn btn-small primary" data-test="bulk-place" onClick=${() => run("place", { specs: chosen, ...wanted, projects: adding })}>${tr("Adicionar")}</button>` : null}
+      ${can.place && (wanted.milestones.length || adding.length || waiting) ? html`<button type="button" class="btn btn-small primary" data-test="bulk-place" disabled=${waiting} onClick=${() => run("place", { specs: chosen, ...wanted, projects: adding })}>${tr("Adicionar")}</button>` : null}
       <button type="button" class="btn btn-small" onClick=${() => setPicked([])}>${tr("Limpar seleção")}</button></div>` : null}
     ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
     ${holding.error ? html`<p class="notice notice-error" role="alert">${holding.error.message}</p>` : null}

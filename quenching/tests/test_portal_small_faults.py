@@ -24,6 +24,38 @@ assert.deepEqual(bulkProjects(all, null, ["1"]), []);
 """ , stubs=STUBS + line.removeprefix("export ") + "\n", own=OWN + ("heldThrough",))
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
+class BulkAddWithoutTheRead(unittest.TestCase):
+    """A project is picked and `project-holding` is missing: "Adicionar" waits, so the choice is not sent away."""
+
+    def bar(self, read: str, body: str) -> None:
+        # `useState` hands `Table` its first two states, the picked rows and what the bar is going to add
+        run("portfolio.js", """
+let seed = [];
+const useState = (init) => [seed.length ? seed.shift() : init, () => {}];
+const useResource = () => (""" + read + """);
+const bar = (projects) => {
+  seed = [["1"], {milestones: ["m1"], projects}];
+  const out = Table({rows: [{id: "1", title: "a", segments: {done: 0, build: 1, design: 0, blocked: 0}}],
+    milestones: [{id: "m1", name: "M"}], projects: [{id: "p1"}], allPeople: [], allTeams: [], can: {place: true}});
+  return out.slice(out.indexOf('data-test="bulk-place"')).split(">")[0];
+};
+""" + body, own=OWN + ("useState", "useResource", "heldThrough"))
+
+    def check(self, read: str) -> None:
+        self.bar(read, """
+assert.match(bar(["p1"]), /disabled=true/);
+assert.match(bar([]), /^data-test="bulk-place"/);      // a milestone alone is still added
+assert.doesNotMatch(bar([]), /disabled=true/);
+""")
+
+    def test_a_failed_read_holds_the_add_of_a_picked_project(self):
+        self.check('{data: null, error: {message: "falhou"}}')
+
+    def test_a_pending_read_holds_the_add_of_a_picked_project(self):
+        self.check('{data: null, error: null}')
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
 class StateFocus(unittest.TestCase):
     def test_a_lost_focus_goes_to_a_state_button_and_a_held_one_stays(self):
         run("portfolio/projeto.js", """
