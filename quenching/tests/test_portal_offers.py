@@ -4,7 +4,7 @@ import os
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from quenching.portal.panels import offers, tarefas
+from quenching.portal.panels import offers, portfolio, tarefas
 from quenching.specs import store_loan
 from test_portal_portfolio import CAPTURED, StoreCase
 
@@ -23,10 +23,10 @@ class Offers(StoreCase):
         self.backend.create_spec("plans", CAPTURED.format(title="Delta").replace(
             "\n---", "\nowner: ana\nteam: web\ntags: [ux]\nworkItemType: spike\n---", 1))
         self.delta = str(self.backend.list_specs("plans")[-1]["id"])
-        self.tasks = tarefas.Tarefas(loan=store_loan)
+        self.tasks, self.folio = tarefas.Tarefas(loan=store_loan), portfolio.Portfolio(loan=store_loan)
 
     def reads(self, **query):
-        return {"board": self.tasks.board(self.ctx, query)}
+        return {"board": self.tasks.board(self.ctx, query), "portfolio": self.folio.portfolio(self.ctx, query)}
 
     def test_the_lists_come_from_every_open_spec_and_the_directory_whatever_the_filters(self):
         for query in ({}, {"team": "core", "owner": "ana"}, {"project": "p1"}):
@@ -45,6 +45,13 @@ class Offers(StoreCase):
                 for read, data in self.reads(**{name: value}).items():
                     with self.subTest(read=read, filter=name, value=value):
                         self.assertEqual({**whole[read], "filters": None}, {**data, "filters": None})
+
+    def test_a_row_of_the_portfolio_carries_the_ids_the_filters_compare(self):
+        rows = {r["id"]: r for r in self.folio.portfolio(self.ctx, {})["rows"]}
+        found = {k: rows[self.delta][k] for k in ("person_id", "team_id", "type_id", "in_epics", "milestones", "tags")}
+        self.assertEqual({"person_id": "ana", "team_id": "web", "type_id": "spike", "in_epics": [], "milestones": [],
+                          "tags": ["ux"]}, found)
+        self.assertEqual([self.epic], rows[self.alfa]["in_epics"])
 
     def test_nobody_is_offered_only_beside_a_name(self):
         found = offers.offered(lambda *_: {"projects": []}, self.ctx, [{"id": "1"}], {}, type("M", (), {"list": []}))

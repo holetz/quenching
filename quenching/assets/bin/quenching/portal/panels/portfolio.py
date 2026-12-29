@@ -5,8 +5,8 @@ that ran `cq specs ... --json` per request; here the reads are the same verbs (`
 run in this process through the `portal.store` loan, so a panel read answers what the verb answers. The panel writes only
 the milestones and the links of the Marcos screen and of Fora de épico, each one verb (`marcos.py`), and invents nothing: a date is the schedule's own `start`, `target` or `end`, a spec with none of them is
 listed apart and never placed on the calendar, and the critical path and the slip are the schedule's, not derived here. The Gantt also dates each spec from the
-store's records (`_recorded`), kept apart from the plan. There is no tag filter: although `list --full`
-and `status` carry a spec's tags, the panel does not offer one.
+store's records (`_recorded`), kept apart from the plan. Of the filters the two screens share (`offers.py`) the reads
+apply the project alone; each row carries the ids the screen filters by.
 """
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ from quenching.config import done as done_rules
 from quenching.specs.directory import WEEKLY_HOURS
 from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
                                     SearchItem, Summary, said_by)
-from quenching.portal.panels import marcos, projetos, tarefas
+from quenching.portal.panels import marcos, offers, projetos, tarefas
 from quenching.portal.panels.reading import (Window, window, HEALTH, abandoned, checking, health, home, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, pr_verdicts, progress, spec_ref,
-                                              state_of, wave_title)
+                                              state_of, tags_of, wave_title)
 from quenching.portal.words import noted, tr, trn
 from quenching.specs.projects import links
 
@@ -365,10 +365,7 @@ class Portfolio(Panel):
              read: "dict[str, Any] | Refused", composed: Mapping[str, list[dict] | None], composites: Mapping[str, list[dict]],
              declared: Callable[[], Mapping[str, Any]]) -> dict[str, Any]:
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
-        tags = summary.get("tags") or []
-        base = {"id": epic_id, "title": title, "position": position, "tags": [tags] if isinstance(tags, str) else tags,
-                "team": summary.get("team") or None, "team_id": summary.get("team") or "",
-                "person": person_of(summary)}
+        base = {"id": epic_id, "title": title, "position": position}
         if isinstance(read, Refused):  # one unreadable epic is its own row, never the page's failure
             error = read
             return {**base, "error": error.message, "waves": [], "mix": {}, "at_risk": [], "dates": None,
@@ -590,11 +587,13 @@ class Portfolio(Panel):
             s = specs[spec_id]
             row.update(level=level_of(s) or "story", type_id=s.get("workItemType"),
                        type=marcos.type_label(labels, s.get("workItemType")), owner=str(s.get("owner") or ""),
-                       projects=linked.get(spec_id, []), person=person_of(s), team=s.get("team") or None,
+                       projects=linked.get(spec_id, []), person=person_of(s), person_id=person_of(s), tags=tags_of(s),
+                       in_epics=offers.epics_of(spec_id, composites, everything), team=s.get("team") or None,
                        team_id=s.get("team") or "", tasks=progress(s.get("tasks")),
                        lane="blocked" if tarefas.blocked(s) else lane(s.get("stage"), marked(s.get("records"))))
         ordered = self._nested(found, list(specs), specs, composites, everything)
-        project = query.get("project", "")
+        offered = offers.offered(self._verb, ctx, list(specs.values()), config, milestones, epics_are_rows=True)
+        project = offers.taken(query, offered)["project"]
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
             above = {r["id"]: r["parent"] for r in ordered}
@@ -616,7 +615,7 @@ class Portfolio(Panel):
                 "teams": [{"id": k, "name": v} for k, v in teams.items()],
                 "people": [{"id": k, "name": v} for k, v in people.items()],
                 "rows": ordered, "indicators": self._indicators(ctx, specs),
-                "projects": projetos.listing(self._verb, ctx), "filters": {"project": project},
+                "offers": offered, "projects": offered["project"], "filters": {"project": project},
                 "checking": self._checking(), "milestones": [milestones.chip(m["id"]) for m in milestones.list if not m["delivered"]],
                 "writable": not ctx.read_only, "cli": f"{CQ} status {tr('<épico>')} --json"}
 
@@ -625,8 +624,8 @@ class Portfolio(Panel):
                   gone: set[str], milestones: marcos.Milestones) -> dict[str, Any]:
         """The row of an open spec that is no epic. A feature counts its stories by their state, as the epic does."""
         spec_id = str(s["id"])
-        tags, due = s.get("tags") or [], _day(s.get("due"))
-        row = {"id": spec_id, "title": str(s.get("title") or ""), "tags": [tags] if isinstance(tags, str) else tags,
+        due = _day(s.get("due"))
+        row = {"id": spec_id, "title": str(s.get("title") or ""),
                "error": None, "due": due, "due_is": "epic" if due else "member"}
         unfinished, below = [spec_id], []
         if level_of(s) == "feature":

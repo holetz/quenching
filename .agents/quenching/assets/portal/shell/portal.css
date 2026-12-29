@@ -641,7 +641,7 @@ h3 + .rows { margin-top: 6px; }
 .epic-graph .edge-head { fill: var(--control); }
 
 /* ---- Portfólio ---- */
-.table-bar { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.table-bar { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .pf-table { min-width: 940px; }
 .pf-table .pf-row:hover > td { background: var(--surface-2); }
 .pf-table td { font-size: 12px; }
