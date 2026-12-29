@@ -5,6 +5,12 @@ import unittest
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from test_portal_gantt_bars import check
 from test_portal_gantt_done import ITEMS
+import test_portal_findings as portal_findings  # its cases, not imported by name, run in their own module
+from test_portal_screens import run
+from quenching.portal import panel as pm
+from quenching.portal.panels import portfolio, tarefas
+from quenching.specs import store_loan
+from quenching.specs.backends.git import GitBackend
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
@@ -29,6 +35,28 @@ assert.equal(outside.sub, "1 linha · 1 concluída oculta");
 const [lit] = groupsOf(data({1: {...done, hidden: false}}), "times", {});
 assert.equal(lit.sub, "1 linha");
 """)
+
+
+class Steps(portal_findings.Store):
+    def test_an_open_step_says_which_of_its_projects_is_gone(self):
+        self.ok("project-set", "kept", "--name", "kept")
+        self.ok("project-set", "gone", "--name", "gone")
+        self.ok("step-set", "access", "--name", "grant the access", "--add", "1", "--add-projects", "kept,gone")
+        GitBackend(self.path).update_element("project", "gone", lambda element, specs: (None, None))  # no verb does
+        store_loan._ANSWERS.clear()
+        ctx = pm.PortalContext(self.path, "p")
+        spec = tarefas.Tarefas(loan=store_loan).spec(ctx, {"id": "1"})
+        gantt = portfolio.Portfolio(loan=store_loan).gantt(ctx, {})
+        self.assertEqual([["gone"]], [s["gone"] for s in spec["steps"]])
+        self.assertEqual([["gone"]], [s["gone"] for s in gantt["steps"]])
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class StepWords(unittest.TestCase):
+    def test_the_gantt_and_the_spec_page_word_it_as_the_home_does(self):
+        step = 'const step = {id: "a", name: "grant", state: "open", day: null, owner: null, result: null, gone: ["x"]};\n'
+        check(step + 'assert.match(StepRow({step, axis}), /o projeto x não existe mais/);\n')
+        run("../js/parts.js", step + 'assert.match(Steps({items: [step]}), /o projeto x não existe mais/);\n')
 
 
 if __name__ == "__main__":

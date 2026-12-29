@@ -226,7 +226,7 @@ export function Steps({ items }) {
   if (!items.length) return null;
   return html`<div data-test="spec-steps"><h3>${tr("Etapas humanas")}</h3><ul class="rows">${items.map((s) => html`<li key=${s.id}><${Tag} tone=${STEP[s.state][1]}>${STEP[s.state][0]}<//>
     <span class="grow">${s.name}<span class="note"> · ${s.result ? `${s.by || tr("sem autor")}, ${shortDate(s.day)}: ${s.result}`
-      : `${s.owner || tr("sem responsável")}, ${s.due ? shortDate(s.due) : tr("sem data")}`}${s.dependsOn ? ` · ${tr("depende de {who}", { who: s.dependsOn })}` : ""}</span></span></li>`)}</ul></div>`;
+      : `${s.owner || tr("sem responsável")}, ${s.due ? shortDate(s.due) : tr("sem data")}`}${s.dependsOn ? ` · ${tr("depende de {who}", { who: s.dependsOn })}` : ""}${(s.gone || []).map((id) => ` · ${tr("o projeto {id} não existe mais", { id })}`)}</span></span></li>`)}</ul></div>`;
 }
 
 export const OKR_WORD = { planned: tr("prevista"), linked: tr("participa"), pending: tr("medição pendente"), valued: tr("com valor") };

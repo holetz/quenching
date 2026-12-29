@@ -393,6 +393,7 @@ export function SpecRow({ row, axis, zoom }) {
 // uma barra, para não se confundir com uma spec nem com um marco.
 export const STEP = { proposed: tr("Proposta por agente"), open: tr("Em aberto"), done: tr("Concluída"), dropped: tr("Dispensada") };
 const stepText = (s) => [s.day ? dayMonth(s.day) : tr("sem data"), STEP[s.state], s.owner || tr("sem responsável"),
+  ...(s.gone || []).map((id) => tr("o projeto {id} não existe mais", { id })),
   s.critical ? tr("no caminho crítico") : "", s.result || ""].filter(Boolean).join(" · ");
 
 export function StepRow({ step: s, axis }) {
