@@ -208,6 +208,58 @@ class MovedStory(Runs):
             self.assertIn("9", [r["spec"] for r in self.next(**flags)["ready"]], flags)
 
 
+class AbandonedEpic(Runs):
+    """8 (cites `far`) lists the abandoned epic 9, which lists the approved story 10; 11 is open."""
+
+    def setUp(self):
+        super().setUp()
+        b = self.backend
+        b.create_spec("plans", doc("epic", "level: epic\nmilestone: far", "- [ ] S1 E — spec: #9"))
+        b.create_spec("archive", doc("given up", "level: epic\noutcome: abandoned", "- [ ] S1 A — spec: #10"))
+        b.create_spec("plans", doc("story", APPROVED))
+        b.create_spec("plans", doc("blocker"))
+
+    def assert_held(self):
+        got = self.next(milestone="far")
+        self.assertNotIn("10", got["order"])
+        (left,) = [r for r in got["leftOut"] if r["spec"] == "10"]
+        self.assertEqual(("waiting", ["11"]), (left["reason"], left["waitingOn"]))
+
+    def test_the_milestone_waits_for_what_it_depends_on(self):
+        self.write(9, "date:", "dependsOn: [11]\ndate:")
+        self.assert_held()
+
+    def test_the_milestone_waits_for_what_it_was_after(self):
+        self.write(8, "- [ ] S1 E — spec: #9", "- [ ] S1 B — spec: #11\n- [ ] S2 E — spec: #9 — after: S1")
+        self.assert_held()
+
+    def test_a_live_feature_between_keeps_the_wait(self):
+        self.write(9, "date:", "dependsOn: [11]\ndate:")
+        self.write(9, "spec: #10", "spec: #12")
+        self.backend.create_spec("plans", doc("feature", "", "- [ ] S1 A — spec: #10"))
+        self.assert_held()
+
+    def test_a_feature_moved_to_a_live_epic_leaves_the_wait_behind(self):
+        self.write(9, "date:", "dependsOn: [11]\ndate:")
+        self.write(9, "spec: #10", "spec: #12")
+        self.write(8, "spec: #9", "spec: #9\n- [ ] S2 F — spec: #12")
+        self.backend.create_spec("plans", doc("feature", "", "- [ ] S1 A — spec: #10"))
+        self.assertIn("10", self.next(milestone="far")["order"])
+
+    def test_a_delivered_dependency_frees_it(self):
+        self.write(9, "date:", "dependsOn: [11]\ndate:")
+        self.backend.move_spec(self.backend.read_spec(11)[0], "archive")
+        self.write(11, "date:", "outcome: done\ndate:")
+        self.assertEqual(["10"], self.next(milestone="far")["order"])
+
+    def test_the_epic_run_answers_as_before(self):
+        self.write(9, "date:", "dependsOn: [11]\ndate:")
+        got = self.next(epic="8")
+        self.assertEqual([], got["order"])
+        self.assertEqual([("10", "blocked", [])],
+                         [(r["spec"], r["reason"], r["waitingOn"]) for r in got["leftOut"]])
+
+
 class AbandonedDependency(Runs):
     """An abandoned dependency holds under a live feature and under an abandoned one alike."""
 
