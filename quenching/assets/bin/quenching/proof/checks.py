@@ -20,7 +20,7 @@ from quenching.ops.inventory import build_inventory as build_ops_inventory
 from quenching.proof.ci import runs_declared
 from quenching.proof.inventory import _toml, has_manifest_file, manifest_languages
 from quenching.proof.model import Finding, ProofInventory, References
-from quenching.proof.ratchet import _coverage_candidates
+from quenching.proof.ratchet import _coverage_candidates, measured_percentages, read_coverage
 from quenching.proof.readme import ReadmeError, read_readme, readme_path, render_readme_document
 
 
@@ -384,6 +384,33 @@ def check_readme_stale(inventory: ProofInventory) -> list[Finding]:
                    path=relative)]
 
 
+def _floor_note(inventory: ProofInventory) -> str:
+    """Why no run here measures the floor; empty when `cq proof ratchet` reads an artifact."""
+    if not inventory.measured_roots:
+        return ""
+    coverage, err = read_coverage({"repoRoot": inventory.repo_root,
+                                   "proofRoot": inventory.proof_root})
+    if coverage:
+        _, err = measured_percentages(coverage["payload"],
+                                      [{"relative": root} for root in inventory.measured_roots])
+    if not err:
+        return ""
+    declared = ("so no run here measures the floor; a floor file is taken as declared, "
+                "not as met")
+    if err["code"] != "pf-coverage-missing":
+        path = os.path.relpath(coverage["path"] if coverage else err["path"], inventory.repo_root)
+        return (f"undetermined — `cq proof ratchet` refuses `{path}` ({err['message']}), "
+                f"{declared}")
+    if _floor_undeclared(inventory) and _floor_out_of_reach(inventory):
+        floor_file = os.path.relpath(inventory.gate.ratchet_path, inventory.repo_root)
+        return ("undetermined — no Python and no coverage artifact were found, and `cq proof "
+                "ratchet` reads only coverage.py output, so no floor is required here. A floor "
+                f"measured by another tool is declared in `{floor_file}` as "
+                '`{"floors": {"<measured root>": <percent>}}`; it is taken as declared, not '
+                "as met")
+    return f"undetermined — `cq proof ratchet` reads only coverage.py output, {declared}"
+
+
 def conditional_status(inventory: ProofInventory) -> dict[str, str]:
     """State, once per code, what did not run or could not be told, and why."""
     result: dict[str, str] = {}
@@ -398,19 +425,9 @@ def conditional_status(inventory: ProofInventory) -> dict[str, str]:
                   "another language's manifest")
         for code in ("pf-empty-layer", "pf-skip-tool", "pf-unmarked", "pf-untested-entrypoint"):
             result[code] = reason
-        if inventory.measured_roots and not any(
-                path.is_file() for path in _ratchet_artifacts(inventory)):
-            result["pf-no-floor"] = (
-                "undetermined — `cq proof ratchet` reads only coverage.py output, so no run here "
-                "measures the floor; a floor file is taken as declared, not as met")
-            if _floor_undeclared(inventory) and _floor_out_of_reach(inventory):
-                floor_file = os.path.relpath(inventory.gate.ratchet_path, inventory.repo_root)
-                result["pf-no-floor"] = (
-                    "undetermined — no Python and no coverage artifact were found, and `cq proof "
-                    "ratchet` reads only coverage.py output, so no floor is required here. A floor "
-                    f"measured by another tool is declared in `{floor_file}` as "
-                    '`{"floors": {"<measured root>": <percent>}}`; it is taken as declared, not '
-                    "as met")
+        floor_note = _floor_note(inventory)
+        if floor_note:
+            result["pf-no-floor"] = floor_note
         languages = manifest_languages(inventory.repo_root)
         declared = inventory.cost.scopes.get("ci") if inventory.cost else None
         gates = [item.command for item in inventory.ci if item.runs_gate]

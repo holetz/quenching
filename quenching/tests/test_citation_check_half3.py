@@ -83,6 +83,12 @@ class CitationCheckHalf3(unittest.TestCase):
     def test_accepts_what_a_target_can_have(self):
         self.assert_passes(f"[x](/{CARRIED}) `{CARRIED}` `{BORN}`")
 
+    def test_accepts_a_standard_the_design_brand_pack_installs(self):
+        pack = f"{PLUGIN}/assets/design/brand-pack/docs/standards/design/production.md"
+        cited = STANDARDS + "design/production.md"
+        self.assert_passes(f"[x](/{cited}) `{cited}` `design/production.md`",
+                           extra={cited: "# P\n", pack: "# P\n"})
+
     def test_a_placeholder_a_glob_or_a_directory_is_no_claim(self):
         self.assert_passes(
             f"`{CARRIED}` `{STANDARDS}<area>/x.md` `{STANDARDS}git/**.md` `{STANDARDS}git/`")
