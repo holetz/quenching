@@ -138,6 +138,24 @@ class ReleaseMovesTheWorkArea(ReclaimRepo):
         kept = list(pathlib.Path(self.main, ".quenching", "slots").rglob("notas.md"))
         self.assertEqual([p.read_text(encoding="utf-8") for p in kept], ["n\n"])
 
+    def test_a_free_slot_keeps_a_bootstrap_file_the_new_branch_tracks(self):
+        _git(self.main, "checkout", "-q", "-b", "plan/6-b")
+        self.notes(self.main, "bootstrap/mine.txt").write_text("tracked\n", encoding="utf-8")
+        _git(self.main, "add", "-f", ".quenching/bootstrap/mine.txt")
+        _git(self.main, "commit", "-q", "-m", "tracks it")
+        _git(self.main, "checkout", "-q", "main")
+        got = self.run_verb("acquire", branch="plan/5-a")[1]
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        mine = self.notes(got["path"], "bootstrap/mine.txt")
+        other = self.notes(got["path"], "bootstrap/other.txt")
+        code, out = self.run_verb("acquire", branch="plan/6-b")
+        self.assertEqual((code, out["path"]), (0, got["path"]), out)
+        self.assertEqual(mine.read_text(encoding="utf-8"), "tracked\n")
+        self.assertEqual(other.read_text(encoding="utf-8"), "n\n")
+        kept = list(pathlib.Path(self.main, ".quenching", "slots").rglob("*.txt"))
+        self.assertEqual([(p.name, p.read_text(encoding="utf-8")) for p in kept],
+                         [("mine.txt", "n\n")])
+
     @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "chmod does not stop a write there")
     def test_a_primary_that_cannot_be_written_refuses_and_keeps_the_slot(self):
         got = self.run_verb("acquire", branch="plan/5-a")[1]

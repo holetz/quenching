@@ -24,6 +24,7 @@ import shutil
 import socket
 import sys
 import time
+from collections.abc import Callable
 
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run, real_git_path
@@ -475,11 +476,11 @@ def _unlink_shared(path: str, primary: str) -> None:
 
 
 def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
-          freed: list) -> tuple[dict | None, bool, dict | None]:
+          freed: list, incoming: str | None = None) -> tuple[dict | None, bool, dict | None]:
     """`_take_once`, run again over a fresh `survey` while it takes nothing from a pool now under
     the cap: a `migrate` retired the slot between the count and the claim."""
     while True:
-        slot, created, failure = _take_once(cwd, view, cap, reason, base_sha, freed)
+        slot, created, failure = _take_once(cwd, view, cap, reason, base_sha, freed, incoming)
         if slot or failure:
             return slot, created, failure
         view = survey(cwd)
@@ -488,7 +489,7 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
 
 
 def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
-               freed: list) -> tuple[dict | None, bool, dict | None]:
+               freed: list, incoming: str | None) -> tuple[dict | None, bool, dict | None]:
     """Lock one slot for the caller, never one whose HEAD no ref reaches (`_unreferenced_head`,
     asked under the pool mutex): a free clean one, else a new one under the cap, else a held
     one whose session is not alive (`holder_state`, asked under the pool mutex), whose branch is
@@ -497,8 +498,6 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
     (`slot["handoff"]`, `slot["workarea"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
     failed for a reason other than the cap (`git worktree add` itself, or the creation lock), kept
     only when no merged holder could be reused either."""
-    from quenching.deploy import forwarder   # deferred, as in `_clear_bootstrap`
-
     inside = location(view["primary"]) == "inside"
     free = [s for s in view["slots"] if s["state"] == "free"]
     # Under `inside` a free sibling is taken only when nothing else can be: it is waiting for
@@ -515,7 +514,7 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                         slot["bootstrap"] = _clear_bootstrap(slot["path"])
                         # The next branch may track a path under the work area: move it first.
                         slot["workarea"] = _move_workarea(slot["path"], view["primary"], None,
-                                                          leave=f"{forwarder.DIR}/")
+                                                          leave=_left_in_slot(cwd, incoming))
                         return slot
                     except OSError:
                         pass  # nothing to take: a switch would overwrite what stayed
@@ -831,7 +830,10 @@ def acquire(args) -> int:
     slot = None
     while True:
         if fresh:
-            slot, created, failure = _take(cwd, view, cap["max"], reason, base_sha, freed)
+            # What the switch below will check out, known before a slot is emptied for it.
+            local = _commit(cwd, f"refs/heads/{args.branch}")
+            incoming = local or _remote_work(cwd, args.remote, args.branch) or base_sha
+            slot, created, failure = _take(cwd, view, cap["max"], reason, base_sha, freed, incoming)
             if failure and slot is None:
                 # A failed cut is deterministic, not a full pool: waiting would only burn the timeout.
                 return refuse(failure, args.json)
@@ -890,11 +892,10 @@ def acquire(args) -> int:
                                     "frees it, one without it is a live session's" + hint + stuck},
                       args.json, details=_holder_lines(holders))
     path = slot["path"]
-    if _commit(cwd, f"refs/heads/{args.branch}") is not None:
+    if local is not None:
         switch = ("switch", args.branch)
     else:
-        switch = ("switch", "--no-track", "-c", args.branch, _remote_work(cwd, args.remote,
-                                                                            args.branch) or base_sha)
+        switch = ("switch", "--no-track", "-c", args.branch, incoming)
     code, _out, err = _git_run(path, *SAFE, *switch)
     if code != 0:
         _git_run(path, *SAFE, "switch", "--detach", base_sha)
@@ -1013,12 +1014,32 @@ def _holds_no_file(path: str, entry: str) -> bool:
     return True
 
 
-def _move_workarea(path: str, primary: str, spec: str | None, leave: str = "") -> list[dict]:
+def _left_in_slot(cwd: str, incoming: str | None) -> Callable[[str], bool]:
+    """Which work-area files a free slot keeps: those of the bootstrap folder that `incoming`, the
+    commit about to be checked out, does not track. None, or a tree git cannot list, keeps none."""
+    from quenching.deploy.forwarder import DIR
+
+    code, out, _err = _git_run(cwd, *SAFE, "ls-tree", "-r", "-z", "--name-only", "--full-tree",
+                               incoming, "--", DIR.split("/")[0]) if incoming else (1, "", "")
+    if code != 0:
+        return lambda name: False
+    tracked = [t.casefold() for t in out.split("\0") if t]
+
+    def left(name: str) -> bool:
+        low = name.casefold()
+        return name.startswith(f"{DIR}/") and not any(
+            f"{low}/".startswith(f"{t}/") or t.startswith(f"{low}/") for t in tracked)
+
+    return left
+
+
+def _move_workarea(path: str, primary: str, spec: str | None,
+                   leave: Callable[[str], bool] | None = None) -> list[dict]:
     """Move the slot's unrecognized work-area files to
     `<primary area>/slots/slot-<n>-<spec>-<stamp>/<path inside the area>`; nothing is deleted and
     nothing already there is overwritten. Regenerable content stays where it is. The primary's
-    area is the declared one (in the primary checkout) or the legacy `.quenching/`. `leave` is a
-    folder whose files stay in the slot."""
+    area is the declared one (in the primary checkout) or the legacy `.quenching/`. A file `leave`
+    answers true for stays in the slot."""
     from quenching.common import workarea
 
     ignored = ignored_entries(path)
@@ -1029,7 +1050,7 @@ def _move_workarea(path: str, primary: str, spec: str | None, leave: str = "") -
     areas = _area_names(primary)
     unrecognized = [e for e in undeclared(path, ignored, rules)
                     if not _collected(e) and _collected(e, areas)
-                    and not (leave and e.replace(os.sep, "/").startswith(leave))]
+                    and not (leave and leave(e.replace(os.sep, "/")))]
     if not unrecognized:
         return []
     root, _rel, _decl = workarea.area_root(primary, namespace(config, "shared"))
