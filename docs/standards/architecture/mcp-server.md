@@ -58,9 +58,10 @@ writing by the old rules. `mcp/stale.py` holds the whole answer, for both mounts
   content only where it differs: a file rewritten with the same bytes is not stale. A hand-edited
   module is.
 - **Stale.** The call goes to a fresh server started with the same command line, directory and
-  environment: `initialize`, that one `tools/call`, exit. Its answer comes back with `serverStale`
-  in the payload, asking to reopen the session, which alone shows new tools and arguments in
-  `tools/list`. Its `elicitation/create` is relayed to the client. A call costs one server start
+  environment: `initialize`, that one `tools/call`, exit. The first answer of a server process comes
+  back with `serverStale` in the payload, asking to reopen the session, which alone shows new tools
+  and arguments in `tools/list`; a session cannot reopen itself, so the later answers omit it, a
+  protocol error excepted. Its `elicitation/create` is relayed to the client. A call costs one server start
   more (about 0.3 s).
 - **No child, no write.** While `assets/bin/.deploying` exists (`cq deploy --write` creates it
   before the first file and removes it after the manifest), when the new server does not start, or
