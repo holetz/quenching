@@ -362,9 +362,8 @@ bricksmith's `panels/tasks.py`) reads and writes through `store_loan.verb(root, 
 runs `cq specs <verb> --json` in this process, one verb at a time and on streams of its own (§A host that answers for
 other people); so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
-`cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `epic`,
-`project`, `milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
-catalogue `name`), `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
+`cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `q` and by what
+`offers` holds (§The project portal, The filter bar); a lane is a step that groups derived stages: Triagem (`captured`), Desenho
 (`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
 `pr`) and Concluída (the delivered specs the board's rule still holds, §Concluded specs, from the activity feed, the
 10 newest with their detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
@@ -394,14 +393,34 @@ groupings are by step, feature, milestone, team, person and complexity, and the 
 `portal-board-group`; `Sem pessoa` and `Sem complexidade` come last. The position is the spec's place in the whole ranking
 of open specs, epics left out, the same number on the board under any filter and in the spec's detail: the server counts it.
 A filter nothing matches says so and offers to clear it, speaking only of what was read when the read is incomplete.
-The portal shows the order and never changes it (spec 3263): the autopilot writes it. Inline filters and a footer whose counts filter, except the count of decisions, which links to Esperando) and
+The portal shows the order and never changes it (spec 3263): the autopilot writes it. The filter bar and a footer whose counts filter, except the count of decisions, which links to Esperando) and
 Esperando; a spec and an epic have no view and open in the detail panel (§The project portal, The detail panel); `epics` redirects to the Portfólio, and `new` is the board with the capture open. The markdown renderer builds nodes, tables included, and keeps
 only http(s), `#` and relative links. What both panels derive from a verb's answer (step, epic, wave name,
 age) lives in `portal/panels/reading.py`.
 
+**The filter bar (spec 3326).** The Board, the Portfólio and the Gantt draw one bar, `FilterBar` of `js/filters.js`,
+whose table holds the label, the order and the "all" text of each filter once: `q` (title or #id), `project`, `team`,
+`owner`, `type`, `epic`, `milestone`, `tag`, `health` and `done`. A screen says which it accepts and passes the options;
+one with nothing to choose is not drawn.
+
+- **The address holds the choice**, by the ids of the store, beside the open item:
+  `#/portfolio?team=x&owner=y&d=spec:12`. Only `js/address.js` reads and writes that query, and its `passes` is the one
+  test of a row. A change replaces the entry of the history, so Back leaves the screen. Between two entries of one screen
+  with the item open in either, the filters in force win: closing the panel never brings an old choice back.
+- **What can be chosen is one answer**: `offers`, of `portal/panels/offers.py`, from every open spec and the directory,
+  whatever the other filters are, the same in the three reads. A value it does not hold filters nothing, on the server
+  too, and the bar says "não encontrado aqui". One the screen or the mode does not take says "não se aplica aqui". Both
+  stay in the address until the person takes them out.
+- **The way between screens.** "Ver no Gantt" and "Ver no Portfólio" carry the whole choice, never the open item. The
+  menu keeps the filters of the screen that is open and opens another one clean.
+- `done` is in the address only when the person chose, as `1` or `0`; without it the default is of each screen.
+- Every filter that is on is a chip with its way out, at any width. Under 700 px of its own width the bar folds into one
+  button that counts them. "Limpar" takes all out.
+- The Achados keep their own address, and Marcos and Entregas their one control.
+
 **The detail panel (spec 3261).** A story, feature, epic, milestone and project open in one panel, at the right of the
 mounted screen, and there is no other view of one. The shell hosts it (`js/panel.js`, bodies in `js/detail.js`), so the
-screen behind keeps its filters and scroll. The open item is a query of the hash, `#/<panel>/<view>?d=<kind>:<id>`, with
+screen behind keeps its filters and scroll. The open item is in the query of the hash, `#/<panel>/<view>?d=<kind>:<id>`, beside the filters, with
 `kind` one of `spec`, `milestone` and `project`; a feature and an epic are specs, and the read says the level. Every
 link to an item is built by `detailHref(kind, id)` of the kit, or `itemHref(href)` over an address the server gave.
 `#/tarefas/spec:<id>` opens the Board and `#/tarefas/epic:<id>` the Portfólio, each with the panel. The panel closes,
@@ -470,8 +489,12 @@ view counts planned and recorded work, never what waits (§The load view of the 
 today: an earlier bar starts at the edge with a mark and its text gives the real start. Where today does not fit, the
 timeline opens scrolled to it. `zoom` is `week` or `month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
 measures set as style objects, in four modes: by milestone (its stories), by epic and by team (features, plus the
-stories outside one) and load (§The load view of the Gantt). Team filters every mode; type filters the milestone mode, and "Mostrar concluídas" shows or hides the concluded
-lines (§Concluded specs). A
+stories outside one) and load (§The load view of the Gantt). "Mostrar concluídas" shows or hides the concluded
+lines (§Concluded specs). The filter that names what the groups of a mode are (milestone, epic or team) picks the group;
+every other one picks lines, and a group stays while it holds a chosen line, a hidden concluded one of a milestone or an
+epic included. A feature is chosen when it or one of its stories is, and a human step by the specs it holds. The bar, the
+counts and the date of a group are of the whole group, whatever is chosen. The health is not applied here: the read has
+none (spec 3326). A
 milestone's date is a diamond. Bars are not dragged. The same bars are repeated as a table, which writes the
 dependencies, the critical path and the slip. With no milestone declared it opens by epic.
 
@@ -486,9 +509,9 @@ autopilot writes it. Epics open folded when there are more than 20 root rows,
 and the fold is kept per row. A filter that matches a child shows its parents too, marked as context and out of the
 count, and opens them. The project filter does the same on the server (`context: true`).
 
-**Filtering and grouping (specs 3157, 3264).** Name, health (epics have one), team, owner and type filter the rows of
-all three levels; the health counts follow the other choices. "Responsável" is offered when the rows name two people or
-more, and "Sem responsável" is an option when one has none. "Agrupar" applies to the root rows, and their children
+**Filtering and grouping (specs 3157, 3264, 3326).** The filter bar filters the rows of all three levels, health
+(epics have one) included, and its health counts follow the other choices. "Sem responsável" is an option when somebody is
+named and an open spec has nobody. "Agrupar" applies to the root rows, and their children
 follow them: by team, by milestone, or by "Trimestre" when a root has a date of its own (`due_is` is `epic`), read from
 the text of `due` with no time zone. The groups of quarters come earliest first, then "Sem data própria" and "Não
 lidos". A choice whose option is gone after a reload is not applied.
@@ -649,7 +672,7 @@ the focus goes to the key result's heading.
 **Level, type and milestones on listings.** Board, Gantt, portfolio, epic and spec details write the type as a seal (the
 catalogue `name`, else a readable word), the milestones as `name · dd.mm` and the level (a board card says it only
 when it is no story). The board groups by queue, step, feature, milestone, team, person or complexity, where a spec of two milestones appears
-under both and the total counts it once, and filters by epic, type, milestone, team, person, tag and text. The spec
+under both and the total counts it once, and filters by the bar. The spec
 view says which due holds (the nearest milestone's when `dueVia` is `milestone`), why each milestone holds the spec
 and who waits for it. The epic view shows the stories per team (naming a person whose hours of this week, over every story in hand, pass their weekly load), opens
 features into their stories with the stories of no feature apart, and has a panel per feature with its words,
@@ -723,9 +746,9 @@ several teams has one row holding all their effort, and nothing ranks or totals 
 - **The limit** is the person's `weeklyHours`, else `specs.weeklyHours`, 30 by default. There is no choice of unit
   or limit on the screen.
 - **Filters choose rows.** A filter of team picks who belongs to the team in the directory, or owns a spec of it
-  when the directory has no teams; a filter of project picks who has a spec in it. Neither cuts the load of a row,
+  when the directory does not declare the team; any other picks who has a spec it chooses. None cuts the load of a row,
   and the screen says so. The read gives it in `load: {people, teams, specs}`, which no filter narrows: `chosen`
-  marks what the filter picks.
+  marks what the project picks, and the screen applies the others.
 
 ### The Gantt legend
 
