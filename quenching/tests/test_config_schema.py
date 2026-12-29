@@ -22,7 +22,7 @@ from quenching.config.seed import flatten, seed_document
 from quenching.git.conventions import GIT_CONVENTION_KEYS
 from quenching.ops.config import OPS_CONFIG_KEYS
 from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_KEYS
-from quenching.specs.selective import load_release_stages, resolve_window
+from quenching.specs.selective import load_release_stages, resolve_after_deploy, resolve_window
 
 TABLE = (pathlib.Path(__file__).resolve().parent.parent / "references" / "specs-align"
          / "plugin-configuration.md").read_text()
@@ -382,6 +382,29 @@ class UnknownLeaves(unittest.TestCase):
                     {"run": " "}, {"run": ["make"]}, {"publish": "false"}, {"workItemType": 3},
                     {"testCost": {"threshold": -1}}):
             value, error = load(bad)
+            self.assertIsNone(value, bad)
+            self.assertEqual(("sp-selective-config-invalid", 2), (error["code"], error["exit"]))
+
+    def test_the_steps_after_a_deploy_are_read_and_a_bad_shape_refuses(self):
+        """Spec 3306: `specs.release.afterDeploy` is a project key; nothing runs with no `confirm`."""
+        step = {"name": "announce", "preview": "a --dry-run", "apply": "a"}
+        declared = {"confirm": "deployed {sha}", "steps": [step], "specSteps": "ops/{id}.json"}
+        self.assertEqual([], unknown_leaves({"specs": {"release": {"afterDeploy": declared}}}))
+        self.assertEqual(("object", "project"), (REGISTRY["specs.release.afterDeploy"]["type"],
+                                                 REGISTRY["specs.release.afterDeploy"]["scope"]))
+        self.assertEqual((None, {}), resolve_after_deploy(None))
+        self.assertEqual(({**declared, "steps": [{**step, "on": ["release", "hotfix"]}], "runner": "flow",
+                           "results": None, "timeoutSeconds": 600}, {}), resolve_after_deploy(declared))
+        piped = {"confirm": "c", "runner": "pipeline", "results": "r", "steps": [{"name": "announce"}]}
+        self.assertEqual({}, resolve_after_deploy(piped)[1])
+        for bad in ("make", {"steps": [step]}, {**declared, "confirm": " "}, {**declared, "step": []},
+                    {**declared, "steps": step}, {**declared, "steps": [{"name": "x", "apply": "a"}]},
+                    {**declared, "steps": [step, step]}, {**declared, "steps": [{**step, "name": "A b"}]},
+                    {**declared, "steps": [{**step, "on": ["promote"]}]}, {**declared, "steps": [{**step, "on": []}]},
+                    {**declared, "specSteps": "ops/x.json"}, {**declared, "specSteps": "../{id}"},
+                    {**declared, "runner": "robot"}, {**declared, "runner": "pipeline"},
+                    {**declared, "results": "r"}, {**declared, "timeoutSeconds": 0}):
+            value, error = resolve_after_deploy(bad)
             self.assertIsNone(value, bad)
             self.assertEqual(("sp-selective-config-invalid", 2), (error["code"], error["exit"]))
 
