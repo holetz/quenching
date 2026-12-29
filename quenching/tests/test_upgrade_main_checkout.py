@@ -54,18 +54,39 @@ class MainCheckout(slot_test.DeployInASlot):
         self.assertEqual(1, sum("left the pending list" in line and "1-a" in line
                                 for line in out.getvalue().splitlines()))
 
-    def test_a_list_nobody_recorded_is_answered_and_said(self):
+    def test_an_id_that_was_never_on_the_list_is_not_said_to_leave_it(self):
+        document = json.loads((self.primary / MANIFEST).read_text())
+        self.assertEqual("1.0.0", document["version"])
+        self.done()
+        self.assertEqual([], self.said(self.primary), "the new version brought it, and it was done")
+
+    def test_a_list_nobody_recorded_names_nothing(self):
         self.upgraded()
         self.target = self.primary
         self.unmark()
         self.done()
-        self.assertEqual(1, len(self.said(self.primary)))
+        self.assertEqual([], self.said(self.primary))
 
-    def test_an_action_the_new_version_brought_and_found_done_is_said(self):
-        document = json.loads((self.primary / MANIFEST).read_text())
-        self.assertEqual("1.0.0", document["version"])
+    def test_a_configuration_file_with_changes_is_to_commit_too(self):
+        config = ".agents/quenching.json"
+        self.upgraded()
+        self.git("add", "-f", config) if (self.primary / config).exists() else None
         self.done()
-        self.assertEqual(1, len(self.said(self.primary)))
+        self.do_the_work(self.primary)
+        self.git("add", "-f", config)
+        (line,) = self.said(self.primary)
+        self.assertIn(f"commit {MANIFEST} and {config} on this branch", line)
+
+    def test_a_configuration_file_with_no_change_is_not_named(self):
+        (self.primary / ".agents/quenching.json").write_text('{"specs": {}}\n', encoding="utf-8")
+        self.git("add", "-f", ".agents/quenching.json")
+        self.git("commit", "-q", "-m", "configured")
+        self.git("push", "-q", "origin", "main")
+        self.git("merge", "-q", "main", at=self.slot)
+        self.upgraded()
+        self.done()
+        (line,) = self.said(self.primary)
+        self.assertNotIn("quenching.json", line)
 
     def test_a_write_that_keeps_the_action_says_nothing(self):
         self.upgraded()
