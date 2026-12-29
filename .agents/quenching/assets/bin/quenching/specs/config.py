@@ -8,16 +8,16 @@ from __future__ import annotations
 import json
 import os
 
-from quenching.common.config import (CONFIG_FILE, CONFIG_FILES_IN_GIT, LEGACY_CONFIG_FILE,
+from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE,
                                      artifact_language, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
                                      load_config as load_envelope, namespace, origin_remote,
                                      hidden_config, keeps_git_store, language_in,
-                                     posix_path, repeated_key, store_declaration)
+                                     lost_config, posix_path, repeated_key,
+                                     store_declaration)
 from quenching.common.git import _git
-from quenching.common.output import shell_line
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
 from quenching.specs.areas import read_areas
 from quenching.specs.iterations import iterations_leftover, read_milestones, with_elements
@@ -484,21 +484,12 @@ def _mistyped_role_key(values: dict) -> str | None:
 def _lost_restriction(root: str) -> dict | None:
     """The refusal when the configuration file is gone while `HEAD` tracks it with a `rolePolicy`
     that restricts. Asked only with no file to read: it costs git processes."""
-    repo = find_repo_root(root)
-    held = _git(repo, "ls-tree", "--name-only", "HEAD", "--", *CONFIG_FILES_IN_GIT).split()
-    name = next((n for n in reversed(CONFIG_FILES_IN_GIT) if n in held), None)   # legacy first
-    if not name:
+    held = lost_config(root)
+    if not held:
         return None
-    try:
-        document = json.loads(_git(repo, "cat-file", "blob", f"HEAD:./{name}"))
-    except (ValueError, RecursionError):
+    name, document, restore = held
+    if not restricts(repository_values(document).get("rolePolicy")):
         return None
-    if not isinstance(document, dict) or not restricts(repository_values(document).get("rolePolicy")):
-        return None
-    # `:/` is the git top: right from any folder, with no path of this machine; `--source=HEAD`
-    # brings back a deletion that is already staged.
-    pathspec = f":/{_git(repo, 'rev-parse', '--show-prefix').strip()}{name}"
-    restore = shell_line(["git", "restore", "--source=HEAD", "--staged", "--worktree", "--", pathspec])
     return {"code": "sp-role-policy-unread", "exit": 2, "config": name,
             "message": f"{name} is gone from the working tree and its version in HEAD restricts "
                        "these writes; nothing was written — run "

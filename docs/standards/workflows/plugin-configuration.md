@@ -503,7 +503,9 @@ cannot judge is warned about and judges nothing. What the hook judges is owned b
 `shared.git.leakCheck` is `warn` (the default) or `block`: what the shipped `pre-commit` and `pre-push`
 do when what is being committed or pushed looks like a leaked secret. It is a project key, read from
 the repository file only, so no user or local layer relaxes a declared `block`, and it takes effect
-with no new deploy. Another value, or a file that cannot be read, warns and says so. `cq doctor`
+with no new deploy. Another value, or a file that cannot be read, warns and says so, and a file lost from
+the working tree is judged by its version at `HEAD` ([hooks.md](../automation/hooks.md) §The leak check
+of the shipped githooks). `cq doctor`
 reports a declared `block` whose hooks do not run in the clone. What the hooks judge is owned by
 [hooks.md](../automation/hooks.md) §The leak check of the shipped githooks.
 
