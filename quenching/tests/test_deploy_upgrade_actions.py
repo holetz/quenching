@@ -58,42 +58,53 @@ class Actions(base.Base):
         self.assertTrue(checks)
         self.assertEqual({tuple(argv[2:]) for argv in checks}, {("config", "check", "--json")})
 
-    def test_settle_drops_what_is_done_and_keeps_the_unknown_id(self):
+    def test_settling_in_the_main_checkout_names_what_is_done_and_the_next_write_drops_it(self):
         self.recorded()
         self.state("1-run", "2-read", "9-gone")
         self.ship("1-run", base.action("command", **base.ALREADY_DONE))
         before = base.snapshot(self.target)
         code, payload = self.deploy("--settle-actions")
+        self.assertEqual((code, payload["settled"], payload["written"]), (1, ["1-run"], False))
         self.assertEqual(base.snapshot(self.target), before, "the main checkout stays clean")
-        self.assertEqual((code, payload["settled"], self.listed()),
-                         (1, ["1-run"], ["2-read", "9-gone"]))
-        self.ship("2-read", base.action(**base.ALREADY_DONE))
-        self.state("2-read")
-        self.assertEqual((self.deploy("--actions")[0], self.listed()), (0, ["2-read"]))
-        self.assertEqual((self.deploy("--settle-actions")[0], self.listed()), (0, None))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            deploy_cli.main(["--target", str(self.target), "--settle-actions"])
+        self.assertIn("1-run (the next `cq deploy --write`", out.getvalue())
+        self.assertEqual(self.deploy("--write")[0], 0)
+        self.assertEqual(self.listed(), ["2-read", "9-gone"])
 
-    def test_a_settled_action_is_not_asked_again(self):
+    def test_an_action_that_applies_again_is_asked_again(self):
         self.recorded()
         self.ship("1-run", base.action("command", **base.ALREADY_DONE))
         self.assertEqual(self.deploy("--settle-actions")[1]["settled"], ["1-run"])
-        # It would apply again, the manifest still lists it, and a deploy covers its version.
         self.ship("1-run", base.action("command"))
-        self.assertIn("1-run", self.manifest()[upgrade.MANIFEST_KEY])
         for argv in (("--actions",), ("--check",), (), ("--write",)):
             found = self.deploy(*argv)[1]["upgrade"]["actions"]
-            self.assertEqual([item["id"] for item in found], ["2-read"], argv)
-        self.assertEqual(self.manifest()[upgrade.MANIFEST_KEY], ["2-read"])
+            self.assertEqual([item["id"] for item in found], ["1-run", "2-read"], argv)
 
-    def test_an_old_list_is_settled_in_its_file(self):
+    def test_an_old_list_is_left_to_the_next_write(self):
         self.recorded()
         self.state()
         old = self.old_list("1-run", "2-read")
+        before = old.read_text()
         self.ship("1-run", base.action("command", **base.ALREADY_DONE))
         self.assertEqual(self.deploy("--settle-actions")[1]["settled"], ["1-run"])
-        self.assertEqual(old.read_text(), upgrade.pending_text(["2-read"]))
-        self.ship("2-read", base.action(**base.ALREADY_DONE))
-        self.assertEqual(self.deploy("--settle-actions")[0], 0)
-        self.assertFalse(old.exists())
+        self.assertEqual(old.read_text(), before)
+        self.assertEqual(self.deploy("--write")[0], 0)
+        self.assertEqual((old.exists(), self.listed()), (False, ["2-read"]))
+
+    def test_a_manifest_with_no_list_is_asked_what_its_version_reached(self):
+        self.ship("1-old", base.action(version="0.9.0"))
+        self.ship("2-now", base.action(version="1.0.0", **base.ALREADY_DONE))
+        self.ship("3-later", base.action(version="2.0.0"))
+        self.ship("4-next", base.action())
+        self.installed()
+        self.unmark()
+        code, payload = self.deploy("--actions")
+        self.assertEqual((code, [i["id"] for i in payload["upgrade"]["actions"]]), (1, ["1-old"]))
+        self.assertEqual(self.deploy("--settle-actions")[1]["settled"], [], "2-now was no record")
+        self.assertEqual(self.deploy("--write")[0], 0)
+        self.assertEqual(self.listed(), ["1-old", "3-later", "4-next"])
 
     def test_an_unknown_check_withholds_steps_and_line(self):
         self.recorded()

@@ -52,13 +52,13 @@ class Doctor(unittest.TestCase):
     def test_pending_ids_are_named_and_the_exit_code_stays(self):
         code, out = self.doctor()
         self.assertNotIn("upgradeActions", json.loads(out))
-        self.record(upgrade.pending_text(["1-a", "9-gone"]))
+        self.record(json.dumps({"schemaVersion": 1, "pending": ["1-a", "9-gone"]}))
         after, out = self.doctor()
         self.assertEqual(after, code)
         self.assertEqual(json.loads(out)["upgradeActions"],
                          {"pending": [{"id": "1-a", "title": "Do the thing", "runner": "person"}],
                           "unknownIds": ["9-gone"], "ignored": 0})
-        self.assertIn("upgrade action pending: 1-a [person] Do the thing", self.doctor(False)[1])
+        self.assertIn("upgrade action recorded: 1-a [person] Do the thing", self.doctor(False)[1])
 
     def test_the_ids_of_the_manifest_are_named(self):
         (self.root / MANIFEST).write_text(json.dumps({upgrade.MANIFEST_KEY: ["1-a"]}))

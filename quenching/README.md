@@ -705,7 +705,8 @@ each upgrade action's read-only checks and prints what is pending, in order; it 
 The pending ids stay in the deploy manifest (`upgradePending`), so they arrive with the merge of a
 deploy made in a worktree. `cq doctor` names them and `/quenching-align` handles them before its
 first front. `cq deploy --actions` lists them again, with the command line or the steps of each, and
-`cq deploy --settle-actions` drops what is done. See
+`cq deploy --settle-actions` drops what is done; in the main checkout it only names it, and the next
+`--write` drops it. See
 [`architecture/upgrade-actions.md`](../docs/standards/architecture/upgrade-actions.md).
 
 The release history is kept in the root [`CHANGELOG.md`](../CHANGELOG.md). The plugin version is
