@@ -257,7 +257,9 @@ def plan_launcher(backup: Path) -> list[dict]:
 # ---- Python for the MCP server ----------------------------------------------------------------
 
 PYTHON_ENV = "QUENCHING_PYTHON"
-_PROBE = "import sys; print(sys.executable) if sys.version_info >= (3, 11) else sys.exit(1)"
+# The path is printed in UTF-8, which `_run` reads: a Windows pipe would take the ANSI code page.
+_PROBE = ("import sys; sys.exit(1) if sys.version_info < (3, 11) else "
+          "(sys.stdout.reconfigure(encoding='utf-8'), print(sys.executable))")
 _DEFAULT = re.compile(r"^\$\{" + PYTHON_ENV + r":-(.*)\}$")
 
 
@@ -268,7 +270,8 @@ def _which(name: str) -> str | None:
 def _run(argv: list[str]) -> str | None:
     """The stripped stdout of `argv`, or None when it does not start or exits non-zero."""
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=15)
+        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=15)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.strip() if done.returncode == 0 else None

@@ -549,6 +549,15 @@ class ThePythonItem(unittest.TestCase):
         ns = self.load({"python": self.STORE}, {})
         self.assertIsNone(ns["find_python"]())
 
+    @unittest.skipUnless(POSIX, "links the interpreter")
+    def test_a_path_with_an_accent_is_read_whole_under_an_ansi_code_page(self):
+        with tempfile.TemporaryDirectory() as folder:
+            python = pathlib.Path(folder, "Usu\u00e1rio", "python3")
+            python.parent.mkdir()
+            python.symlink_to(sys.executable)
+            with mock.patch.dict(os.environ, {"PYTHONIOENCODING": "cp1252"}):
+                self.assertEqual(str(python), module()["python_runs"]([str(python)]))
+
     def test_an_alias_that_reports_a_windowsapps_executable_is_refused(self):
         ns = self.load({"python": "C:/tools/python.exe"}, {("python",): self.STORE})
         self.assertIsNone(ns["python_runs"](["python"]))
