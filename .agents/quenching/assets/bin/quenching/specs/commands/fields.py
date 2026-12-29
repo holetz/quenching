@@ -10,7 +10,7 @@ import datetime
 import json
 import re
 
-from quenching.common.output import say as print
+from quenching.common.output import flag_value, say as print, shell_line
 from quenching.common.config import GitFlowRefusal, declared_promotion
 from quenching.common.config import load_config as load_repo_config
 from quenching.common.git import _git_run
@@ -263,10 +263,11 @@ def _released_refusal(root: str, spec: str, current, merged: dict,
     own = "; ".join(row["remedy"] for row in rows if row.get("remedy")) or (
         "promote it (/quenching-git promote); a copy discarded in a conflict counts only "
         "by a person's answer to `cq git promotion-branch --resume --delivered`")
+    listing = shell_line(["cq", "git", "inventory",
+                          *([] if remote == "origin" else flag_value("--remote", remote))])
     return {"code": "sp-released-not-on-primary",
             "message": f"`released` is not stamped on spec {spec}: the inventory still lists it, or "
-                       f"a merge that names it, as missing from `{flow['releaseBranch']}` or in doubt (`cq git inventory"
-                       f"{'' if remote == 'origin' else f' --remote {remote}'}`)",
+                       f"a merge that names it, as missing from `{flow['releaseBranch']}` or in doubt (`{listing}`)",
             "remedy": "; ".join([*([own] if rows else []), *parts])}
 
 
