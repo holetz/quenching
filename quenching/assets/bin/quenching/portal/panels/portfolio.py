@@ -1084,7 +1084,10 @@ class Portfolio(Panel):
         states.update(pr_verdicts(lambda *argv: self._verb(ctx, *argv), everything,
                                   (n["id"] for n in nodes_all if n.get("phase") == "archive"
                                    and str(n["id"]) not in states and str(n["id"]) not in gone)))
-        project = query.get("project", "")
+        config = self._verb(ctx, "config")
+        milestones = self._milestones(ctx)
+        offered = offers.offered(self._verb, ctx, list(specs.values()), config, milestones)
+        project = offers.taken(query, offered)["project"]
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
             # An abandoned feature is in no scope, and gantt.js needs it to place the stories it lists in their epic.
@@ -1131,8 +1134,6 @@ class Portfolio(Panel):
             if own:
                 groups.append({**epic, "position": position, "start": min(b["start"] for b in own),
                                "end": max(b["end"] for b in own), "progress": lists[epic["id"]]["progress"]})
-        milestones = self._milestones(ctx)
-        config = self._verb(ctx, "config")
         items = self._items(ctx, specs, nodes_all, states, milestones, config, gone, everything)
         rule = done_rules.read(ctx.root, "gantt")
         shown_done = {"1": True, "0": False}.get(query.get("done", ""), rule.show)
@@ -1143,26 +1144,21 @@ class Portfolio(Panel):
             unlisted = [state for s, state in found.items() if s not in scheduled and s not in gone]
             if unlisted and feature in items:
                 items[feature]["unlisted"] = unlisted
-        labels, team_of = marcos.type_names(config), marcos.team_names(config)
         chosen = {str(n["id"]) for n in every_node
                   if (members is None or str(n["id"]) in members) and (within is None or str(n["id"]) in within)}
         load = self._load(ctx, every_node, specs, everything, states, config, gone,
                           None if members is None and within is None else chosen)
-        used = {i["type_id"] for i in items.values() if i["type_id"]}
         listed = milestones.list
         if within is not None:
             listed = [m for m in listed if within.intersection(m["rows"])]
             epics = [e for e in epics if e["id"] in within or any(e["id"] in i["epics"] for i in items.values())]
         return {
-            "projects": projetos.listing(self._verb, ctx),
+            "offers": offered,
             "groups": groups,
             "items": items,
             "load": load,
             "milestones": [{**marcos.card(m), "stories": sorted(k for k, r in m["rows"].items() if r.get("story")),
                             "done": m["delivered"]} for m in listed],
-            "teams": [{"id": k, "name": team_of.get(k, k)}
-                      for k in sorted({str(s["team"]) for s in specs.values() if s.get("team")})],
-            "types": [{"id": k, "name": marcos.type_label(labels, k)} for k in sorted((set(labels) | used) - {"epic"})],
             "bars": bars,
             "steps": [{**row, "critical": bool(node.get("critical")),
                        "specs": [str(n["id"]) for n in nodes if str(node["id"]) in (n.get("afterSteps") or ())]}
@@ -1264,6 +1260,8 @@ class Portfolio(Panel):
                 "level": row.get("level") or "story", "type": marcos.type_label(labels, kind),
                 "type_id": kind, "team": teams.get(str(row.get("team")), row.get("team")) if row.get("team") else None,
                 "team_id": row.get("team") or None, "person": people.get(who, who) if who else None,
+                "person_id": who, "tags": tags_of(row), "milestones": list(milestones.by_spec.get(spec, ())),
+                "in_epics": offers.epics_of(spec, composites, rows),
                 "state": self._bar_state(node, states, specs, gone), "tasks": progress(row.get("tasks")),
                 "features": [str(c["epic"]) for c in listed
                              if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows)],

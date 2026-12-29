@@ -26,7 +26,9 @@ class Offers(StoreCase):
         self.tasks, self.folio = tarefas.Tarefas(loan=store_loan), portfolio.Portfolio(loan=store_loan)
 
     def reads(self, **query):
-        return {"board": self.tasks.board(self.ctx, query), "portfolio": self.folio.portfolio(self.ctx, query)}
+        return {"board": self.tasks.board(self.ctx, query), "portfolio": self.folio.portfolio(self.ctx, query),
+                # the screen asks this read for the project alone and chooses the lines itself
+                "gantt": self.folio.gantt(self.ctx, {k: v for k, v in query.items() if k == "project"})}
 
     def test_the_lists_come_from_every_open_spec_and_the_directory_whatever_the_filters(self):
         for query in ({}, {"team": "core", "owner": "ana"}, {"project": "p1"}):
@@ -46,12 +48,12 @@ class Offers(StoreCase):
                     with self.subTest(read=read, filter=name, value=value):
                         self.assertEqual({**whole[read], "filters": None}, {**data, "filters": None})
 
-    def test_a_row_of_the_portfolio_carries_the_ids_the_filters_compare(self):
-        rows = {r["id"]: r for r in self.folio.portfolio(self.ctx, {})["rows"]}
-        found = {k: rows[self.delta][k] for k in ("person_id", "team_id", "type_id", "in_epics", "milestones", "tags")}
-        self.assertEqual({"person_id": "ana", "team_id": "web", "type_id": "spike", "in_epics": [], "milestones": [],
-                          "tags": ["ux"]}, found)
-        self.assertEqual([self.epic], rows[self.alfa]["in_epics"])
+    def test_a_row_and_a_line_carry_the_ids_the_filters_compare(self):
+        for rows in ({r["id"]: r for r in self.folio.portfolio(self.ctx, {})["rows"]}, self.folio.gantt(self.ctx, {})["items"]):
+            found = {k: rows[self.delta][k] for k in ("person_id", "team_id", "type_id", "in_epics", "milestones", "tags")}
+            self.assertEqual({"person_id": "ana", "team_id": "web", "type_id": "spike", "in_epics": [], "milestones": [],
+                              "tags": ["ux"]}, found)
+            self.assertEqual([self.epic], rows[self.alfa]["in_epics"])
 
     def test_nobody_is_offered_only_beside_a_name(self):
         found = offers.offered(lambda *_: {"projects": []}, self.ctx, [{"id": "1"}], {}, type("M", (), {"list": []}))
