@@ -17,6 +17,7 @@ except ModuleNotFoundError:
 from _legacy_store import GitHubStore
 from quenching.common import upgrade
 from quenching.common.deploy import MANIFEST
+from quenching.common.output import shell_line
 from quenching.deploy import upgrade as deploy_upgrade
 from quenching.mcp import catalog
 from test_deploy_upgrade import Base, action
@@ -25,7 +26,6 @@ IDS = ["3119-specs-to-git", "3127-extract-old-findings", "3131-keep-the-cards", 
 DONE = {"cq": ["config", "check"], "yes": 0}
 APPLIES = {"cq": ["config", "check", "shared.guidance.develop"], "yes": 0}
 KEYS = ["id", "title", "runner", "status", "check", "exit"]
-LINE = deploy_upgrade.LAUNCHER + " config check --json"
 # Stands for `cq`: prints and exits as `answers.json` says for the words it was asked.
 FAKE_CQ = """import json, pathlib, sys
 answer = json.loads(pathlib.Path("answers.json").read_text())[" ".join(sys.argv[1:-1])]
@@ -36,6 +36,11 @@ sys.exit(answer[0])
 
 def refusal(code="sp-clone-unsure") -> list:
     return [2, json.dumps({"ok": False, "code": code, "message": "why", "remedy": "declare `a.key`"})]
+
+
+def line(*words) -> str:
+    """The line of a check while nothing is written: the `cq` that ran it."""
+    return shell_line([sys.executable, catalog.ROUTER_PATH, *words, "--json"])
 
 
 class Deployed(GitHubStore):
@@ -55,6 +60,9 @@ class Deployed(GitHubStore):
         report = said["upgrade"]["actions"]
         self.assertEqual([(ident, "unknown", 2, code) for ident in IDS],
                          [(item["id"], item["status"], item["exit"], item["code"]) for item in report])
+        yield from self.run_lines(report, code)
+
+    def run_lines(self, report, code):
         for item in report:
             self.assertEqual({*KEYS, "code"}, set(item))
             done = subprocess.run(item["check"], shell=True, cwd=self.repo, env=self.env,
@@ -62,6 +70,20 @@ class Deployed(GitHubStore):
             told = json.loads(done.stdout)
             self.assertEqual((2, code), (done.returncode, told["code"]))
             yield told
+
+    def test_the_line_answers_where_the_installed_cq_lacks_the_verb(self):
+        launcher = self.repo / ".agents/quenching/bin/cq"
+        current = launcher.read_text(encoding="utf-8")
+        launcher.write_text("import sys\nsys.exit(3)\n", encoding="utf-8")
+        self.git("config", "remote.origin.url", "git@work:org/repo.git")
+        _, preview = self.cq("deploy", "--target", str(self.repo))
+        self.assertEqual(len(IDS), len(list(self.run_lines(preview["upgrade"]["actions"], "sp-clone-unsure"))))
+        launcher.write_text(current, encoding="utf-8")
+        _, written = self.cq("deploy", "--target", str(self.repo), "--write", "--force")
+        report = written["upgrade"]["actions"]
+        self.assertEqual([True] * len(IDS),
+                         [item["check"].startswith(deploy_upgrade.LAUNCHER + " ") for item in report])
+        self.assertEqual(len(IDS), len(list(self.run_lines(report, "sp-clone-unsure"))))
 
     def test_the_line_of_every_unknown_action_says_why(self):
         self.git("config", "remote.origin.url", "git@work:org/repo.git")
@@ -91,10 +113,10 @@ class Entries(Base):
 
     def test_the_check_that_is_unknown_gives_the_code_and_the_line(self):
         yes, no = [0, "{}"], [1, "{}"]
-        of_applies = deploy_upgrade.LAUNCHER + " config check shared.guidance.develop --json"
+        of_done, of_applies = line("config", "check"), line("config", "check", "shared.guidance.develop")
         for done, applies, expected in (
-                (refusal("of-done"), yes, ("of-done", LINE)),
-                (refusal("of-done"), refusal("of-applies"), ("of-done", LINE)),
+                (refusal("of-done"), yes, ("of-done", of_done)),
+                (refusal("of-done"), refusal("of-applies"), ("of-done", of_done)),
                 (no, refusal("of-applies"), ("of-applies", of_applies)),
                 (refusal("of-done"), no, (None, None)), (yes, refusal("of-applies"), (None, None))):
             with self.subTest(done=done, applies=applies):
@@ -119,7 +141,7 @@ class Entries(Base):
         for body, said in ((refusal(), "exit 2, sp-clone-unsure"), ([1, "Traceback"], "exit 1")):
             with self.subTest(said):
                 self.assertEqual([f"    its check answered {said}: steps withheld",
-                                  f"    to see why, run in the target: {LINE}"],
+                                  f"    to see why, run in the target: {line('config', 'check')}"],
                                  deploy_upgrade.lines([self.entry(body)], [], 0)[1:])
 
 
