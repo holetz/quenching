@@ -63,7 +63,11 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
 - **PR states of epic members.** A `merge:` record naming the member's PR answers `MERGED` with no
   lookup. The rest are asked on background threads (`defer_lookups`) and answered from memory:
   `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
-  the member is unverified, and the Portfólio says how many PRs are still being asked. At most three are
+  the member is unverified, and the page says how many PRs are still being asked. Waiting is not a failed read:
+  while first lookups are pending and none failed, unread specs do not mark the portfolio summary partial.
+  `/api/shell` says `checking` (pending, or ended during that read), and the page asks `GET /api/checked`, held
+  for up to 25 s until no first lookup is pending, then reads again once. It is the end of the read the person
+  asked for, like the page that waits for the start-up refresh: no timer, and nothing is fetched. At most three are
   asked at a time, so a provider CLI does not take the CPU from the page. A `MERGED` answer is also kept for
   the next run of this machine under the user's cache root (`specs/merged_prs.py`, keyed by the repository):
   it only spares a lookup of the portal, and no write rests on it.

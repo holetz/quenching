@@ -618,8 +618,15 @@ export function NotRead({ reason, retry }) {
 }
 
 // PRs que o provedor ainda não respondeu: enquanto isso as specs deles aparecem como não lidas.
-export const Checking = ({ n }) => (n ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.",
-  "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.", n)}</p>` : null);
+// Avisa o shell de que a tela mostra PRs sem resposta: ele espera as respostas e relê.
+export function useAwaited(n) {
+  useEffect(() => { if (n) window.dispatchEvent(new Event("portal:checking")); }, [n]);
+}
+export function Checking({ n }) {
+  useAwaited(n);
+  return n ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não lidas. A tela relê quando as respostas chegarem.",
+    "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não lidas. A tela relê quando as respostas chegarem.", n)}</p>` : null;
+}
 
 // ---- esforço (spec 2803) -------------------------------------------------------------------------------------
 

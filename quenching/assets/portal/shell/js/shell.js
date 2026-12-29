@@ -116,6 +116,28 @@ function useRefresh() {
   return { ...state, refresh, reread };
 }
 
+// O provedor ainda não respondeu o que a leitura perguntou: a página espera o fim dessa leitura, num pedido que o
+// servidor segura, e relê uma vez. Não há timer, e nada é buscado no store.
+function useAnswers(data, reread) {
+  const waiting = useRef(false);
+  const wait = useCallback(async () => {
+    if (waiting.current) return;
+    waiting.current = true;
+    try {
+      while ((await api("/api/checked")).checking);
+      reread();
+    } catch {
+      // sem o servidor não há o que esperar: a tela fica como está, e o "Atualizar" diz o que houve
+    }
+    waiting.current = false;
+  }, []);
+  useEffect(() => { if (data && data.checking) wait(); }, [data]);
+  useEffect(() => {
+    window.addEventListener("portal:checking", wait);
+    return () => window.removeEventListener("portal:checking", wait);
+  }, []);
+}
+
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => {
@@ -562,6 +584,7 @@ function App() {
   const shell = useResource("/api/shell", tick);
   const frame = useResource("/api/frame", 0);    // o menu, sem contagens, até a primeira leitura boa do store
   const data = shell.data || frame.data;
+  useAnswers(shell.data, reread);
   // O "Tentar de novo" da moldura pede tudo o que falhou, dela e da tela; o `tick` avisa a tela que lê por conta própria.
   const retry = () => {
     retryFailed();

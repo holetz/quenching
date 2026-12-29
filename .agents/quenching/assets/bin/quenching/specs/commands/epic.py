@@ -106,6 +106,8 @@ class DeferredLookups:
         self._asking: set = set()
         self._queue: Queue = Queue()
         self._lock = threading.Lock()
+        self._idle = threading.Condition(self._lock)     # no first lookup is left
+        self.finished = 0                                # lookups ended, ever
         self._workers = 0
 
     @property
@@ -155,7 +157,21 @@ class DeferredLookups:
     def unanswered(self) -> int:
         """How many PRs are being asked for the first time: what still reads as unverified."""
         with self._lock:
-            return len(self._asking - set(self._known))
+            return self._first()
+
+    def _first(self) -> int:
+        return len(self._asking - set(self._known))
+
+    def failed(self) -> int:
+        """How many PRs hold a lookup that did not answer."""
+        with self._lock:
+            return sum(1 for got, _ in self._known.values() if got is None)
+
+    def wait(self, timeout: float) -> int:
+        """Block until no PR is being asked for the first time, or `timeout`; how many still are."""
+        with self._idle:
+            self._idle.wait_for(lambda: not self._first(), timeout)
+            return self._first()
 
     def _work(self) -> None:
         from quenching.specs import merged_prs
@@ -169,6 +185,9 @@ class DeferredLookups:
                 before = self._known.get(key, (None, 0))[0]
                 self._known[key] = (got, time.monotonic())
                 self._asking.discard(key)
+                self.finished += 1
+                if not self._first():
+                    self._idle.notify_all()
                 self._changed += got != before      # the same answer changes no read
                 if got and got[0] == "MERGED" and repository:
                     merged_prs.add(repository, pr, got)

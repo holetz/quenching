@@ -94,12 +94,16 @@ export default function Inicio({ tick }) {
   const hello = now.getHours() < 5 ? tr("Boa noite") : now.getHours() < 12 ? tr("Bom dia") : now.getHours() < 18 ? tr("Boa tarde") : tr("Boa noite");
   const waiting = shell.data ? shell.data.inbox.filter((i) => !i.unread).length : 0;
   const lost = shell.data ? unreadPanels(shell.data.panels).join(", ") : "";
+  const checking = (shell.data && shell.data.checking) || 0;
   const said = [waiting ? trn("{n} item espera por você", "{n} itens esperam por você", waiting) : lost ? "" : tr("nada espera por você"),
-    lost ? tr("não foi lido: {panels}", { panels: lost }) : ""].filter(Boolean).join(" · ");
+    lost ? tr("não foi lido: {panels}", { panels: lost }) : "",
+    checking ? trn("consultando {n} PRs@@one", "consultando {n} PRs", checking) : ""].filter(Boolean).join(" · ");
   const lead = `${WEEKDAY[now.getDay()]}, ${longDate(now)}${shell.data ? " · " + said : ""}`;
   return html`<div class="home-screen" data-test="home"><${Page} crumbs=${[{ text: tr("Início") }]} title=${hello} lead=${lead}>
     <${ResourceView} resource=${shell}>${(data) => html`
       ${lost ? html`<p class="notice notice-error" data-test="numbers-missing">${tr("Faltam números de: {panels}.", { panels: lost })}</p>` : null}
+      ${checking ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: os números ainda podem mudar. A tela relê quando as respostas chegarem.",
+        "Consultando {n} PRs no provedor: os números ainda podem mudar. A tela relê quando as respostas chegarem.", checking)}</p>` : null}
       <div class="kpis kpis-large" data-test="cards">${[...data.panels].sort((a, b) => b.order - a.order)
         .flatMap((p) => (p.summary.metrics || []).map((m) => html`<${Kpi} key=${p.id + m.label} ...${m} retry=${shell.reload} />`))}</div>
       ${!data.read_only && data.inbox.some((i) => i.kind === "approval") ? html`<${RoleNote} data=${data} writes=${[["tarefas/approve", tr("aprovar")]]} />` : null}

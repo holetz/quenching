@@ -240,6 +240,12 @@ def checking(loan) -> int:
     return int(pending()) if pending else 0
 
 
+def waiting(loan) -> bool:
+    """Whether what reads unverified may only be waiting: PRs are being asked and no lookup failed."""
+    failed = getattr(loan, "failed_lookups", None)
+    return bool(checking(loan)) and not (failed and failed())
+
+
 def unproven(totals: Mapping[str, object], specs, verdicts: Mapping[str, str]) -> dict[str, int]:
     """The `totals` of a scope with the stories in `verdicts` taken out of `done` and put back in `remaining`. Each
     row of `specs` in `verdicts` is rewritten as not done, with its `verdict`."""
