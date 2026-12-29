@@ -323,7 +323,7 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
         elsewhere = [part for part in joint(inventory, ids) if part["id"] in ids]
         waiting = sorted({*pending, *(part["id"] for part in elsewhere)})
         landed = not waiting and all(row["date"] for row in members)
-        undone = [i for r in inventory["undone"] for i in named_in(r) if i in ids]
+        undone = list(dict.fromkeys(i for r in inventory["undone"] for i in named_in(r) if i in ids))
         unsure = [r["sha"] for r in inventory["undoneDoubtful"]
                   if not r["specs"] or set(r["specs"]) & set(ids)]
         promoted = landed and not undone and not unsure

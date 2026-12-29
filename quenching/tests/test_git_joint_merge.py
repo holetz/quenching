@@ -194,6 +194,15 @@ class Status(ReleaseOfTwo):
         seen = self.signal(self.status("90"), "promote")
         self.assertEqual((seen["waiting"], "joint" in seen), ([], False))
 
+    def test_an_undone_part_names_the_member_once(self):
+        shas = [self.flow.spec(branch, {f"{at}.txt": "x\n"}, subject=SUBJECT, body=azure(*names), task="tweak")
+                ["commit"] for at, (branch, names) in enumerate((("w1", ("14", "11")), ("w2", ("15", "11"))))]
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Promote", "develop")
+        git(self.repo, "revert", "--no-edit", *shas)
+        self.flow.push()
+        self.assertEqual(self.signal(self.status("90"), "promote")["undone"], ["11"])
+
 
 if __name__ == "__main__":
     unittest.main()
