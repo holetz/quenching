@@ -69,7 +69,7 @@ with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`; `1.31.0` 
 `totals` of `keyResult`; `1.32.0` with the `load` of full `specRow`s and the `weeklyHours` of a
 person); `1.33.0` with the `dependsOn` and
 `opened` of `step` and `stepRef`; `1.34.0` with the `estimates` of `flow`, and the history specs of
-`effortTotals` counted at their group's mean; `1.35.0` with the `developed` of `specStatus`.
+`effortTotals` counted at their group's mean.
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -1339,17 +1339,6 @@ says which ones did. `afterApproval` is `{count, decisions: [{date, by?, text}]}
   wrote it, so no person confirmed it; `person` is the directory id of the clone that wrote.
 - **Not counted:** text added or rewritten without a `decision:` line, and a line written before the
   feed kept hashes, on the day of the approval.
-
-## The day a spec was developed
-
-`developed` is a day, present in `status` while a developed spec waits for its approval. The recap of
-`execute` counts from it what changed in the repository.
-
-- **The day** is the UTC one of the first `record` event of the feed that names `refined`. The record
-  holds only the last stamp, and each refinement moves it, so `refined.date` would hide every change
-  made before the refinement.
-- **Without the spec's whole feed** (no `create` event of it, or a store with no feed) it is the
-  capture day, which lists more changes and never fewer.
 
 ## A revoked approval
 

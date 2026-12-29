@@ -100,7 +100,8 @@ build from starting meanwhile.
   answer. A store that cannot be fetched is exit 2 and keeps no new lease: a live one that was
   replaced is put back, and kept as replaced when the remote refuses that too.
 - **The `branch` stamp refuses too** (`sp-record-revoking`, `sp-record-revoked`), which covers a
-  branch cut with no claim. A task tick (`check`, `descope`) and a `pr` record are refused with the
+  branch cut with no claim. An `approved` stamp is refused with `sp-record-revoking` too, before it
+  can answer that the approval already stands. A task tick (`check`, `descope`) and a `pr` record are refused with the
   same sentence, judged on the document already read, with no fetch of their own.
 - **No remote, no revocation** (`sp-revoke-remote`). A build goes on unreserved when the remote does
   not answer; a revocation does not, since nothing would protect it.

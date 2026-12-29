@@ -253,6 +253,9 @@ class TheRace(RevokeFixture):
                 code, said = self.claim(action, root=root)
                 self.assertEqual((1, "revoking"), (code, said.get("reason")), (root, action, said))
             self.assert_refused("sp-record-revoking", self.stamp_branch(root))
+            # The approval still stands, and a stamp that restates it is no answer to a person.
+            self.assert_refused("sp-record-revoking", self.fresh(
+                "record", self.one, "approved", "--set", "by=human", root=root))
         self.assert_refused("sp-revoke-started", self.revoke())
 
     def test_a_lease_taken_between_the_read_and_the_swap_refuses_the_revocation(self):
