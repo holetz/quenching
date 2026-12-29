@@ -134,6 +134,19 @@ class Generated(Deployed):
             self.deploy("--write", "--harness", "claude")
         self.assertNotIn("sourceCommit", self.manifest())
 
+    def test_a_write_keeps_the_backups_of_an_earlier_version(self):
+        self.deploy("--write", "--harness", "claude")
+        saved = self.target / DIR / "backups" / "20260101T000000" / "settings.json"
+        saved.parent.mkdir(parents=True)
+        saved.write_text("mine", encoding="utf-8")
+        (self.target / forwarder.SCRIPT).write_text("# an older version\n", encoding="utf-8")
+        for _ in range(2):
+            code, payload = self.deploy("--write")
+            self.assertEqual(0, code, payload)
+            self.assertEqual("mine", saved.read_text(encoding="utf-8"))
+            self.assertEqual([saved], [p for p in (self.target / DIR / "backups").rglob("*") if p.is_file()])
+        self.assertEqual(forwarder.files()[forwarder.SCRIPT][0], (self.target / forwarder.SCRIPT).read_bytes())
+
     def test_remove_deletes_them_and_keeps_the_backups(self):
         self.deploy("--write", "--harness", "claude")
         backups = self.target / DIR / "backups" / "20260101T000000"
@@ -234,7 +247,7 @@ class TheVerb(Deployed):
 
 
 class TheWindowsLauncher(unittest.TestCase):
-    """The branch a Windows machine takes, forced here; no run on one is claimed."""
+    """The branch a Windows machine takes, forced here; `test_windows_bootstrap.py` runs the check on one."""
 
     def test_the_repository_is_found_by_its_cq_cmd(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(bootstrap, "WINDOWS", True), \
