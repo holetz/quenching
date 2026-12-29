@@ -98,22 +98,25 @@ def window(rule: Rule, rows) -> Window:
     return Window(since, release)
 
 
+def said_whole(said: Mapping[str, Any]) -> bool:
+    """Whether the answer of a verb is whole. One that stands on a store read that was refused (`storeRead`) or that names
+    something it could not read is not, and nobody can then say that a value does not exist."""
+    issues = (*(said.get("planIssues") or ()), *(said.get("directoryIssues") or ()))
+    return not (any(said.get(k) for k in ("storeRead", "unreadable", "skipped", "configUnread", "unparseable"))
+                or any(r.get("unreadable") for r in said.get("specs") or ())
+                or any(str(i.get("code")).endswith(("-read-refused", "-unreadable", "-malformed")) for i in issues))
+
+
 def read_whole(verb: Verb, *reads: tuple[str, ...]) -> bool:
-    """Whether each of `reads`, the arguments of a verb, was answered whole. One that was refused, that stands on a store
-    read that was refused (`storeRead`) or that names something it could not read was not, and nobody can then say that a
-    value does not exist. A store that keeps no activity has none to miss."""
+    """Whether each of `reads`, the arguments of a verb, is answered whole; one that is refused is not. A store that keeps
+    no activity has none to miss."""
     for argv in reads:
         try:
-            said = verb(*argv)
+            if not said_whole(verb(*argv)):
+                return False
         except Refused as error:
-            if error.code == "sp-activity-unsupported":
-                continue
-            return False
-        issues = (*(said.get("planIssues") or ()), *(said.get("directoryIssues") or ()))
-        if any(said.get(k) for k in ("storeRead", "unreadable", "skipped", "configUnread", "unparseable")) \
-                or any(r.get("unreadable") for r in said.get("specs") or ()) \
-                or any(str(i.get("code")).endswith(("-read-refused", "-unreadable", "-malformed")) for i in issues):
-            return False
+            if error.code != "sp-activity-unsupported":
+                return False
     return True
 
 

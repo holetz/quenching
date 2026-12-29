@@ -16,8 +16,9 @@ from quenching.portal.words import order, tr
 
 #: The `owner` of a spec that names nobody.
 NOBODY = "-"
-#: What the lists come from on the three screens; a screen that brings rows of another read names it in `also`.
-READS = (("config",), ("milestones",), ("projects",), ("list", "--full"), ("list", "--full", "--phase", "all"))
+#: What the lists come from on the three screens, beside the milestones, which the page reads once and which say it
+#: themselves (`Milestones.whole`); a screen that brings rows of another read names it in `also`.
+READS = (("config",), ("projects",), ("list", "--full"), ("list", "--full", "--phase", "all"))
 
 
 def offered(verb: marcos.Verb, ctx: PortalContext, rows: list[Mapping[str, Any]], config: Mapping[str, Any],
@@ -25,7 +26,7 @@ def offered(verb: marcos.Verb, ctx: PortalContext, rows: list[Mapping[str, Any]]
             also: tuple[tuple[str, ...], ...] = ()) -> dict[str, Any]:
     """`{filter: [{id, name}]}` over `rows`, the open specs in the order of the ranking and then the concluded ones the
     read brings. The epics are the open ones, and the type of an epic is offered only where an epic is a row of the screen.
-    `unread` is there, and true, when `READS` and `also` were not all read whole."""
+    `unread` is there, and true, when the milestones, `READS` and `also` were not all read whole."""
     def named(ids: set[str], names: Mapping[str, str]) -> list[dict[str, Any]]:
         return sorted(({"id": i, "name": names.get(i, i)} for i in ids), key=lambda o: order(o["name"].lower()))
 
@@ -43,7 +44,7 @@ def offered(verb: marcos.Verb, ctx: PortalContext, rows: list[Mapping[str, Any]]
                  if r.get("level") == "epic" and r.get("phase", "plans") == "plans"],
         "milestone": [{"id": m["id"], "name": m["name"]} for m in milestones.list],
         "tag": named({t for r in rows for t in tags_of(r)}, {}),
-        **({} if read_whole(partial(verb, ctx), *READS, *also) else {"unread": True}),
+        **({} if milestones.whole and read_whole(partial(verb, ctx), *READS, *also) else {"unread": True}),
     }
 
 

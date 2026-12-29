@@ -60,7 +60,7 @@ class Offers(StoreCase):
             self.assertEqual([self.epic], rows[self.alfa]["in_epics"])
 
     def test_nobody_is_offered_only_beside_a_name(self):
-        found = offers.offered(lambda *_: {"projects": []}, self.ctx, [{"id": "1"}], {}, type("M", (), {"list": []}))
+        found = offers.offered(lambda *_: {"projects": []}, self.ctx, [{"id": "1"}], {}, type("M", (), {"list": [], "whole": True}))
         self.assertEqual([], found["owner"])
 
     def test_an_epic_holds_a_spec_itself_or_through_a_feature(self):
@@ -208,7 +208,7 @@ class Offers(StoreCase):
         issue = {"code": "sp-element-unreadable", "id": "m7", "key": "milestones"}
         rows = lambda payload: [{**payload["specs"][0], "unreadable": "sp-git-read"}, *payload["specs"][1:]]  # noqa: E731
         ways = {"storeRead": lambda payload: self.NOTICE}
-        only = [(argv, "storeRead", ways["storeRead"]) for argv in offers.READS]
+        only = [(argv, "storeRead", ways["storeRead"]) for argv in (*offers.READS, ("milestones",), ("milestones", "m1"))]
         only += [(("projects",), "unreadable", lambda payload: {"unreadable": ["p7"]}),
                  (("list", "--full"), "row", lambda payload: {"specs": rows(payload)}),
                  (("list", "--full", "--phase", "all"), "row", lambda payload: {"specs": rows(payload)}),

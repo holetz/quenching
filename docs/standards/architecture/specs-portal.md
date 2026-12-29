@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-29
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274/3276, 3334; epics 1768/1810, D1-A (2026-10-30), 732-D4
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274/3276; epics 1768/1810, D1-A (2026-10-30), 732-D4
 maintainer: quenching
 ---
 
@@ -415,7 +415,7 @@ one with nothing to choose is not drawn.
   does not hold filters nothing, on the server too, and the bar says "não encontrado aqui". One the screen or the mode
   does not take says "não se aplica aqui". Both stay in the address until the person takes them out.
 - **"Não encontrado aqui" is said only when everything was read** (spec 3334). One question answers it for all the lists,
-  `read_whole` of `reading.py` over `offers.READS` and what the screen adds in `also`: a read that is refused, that says
+  `read_whole` of `reading.py` over `offers.READS`, the milestones the page holds and what the screen adds in `also`: a read that is refused, that says
   `storeRead` or that names something it could not read makes `offers.unread` true. Every value that is missing then stays
   in force, on the server and on the screen, and the bar says "não lido aqui". A new source of a list goes into those
   reads, never into a flag of its own. A project in force that cannot be resolved refuses, and "não há projeto" is said
