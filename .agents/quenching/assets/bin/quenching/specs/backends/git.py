@@ -990,13 +990,19 @@ class GitBackend(SpecBackend):
                 return
         self.read_refusal = None
 
-    def _touch_cache(self) -> None:
+    def expire_fetch(self) -> None:
+        """What this clone holds is about to be outdated, so its next read fetches."""
+        self._fetched_at = self._tip_memo = None
+        self._touch_cache(0)
+
+    def _touch_cache(self, fetched_at: float | None = None) -> None:
         global _sweep_ran
         path = self._stamp_file()
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as handle:
-                json.dump({"version": CACHE_VERSION, "fetchedAt": time.time()}, handle)
+                json.dump({"version": CACHE_VERSION,
+                           "fetchedAt": time.time() if fetched_at is None else fetched_at}, handle)
         except OSError:
             pass
         if not _sweep_ran:

@@ -74,6 +74,17 @@ class ExecuteRecapTests(unittest.TestCase):
         self.assertIn("as in 1", returned)
         self.assertNotIn("human-in-context", returned)
 
+    def test_a_block_on_an_approval_that_still_stands_launches_no_runner(self):
+        returned = " ".join(read("via-runner.md").partition("**2. Relay")[2].split())
+        sentence = next((s for s in re.split(r"(?<=\.) ", returned)
+                         if "still shows `approved`" in s), "")
+        self.assertIn("stops", sentence)
+        self.assertIn("never launch", sentence)
+
+    def test_an_answered_block_still_launches_the_runner_again(self):
+        returned = " ".join(read("via-runner.md").partition("**2. Relay")[2].split())
+        self.assertIn("launch the runner again with the same brief", returned)
+
     def test_the_marks_of_files_are_no_path(self):
         self.assertIn("`(new)`", read(RECAP))
         self.assertIn("`(operational)`", read(RECAP))

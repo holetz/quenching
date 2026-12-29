@@ -31,8 +31,9 @@ returns, and the decision dialogue stays here.
   or run it here, unasked, when this run declared autonomy.
 - `blocked` with `NOTE: needs-human:` → this session asks the human, on the decision sheet the NOTE
   carries. An approval missing or revoked is settled as in 1 instead, over a new `status`; a `claim`
-  of `stage` `revoke` there is a revocation under way: say so and stop. Then launch the runner again
-  with the same brief and the `WORKTREE:` it reported.
+  of `stage` `revoke` there is a revocation under way: say so and stop. A block about the approval whose new
+  `status` still shows `approved` stops too: say so and never launch the runner again. Otherwise,
+  launch the runner again with the same brief and the `WORKTREE:` it reported.
 - `failed`, or any other `blocked` → report it with its `NOTE` and stop; never re-run it silently.
 
 **Done when:** the runner's report was relayed and the next step named.

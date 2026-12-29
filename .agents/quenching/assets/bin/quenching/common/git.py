@@ -351,9 +351,14 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
     import subprocess
     if not os.path.isdir(cwd):
         return 127, "", f"not a directory: {cwd}"
-    seconds = git_timeout_s()
+    seconds, network = git_timeout_s(), network_command(argv)
+    left = time_left() if network else None
+    if left is not None:
+        if left <= 0:
+            return 124, "", "the time limit ran out before the remote answered"
+        seconds = min(seconds, left)
     try:
-        run = run_network if network_command(argv) else functools.partial(subprocess.run,
+        run = run_network if network else functools.partial(subprocess.run,
                                                                           capture_output=True)
         out = run(["git", *argv], timeout=seconds, cwd=cwd,
                   input=None if stdin is None else stdin.encode("utf-8"),
