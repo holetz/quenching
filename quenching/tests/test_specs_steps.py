@@ -18,6 +18,8 @@ except ModuleNotFoundError:
 import test_specs_projects as projects_test
 from quenching.git import slots
 from quenching.specs import claims, contract, elements, iterations, steps, waiting
+from quenching.specs import backends as backends_mod
+from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands.cli import main
@@ -72,6 +74,41 @@ class VerbFixture(projects_test.VerbFixture):
     def agent(self, *argv):
         with mock.patch.dict(os.environ, AGENT):
             return self.cli(*argv)
+
+
+class ProjectRemovedWhileLinked(VerbFixture):
+    """The other write lands between a verb's own check and its store write."""
+
+    def between(self, kind: str, other, *argv):
+        real, done = GitBackend.update_element, []
+
+        def update(backend, asked, *args, **kwargs):
+            if asked == kind and not done:
+                done.append(True)
+                git_mod._STORES.clear()
+                backends_mod._BACKEND_CACHE.clear()
+                self.assertEqual(0, self.cli(*argv, root=other)[0], argv)
+            return real(backend, asked, *args, **kwargs)
+
+        return mock.patch.object(GitBackend, "update_element", update)
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(0, self.cli("project-set", "p1", "--name", "Portal")[0])
+        self.other = self._repo("b", {})
+
+    def test_a_step_linked_during_the_removal_keeps_the_project(self):
+        with self.between("project", self.other, "step-set", "s1", "--name", "n",
+                          "--add-projects", "p1"):
+            code, said = self.cli("project-set", "p1", "--remove-project")
+        self.assertEqual((2, "sp-project-linked"), (code, said.get("code")), said)
+        self.assertEqual(0, self.fresh("projects", "p1")[0])
+
+    def test_a_project_removed_during_the_link_refuses_the_link(self):
+        with self.between("step", self.other, "project-set", "p1", "--remove-project"):
+            code, said = self.cli("step-set", "s1", "--name", "n", "--add-projects", "p1")
+        self.assertEqual((2, "sp-unknown-project"), (code, said.get("code")), said)
+        self.assertEqual([], self.fresh("steps")[1]["steps"])
 
 
 class Verbs(VerbFixture):

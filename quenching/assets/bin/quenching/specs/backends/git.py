@@ -1989,7 +1989,7 @@ class GitBackend(SpecBackend):
                 [ident for ident, row in rows if row is None])
 
     def update_element(self, kind: str, ident: str, change, sync: bool = True,
-                       reads: str | None = None) -> None:
+                       reads: str | None = None, beside: str | None = None) -> None:
         """Write one element, and the `specs` configuration with it, in ONE commit.
 
         `change(element, specs)` gets the element (None when there is none) and the `specs`
@@ -1998,7 +1998,7 @@ class GitBackend(SpecBackend):
         again on a lost push, over the newer view, so it must derive everything from its
         arguments. `sync=False` leaves the write pending, like a spec's. With `reads`, the name
         of a spec artifact, `change` also gets `{spec id: text}` of that artifact, from the same
-        view the write lands on."""
+        view the write lands on; with `beside`, another kind, `{id: element or None}` of it."""
         path = elements.element_path(kind, ident)
 
         def apply(snapshot):
@@ -2009,6 +2009,9 @@ class GitBackend(SpecBackend):
                                "no JSON object; nothing was written")
             document = self._config_document(snapshot)
             extra = (self._spec_artifacts(snapshot, reads),) if reads else ()
+            if beside:
+                extra += ({other: elements.parse(snapshot[p][1], other) for p in snapshot
+                           if (other := elements.ident_of(beside, p))},)
             element, specs = change(current, dict(document.get("specs") or {}), *extra)
             changes: dict[str, str | None] = {}
             self._element_change(changes, path, ident, previous, current, element)
