@@ -101,7 +101,8 @@ branch carries and the primary does not, read from git alone over
 `<remote>/<release>..<remote>/<integration>` on the integration's first parent. Each merge is one
 spec's entry, identified in a chain: the branch its subject names, a local
 `<branch>: merge (<strategy>)` included, read as a work branch (`plan/<id>-…`, `<type>/<id>-…`); `Related work items: #<id>` in its body; the anchor of its commits'
-subjects. `shared.git.branchPattern` never identifies a spec. A merge none of them names, and a
+subjects. `shared.git.branchPattern` never identifies a spec. What a merge names is decided in one place (`workref.named_specs`), which `cq git pr --spec` reads too: the
+spec of its branch, then every id of its `Related work items:` lines, each once. A merge none of them names, and a
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha; in `merge` mode also when `git cherry` finds an
@@ -109,6 +110,18 @@ equivalent patch. A trailer proves nothing about the sha it names when the same 
 the trailer of a copy made from it: that one was inherited. A copy made without `-x` carries only
 what it inherited, which nothing tells apart from its own, so it counts. A back-merge brings the
 copies, which the range no longer lists.
+
+**A joint merge** (`selective` only). The first id a merge names owns its commits and has the row. The
+others have a part in it and may be no spec at all, a parent work item, so none gets a row: the owner's
+row, in `undone` too, says `alsoNames[{id, merges[]}]` while a commit of those merges is pending or in
+doubt. Until then the other id is not delivered, whatever its own merges say:
+
+- `released` is refused on it (`sp-released-not-on-primary`), and the remedy names the spec to promote;
+- `promotion-branch` and `window open` answer `joint[{spec, id, merges, message}]` when only one side was
+  chosen, and refuse an id that lives only in another spec's merge, naming that spec;
+- `release status` keeps such a member in `waiting`, with the pair in `signal.joint`.
+
+A squash (one parent) and a merge inside the merged branch are not read for this.
 
 **A copy in part** (`selective` only; `merge` mode trusts the trailer, whole or not). A trailer proves
 a commit promoted when some copy naming it is **whole**: path by path, it adds and removes all the
@@ -168,7 +181,7 @@ The payload is `{promotion, flow,
 remote, integrationBranch, releaseBranch, range, specs, doubtful, unowned, unownedDoubtful,
 reverted, undone, undoneDoubtful}` (`warnings[{code, message, globs}]` only when there is one); each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
-at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
+at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}], alsoNames[{id, merges}]}` (`alsoNames` under `selective`), in entry order; `at` is
 the commit's place in the integration's own order. A probable dependency is another listed spec that
 touched a path before this one's last commit there, so two specs may depend on each other: whoever
 selects decides, and the store (`dependsOn`, decisions) is joined by the consumer, never by the inventory.
