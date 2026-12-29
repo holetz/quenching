@@ -95,8 +95,6 @@ CREATE_DEADLINE_S = 30
 _OUT_OF_TIME = "the time limit for creating a spec ran out before the remote answered"
 NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 PENDING_PREFIX = "refs/quenching/pending/"
-#: Where the writes of one request of a host wait for their one push. No sync of the clone reads or sends it.
-HOST_PENDING_PREFIX = "refs/quenching/pending-host/"
 
 # A push the remote turned down because someone else moved the branch first — the one failure
 # that is retried. Anything else (auth, network, a protected branch) refuses at once.
@@ -764,8 +762,6 @@ class GitBackend(SpecBackend):
         return (out.decode().strip() or None) if code == 0 else None
 
     never_reached = False                # a repository started here whose remote never answered
-    #: The `name` of the host whose request writes through this instance, carried by its events.
-    host_name: str | None = None
     #: Why nobody knows that this store is the right one (`open_backend`): every write refuses with it.
     undecided: dict | None = None
     pending_unread: str | None = None    # why the last read could not tell what is pending
@@ -2739,7 +2735,7 @@ class GitBackend(SpecBackend):
                 events.append(activity.make_event(
                     event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
                     spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
-                    override=override, host=self.host_name))
+                    override=override))
             if spec_id in wrote:
                 if len(events) == first:
                     events.append(activity.trace(f"{prefix}-{self._writer()}-{first:02d}", at,
@@ -3784,23 +3780,15 @@ class GitBackend(SpecBackend):
                  if ":" in line}
         return sorted(found - {None})
 
-    def drop_pending(self) -> None:
-        """Take back every unsent write of this instance's own pending ref, a host request's."""
-        if self.pending_ref.startswith(HOST_PENDING_PREFIX):
-            self._git("update-ref", "-d", self.pending_ref)
-            self._tip_memo = None
-
-    def push(self, drop: tuple = (), collapse: bool = True, judge=None) -> dict:
+    def push(self, drop: tuple = (), collapse: bool = True) -> dict:
         """Send every pending write of the clone; `drop` discards those specs' local writes
         first and answers them as `discarded`, with what the branch keeps of them as `kept`. `collapse` also rewrites a branch that holds more
         than one commit when nothing is pending (`cq specs push`); the code-side sync points
-        pass False. `judge` runs before each attempt to push and writes nothing: it raises the
-        refusal of a write that may no longer be sent."""
-        apply = None if judge is None else lambda snapshot: (judge() or {}, None)
+        pass False."""
         self._discarded: list[dict] = []
         self._left: list[dict] = []
         dropped = tuple(int(d) for d in drop)
-        self._store(apply, "", drop=dropped, collapse=collapse)
+        self._store(None, "", drop=dropped, collapse=collapse)
         result = self.last_sync or {"commit": None, "history": "unchanged"}
         discarded, kept = self._discarded, self._left
         for _ in range(MAX_ATTEMPTS):
@@ -3808,7 +3796,7 @@ class GitBackend(SpecBackend):
             if not self._contended or time_left() == 0:
                 break
             try:
-                self._store(apply, "", collapse=False)
+                self._store(None, "", collapse=False)
             except BackendRefusal as refused:      # the first push landed: a warning, no error
                 message = ("the remote has what was sent first; the writes made meanwhile stayed "
                            f"pending: {refused.err['message']}")
@@ -4088,16 +4076,6 @@ def lent_store(root: str) -> GitBackend | None:
     """The store lent to this request for the repository at `root`, or None."""
     held = LENT.get()
     return held if held is not None and held.repo_root == os.path.abspath(find_repo_root(root)) else None
-
-
-def host_store(shared: GitBackend, token: str, host: str | None) -> GitBackend:
-    """A store over `shared`'s repository whose unsent writes are its own, under `token`, with its own writer of
-    the activity feed, no card and no fetch on a read: it reads what the remote held when last fetched."""
-    own = GitBackend(shared.repo_root, shared.remote, shared.branch, remote_url=shared.remote_url, card=None)
-    own.pending_ref = f"{HOST_PENDING_PREFIX}{own.branch}/{token}"
-    own.host_name, own.fetch_on_read = host, False
-    own._writer_id = activity.writer_token(f"host\0{token}")
-    return own
 
 
 def origin_url(repo: str) -> str | None:
