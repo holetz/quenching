@@ -394,11 +394,15 @@ rule whose action and resource match decides (v2.4.5). So **a deploy never turns
   warning.
 - The output names the user's rules that prevail over an allow of the deploy, and those allows.
 
-The `ask` follows the same care: a rule of the user's file that names one of the commands
-(`finding-return`, `cq … bootstrap`) settles that command and its patterns are not written, and a
-pattern that an earlier `deny` matches is left out. For `cq bootstrap` only an `allow` settles: a
-`deny` or an `ask` of one spelling leaves the others open. A rule for `cq bootstrap --check` or for a
-forwarder settles nothing.
+The `ask` follows the same care. Two things leave one out:
+
+- **A rule of the user's file that settles it.** For the send, any rule that names `finding-return`. For
+  the setup, an `allow` that names it and covers `cq bootstrap --write` (`cq bootstrap *`, or one with
+  `--write` after the verb). One for every `cq` command, for the dry run or for a forwarder does not, and
+  neither does a `deny` or an `ask`, which leaves the other spellings open.
+- **An earlier `deny` that overlaps its pattern,** so that no `deny` becomes an `ask`. `*bootstrap*--write*`
+  overlaps a `deny` for another command too, such as `rm *`; it counts only when OpenCode reads it before
+  the last of the deploy's allows.
 
 **A generated agent whose `tools:` hold an unscoped `Bash` denies the same patterns**
 (`quenching-spec-runner`): `"*": allow`, then `deny`. An agent's rules are read after the
@@ -448,7 +452,8 @@ merged, never owned, so it is not in the manifest's `files`.
 - **`permissions.ask`.** Beside the allows, one `Bash(… *specs *finding-return*--write*)` rule per
   spelling of the entry point and the one of `cq bootstrap --write`, recorded in
   `claudeSettings.ask`: Claude Code reads `ask` before `allow`, so the write asks and the dry run does
-  not. When a rule of the user's in `allow`, `ask` or `deny` names the send, or one in `allow` names `cq … bootstrap`, none is added for it. Their other `ask` entries stay, and only a
+  not. When a rule of the user's in `allow`, `ask` or `deny` names the send, or one in `allow` covers
+  `cq bootstrap --write` by name (`Bash(cq bootstrap:*)`, never `Bash(cq:*)`), none is added for it. Their other `ask` entries stay, and only a
   recorded one ever leaves. A `permissions.ask` that is not a list is `ct-deploy-settings`.
 - **`--check`.** The merge result differing from the file is `settings` drift (exit 1).
 - **Removal.** Selecting fewer modules drops the hooks of the module that left; a harness list

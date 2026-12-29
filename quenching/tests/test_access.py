@@ -104,6 +104,26 @@ class DeclarationsTest(unittest.TestCase):
         self.assertIn("a safeguard, not a barrier", said)
         self.assertIn("asks only once this block is in the workspace settings", said)
 
+    def test_only_an_allow_that_covers_the_write_of_the_setup_settles_its_ask(self):
+        entry = ".agents/quenching/bin/cq"
+        covers = ("cq bootstrap *", "cq bootstrap --write", "cq bootstrap --write *", "cq bootstrap --root . --write",
+                  "cq bootstrap * --write*", f"{entry} bootstrap *", f"python3 {entry} bootstrap *",
+                  f"/srv/repo/{entry} --root . bootstrap *", "cq.cmd bootstrap *", "*bootstrap*")
+        does_not = ("cq bootstrap", "cq bootstrap --root .", "cq bootstrap --check", "cq bootstrap --check *",
+                    "cq bootstrap --w", "cq *", f"{entry} *", "*", "npm run bootstrap *", "sh bootstrap.sh --write",
+                    "cq git commit --subject 'feat(bootstrap): x' *", "cq git commit * feat(bootstrap)*",
+                    "cq git commit --subject 'feat(bootstrap): run --write'", "cq bootstrap && cq deploy --write")
+        claude = ("Bash(cq bootstrap:*)", "Bash(cq bootstrap --write:*)", f"Bash({entry} bootstrap:*)")
+        not_claude = ("Bash(cq:*)", "Bash(cq bootstrap --check:*)", "Bash(cq bootstrap --w:*)", "Bash(cq boot:*)",
+                      "Bash(cq git commit --subject feat(bootstrap):*)", "Edit(*bootstrap*)")
+        for wanted, rules in ((True, (*covers, *claude, *(f"Bash({rule})" for rule in covers))),
+                              (False, (*does_not, *not_claude, *(f"Bash({rule})" for rule in does_not)))):
+            for rule in rules:
+                with self.subTest(rule=rule):
+                    self.assertEqual(wanted, access.BOOTSTRAP_PATTERN in access.settled([("allow", rule)]))
+                    for effect in ("ask", "deny"):
+                        self.assertNotIn(access.BOOTSTRAP_PATTERN, access.settled([(effect, rule)]))
+
     def test_copilot_invocation_lists_existing_siblings_only(self):
         os.makedirs(os.path.join(self.tmp, "proj-slot-1"))
         os.makedirs(os.path.join(self.tmp, "proj.worktrees"))

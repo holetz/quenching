@@ -1410,6 +1410,19 @@ class Deploy(unittest.TestCase):
                       "echo " + "x" * 3072):
             self.assertEqual("allow", decide(runner, usual), usual)
 
+    def test_a_first_deploy_over_an_allow_of_the_dry_run_still_asks_before_the_write(self):
+        (self.target / ".claude").mkdir()
+        (self.target / ".claude/settings.json").write_text(
+            json.dumps({"permissions": {"allow": ["Bash(cq bootstrap)"]}}), encoding="utf-8")
+        (self.target / "opencode.json").write_text(json.dumps({"permission": {
+            "edit": {"*bootstrap*": "allow"}, "bash": {"cq bootstrap": "allow"}}}), encoding="utf-8")
+        code, payload = self.run_deploy("--modules", "specs", "--harness", "claude,opencode", "--write")
+        self.assertEqual(0, code, payload)
+        claude = json.loads((self.target / ".claude/settings.json").read_text(encoding="utf-8"))
+        self.assertIn(f"Bash({access.BOOTSTRAP_PATTERN})", claude["permissions"]["ask"])
+        opencode = json.loads((self.target / "opencode.json").read_text(encoding="utf-8"))
+        self.assertEqual("ask", decide(opencode, ".agents/quenching/bin/cq bootstrap --write"))
+
     def test_opencode_gets_the_depth_and_the_cq_rules_but_no_sibling_path(self):
         code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
         self.assertEqual(0, code, payload)

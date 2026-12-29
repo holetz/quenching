@@ -14,6 +14,7 @@ Read-only: nothing here writes a file.
 """
 from __future__ import annotations
 
+import fnmatch
 import glob
 import json
 import os
@@ -82,12 +83,24 @@ RETURN_PATTERNS = tuple(f"{prefix} *specs *{RETURN_VERB}*--write*" for prefix in
 # called from their own folder. The cost: any command with `bootstrap` before a `--write` is caught.
 # A flag or a verb split by quotes, a variable and a script that holds the command pass it.
 BOOTSTRAP_PATTERN = "*bootstrap*--write*"
-# Which rule of the person's settles which patterns, by its lists and what it names: nothing is added
-# beside it. For the setup only an `allow` of the verb counts: a `deny` or an `ask` of one spelling
-# leaves the others open, and a rule for the dry run or for the old files settles nothing.
-ASKS = ((("allow", "ask", "deny"), re.compile(RETURN_VERB), RETURN_PATTERNS),
-        (("allow",), re.compile(r"\bcq\b.*\bbootstrap\b(?!.*--check)"), (BOOTSTRAP_PATTERN,)))
-ASK_PATTERNS = tuple(pattern for _effects, _names, patterns_ in ASKS for pattern in patterns_)
+
+
+def _allows_setup(rule: str) -> bool:
+    """Whether an `allow` names the setup and covers `cq bootstrap --write`: the rule, with its entry
+    point and the options it spells taken out, is matched against that command."""
+    text = re.sub(r":\*$", " *", rule.removeprefix("Bash(").removesuffix(")"))
+    text = re.sub(r"^(?:python3? )?\S*\bcq(?:\.cmd)?(?: --root[= ]\S+)?(?= )", "cq", text)
+    text = re.sub(r"bootstrap [^;&|]*--write", "bootstrap --write", text)
+    # The final space is for `--write *`, which also takes the command with nothing after it.
+    return "bootstrap" in text and any(fnmatch.fnmatchcase(f"cq bootstrap --write{end}", text) for end in ("", " "))
+
+
+# Which rule of the person's, `(effect, rule)`, settles which patterns: nothing is added beside it. For
+# the setup a `deny` or an `ask` of one spelling leaves the others open, and so does an `allow` of less
+# than the write.
+ASKS = ((lambda _effect, rule: RETURN_VERB in rule, RETURN_PATTERNS),
+        (lambda effect, rule: effect == "allow" and _allows_setup(rule), (BOOTSTRAP_PATTERN,)))
+ASK_PATTERNS = tuple(pattern for _settles, patterns_ in ASKS for pattern in patterns_)
 CLAUDE_ASK = tuple(f"Bash({pattern})" for pattern in ASK_PATTERNS)
 
 _TIMEOUT = 15
@@ -95,8 +108,7 @@ _TIMEOUT = 15
 
 def settled(rules: list[tuple[str, str]]) -> set[str]:
     """The patterns of `ASK_PATTERNS` that a rule of the person's, `(effect, rule)`, already answers."""
-    return {pattern for effects, names, patterns_ in ASKS
-            if any(effect in effects and names.search(rule) for effect, rule in rules)
+    return {pattern for settles, patterns_ in ASKS if any(settles(effect, rule) for effect, rule in rules)
             for pattern in patterns_}
 
 
