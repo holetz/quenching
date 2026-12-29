@@ -99,8 +99,13 @@ call refuses when the index already holds a staged path outside them. Whatever t
 piped `verify:`, a store that cannot be read or would refuse the write) is refused before anything
 is staged.
 
-With `--task`, `warnings` names each committed path the task's `files:` does not declare, the
-deploy's mirrors aside; it never refuses and never changes the exit code (spec 3317).
+With `--task`, a warning lists in `paths` each committed path the task's `files:` does not declare;
+its `message` counts them and names at most five. It never refuses and never changes the exit code
+(specs 3317 and 3323). One rule reads every entry, from the root of the target the command runs in:
+it covers itself and what is under it, or only what is under it when it ends in `/`; `*` and `?` stay
+in one segment, `**` crosses segments, and any other character is literal. The deploy manifest and
+its keys are left out. `refused` lists the paths `task add-files` would not take, when there are any,
+and the text output prints both lists, because the remedy names them.
 
 | What failed | Exit | What is left |
 | --- | --- | --- |
