@@ -560,6 +560,7 @@ await write(box, "meio escrito");
 routes[P] = [DOWN];
 await draw(DecideView, {{}}, 1);
 kept(box, "meio escrito");
+assert.equal(by("decide-gone", root).length, 0);
 routes[P] = [named({left})];
 await draw(DecideView, {{}}, 2);
 kept(box, "meio escrito");

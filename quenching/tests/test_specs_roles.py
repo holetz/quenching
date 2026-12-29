@@ -23,6 +23,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture
+from quenching.portal.panels import all_panels
 from quenching.specs import activity, contract, roles
 from quenching.specs import mcp as specs_mcp
 from quenching.specs.schema import load_schema
@@ -233,6 +234,15 @@ class TheAction(unittest.TestCase):
             with self.subTest(route=route):
                 self.assertIn(action, ACTIONS)
                 self.assertIn(f"portal {route}", roles.COVERS[action])
+
+
+    def test_every_write_of_every_panel_has_its_entry_in_the_portal_actions(self):
+        writes = [(panel.id, name, action.action) for panel in all_panels()
+                  for name, action in panel.writes().items() if action.action]
+        self.assertGreater(len({panel for panel, _, _ in writes}), 3)
+        for panel, name, action in writes:
+            with self.subTest(panel=panel, write=name):
+                self.assertEqual(action, roles.PORTAL_ACTIONS.get(name))
 
 
 class TheAgentRun(unittest.TestCase):

@@ -934,7 +934,7 @@ fi
 # Three assertions over what the plugin SHIPS: the prose (skills, references, agents) and every
 # file `assets/` installs, of any type (all but `checks/`, `evals/` and the two READMEs):
 #   - a markdown link to a `/docs/**.md` in the prose resolves against the published skeleton,
-#     `quenching/assets/knowledge/`;
+#     `quenching/assets/knowledge/`, or the design brand pack, `assets/design/brand-pack/docs/`;
 #   - a bare `docs/standards/**.md` path names a standard a target can have: one the skeleton
 #     carries, or `automation/<name>.md`, born from `assets/templates/automation/<name>-standard.md`.
 #     Under `assets/` a link is read as such a path, since a template links what is born with it;
@@ -971,6 +971,7 @@ if want 3; then
 import os, re, subprocess, sys
 
 skeleton = "quenching/assets/knowledge"
+brand_pack = "quenching/assets/design/brand-pack/docs"
 templates = "quenching/assets/templates/automation"
 # A markdown link whose target names a file in the bundle, in either spelling. The optional `#frag`
 # is an address inside the page, never part of the claim that the page exists.
@@ -984,7 +985,7 @@ NOT_INSTALLED = (ASSETS + "checks/", ASSETS + "evals/", ASSETS + "README.md",
 
 
 def carried(tail):
-    return os.path.exists(os.path.join(skeleton, tail))
+    return any(os.path.exists(os.path.join(base, tail)) for base in (skeleton, brand_pack))
 
 
 def born(tail):

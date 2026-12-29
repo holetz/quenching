@@ -383,11 +383,6 @@ class Contract(StoreCase):
         self.assertEqual((self.panel.id, self.panel.section, self.panel.screen), ("tarefas", "work", True))
         self.assertIn("tarefas", [p.id for p in all_panels()])
 
-    def test_each_write_names_the_role_action_the_policy_gives_its_route(self):
-        for name, action in self.panel.writes().items():
-            with self.subTest(write=name):
-                self.assertEqual(action.action, roles.PORTAL_ACTIONS[name])
-
     def test_without_the_store_loan_the_panel_is_unavailable(self):
         self.assertTrue(tarefas.Tarefas(loan=object()).available(self.ctx))
         self.assertIsNone(self.panel.available(self.ctx))
