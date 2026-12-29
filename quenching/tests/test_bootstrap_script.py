@@ -1,4 +1,4 @@
-"""The per-user bootstrap script the deploy generates: read-only `--check`, listed and backed-up
+"""`cq bootstrap`, the per-user setup: read-only `--check`, listed and backed-up
 `--write`, idempotence, and JSON with comments left alone.
 
 Every run is a child with an environment built from scratch, every home under one temporary folder,
@@ -21,10 +21,10 @@ PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
 from quenching.common import access  # noqa: E402
-from quenching.deploy import bootstrap, opencode_rules  # noqa: E402
+from quenching.deploy import opencode_rules  # noqa: E402
 from quenching.deploy import tree as deploy_tree  # noqa: E402
 
-TEMPLATE = PLUGIN_ROOT / "assets" / "bootstrap" / "bootstrap.py"
+MODULE = "assets/bin/quenching/deploy/bootstrap.py"
 POSIX = os.name != "nt"
 
 
@@ -73,9 +73,18 @@ def hook(event, args):
 
 
 sys.argv = sys.argv[2:]
+sys.path.insert(0, os.path.dirname(sys.argv[0]))  # as the interpreter does for a script it is given
 sys.addaudithook(hook)
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
+
+
+def module():
+    """The names of the module, loaded apart so that a test may replace them."""
+    path = PLUGIN_ROOT / MODULE
+    namespace = {"__name__": "bootstrap_under_test", "__file__": str(path)}
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)
+    return namespace
 
 
 def guarded(root, script, *args, env):
@@ -84,7 +93,7 @@ def guarded(root, script, *args, env):
 
 
 class Machine:
-    """A throwaway home, repository and PATH, with the script rendered under it."""
+    """A throwaway home, repository and PATH, with a deployed payload of its own under it."""
 
     def __init__(self, harnesses, vscode=False, version="test", beside=None, plugins=False):
         """`beside`: another machine whose home and PATH this repository shares. `plugins` False: a
@@ -93,11 +102,24 @@ class Machine:
         self.root = pathlib.Path(self._tmp.name) if beside is None else beside.root
         self.home, self.bin = self.root / "home", self.root / "bin"
         self.repo = self.root / ("repo" if beside is None else "other")
-        for folder in (self.home, self.repo / ".quenching" / "bootstrap", self.bin):
+        for folder in (self.home, self.repo, self.bin):
             folder.mkdir(parents=True, exist_ok=True)
-        self.script = self.repo / ".quenching" / "bootstrap" / "bootstrap.py"
-        rendered = bootstrap.files(PLUGIN_ROOT, version, harnesses, vscode)
-        self.script.write_bytes(rendered[bootstrap.SCRIPT][0])
+        payload = self.repo / ".agents" / "quenching"
+        shutil.copytree(PLUGIN_ROOT / "assets" / "bin", payload / "assets" / "bin",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(PLUGIN_ROOT / "assets" / "modules.json", payload / "assets")
+        (payload / "assets/bin/quenching/common/version.py").write_text(f"VERSION = {version!r}\n", encoding="utf-8")
+        self.launcher = payload / "bin" / "cq"
+        self.launcher.parent.mkdir()
+        self.launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+        self.launcher.chmod(0o755)
+        self.script, self.entry = payload / MODULE, payload / "assets" / "bin" / "cq"
+        (self.repo / ".agents" / ".quenching-deploy.json").write_text(
+            json.dumps({"harnesses": harnesses or ["none"], "version": version}), encoding="utf-8")
+        self.backups = self.home / ".local" / "share" / "quenching" / "backups"
+        if vscode:
+            (self.repo / ".agents" / "quenching.json").write_text(
+                json.dumps({"shared": {"workspace": {"vscode": True}}}), encoding="utf-8")
         if "opencode" in harnesses:
             for name in deploy_tree.BANDS:
                 for rel, (data, _mode) in deploy_tree.band_plugin_files(PLUGIN_ROOT, name).items():
@@ -141,7 +163,7 @@ class Machine:
                 "PATH": os.pathsep.join([*self.on_path, str(self.bin)]), **self.env}
 
     def run(self, *args):
-        done = guarded(self.root, self.script, *args, env=self.environment())
+        done = guarded(self.root, self.entry, "bootstrap", *args, env=self.environment())
         if done.returncode == 97 or self.forbidden.exists():
             raise AssertionError(f"the script left its sandbox: {done.stderr}"
                                  + (self.forbidden.read_text() if self.forbidden.exists() else ""))
@@ -245,23 +267,14 @@ class TheBootstrapScript(unittest.TestCase):
         (machine.launcher_dir / "cq").write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
         done = machine.run("--write")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*cq"))
+        saved = list(machine.backups.rglob("*cq"))
         self.assertEqual(1, len(saved))
         self.assertEqual("#!/bin/sh\necho mine\n", saved[0].read_text(encoding="utf-8"))
         self.assertIn("exec", (machine.launcher_dir / "cq").read_text(encoding="utf-8"))
 
-    def checkout(self, machine):
-        cq = machine.repo / ".agents" / "quenching" / "bin" / "cq"
-        cq.parent.mkdir(parents=True)
-        cq.write_text("#!/bin/sh\n", encoding="utf-8")
-        cq.chmod(0o755)
-        return cq
-
     def test_two_repositories_settle_on_one_launcher(self):
         first = self.machine([])
         second = self.machine([], beside=first)
-        for machine in (first, second):
-            self.checkout(machine)
         launcher = first.launcher_dir / "cq"
         self.assertEqual(0, first.run("--write").returncode)
         written = launcher.read_bytes()
@@ -276,8 +289,6 @@ class TheBootstrapScript(unittest.TestCase):
     def test_a_rewrite_keeps_a_valid_fallback_and_replaces_one_that_is_gone(self):
         first = self.machine([])
         second = self.machine([], beside=first)
-        cq = self.checkout(first)
-        self.checkout(second)
         first.run("--write")
         launcher = first.launcher_dir / "cq"
         written = launcher.read_text(encoding="utf-8")
@@ -285,7 +296,7 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertIn("todo   launcher", second.run("--check").stdout)
         second.run("--write")
         self.assertEqual(written, launcher.read_text(encoding="utf-8"))
-        cq.unlink()
+        first.launcher.unlink()
         self.assertIn("todo   launcher", second.run("--check").stdout)
         second.run("--write")
         self.assertIn(f'exec "{second.repo}/', launcher.read_text(encoding="utf-8"))
@@ -308,7 +319,7 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertEqual(0, done.returncode, done.stdout)
         document = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual({"todo": True, "subagent_depth": 4}, document["experimental"])
-        self.assertEqual(1, len(list((machine.repo / ".quenching").rglob("*opencode.json"))))
+        self.assertEqual(1, len(list(machine.backups.rglob("*opencode.json"))))
 
     def test_the_global_files_keep_their_own_lines(self):
         """Only the key the item sets is new: CRLF, LF and mixed endings, tabs and inline arrays stay."""
@@ -397,7 +408,7 @@ class TheBootstrapScript(unittest.TestCase):
         # The restored bands are not retired: the cleanup leaves them listed.
         self.assertEqual(self.kept, document["plugins"])
         self.assertEqual(4, document["experimental"]["subagent_depth"])
-        saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*opencode.json"))
+        saved = list(machine.backups.rglob("*opencode.json"))
         self.assertEqual(1, len(saved))
         self.assertEqual(original, saved[0].read_text(encoding="utf-8"))
         self.assertIn("nothing to write", machine.run("--write", "--cleanup-plugins").stdout)
@@ -428,7 +439,7 @@ class TheBootstrapScript(unittest.TestCase):
         calls = machine.calls.read_text(encoding="utf-8").splitlines()
         self.assertEqual(["claude plugin uninstall quenching-hud@quenching --scope user",
                           "claude plugin uninstall quenching-cache@quenching --scope user"], calls)
-        saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*installed_plugins.json"))
+        saved = list(machine.backups.rglob("*installed_plugins.json"))
         self.assertEqual(1, len(saved))
 
     def test_nothing_retired_means_no_cleanup_item_and_no_hint(self):
@@ -507,9 +518,7 @@ class ThePythonItem(unittest.TestCase):
     REAL = "C:/Users/u/AppData/Roaming/uv/python/cpython-3.12/python.exe"
 
     def load(self, which, runs, windows=False, env=None, registry=None, repo=None):
-        namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}
-        text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
-        exec(compile(text, str(TEMPLATE), "exec"), namespace)
+        namespace = module()
         self.calls = []
 
         def run(argv):
@@ -539,6 +548,15 @@ class ThePythonItem(unittest.TestCase):
         self.assertEqual(self.REAL, ns["find_python"]())
         ns = self.load({"python": self.STORE}, {})
         self.assertIsNone(ns["find_python"]())
+
+    @unittest.skipUnless(POSIX, "links the interpreter")
+    def test_a_path_with_an_accent_is_read_whole_under_an_ansi_code_page(self):
+        with tempfile.TemporaryDirectory() as folder:
+            python = pathlib.Path(folder, "Usu\u00e1rio", "python3")
+            python.parent.mkdir()
+            python.symlink_to(sys.executable)
+            with mock.patch.dict(os.environ, {"PYTHONIOENCODING": "cp1252"}):
+                self.assertEqual(str(python), module()["python_runs"]([str(python)]))
 
     def test_an_alias_that_reports_a_windowsapps_executable_is_refused(self):
         ns = self.load({"python": "C:/tools/python.exe"}, {("python",): self.STORE})
@@ -570,9 +588,7 @@ class ThePythonItem(unittest.TestCase):
 
     def test_the_registered_default_is_read_from_the_mcp_json(self):
         with tempfile.TemporaryDirectory() as tmp:
-            namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}
-            text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
-            exec(compile(text, str(TEMPLATE), "exec"), namespace)
+            namespace = module()
             namespace["REPO"] = pathlib.Path(tmp)
             self.assertEqual((["python3"], True), namespace["registered_prefix"]())
             (pathlib.Path(tmp) / ".mcp.json").write_text(json.dumps({"mcpServers": {"quenching": {
@@ -639,7 +655,7 @@ class TheAccessItems(unittest.TestCase):
         self.assertIn("done   claude-access", done.stdout, done.stdout + done.stderr)
         self.assertEqual(["Bash(mine:*)", *self.rules],
                          json.loads(settings.read_text(encoding="utf-8"))["permissions"]["allow"])
-        self.assertTrue(list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*settings.json")))
+        self.assertTrue(list(machine.backups.rglob("*settings.json")))
         again = machine.run("--check")
         self.assertIn("ok     claude-access", again.stdout)
         self.assertFalse((machine.repo / ".claude").exists())
@@ -854,7 +870,7 @@ class TheAccessItems(unittest.TestCase):
                 self.assertEqual(self.patterns, item["missingPatterns"])
                 self.assertEqual(self.patterns, item["unwrittenPatterns"])
                 self.assertIn(f"remedy: repair {refusal} first", text)
-                self.assertNotIn("bootstrap.sh --write", text)
+                self.assertNotIn("cq bootstrap --write", text)
 
     def test_every_unreadable_global_file_is_named(self):
         machine, refusal, _untouched = self.beside_an_unreadable_file("invalid JSON", lambda p: [])
@@ -906,28 +922,9 @@ class TheAccessItems(unittest.TestCase):
         self.assertIn("n/a    opencode-access", done.stdout)
 
 
-class TheFamilyCopy(unittest.TestCase):
-    """The script runs alone, so it carries its own copy of the family derivation."""
-
-    def test_the_copy_matches_the_access_module(self):
-        from quenching.common import access
-        namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}
-        text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
-        exec(compile(text, str(TEMPLATE), "exec"), namespace)
-        for primary, home in (("/home/u/src/proj", "/home/u"), ("/srv/proj", "/home/u"),
-                              ("/home/u/proj", "/home/u/")):
-            with self.subTest(primary=primary, home=home):
-                self.assertEqual(access.patterns(primary, home),
-                                 namespace["family_patterns"](primary, home))
-                self.assertEqual(access.family_rules(primary, home),
-                                 namespace["family_rules"](primary, home))
-
-
 class ThePathHelper(unittest.TestCase):
     def load(self):
-        namespace = {"__name__": "bootstrap_under_test", "__file__": str(TEMPLATE)}
-        text = TEMPLATE.read_text(encoding="utf-8").replace("__CONFIG__", "{}")
-        exec(compile(text, str(TEMPLATE), "exec"), namespace)
+        namespace = module()
         return namespace
 
     def test_an_entry_already_present_is_not_appended_again(self):

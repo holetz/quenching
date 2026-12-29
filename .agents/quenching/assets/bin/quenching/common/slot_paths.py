@@ -2,8 +2,8 @@
 
 A slot is a folder named `<repo>-slot-<n>`, either a sibling of the primary checkout or inside
 `<primary>/.worktrees/` (`shared.worktreeSlots.location`). Recognising one reads no configuration:
-a slot cut under one setting stays a slot under the other. `hooks/guard-shell.py`,
-`bootstrap/bootstrap.py` and the OpenCode `judge.ts` carry copies, tied to this by their tests.
+a slot cut under one setting stays a slot under the other. `hooks/guard-shell.py` and the OpenCode
+`judge.ts` carry copies, tied to this by their tests.
 """
 from __future__ import annotations
 

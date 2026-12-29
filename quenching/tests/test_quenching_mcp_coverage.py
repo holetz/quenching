@@ -282,6 +282,14 @@ class Coverage(unittest.TestCase):
                 self.assertNotIn(path, coverage.cli_residue(prefix))
                 self.assertNotIn(("specs",), coverage.cli_residue(prefix))
 
+    def test_the_per_user_setup_reaches_no_tool_and_no_generated_grant(self):
+        path = ("bootstrap",)
+        self.assertIn(path, coverage.EXCEPTIONS)
+        self.assertFalse([name for name in catalog.tool_names() if "bootstrap" in name])
+        self.assertEqual([], coverage.cli_residue(path))
+        self.assertNotIn(path, coverage.cli_residue(()))
+        self.assertEqual([], coverage.uncovered([("a.md", "run `cq bootstrap --check`")]))
+
 
 if __name__ == "__main__":
     unittest.main()

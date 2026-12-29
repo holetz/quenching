@@ -24,7 +24,7 @@ MANIFEST = os.path.join(".agents", ".quenching-deploy.json")
 VERSION = os.path.join(".agents", "quenching", "VERSION")
 SOURCE_VERSION = os.path.join("quenching", "VERSION")
 SOURCE_CQ = os.path.join("quenching", "assets", "bin", "cq")
-BOOTSTRAP = os.path.join(".quenching", "bootstrap", "bootstrap.py")
+LAUNCHER = os.path.join(".agents", "quenching", "bin", "cq.cmd" if os.name == "nt" else "cq")
 SOURCE_DERIVED = "source"
 LISTED = 5
 
@@ -105,10 +105,9 @@ def decide(raw: str) -> dict:
             return {}
         notes = []
         if shutil.which("cq") is None:
-            fix = (f"python3 {BOOTSTRAP.replace(os.sep, '/')} --write"
-                   if os.path.isfile(os.path.join(root, BOOTSTRAP)) else _deploy_command(root))
-            notes.append("the `cq` launcher is not on PATH, so the per-user bootstrap did not run; "
-                         f"run `{fix}`.")
+            fix = (f"the person runs `{LAUNCHER} bootstrap --write`"
+                   if os.path.isfile(os.path.join(root, LAUNCHER)) else f"run `{_deploy_command(root)}`")
+            notes.append(f"the `cq` launcher is not on PATH, so `cq bootstrap` did not run; {fix}.")
         drift = _drift(root, manifest)
         if drift:
             notes.append("the deployed surface is not the one the deploy recorded ("

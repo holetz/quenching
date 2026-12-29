@@ -497,6 +497,8 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
     (`slot["handoff"]`, `slot["workarea"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
     failed for a reason other than the cap (`git worktree add` itself, or the creation lock), kept
     only when no merged holder could be reused either."""
+    from quenching.deploy import forwarder   # deferred, as in `_clear_bootstrap`
+
     inside = location(view["primary"]) == "inside"
     free = [s for s in view["slots"] if s["state"] == "free"]
     # Under `inside` a free sibling is taken only when nothing else can be: it is waiting for
@@ -512,7 +514,8 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                         slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
                         slot["bootstrap"] = _clear_bootstrap(slot["path"])
                         # The next branch may track a path under the work area: move it first.
-                        slot["workarea"] = _move_workarea(slot["path"], view["primary"], None)
+                        slot["workarea"] = _move_workarea(slot["path"], view["primary"], None,
+                                                          leave=f"{forwarder.DIR}/")
                         return slot
                     except OSError:
                         pass  # nothing to take: a switch would overwrite what stayed
@@ -1010,11 +1013,12 @@ def _holds_no_file(path: str, entry: str) -> bool:
     return True
 
 
-def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
+def _move_workarea(path: str, primary: str, spec: str | None, leave: str = "") -> list[dict]:
     """Move the slot's unrecognized work-area files to
     `<primary area>/slots/slot-<n>-<spec>-<stamp>/<path inside the area>`; nothing is deleted and
     nothing already there is overwritten. Regenerable content stays where it is. The primary's
-    area is the declared one (in the primary checkout) or the legacy `.quenching/`."""
+    area is the declared one (in the primary checkout) or the legacy `.quenching/`. `leave` is a
+    folder whose files stay in the slot."""
     from quenching.common import workarea
 
     ignored = ignored_entries(path)
@@ -1024,7 +1028,8 @@ def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
     rules = declared_regenerable(config)
     areas = _area_names(primary)
     unrecognized = [e for e in undeclared(path, ignored, rules)
-                    if not _collected(e) and _collected(e, areas)]
+                    if not _collected(e) and _collected(e, areas)
+                    and not (leave and e.replace(os.sep, "/").startswith(leave))]
     if not unrecognized:
         return []
     root, _rel, _decl = workarea.area_root(primary, namespace(config, "shared"))
@@ -1053,7 +1058,7 @@ def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
 def _tracked_bootstrap(path: str) -> set[str]:
     """The bootstrap files git tracks in the slot, which are the branch's own content: neither
     removed nor rewritten. All of them when git cannot say."""
-    from quenching.deploy.bootstrap import DIR, FILES
+    from quenching.deploy.forwarder import DIR, FILES
 
     code, out, _err = _git_run(path, *SAFE, "ls-files", "-z", "--", DIR)
     return set(FILES) if code != 0 else set(FILES) & set(out.split("\0"))
@@ -1064,7 +1069,7 @@ def _clear_bootstrap(path: str) -> list[str]:
     `.quenching/bootstrap/`: a previous branch's copy reads as drift to `cq deploy --check`, while
     an absent one does not, and `cq deploy --write` regenerates it. Only those regular files git
     does not track, and the folder only once empty."""
-    from quenching.deploy.bootstrap import DIR, FILES
+    from quenching.deploy.forwarder import DIR, FILES
 
     cleared = []
     tracked = _tracked_bootstrap(path)

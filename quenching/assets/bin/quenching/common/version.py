@@ -3,4 +3,4 @@
 Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
-VERSION = "14.2.0"  # kept in lockstep with the source VERSION file
+VERSION = "14.3.0"  # kept in lockstep with the source VERSION file

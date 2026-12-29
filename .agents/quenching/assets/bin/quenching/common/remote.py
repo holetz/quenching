@@ -351,5 +351,10 @@ def is_github(remote: str) -> bool:
 
 def github_slug(remote: str) -> str:
     """Return `owner/name` for a github.com remote, or an empty string."""
-    match = _GITHUB_REMOTE_RE.search(remote) if is_github(remote) else None
+    # git and ssh may read a bracket or a second `@` as another host.
+    if not is_github(remote) or "[" in remote or "]" in remote or remote.count("@") > 1:
+        return ""
+    # Port 443 is where `ssh.github.com` answers when port 22 is closed.
+    url = re.sub(r"^(ssh://(?:[^@/]*@)?ssh\.github\.com):443/", r"\1/", remote)
+    match = _GITHUB_REMOTE_RE.search(url)
     return f"{match.group(1)}/{match.group(2)}" if match else ""
