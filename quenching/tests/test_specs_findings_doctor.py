@@ -9,6 +9,7 @@ from unittest import mock
 import _paths  # noqa: F401
 import test_specs_findings as findings_test
 import test_specs_findings_log as log_test
+from _ssh_origin import SshOrigin
 from quenching.specs import elements
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import cli, promote
@@ -71,7 +72,7 @@ class Doctor(findings_test.Verbs):
         self.assertNotIn(closed, asked)
 
 
-class UnreadableInTheLog(log_test.LogVerbs):
+class UnreadableInTheLog(SshOrigin, log_test.LogVerbs):
     def broken(self, spec="2", title="one"):
         ident = self.taken(title, spec=spec)
         GitBackend(self.path)._store(
@@ -156,6 +157,7 @@ class UnreadableInTheLog(log_test.LogVerbs):
 
     def test_findings_log_names_it_and_owes_nothing(self):
         lost = self.broken()
+        self.ok("push")
         said = self.ok("findings-log")
         self.assertEqual(([lost], 0), (said.get("unreadable"), said["findings"]))
 

@@ -107,8 +107,10 @@ class OnGitHub(Probe, GitHubStore):
     def test_a_host_that_never_held_a_store_is_no(self):
         self.hold(DOCS)
         self.undeclared()
-        self.git("config", "remote.origin.url", "git@gitlab.example.test:org/repo.git")
+        self.git("config", "remote.origin.url", "git@gitlab.com:org/repo.git")
         self.answers(0, False, "none", 0, None)
+        self.git("config", "remote.origin.url", "git@gitlab.example.test:org/repo.git")
+        self.refuses("sp-clone-unsure")
         self.git("remote", "remove", "origin")
         self.answers(0, False, "none", 0, None)
         self.assertEqual([], self.calls())

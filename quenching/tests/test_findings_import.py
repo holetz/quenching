@@ -11,6 +11,7 @@ from unittest import mock
 import _paths  # noqa: F401
 import test_specs_projects as projects_test
 import test_specs_steps as steps_test
+from _ssh_origin import SshOrigin
 from quenching.common import upgrade
 from quenching.deploy import upgrade as deploy_upgrade
 from quenching.specs import findings_import as model
@@ -123,7 +124,7 @@ def document(*lines, date="2026-03-01", extra=""):
             f"## Discoveries\n\n{held}")
 
 
-class Store(projects_test.VerbFixture):
+class Store(SshOrigin, projects_test.VerbFixture):
     def setUp(self):
         super().setUp()
         for patch in (mock.patch.object(git_mod, "FETCH_TTL_S", -1),
@@ -210,8 +211,9 @@ class Backlog(Store):
         ident = self.add(*OLD)
         with contextlib.redirect_stdout(io.StringIO()):
             self.ok("claim", "acquire", str(ident))
-        said = self.backlog(exit_code=0)
+        said = self.backlog(exit_code=2)
         self.assertEqual((0, 2, 0), (said["remaining"], said["deferred"], said["left"]["count"]))
+        self.assertEqual("sp-import-deferred", said["code"])
 
     def test_a_store_that_is_not_git_cannot_know(self):
         with mock.patch("quenching.specs.commands.findings.open_backend",
@@ -242,10 +244,13 @@ class Marking(Store):
         said = self.ok("findings-mark", "--mark", f"{spec}:{second['hash']}=duplicate:{ident}",
                        "--held", "1", "--tokens", "900")
         self.assertEqual((1, 2, 1), (said["marked"], said["run"]["lines"], said["run"]["duplicate"]))
+        self.assertEqual("sp-clone-unsure", self.backlog(exit_code=2)["code"], "the mark was not sent")
+        self.ok("push")
         after = self.backlog(exit_code=0)
         self.assertEqual((0, 1, 1), (after["remaining"], after["judged"], after["registered"]))
         self.assertEqual({"count": 1, "lines": 2, "held": 1, "measured": 1, "tokens": 900}, after["runs"])
         self.ok("findings-mark", "--held", "3")
+        self.ok("push")
         self.assertEqual({"count": 2, "lines": 5, "held": 4, "measured": 1, "tokens": 900},
                          self.backlog(exit_code=0)["runs"])
 
@@ -296,7 +301,7 @@ class Moving(Store):
         self.refused("sp-import-unjudged", "findings-move", str(spec))
         self.ok("findings-mark", "--mark", f"{spec}:{lines[OLD[1]]['hash']}=noise",
                 "--mark", f"{spec}:{lines['a twin of one']['hash']}=duplicate:{ident}")
-        self.assertEqual([spec], self.backlog(exit_code=0)["movable"])
+        self.assertEqual([spec], self.backlog(exit_code=2)["movable"], "the counts go with the refusal")
         said = self.ok("findings-move", str(spec))
         self.assertEqual({"decisions": 1, "removed": 2, "blocks": 1, "execution": 2},
                          said["moved"])
@@ -305,6 +310,7 @@ class Moving(Store):
         self.assertEqual(f"- {OLD[1]}\n- files-added: b.py", held["Execution"])
         self.assertIn("- a choice of the design", held["Design"])
         self.assertIn(f"### Decisions during the build\n\n- {OLD[2]}", held["Design"])
+        self.ok("push")
         self.assertEqual(0, self.backlog(exit_code=0)["remaining"])
 
     def test_the_heading_goes_with_no_block_line(self):

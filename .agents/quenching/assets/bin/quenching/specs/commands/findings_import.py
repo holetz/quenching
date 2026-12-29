@@ -18,6 +18,7 @@ from quenching.specs.parse import execution
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.sections import parse_sections
 from quenching.specs.parse.text import body_after_frontmatter, has_real_content
+from quenching.specs.proven_no import GIT_KEY, prove_no
 
 RUNS = "runs"
 _MARK = re.compile(r"(\d{1,11}):([0-9a-f]{12})=(stale|noise|unsure|duplicate:(\S{1,40}))", re.ASCII)
@@ -148,11 +149,42 @@ def _backlog(backend, root: str, since: str | None, cap: int | None) -> tuple[di
     return counts, pending
 
 
+def _not_the_end(root: str, counts: dict, since: str | None) -> dict:
+    """The refusal that goes with the counts when no line is left to judge and nothing proves that this
+    is so for every clone, or for good; {} when it is proven."""
+    if counts["deferred"]:
+        return {"code": "sp-import-deferred",
+                "message": f"{counts['deferred']} old line(s) are of specs being built, and are owed when "
+                           "the build ends", "remedy": "run it again when those builds end"}
+
+    def owes_nothing(store) -> bool:
+        now, _ = _backlog(store, root, since, None)
+        return not now["remaining"] and not now["deferred"]
+
+    try:
+        prove_no(root, GIT_KEY, owes_nothing)
+    except BackendRefusal as refused:
+        if refused.err["code"] != "sp-clone-unsure":
+            raise
+        return {key: refused.err[key] for key in ("code", "message", "remedy")}
+    return {}
+
+
 def cmd_findings_backlog(args, root: str, out: Emitter) -> int:
     since = _since(args.since)
     if any(n is not None and n < 1 for n in (args.batch, args.cap)):
         raise findings.refuse("sp-import-invalid", "`--batch` and `--cap` are 1 or more")
-    counts, pending = _backlog(_git_store(root), root, since, args.cap)
+    try:
+        backend = _git_store(root)
+    except BackendRefusal as refused:
+        if refused.err.get("code") != "sp-git-no-remote":
+            raise
+        prove_no(root, GIT_KEY, lambda store: False)
+        out.emit(args.json, {"ok": True, "remaining": 0, "capped": False},
+                 "0 old line(s) to judge: the repository has no remote, so no store")
+        return 0
+    counts, pending = _backlog(backend, root, since, args.cap)
+    refusal = {} if counts["remaining"] else _not_the_end(root, counts, since)
     batch = [] if counts["capped"] else [
         {"spec": line["spec"], "hash": model.line_hash(line["text"]),
          "key": model.line_key(line["spec"], line["text"]), "text": line["text"]}
@@ -167,10 +199,12 @@ def cmd_findings_backlog(args, root: str, out: Emitter) -> int:
     if batch:
         text.append(findings.NOTICE)
         text += [f"{one['spec']}:{one['hash']}  {findings.quoted(one['text'])}" for one in batch]
-    out.emit(args.json, {"ok": True, **counts,
+    if refusal:
+        text.append(f"error: {refusal['message']}; {refusal['remedy']}")
+    out.emit(args.json, {"ok": not refusal, **refusal, **counts,
                          **({"notice": findings.NOTICE, "lines": batch} if args.batch else {})},
              "\n".join(text))
-    return 1 if counts["remaining"] and not counts["capped"] else 0
+    return 2 if refusal else 1 if counts["remaining"] and not counts["capped"] else 0
 
 
 # -- findings-mark ------------------------------------------------------------- #

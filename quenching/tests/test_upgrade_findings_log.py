@@ -7,6 +7,7 @@ import unittest
 
 import _paths  # noqa: F401
 import test_specs_findings_log as log_test
+from _ssh_origin import SshOrigin
 from test_specs_git_backend import _sh
 from quenching.common import upgrade
 from quenching.deploy import upgrade as deploy_upgrade
@@ -20,7 +21,7 @@ STATES = {"spec": {"ref": 1}, "done": {"state": "spec", "ref": 2}, "gone": {"sta
           "open": {}, "repair": {"ref": 1}, "dismissed": {"reason": "by design"}}
 
 
-class Upgrade(log_test.LogVerbs):
+class Upgrade(SshOrigin, log_test.LogVerbs):
     def hold(self, counts):
         """The store an older `cq` left: `counts` findings of each state, the taken ones among the
         open."""
