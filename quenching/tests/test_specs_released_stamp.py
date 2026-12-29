@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import unittest
@@ -372,123 +373,205 @@ class Named(Store):
         self.stamped(spec)
 
     def commits(self, spec: str, *subjects: str) -> list[str]:
-        """The commits of a branch of `spec` cut from develop, one file each, merged nowhere."""
+        """The commits of `plan/<spec>-w`, cut from develop, one file each, merged nowhere."""
         git(self.repo, "checkout", "-q", "develop")
-        git(self.repo, "checkout", "-q", "-b", f"plan/{spec}-ff")
+        git(self.repo, "checkout", "-q", "-b", f"plan/{spec}-w")
         shas = []
         for at, subject in enumerate(subjects):
-            self.flow.write(f"ff{at}.txt", f"{at}\n")
-            shas.append(self.flow.commit(subject))
+            self.flow.write(f"w{at}.txt", f"{at}\n")
+            shas.append(self.flow.commit(subject.format(spec)))
         return shas
+
+    def merge(self, spec: str, what: str | None = None, message: str | None = None) -> str:
+        """`what`, else the work branch, merged into develop by a merge that names the spec."""
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            message or f"Merge pull request #1 from owner/plan/{spec}-w", what or f"plan/{spec}-w")
+        self.flow.push()
+        self.up("develop")
+        return self.flow.head()
 
     def fast_forward(self, spec: str) -> None:
         git(self.repo, "checkout", "-q", "develop")
-        git(self.repo, "merge", "-q", "--ff-only", f"plan/{spec}-ff")
+        git(self.repo, "merge", "-q", "--ff-only", f"plan/{spec}-w")
         self.flow.push()
         self.up("develop")
 
-    def test_a_part_of_a_fast_forwarded_spec_is_refused(self):
-        """Verifier, case a: no merge names the spec, so the inventory lists nothing."""
-        for second in ("plan/{}-ff: 1.2 more", "a subject of no spec"):
-            for kept in (True, False):
-                if not kept and second.startswith("a "):
-                    continue   # only its branch says whose that commit is
-                with self.subTest(second=second, kept=kept):
-                    self.setUp()
-                    self.upstream()
-                    spec = self.new("ff")
-                    one, two = self.commits(spec, f"plan/{spec}-ff: 1.1 work", second.format(spec))
-                    self.fast_forward(spec)
-                    if not kept:
-                        git(self.repo, "branch", "-q", "-D", f"plan/{spec}-ff")
-                    self.on_up("cherry-pick", "-x", one)
-                    said = self.refused(spec)
-                    self.assertIn(f"lacks {two[:9]}", said["message"])
-                    self.assertIn(f"(cherry picked from commit {two})", said["remedy"])
-                    self.on_up("cherry-pick", "-x", two)
+    def pick(self, *shas: str) -> None:
+        self.on_up("cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", *shas)
+
+    def begin(self, name: str) -> str:
+        self.setUp()
+        self.upstream()
+        return self.new(name)
+
+    def redone(self, name: str) -> tuple[str, list[str]]:
+        """A spec merged with its work, the back-out and an identical redo."""
+        spec = self.begin(name)
+        one, = self.commits(spec, "plan/{}-w: 1.1 work")
+        git(self.repo, "revert", "--no-edit", one)
+        back = self.flow.head()
+        self.flow.write("w0.txt", "0\n")
+        redo = self.flow.commit(f"plan/{spec}-w: 1.1 work")
+        self.merge(spec)
+        return spec, [one, back, redo]
+
+    def test_a_back_out_without_its_redo_is_refused(self):
+        for how in ("copied", "merged", "elsewhere"):
+            with self.subTest(how=how):
+                spec, (one, back, redo) = self.redone(how)
+                if how == "copied":
+                    self.pick(one, back)
+                else:
+                    self.on_up("merge", "-q", "--no-ff", "-m", "bring a part", back)
+                if how == "elsewhere":   # only `origin` says what the spec is
+                    self.up("main:develop")
+                self.refused(spec)
+                if how == "copied":   # beside a merge the inventory doubts the redo: it undoes the back-out
+                    self.pick(redo)
                     self.stamped(spec)
 
-    def test_a_part_of_a_spec_merged_nowhere_is_refused(self):
-        """Verifier, case b; without its branch, nothing says what the whole spec is."""
-        self.upstream()
-        spec = self.new("loose")
-        one, two = self.commits(spec, f"plan/{spec}-ff: 1.1 work", "a subject of no spec")
-        self.on_up("cherry-pick", "-x", one)
-        self.assertIn(f"lacks {two[:9]}", self.refused(spec)["message"])
-        self.on_up("cherry-pick", "-x", two)
-        git(self.repo, "branch", "-q", "-m", f"plan/{spec}-ff", "kept")
-        self.assertIn("nothing proves", self.refused(spec)["message"])
-        git(self.repo, "branch", "-q", "-m", "kept", f"plan/{spec}-ff")
-        self.stamped(spec)
+    def test_a_spec_that_backs_out_its_own_work_is_whole(self):
+        for how in ("merged", "copied"):
+            with self.subTest(how=how):
+                spec, shas = self.redone(how)
+                if how == "merged":
+                    self.up("develop:main")
+                else:
+                    self.pick(*shas)
+                self.stamped(spec)
 
-    def test_a_fast_forward_of_both_branches_is_the_whole_spec(self):
-        self.upstream()
-        spec = self.new("ff")
-        self.commits(spec, f"plan/{spec}-ff: 1.1 work", f"plan/{spec}-ff: 1.2 more")
-        self.fast_forward(spec)
-        git(self.repo, "branch", "-q", "-D", f"plan/{spec}-ff")
-        self.refused(spec)
-        self.up("develop:main")
-        self.stamped(spec)
+    def test_its_back_out_brought_a_second_time_undoes_the_redo(self):
+        for how in ("merged", "copied"):
+            with self.subTest(how=how):
+                spec, shas = self.redone(how)
+                if how == "merged":
+                    self.up("develop:main")
+                else:
+                    self.pick(*shas)
+                self.pick(shas[1])
+                self.refused(spec)
+
+    def test_a_named_merge_that_reverts_an_earlier_one_undoes_it(self):
+        """A provider writes the work item on the PR of a revert too."""
+        for how in ("merged", "copied"):
+            with self.subTest(how=how):
+                spec = self.begin(how)
+                one, = self.commits(spec, "plan/{}-w: 1.1 work")
+                self.merge(spec)
+                git(self.repo, "checkout", "-q", "-b", "undo", "develop")
+                git(self.repo, "revert", "--no-edit", one)
+                back = self.flow.head()
+                self.merge(spec, "undo", f"Merged PR 2: undo\n\nRelated work items: #{spec}")
+                if how == "merged":
+                    self.up("develop:main")
+                else:
+                    self.pick(one, back)
+                self.assertIn(f"lacks {one[:9]}", self.refused(spec)["message"])
+
+    def test_a_fast_forwarded_spec_is_refused_whole_or_not(self):
+        for second in ("plan/{}-w: 1.2 more", "a subject of no spec"):
+            for kept in (True, False):
+                with self.subTest(second=second, kept=kept):
+                    spec = self.begin("ff")
+                    one, _two = self.commits(spec, "plan/{}-w: 1.1 work", second)
+                    self.fast_forward(spec)
+                    if not kept:
+                        git(self.repo, "branch", "-q", "-D", f"plan/{spec}-w")
+                    self.pick(one)
+                    self.assertIn("no merge commit that names it", self.refused(spec)["message"])
+                    self.up("develop:main")
+                    self.refused(spec)
+
+    def test_a_merge_into_the_work_branch_proves_nothing_after_a_fast_forward(self):
+        for message in ("Merge branch 'plan/{0}-w' of host:repo into plan/{0}-w", "plan/{0}-w: sync"):
+            with self.subTest(message=message):
+                spec = self.begin("pulled")
+                one, two = self.commits(spec, "plan/{}-w: 1.1 work", "plan/{}-w: 1.2 more")
+                git(self.repo, "checkout", "-q", "-b", "far", one)
+                self.flow.write("far.txt", "far\n")
+                far = self.flow.commit(f"plan/{spec}-w: 1.3 far")
+                git(self.repo, "checkout", "-q", f"plan/{spec}-w")
+                git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", message.format(spec), far)
+                self.fast_forward(spec)
+                self.pick(far)
+                self.refused(spec)
+
+    def test_a_named_merge_under_one_that_names_nothing_proves_nothing(self):
+        spec = self.begin("part")
+        one, two = self.commits(spec, "plan/{}-w: 1.1 work", "plan/{}-w: 1.2 more")
+        git(self.repo, "checkout", "-q", "-b", "topic", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", f"Merge pull request #1 from owner/plan/{spec}-w", one)
+        git(self.repo, "cherry-pick", two)
+        self.merge(spec, "topic", "Merge pull request #2 from owner/topic")
+        self.up("main:develop")   # only `origin` has it
+        self.pick(one)
+        self.assertIn("no merge commit that names it", self.refused(spec)["message"])
+
+    def test_a_spec_merged_nowhere_is_refused(self):
+        spec = self.begin("loose")
+        one, two = self.commits(spec, "plan/{}-w: 1.1 work", "a subject of no spec")
+        for sha in (one, two):
+            self.pick(sha)
+            self.refused(spec)
+
+    def test_one_of_two_merged_commits_is_refused_until_the_other_comes(self):
+        for elsewhere in (False, True):
+            with self.subTest(elsewhere=elsewhere):
+                spec = self.begin("two")
+                one, two = self.commits(spec, "plan/{}-w: 1.1 work", "a subject of no spec")
+                self.merge(spec)
+                if elsewhere:
+                    self.up("main:develop")
+                self.pick(one)
+                self.refused(spec)
+                self.pick(two)
+                self.stamped(spec)
+
+    def test_the_whole_spec_beside_a_branch_that_never_merged(self):
+        for how in ("merged", "copied", "the merge copied"):
+            with self.subTest(how=how):
+                spec = self.begin("beside")
+                shas = self.commits(spec, "plan/{}-w: 1.1 work", "plan/{}-w: 1.2 more")
+                merge = self.merge(spec)
+                git(self.repo, "checkout", "-q", "-b", f"plan/{spec}-other", "develop")
+                self.flow.write("other.txt", "other\n")
+                self.flow.commit(f"plan/{spec}-other: 1.3 never merged")
+                if how == "merged":
+                    self.on_up("merge", "-q", "--no-ff", "--no-verify", "-m",
+                               f"Merge pull request #1 from owner/plan/{spec}-w", f"plan/{spec}-w")
+                elif how == "copied":
+                    self.pick(*shas)
+                else:
+                    self.on_up("cherry-pick", "-x", "-m", "1", merge)
+                self.stamped(spec)
 
     def test_a_copy_that_left_a_file_out_is_not_the_commit(self):
-        self.upstream()
-        spec = self.new("half")
-        git(self.repo, "checkout", "-q", "-b", f"plan/{spec}-ff", "develop")
-        self.flow.write("x.txt", "x\n")
-        self.flow.write("y.txt", "y\n")
-        sha = self.flow.commit(f"plan/{spec}-ff: 1.1 work")
-        self.on_up("cherry-pick", "-x", sha)
-        git(self.repo, "rm", "-q", "y.txt")
-        git(self.repo, "commit", "-q", "--no-verify", "--amend", "--no-edit")
-        git(self.repo, "push", "-q", "-f", "up", "HEAD:main")
-        self.refused(spec)
+        for of_merge in (False, True):
+            with self.subTest(of_merge=of_merge):
+                spec = self.begin("half")
+                git(self.repo, "checkout", "-q", "-b", f"plan/{spec}-w", "develop")
+                self.flow.write("x.txt", "x\n")
+                self.flow.write("y.txt", "y\n")
+                sha = self.flow.commit(f"plan/{spec}-w: 1.1 work")
+                merge = self.merge(spec)
+                self.up("main:develop")   # only `origin` says what the spec is
+                self.on_up("cherry-pick", "-x", *(["-m", "1", merge] if of_merge else [sha]))
+                git(self.repo, "rm", "-q", "y.txt")
+                git(self.repo, "commit", "-q", "--no-verify", "--amend", "--no-edit")
+                git(self.repo, "push", "-q", "-f", "up", "HEAD:main")
+                self.assertIn(f"lacks {sha[:9]}", self.refused(spec)["message"])
 
-    def test_the_shas_of_the_tasks_count_and_a_rebased_one_is_its_new_commit(self):
-        """The recorded sha is of a commit no branch has: another commit, then the same one rebased."""
-        spec = self.upstream()
-        self.promote_on(spec, "up")
-        git(self.repo, "checkout", "-q", "--detach", "develop~1")
-        self.flow.write("late.txt", "late\n")
-        late = self.flow.commit(f"plan/{spec}-a: 1.2 late")
-        git(self.repo, "checkout", "-q", "--detach", "main")
-        self.flow.write("a.txt", "a\n")
-        old = self.flow.commit(f"plan/{spec}-a: 1.1 work")
-        for sha, ok in ((late, False), (old, True)):
-            body = f"### 1. One\n- [x] 1.1 work\n  - files: a.txt\n  - verify: true\n  commit: {sha}\n"
-            proc = subprocess.run([sys.executable, CQ, "specs", "section", spec, "Tasks", "--write"],
-                                  cwd=self.repo, input=body, capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            if ok:
-                self.stamped(spec)
-            else:
-                self.assertIn(f"lacks {late[:9]}", self.refused(spec)["message"])
-
-    def test_a_spec_that_reverts_its_own_commit_is_whole(self):
-        self.upstream()
-        spec = self.new("own")
-        self.commits(spec, f"plan/{spec}-ff: 1.1 work")
-        git(self.repo, "revert", "--no-edit", "HEAD")
-        self.flow.write("kept.txt", "kept\n")
-        self.flow.commit(f"plan/{spec}-ff: 1.2 more")
-        git(self.repo, "checkout", "-q", "develop")
-        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
-            f"Merge pull request #1 from owner/plan/{spec}-ff", f"plan/{spec}-ff")
-        self.up("develop", "develop:main")
+    def test_the_declaration_the_refusal_teaches_settles_it(self):
+        spec = self.begin("told")
+        one, two = self.commits(spec, "plan/{}-w: 1.1 work", "plan/{}-w: 1.2 more")
+        self.merge(spec)
+        self.up("main:develop")
+        self.pick(one)
+        self.on_up("revert", "--no-edit", "HEAD")
+        remedy = self.refused(spec)["remedy"]
+        self.on_up(*shlex.split(remedy.split("`git ")[1].split("`")[0]))
         self.stamped(spec)
-
-    def test_a_branch_that_went_on_after_its_merge_is_not_whole(self):
-        for target in ("develop", "main"):
-            with self.subTest(target=target):
-                self.setUp()
-                self.upstream()
-                spec = self.new("more")
-                one, two = self.commits(spec, f"plan/{spec}-ff: 1.1 work", f"plan/{spec}-ff: 1.2 more")
-                git(self.repo, "checkout", "-q", "--detach", target)
-                git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
-                    f"Merge pull request #1 from owner/plan/{spec}-ff", one)
-                self.up(*{f"HEAD:{target}", "HEAD:main"})
-                self.assertIn(f"lacks {two[:9]}", self.refused(spec)["message"])
 
     def test_a_refusal_about_origin_names_the_flag_only_beside_another_remote(self):
         spec = self.new("alone")
@@ -507,8 +590,6 @@ class Named(Store):
         self.promote_on(spec, "up")
         git(self.repo, "fetch", "-q", "up")
         git(self.repo, "push", "-q", "-f", "up", "up/main:develop", "up/main:refs/heads/kept")
-        git(self.repo, "push", "-q", "-f", "origin", "main:develop")   # nobody else knows the spec
-        git(self.repo, "fetch", "-q", "origin")
         self.on_up("revert", "--no-edit", "up/main")
         self.refused(spec)
         self.on_up("revert", "--no-edit", "up/main")

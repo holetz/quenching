@@ -227,7 +227,7 @@ def _listed(inventory: dict, spec: str) -> list[dict]:
     return rows + [row for row in inventory["undoneDoubtful"] if spec in row["specs"]]
 
 
-def _released_refusal(root: str, info: dict, current, merged: dict,
+def _released_refusal(root: str, spec: str, current, merged: dict,
                       remote: str = "origin") -> dict | None:
     """Why a new or changed `released.date` is not written, or `None` when it may be.
 
@@ -236,7 +236,6 @@ def _released_refusal(root: str, info: dict, current, merged: dict,
     missing from the primary, or in doubt, is not (spec 3304). What cannot be read refuses too. A
     remote other than `origin` must also hold the whole spec on its primary (`_unshown`, spec 3316);
     where the clone has one, the refusal about `origin` says how to name it."""
-    spec = str(info["id"])
     day = merged.get("date")
     if not day or day == (current.get("date") if isinstance(current, dict) else current):
         return None
@@ -271,7 +270,7 @@ def _released_refusal(root: str, info: dict, current, merged: dict,
         inventory = build_inventory(root, cfg, flow, remote)
         rows = _listed(inventory, spec)
         if other:
-            return _unshown(root, cfg, flow, remote, info, rows)
+            return _unshown(root, cfg, flow, remote, spec, rows)
     except (GitFlowRefusal, InventoryRefusal) as exc:
         if other and exc.err["code"] == "git-flow-branch-missing":   # its text speaks of `origin`
             return unread(f"this clone holds no `{remote}/{exc.err['base']}`", remote=remote,
@@ -292,13 +291,15 @@ _OTHER_REMOTE = ("if the promotion ran on another remote, name it with `--remote
                  "the tool); without it, `origin` is asked")
 
 
-def _unshown(root: str, cfg: dict, flow: dict, remote: str, info: dict,
+def _unshown(root: str, cfg: dict, flow: dict, remote: str, spec: str,
              rows: list[dict]) -> dict | None:
     """Why `remote`, not `origin`, does not have the spec in production, or `None` when it does: its
-    inventory does not list it (`rows`), and its primary holds every known commit of it."""
+    inventory does not list it (`rows`), and its primary holds every commit that the merges naming it
+    brought to the integration branch."""
     from quenching.git import landed
+    from quenching.git.inventory import _declare
 
-    spec, base = str(info["id"]), flow["base"]
+    base = flow["base"]
     primary = f"{remote}/{flow['releaseBranch']}"
     ways = [row["remedy"] for row in rows if row.get("remedy")]
     if rows:
@@ -308,21 +309,19 @@ def _unshown(root: str, cfg: dict, flow: dict, remote: str, info: dict,
         integrations = [f"{remote}/{base}"]
         if _git_run(root, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}")[0] == 0:
             integrations.append(f"origin/{base}")
-        branch = info["frontmatter"].get("branch")
-        work = str(branch.get("work") or "") if isinstance(branch, dict) else ""
-        lacking = landed.missing(
-            root, primary, integrations, spec, "" if work in (base, flow["releaseBranch"]) else work,
-            [task["commit"] for task in info["tasks"] if task["commit"]], declared_generated(cfg)[0])
+        lacking = landed.missing(root, primary, integrations, spec, declared_generated(cfg)[0])
         if lacking == []:
             return None
         if lacking is None:
-            why = (f"no integration branch and no branch of its own says which commits it has, so "
-                   f"nothing proves that `{primary}` has them all")
-            ways = ["fetch the branch it was built on, or merge it into the integration branch with a "
-                    "merge commit that names it"]
+            why = (f"a spec with no merge commit that names it cannot be proven there: none on "
+                   f"{' or '.join(f'`{ref}`' for ref in integrations)} brought a commit of it")
+            ways = ["merge its branch into the integration branch with a merge commit that names it; one "
+                    "that arrived by a fast-forward stays without the stamp there"]
         else:
             why = f"`{primary}` lacks {', '.join(sha[:9] for sha in lacking)} of it"
-            ways = [landed.way_out(root, spec, lacking)]
+            ways = ["bring each one with its `(cherry picked from commit <sha>)` line, or, if the primary "
+                    "has it some other way, on a branch cut from it run "
+                    f"{_declare(root, f'spec {spec}', lacking)} and open its PR"]
     return {"code": "sp-released-not-on-primary", "remote": remote,
             "message": f"`released` is not stamped on spec {spec}: {why}",
             "remedy": "; ".join([*(ways or [f"promote it on `{remote}` (/quenching-git promote)"]),
@@ -881,7 +880,7 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                  f"refused: {refusal['message']}")
         return 2
     if args.name == "released" and (refusal := _released_refusal(
-            root, info, current, merged, "origin" if remote is None else remote)):
+            root, str(info["id"]), current, merged, "origin" if remote is None else remote)):
         out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refusal},
                  f"refused: {refusal['message']}"
                  + (f"\n{refusal['remedy']}" if refusal.get("remedy") else ""))

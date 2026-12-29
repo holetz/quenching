@@ -120,8 +120,8 @@ git_external(verb="pr_merge", url=<url>, wait=<seconds>)
 The PR follows `shared.ci.enforce` and a `full` gate record, as the whole-branch promote does. Once
 it merged, stamp `released` **only on the ids passed to the verb, less the ones in its last
 `discarded`** — never on every merge of the range, which keeps the specs left behind. The verb refuses
-one the inventory still lists, or that the primary of a `remote` other than `origin` does not hold whole
-(`sp-released-not-on-primary`): report its `remedy`. The integration
+one the inventory still lists and, on a `remote` other than `origin`, one that primary does not hold whole
+or that no merge commit names, a fast-forwarded spec included (`sp-released-not-on-primary`): report its `remedy`. The integration
 branch stays ahead of the primary by design: the inventory, not the commit count, says what is still to promote. **Done when:** the
 promotion PR merged and the promoted specs carry `released`, or the stop is reported with what
 resumes it.

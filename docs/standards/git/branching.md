@@ -242,16 +242,18 @@ be read (`sp-released-unread`); adding `version` to a stored date is not asked.
 
 **The stamp asks `origin` unless the caller names the remote** (`--remote <name>`, `remote` in the tool,
 with `released` alone); nothing in the clone records where a promotion ran. On another remote, not being
-listed proves nothing: the inventory lists only what a merge names. Its primary must hold **every known
-commit of the spec**, itself or as a whole copy still standing with the `(cherry picked from commit <sha>)`
-line; one is not enough, and what was reverted there does not count.
+listed proves nothing: a remote that never heard of the spec lists nothing either. So both must hold:
 
-- The known commits are read from this clone: those of the merges that name the spec, those whose subject
-  names it on the integration branch of that remote or of `origin` (a fast-forward leaves no merge), those
-  of its work branch, and the shas its tasks record.
-- The recorded shas only add to the set. A conclude's commit is in no task, so they never prove it whole.
-- With no integration branch and no work branch that says which commits the spec has, the stamp is refused.
-- A commit rebased since, with the same subject and patch, counts as the one that is there.
+- **Which commits the spec has** is said only by the merges that name it (the merged branch or
+  `Related work items: #<id>`), on the integration branch of that remote or of `origin`, as this clone
+  has them. A merge made into the work branch does not count. With no such merge the stamp is refused:
+  a spec that arrived by a fast-forward cannot be proven there, even when it is really delivered.
+- **Each of those commits is on that primary**, by its own sha or by a standing copy with the
+  `(cherry picked from commit <sha>)` line that brought it whole. A reverted one does not count, except
+  one that the same merge backed out: that is the spec's own work.
+
+Subjects, patches, branch names and the shas of the tasks prove nothing there. A branch of the spec that
+never merged is not part of what was delivered and does not hold the stamp, as on `origin`.
 
 A refusal about `origin` names `--remote` only in a clone that has another remote.
 
