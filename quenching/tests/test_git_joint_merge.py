@@ -11,6 +11,9 @@ from quenching.common.workref import named_specs
 from quenching.git import carried
 from quenching.git.inventory import _human, build_inventory, identify, named_in
 from test_git_inventory import FLOW, SELECTIVE, Flow, git, ids
+from test_git_release_status import ReleaseOfTwo
+from test_git_window import WindowRepo
+from test_specs_released_stamp import StampRepo
 
 SUBJECT = "Merged PR 24537: Merged PR 24536: Move pipeline files to dev branch"
 
@@ -97,6 +100,99 @@ class Rows(Joint):
         self.assertEqual([named_in(r) for r in self.undone({})["undone"]], [["104"]])
         self.joint("108", "109", branch="b2", path="b2.txt")
         self.assertNotIn("alsoNames", build_inventory(self.flow.repo, {}, FLOW)["specs"][0])
+
+
+class Verbs(StampRepo):
+    """The stamp and the promotion through the real `cq`, over real specs of a store."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner, self.other = self.new("owner"), self.new("other")
+
+    def merged_together(self, *more: str) -> dict:
+        return self.flow.spec("users/someone/work", {"joint.txt": "x\n"}, subject=SUBJECT, task="tweak",
+                              body=azure(self.owner, self.other, *more))
+
+    def refused(self, spec: str) -> str:
+        code, said = self.stamp(spec)
+        self.assertEqual((code, said["code"]), (2, "sp-released-not-on-primary"), said)
+        self.assertIsNone(self.released(spec))
+        return said["remedy"]
+
+    def test_the_second_id_waits_and_the_remedy_followed_delivers_it(self):
+        self.flow.copy(self.flow.spec(f"plan/{self.other}-own", {"own.txt": "o\n"})["commit"])
+        self.merged_together()
+        self.assertTrue(self.refused(self.other).endswith(f"promote spec {self.owner}"))
+        said = self.promote(self.owner)
+        self.assertEqual([(p["spec"], p["id"]) for p in said["joint"]], [(self.owner, self.other)])
+        self.refused(self.other)   # built, not merged
+        self.land()
+        for spec in (self.owner, self.other):
+            self.assertEqual(self.stamp(spec)[0], 0)
+
+    def test_promoting_only_the_other_says_whose_merge_is_left(self):
+        self.flow.spec(f"plan/{self.other}-own", {"own.txt": "o\n"})
+        self.merged_together()
+        said = self.promote(self.other)
+        self.assertEqual([a["spec"] for a in said["applied"]], [self.other])
+        self.assertIn(f"promote spec {self.owner}", said["joint"][0]["message"])
+        self.land()
+        self.refused(self.other)
+
+    def test_both_sides_chosen_have_nothing_to_say(self):
+        self.flow.spec(f"plan/{self.other}-own", {"own.txt": "o\n"})
+        self.merged_together()
+        self.assertEqual(self.promote(self.owner, self.other)["joint"], [])
+
+    def test_an_id_with_no_merge_of_its_own_is_never_promoted(self):
+        self.merged_together("999999")
+        for sid in (self.other, "999999"):
+            said = self.promote(self.owner, sid, code=2)
+            self.assertEqual((said["code"], said["listed"]), ("git-promotion-unknown-spec", [self.owner]))
+            self.assertIn(f"leave {sid} out of this call", said["remedy"])
+            self.assertNotIn("already on the primary", said["remedy"])
+        self.promote(self.owner)
+
+    def test_the_branch_of_another_spec_holds_it_too(self):
+        self.flow.spec(f"plan/{self.owner}-x", {"joint.txt": "x\n"}, body=azure(self.other))
+        self.assertIn(f"promote spec {self.owner}", self.refused(self.other))
+
+    def test_an_undone_promote_refuses_the_other(self):
+        made = self.merged_together()
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Promote", "develop")
+        git(self.repo, "revert", "--no-edit", made["commit"])
+        self.flow.push()
+        self.assertIn("git revert", self.refused(self.other))
+
+
+class Window(WindowRepo):
+    def test_open_names_the_other_side(self):
+        self.declare(SELECTIVE)
+        self.flow.spec("users/someone/work", {"joint.txt": "x\n"}, subject=SUBJECT, body=azure("14", "11", "15"),
+                       task="tweak")
+        code, said = self.open(specs="15")
+        self.assertEqual((code, said["code"]), (2, "git-window-not-in-inventory"))
+        self.assertIn("promote spec 14", said["remedy"])
+        code, said = self.open(specs="11")
+        self.assertEqual((code, [(p["spec"], p["id"]) for p in said["joint"]]), (0, [("14", "11")]))
+        self.assertIn("promote spec 14", said["note"])
+
+
+class Status(ReleaseOfTwo):
+    def test_a_member_with_a_part_elsewhere_is_still_waiting(self):
+        made = self.flow.spec("users/someone/work", {"joint.txt": "x\n"}, subject=SUBJECT,
+                              body=azure("14", "11"), task="tweak")
+        self.promote_both()
+        for spec in (11, 12):
+            self.member(spec, released="{date: 2026-12-22}")
+        payload = self.status("90")
+        seen = self.signal(payload, "promote")
+        self.assertEqual((seen["waiting"], [p["spec"] for p in seen["joint"]]), (["11"], ["14"]))
+        self.assertFalse(next(s for s in payload["stages"] if s["name"] == "promote")["done"])
+        self.flow.copy(made["commit"])
+        seen = self.signal(self.status("90"), "promote")
+        self.assertEqual((seen["waiting"], "joint" in seen), ([], False))
 
 
 if __name__ == "__main__":
