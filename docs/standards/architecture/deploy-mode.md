@@ -358,9 +358,11 @@ merge also writes:
   `specs finding-new --title 'finding-return with --write'`. It is recorded in
   `opencodeConfig.ask`, and a recorded pattern the source no longer ships leaves.
 - The same `ask` for `cq bootstrap` with `--write`, which edits the person's own files (§The per-user
-  bootstrap): `*cq* bootstrap*--write*`, one pattern for every spelling, because a client that allows
-  by default needs no allow of the deploy to run it, and `*.quenching*bootstrap.* *--write*` for the
-  forwarders.
+  bootstrap): `*bootstrap*--write*`, one pattern for every way in, because a client that allows by
+  default needs no allow of the deploy to run it. It takes `cq` by any path, the verb in quotes and the
+  forwarders, also called from their own folder (`sh bootstrap.sh --write`). The accepted cost: any
+  command with `bootstrap` before a `--write` asks too, a repository's own script included. Without
+  `--write` none does. What it does not catch is in that section.
 
 No `permission.external_directory` pattern is written: the slot and store patterns name one
 machine's checkout, so a committed copy grants nothing on a clone at another path. The per-user
@@ -393,9 +395,10 @@ rule whose action and resource match decides (v2.4.5). So **a deploy never turns
 - The output names the user's rules that prevail over an allow of the deploy, and those allows.
 
 The `ask` follows the same care: a rule of the user's file that names one of the commands
-(`finding-return`, `cq … bootstrap`, a forwarder) settles that command and its patterns are not
-written, and a pattern that an earlier `deny` matches is left out. A rule for `cq bootstrap --check`
-settles nothing.
+(`finding-return`, `cq … bootstrap`) settles that command and its patterns are not written, and a
+pattern that an earlier `deny` matches is left out. For `cq bootstrap` only an `allow` settles: a
+`deny` or an `ask` of one spelling leaves the others open. A rule for `cq bootstrap --check` or for a
+forwarder settles nothing.
 
 **A generated agent whose `tools:` hold an unscoped `Bash` denies the same patterns**
 (`quenching-spec-runner`): `"*": allow`, then `deny`. An agent's rules are read after the
@@ -443,9 +446,9 @@ merged, never owned, so it is not in the manifest's `files`.
   `--check` and `--write` want the same rules, so a committed file is not drift on another
   machine. A target outside git gets no rule.
 - **`permissions.ask`.** Beside the allows, one `Bash(… *specs *finding-return*--write*)` rule per
-  spelling of the entry point and the two patterns of `cq bootstrap --write`, recorded in
+  spelling of the entry point and the one of `cq bootstrap --write`, recorded in
   `claudeSettings.ask`: Claude Code reads `ask` before `allow`, so the write asks and the dry run does
-  not. When a rule of the user's in `allow`, `ask` or `deny` names a command, none is added for it. Their other `ask` entries stay, and only a
+  not. When a rule of the user's in `allow`, `ask` or `deny` names the send, or one in `allow` names `cq … bootstrap`, none is added for it. Their other `ask` entries stay, and only a
   recorded one ever leaves. A `permissions.ask` that is not a list is `ct-deploy-settings`.
 - **`--check`.** The merge result differing from the file is `settings` drift (exit 1).
 - **Removal.** Selecting fewer modules drops the hooks of the module that left; a harness list
@@ -510,8 +513,8 @@ is to repair the file first. Both read the one decision of `deploy/opencode_rule
 longer exists is `stale`: in `opencode.json` `cq deploy --target . --write` strips a recorded one,
 and in a user file it is the user's to remove. It prints the VS Code
 block — `chat.tools.terminal.autoApprove` with the three `cq` forms, a `false` rule for
-`specs finding-return --write` and one for `bootstrap --write` (a safeguard, not a barrier: a flag
-split with quotes passes it) and
+`specs finding-return --write` and one for a `bootstrap` followed by `--write` (a safeguard, not a
+barrier: §The per-user bootstrap says what passes it) and
 `chat.tools.terminal.blockDetectedFileWrites: "never"`, the only value that stops the
 outside-workspace write block — and the Copilot CLI invocation, one `--add-dir` per existing slot or
 store. The file stays the user's: the deploy never writes or rewrites `.vscode/settings.json`, and
@@ -592,11 +595,19 @@ runtime, so a pull updates it and a fresh clone has it; nothing of it is generat
   with everything done writes nothing. Each run that changes a file gets a folder of its own
   (`<date-time>-2` when the name is taken): a backup never reuses or overwrites one, and a backup
   that fails stops the run before any change.
-- **An agent asks first.** The deploy writes an `ask` for `--write` into the project's permissions
-  (§The `opencode.json` permission, §The `.claude/settings.json` merge) and a generated agent that runs
-  every command gets a `deny`. It is no MCP tool and no generated grant reaches it. It is a safeguard,
-  not a barrier: a command built from variables passes it. A repository's own setup script that a
-  person started runs it as a subprocess, with no terminal and no question.
+- **An agent asks first, for the command as it is usually written.** The deploy writes an `ask` for
+  `--write` into the project's permissions of Claude Code and OpenCode (§The `opencode.json`
+  permission, §The `.claude/settings.json` merge), and a generated OpenCode agent that runs every
+  command gets a `deny`. It is no MCP tool and no generated grant reaches it.
+- **That is a safeguard, not a barrier.** These rules match the text of the command, so they do not
+  stop:
+  - a flag or a verb split by quotes or a backslash (`cq bootstrap --wr""ite`);
+  - a command built from a variable, or a file name from a glob;
+  - a script that holds the command. A repository's own setup script that a person started depends on
+    this: it runs the verb as a subprocess, with no terminal and no question.
+
+  In VS Code the ask exists only after the person pastes the block of `cq doctor --access` into the
+  workspace settings: the deploy never writes it. The deploy writes no such rule for any other client.
 - One `--write` plans and applies at a time for the person, across repositories: it holds
   `~/.local/share/quenching/bootstrap.lock`, waits up to 60 s for another one, then exits 2 with
   nothing written. The system releases the lock when the process ends, even killed; the empty file

@@ -100,7 +100,9 @@ class DeclarationsTest(unittest.TestCase):
             with self.subTest(command=call):
                 self.assertTrue(any(rule.search(f"{call} --write") for rule in deny))
                 self.assertFalse(any(rule.search(f"{call} --check") for rule in deny))
-        self.assertIn("a safeguard, not a barrier", access.vscode_snippet())
+        said = access.vscode_snippet().replace("\n// ", " ")
+        self.assertIn("a safeguard, not a barrier", said)
+        self.assertIn("asks only once this block is in the workspace settings", said)
 
     def test_copilot_invocation_lists_existing_siblings_only(self):
         os.makedirs(os.path.join(self.tmp, "proj-slot-1"))

@@ -189,8 +189,9 @@ def vscode_snippet() -> str:
         "// slots and the sibling stores would otherwise trigger. It applies to every command in\n"
         "// this workspace. `cq doctor --access` checks these keys.\n"
         "// The `false` rules ask before `specs finding-return --write`, which publishes outside\n"
-        "// the repository, and before `bootstrap --write`, which edits your own files. This is\n"
-        "// a safeguard, not a barrier: a flag split with quotes passes it.\n"
+        "// the repository, and before `bootstrap --write`, which edits your own files. VS Code\n"
+        "// asks only once this block is in the workspace settings. This is a safeguard, not a\n"
+        "// barrier: a flag split with quotes, a variable or a script with the command passes it.\n"
     )
     return header + json.dumps(vscode_block(), indent=2, ensure_ascii=False) + "\n"
 
