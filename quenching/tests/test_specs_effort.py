@@ -532,6 +532,18 @@ class TheVerb(unittest.TestCase):
         self.assertEqual("sp-effort-conflict", self.effort(outside="5", why="w")[1]["code"])
         self.assertEqual("sp-effort-bad-value", self.effort(outside="99999")[1]["code"])
 
+    def test_record_takes_the_outside_minutes_effort_takes(self):
+        def record(value):
+            args = {"spec": "1", "name": "humanTime", "set": [f"outside={value}"], "json": True}
+            code, out = run_verb(fields_mod.cmd_record, self.root, **args)
+            return code, json.loads(out)
+
+        for bad in ("abc", "-5", "1.5", "99999"):
+            code, obj = record(bad)
+            self.assertEqual((2, "sp-invalid-record-value"), (code, obj.get("code")), bad)
+        self.assertIsNone(self.record("humanTime"))
+        self.assertEqual(0, record("30")[0])
+
     def test_an_agent_replaces_its_own_value(self):
         like = f"like #{self.measure(1)[0]}"
         with self.as_agent():
