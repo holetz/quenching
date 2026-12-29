@@ -1,11 +1,13 @@
 """What a screen of the portal left out without saying so (spec 3340)."""
 import shutil
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from test_portal_gantt_bars import check
 from test_portal_gantt_done import ITEMS
 import test_portal_findings as portal_findings  # its cases, not imported by name, run in their own module
+import test_portal_project_writes as project_writes  # the same
 from test_portal_screens import run
 from quenching.portal import panel as pm
 from quenching.portal.panels import portfolio, tarefas
@@ -57,6 +59,21 @@ class StepWords(unittest.TestCase):
         step = 'const step = {id: "a", name: "grant", state: "open", day: null, owner: null, result: null, gone: ["x"]};\n'
         check(step + 'assert.match(StepRow({step, axis}), /o projeto x não existe mais/);\n')
         run("../js/parts.js", step + 'assert.match(Steps({items: [step]}), /o projeto x não existe mais/);\n')
+
+
+class MilestoneForm(project_writes.Portal):
+    def test_the_form_that_failed_to_link_names_its_milestone_as_one_when_changed(self):
+        self.make()
+        real = tarefas.Tarefas._retried
+        refused = lambda panel, ctx, argv: ((2, {"ok": False, "code": "sp-git-push-failed", "message": "no"})
+                                            if argv[0] == "project-set" else real(panel, ctx, argv))
+        body = {"name": "Entrega", "due": "2099-05-01", "project": "programa-novo", "form_key": "m1"}
+        with mock.patch.object(tarefas.Tarefas, "_retried", refused):
+            self.post("milestone-new", body)
+        status, said = self.post("milestone-new", {**body, "name": "Outra"})
+        self.assertEqual((409, ["entrega"]), (status, said["created"]), said)
+        self.assertIn("o marco `entrega`", said["error"])
+        self.assertNotIn("#entrega", said["error"])
 
 
 class Repair(portal_findings.Store):
