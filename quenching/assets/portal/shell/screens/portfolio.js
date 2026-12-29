@@ -5,7 +5,7 @@
 import {
   detailHref, html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented,
   ApplyPick, StepPill, MultiPick, projectLabel, heldThrough, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
-  FilterBar, useFilters, applied, passes, carried,
+  FilterBar, useFilters, applied, passes, carried, useAwaited,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
@@ -190,6 +190,7 @@ function PortfolioView({ tick }) {
   const [held, setHeld] = useState(null);   // a última leitura, para trocar de projeto sem apagar a tabela
   const data = res.data || (res.loading ? held : null);
   if (res.data && res.data !== held) setHeld(res.data);
+  useAwaited(data && data.checking);
   const [capturing, setCapturing] = useState(false);
   const [made, setMade] = useState(null);
   const chosen = data && data.writable && may(data, "tarefas/project-link") ? data.projects.find((p) => p.id === project) : null;

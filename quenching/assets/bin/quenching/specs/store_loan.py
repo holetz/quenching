@@ -500,6 +500,24 @@ def pending_lookups() -> int:
     return lookups.unanswered() if lookups else 0
 
 
+def failed_lookups() -> int:
+    """How many PRs hold a lookup that did not answer."""
+    lookups = deferred_lookups()
+    return lookups.failed() if lookups else 0
+
+
+def finished_lookups() -> int:
+    """How many lookups have ended since this process started."""
+    lookups = deferred_lookups()
+    return lookups.finished if lookups else 0
+
+
+def await_lookups(timeout: float) -> int:
+    """Wait until every first lookup answered, or `timeout`; how many are still being asked."""
+    lookups = deferred_lookups()
+    return lookups.wait(timeout) if lookups else 0
+
+
 def serve_in_background(root: str, backend) -> None:
     """What a long-lived server turns on so no read waits on the network, plus one refresh: after
     it, only a person asks for another."""

@@ -22,7 +22,7 @@ from quenching.specs.directory import WEEKLY_HOURS
 from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
                                     SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, offers, projetos, tarefas
-from quenching.portal.panels.reading import (Window, window, HEALTH, abandoned, checking, health, home, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, pr_verdicts, progress, spec_ref,
+from quenching.portal.panels.reading import (Window, window, HEALTH, abandoned, checking, waiting, health, home, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, pr_verdicts, progress, spec_ref,
                                               state_of, tags_of, wave_title)
 from quenching.portal.words import noted, tr, trn
 from quenching.specs.projects import links
@@ -464,12 +464,15 @@ class Portfolio(Panel):
             trn("{n} membros em risco@@one", "{n} membros em risco", risk)
         if checking:
             text += " · " + trn("consultando {n} PRs@@one", "consultando {n} PRs", checking)
-        short = any(r["error"] or r.get("unread_lines") or r.get("unread_features") or r["segments"].get("unread")
-                    or any(m["state"] == "unread" for m in r["members"]) for r in rows)
-        return Summary("attention" if risk else "ok", risk, text, self.source, metrics=self._metrics(rows), partial=short)
+        asking = waiting(self.loan())      # a spec still waiting for its PR is not one that could not be read
+        short = any(r["error"] or r.get("unread_lines") or r.get("unread_features")
+                    or (not asking and (r["segments"].get("unread") or any(m["state"] == "unread" for m in r["members"])))
+                    for r in rows)
+        return Summary("attention" if risk else "ok", risk, text, self.source, metrics=self._metrics(rows, asking),
+                       partial=short)
 
     @staticmethod
-    def _metrics(rows: list[dict]) -> tuple[Metric, ...]:
+    def _metrics(rows: list[dict], asking: bool = False) -> tuple[Metric, ...]:
         """The home screen's numbers of this front; none without an epic."""
         if not rows:
             return ()
@@ -497,7 +500,9 @@ class Portfolio(Panel):
                        total, done=said, total=total) if floor else \
                 trn("{done} de {total} stories concluídas@@one", "{done} de {total} stories concluídas", total, done=said,
                     total=total)
-            text += " · " + trn("{n} não lida", "{n} não lidas", missed) if missed else ""
+            if missed:
+                text += " · " + (trn("{n} aguardando o provedor@@one", "{n} aguardando o provedor", missed) if asking
+                                 else trn("{n} não lida", "{n} não lidas", missed))
             text += " · " + unopened if lost else ""
             found.append(Metric(tr("Avanço dos épicos"), f"{round(100 * done / total)}%",
                                 tr("nos épicos lidos") if lost else "",
