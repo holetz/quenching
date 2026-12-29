@@ -388,6 +388,30 @@ class CompareAndSwap(GitStoreFixture):
 
 
 class Reading(GitStoreFixture):
+    def test_a_document_that_is_not_utf8_is_refused_by_name(self):
+        path = self.clone("a")
+        for _ in (1, 2):
+            GitBackend(path).create_spec("plans", canonical._case_doc())
+        index = {"GIT_INDEX_FILE": os.path.join(self.tmp, "index")}
+        with mock.patch.dict(os.environ, index):
+            _sh(self.remote, "read-tree", "quenching")
+            bad = os.path.join(self.tmp, "bad.md")
+            with open(bad, "wb") as fh:
+                fh.write(b"---\ntitle: Alpha\n---\n\xff\n")
+            blob = _sh(self.remote, "hash-object", "-w", bad).strip()
+            _sh(self.remote, "update-index", "--add", "--cacheinfo", f"100644,{blob},specs/1.md")
+            tree = _sh(self.remote, "write-tree").strip()
+        commit = _sh(self.remote, "commit-tree", tree, "-m", "quenching: by hand").strip()
+        _sh(self.remote, "update-ref", "refs/heads/quenching", commit)
+        with mock.patch.object(git_mod, "FETCH_TTL_S", 0):
+            for read in (lambda b: b.read_spec(1), lambda b: b.read_specs([1, 2]),
+                         lambda b: b.list_specs(lean=True)):
+                with self.assertRaises(git_mod.BackendRefusal) as refused:
+                    read(GitBackend(path))
+                self.assertEqual(("sp-spec-unreadable", 1),
+                                 (refused.exception.err["code"], refused.exception.err["id"]))
+                self.assertIn("specs/1.md", str(refused.exception))
+
     def test_a_fresh_fetch_cache_skips_the_fetch_and_an_expired_one_does_not(self):
         a_path = self.clone("a")
         other = GitBackend(self.clone("b"))

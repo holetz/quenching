@@ -136,6 +136,20 @@ def _refusal(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
 
 
+class _Undecodable(BackendRefusal, UnicodeDecodeError):
+    """A spec document that is not UTF-8. Every reader refuses it by name, and the callers that
+    read around undecodable bytes still catch it as what it is."""
+
+    def __init__(self, cause: UnicodeDecodeError, spec_id: int, path: str, branch: str) -> None:
+        UnicodeDecodeError.__init__(self, *cause.args)
+        self.err = {"code": "sp-spec-unreadable", "exit": 2, "id": spec_id,
+                    "message": f"spec {spec_id} is not UTF-8 text: repair `{path}` on branch "
+                               f"'{branch}'"}
+
+    def __str__(self) -> str:
+        return self.err["message"]
+
+
 def _specs_namespace(text: str | None) -> dict:
     """The `specs` object of a `quenching.json` text, or {}."""
     try:
@@ -1339,7 +1353,13 @@ class GitBackend(SpecBackend):
                     raise self._lost("sp-git-object-missing", f"object {blob} of branch "
                                      f"'{self.branch}' is not in this clone")
                 size = int(header[2])
-                cache[blob] = out[newline + 1:newline + 1 + size].decode("utf-8", errors)
+                try:
+                    cache[blob] = out[newline + 1:newline + 1 + size].decode("utf-8", errors)
+                except UnicodeDecodeError as exc:
+                    for path, held in self._view().blobs.items():
+                        if held == blob and (spec_id := _spec_id(path)) is not None:
+                            raise _Undecodable(exc, spec_id, path, self.branch) from None
+                    raise
                 pos = newline + 1 + size + 1
         return {blob: cache[blob] for blob in blobs}
 
