@@ -1,8 +1,10 @@
-"""A missing commit stops holding a spec that does not own it when the same work of that spec is on the
-primary (spec 3335); in every other case a person brings the commit or declares it, by the text of the
+"""A missing commit stops holding a spec that does not own it when applying it to the primary changes
+nothing (spec 3335); in every other case a person brings the commit or declares it, by the text of the
 refusal. Each history stands beside its twin, where a part is really missing."""
 from __future__ import annotations
 
+import os
+import pathlib
 import shlex
 import unittest
 from unittest import mock
@@ -11,7 +13,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.git import inventory
 from quenching.git.inventory import named_in
 from test_git_inventory import git
-from test_specs_released_stamp import StampRepo
+from test_specs_released_stamp import DAY, StampRepo
 
 
 class History(StampRepo):
@@ -58,12 +60,17 @@ class History(StampRepo):
         git(self.repo, "branch", "-f", "main", "origin/main")
         git(self.repo, "branch", "-D", "promo/1")
 
+    def ask(self, spec: str) -> tuple[int, dict]:
+        """The stamp with a date of its own: the same date again is not judged again."""
+        self.asked = getattr(self, "asked", 0) + 1
+        return self.stamp(spec, date=f"2026-08-{self.asked:02}")
+
     def delivered(self, spec: str) -> None:
-        code, said = self.stamp(spec)
+        code, said = self.ask(spec)
         self.assertEqual(code, 0, said)
 
     def held(self, spec: str) -> str:
-        code, said = self.stamp(spec)
+        code, said = self.ask(spec)
         self.assertEqual((code, said.get("code")), (2, "sp-released-not-on-primary"), said)
         return said["remedy"]
 
@@ -210,7 +217,7 @@ class SameWork(History):
         self.delivered(self.mine)
         self.assertEqual(self.differ(), [])
 
-    def test_a_hotfix_picked_into_another_branch_holds_nobody_until_undone(self):
+    def test_a_hotfix_picked_into_another_branch_is_a_doubt_a_person_declares(self):
         fix = self.on(f"hotfix/{self.mine}-h", {"h.txt": "h\n"}, f"hotfix/{self.mine}-h: 1.1 fix", cut="main")
         git(self.repo, "checkout", "-q", "main")
         git(self.repo, "merge", "-q", "--no-ff", "-m", f"Merge pull request #7 from o/hotfix/{self.mine}-h",
@@ -218,15 +225,20 @@ class SameWork(History):
         self.on(self.other, {"b.txt": "b\n"}, f"{self.other}: 1.1 work", cut="develop")
         git(self.repo, "cherry-pick", fix)
         self.merge(self.other)
-        self.assertEqual(self.names(), [])
-        git(self.repo, "checkout", "-q", "main")
-        git(self.repo, "revert", "--no-edit", fix)
-        self.flow.push()
-        self.assertEqual(self.names(), [self.mine])
-        git(self.repo, "checkout", "-q", "main")
-        git(self.repo, "revert", "--no-edit", "HEAD")
-        self.flow.push()
-        self.assertEqual(self.names(), [])
+        self.assertEqual(self.names(), [self.mine])   # an equal patch with no trailer is a doubt
+        self.declared(self.mine)
+
+    def test_a_line_beside_it_edited_later_holds_until_declared(self):
+        base = self.edited(("line 20\n", "line 20\nmine\n"))
+        sha = self.on(self.topic, {"app.txt": base}, f"{self.topic}: 1.1 work", cut="develop")
+        self.on(self.other, {"b.txt": "b\n"}, f"{self.other}: 1.1 work", cut="develop")
+        git(self.repo, "cherry-pick", sha)
+        self.merge(self.topic)
+        self.merge(self.other)
+        self.deliver(self.mine)
+        self.delivered(self.mine)
+        self.flow.hotfix({"app.txt": self.edited(("line 21\n", "line 21 fixed\n"), of=base)})
+        self.declared(self.mine)
 
     def test_a_git_that_cannot_compare_holds(self):
         self.picked()
@@ -234,7 +246,7 @@ class SameWork(History):
         self.deliver(self.mine)
         real = inventory._git_run
         with mock.patch.object(inventory, "_git_run", lambda repo, *argv, **kw: (
-                (129, "", "usage") if argv[0] == "merge-tree" else real(repo, *argv, **kw))):
+                (129, "", "usage") if "merge-tree" in argv else real(repo, *argv, **kw))):
             self.assertEqual(self.names(), [self.mine])
 
 
@@ -301,10 +313,86 @@ class StillMissing(Reverting):
         for text in self.texts():
             self.assertIn("If something of it is still wanted there", text)
             self.assertNotIn("never", text)
-        self.held(self.mine)
+        self.delivered(self.mine)   # what it brought is there; the revert keeps its own row
+        self.assertIn(undo, [u["sha"] for u in self.flow.inventory()["unowned"]])
         self.flow.copy(undo)
         self.assertNotIn("bad", git(self.repo, "show", "origin/main:app.txt"))
         self.declared(self.mine)
+
+    def test_an_undone_commit_declared_and_then_picked_by_another_branch(self):
+        self.on(self.other, {"b.txt": "b\n"}, f"{self.other}: 1.1 work", cut="develop")
+        sha = self.squash({"sq.txt": "work\n"})
+        self.revert(sha)
+        self.declared(self.mine)
+        git(self.repo, "checkout", "-q", self.other)
+        git(self.repo, "cherry-pick", sha)
+        self.merge(self.other)
+        self.assertIn(f"promote spec {self.theirs}", self.held(self.mine))
+        self.deliver(self.theirs)
+        self.delivered(self.mine)
+        self.assertEqual(self.differ(), [])
+
+    def test_a_copy_undone_on_the_primary_by_a_revert_with_its_own_message(self):
+        sha = self.on(self.topic, {"lib.txt": "one\n"}, f"{self.topic}: 1.1 work", cut="develop")
+        self.on(self.other, {"b.txt": "b\n"}, f"{self.other}: 1.1 work", cut="develop")
+        git(self.repo, "cherry-pick", sha)
+        self.merge(self.topic)
+        self.merge(self.other)
+        self.deliver(self.mine)
+        self.delivered(self.mine)
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "revert", "--no-commit", "HEAD")
+        self.flow.commit('Revert "Promote 1" (#8)')
+        self.flow.push()
+        self.held(self.mine)
+        self.deliver(self.theirs)
+        self.delivered(self.mine)
+        self.assertEqual(self.differ(), [])
+
+    def test_a_merge_driver_does_not_hide_a_missing_change(self):
+        """`merge=ours` and `union` keep the primary's side, so the merge alone would change nothing."""
+        ran = os.path.join(self.flow.root, "ran")
+        git(self.repo, "config", "merge.ours.driver", f"touch '{ran}'")
+        for driver in ("ours", "union"):
+            with self.subTest(driver=driver):
+                name = f"{driver}.txt"
+                pathlib.Path(self.repo, ".git", "info", "attributes").write_text(f"{name} merge={driver}\n")
+                git(self.repo, "checkout", "-q", "main")
+                self.flow.hotfix({name: "a\n"})
+                git(self.repo, "checkout", "-q", "develop")
+                git(self.repo, "cherry-pick", "main")
+                self.squash({name: ""})
+                self.flow.hotfix({name: "c\n"})
+                self.assertEqual(self.names(), [self.mine])
+        self.assertFalse(os.path.exists(ran))
+
+
+class WritesNothing(Reverting):
+    def state(self) -> dict:
+        root = pathlib.Path(self.repo)
+        return {"index": (root / ".git" / "index").read_bytes(),
+                "status": git(self.repo, "status", "--porcelain"),
+                "files": {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*"))
+                          if p.is_file() and ".git" not in p.relative_to(root).parts},
+                "refs": git(self.repo, "for-each-ref"), "head": (root / ".git" / "HEAD").read_bytes()}
+
+    def test_the_index_the_files_and_the_refs_stay_as_they_were(self):
+        self.squash({"sq.txt": "1\n", "app.txt": self.edited(("line 9\n", "line nine\n"))})
+        self.flow.spec(self.other, {"b.txt": "b\n"}, body=f"Related work items: #{self.mine}")
+        self.flow.write("app.txt", "staged\n")
+        pathlib.Path(self.repo, "README.md").write_text("unstaged\n")
+        pathlib.Path(self.repo, "note.txt").write_text("untracked\n")
+        git(self.repo, "status")   # refreshes the index once, before the picture
+        before = self.state()
+        self.assertEqual([line[:2] for line in before["status"].splitlines()], [" M", "M ", "??"])
+        trace = pathlib.Path(self.flow.root, "trace")
+        for verb in (("git", "inventory"), ("specs", "record", self.mine, "released", f"--set=date={DAY}")):
+            with self.subTest(verb=verb):
+                trace.write_text("")
+                with mock.patch.dict(os.environ, GIT_TRACE=str(trace)):
+                    self.cq(*verb)
+                self.assertIn("merge-tree", trace.read_text())
+                self.assertEqual(self.state(), before)
 
 
 class Declared(Reverting):
@@ -351,6 +439,19 @@ class Declared(Reverting):
         text = self.declared(self.mine)
         self.assertIn(undo[:9], text)
         self.assertLess(text.index("git commit"), text.index("promote spec"))
+
+    def test_the_declaration_names_every_spec_it_counts_for(self):
+        self.flow.spec(self.other, {"b.txt": "b\n"}, body=f"Related work items: #{self.mine}, #{self.third}")
+        text = self.declared(self.mine)
+        self.assertIn(f"counts as delivered for {self.theirs}, {self.third} too", text)
+        self.delivered(self.third)
+
+    def test_the_declaration_of_an_unowned_commit_names_them_too(self):
+        self.flow.direct({"sq.txt": "1\n"}, "Merged PR 9: two\n\n"
+                         f"Related work items: #{self.mine}, #{self.third}")
+        text = self.declared(self.mine)
+        self.assertIn(f"counts as delivered for {self.third} too", text)
+        self.delivered(self.third)
 
     def test_a_part_in_the_branch_of_another_spec(self):
         self.flow.spec(self.other, {"b.txt": "b\n"}, body=f"Related work items: #{self.mine}, #{self.third}")

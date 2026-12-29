@@ -10,8 +10,8 @@ none of them names, and a commit of one parent on the integration's own line, go
 dropped, never applied. Under `selective`, a commit missing from the primary holds every id named by
 anything that brought it (`_bringers`, spec 3331): `alsoNames` of its row holds each with what named
 it, so `named_in` says whom a row keeps from being delivered. Such an id gets no row of its own: it
-may be no spec. What frees it is the same work already on the primary (`_lacked`, spec 3335), or a
-person, who brings the commit or declares it: every text of a hold gives both.
+may be no spec. The commit stops holding it when applying it to the primary changes nothing
+(`_applied`, spec 3335); else a person brings the commit or declares it, and every text gives both.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha, or, under `selective`, with the sha of the integration's merge that brought it, the
@@ -194,8 +194,9 @@ def _declare(repo: str, who: str, shas: list[str]) -> str:
     """The empty commit that declares `shas` promoted. A sha that the message of another of them
     already cites goes in a commit of its own, else `copied_from` would not count it."""
     cited: set[str] = set()
-    for sha in shas if len(shas) > 1 else []:
-        cited |= set(TRAILER_RE.findall(_read(repo, "log", "-1", "--format=%B", sha, "--"))) - {sha}
+    if len(shas) > 1:
+        for sha, body in _bodies(repo, "--no-walk", *shas):
+            cited |= set(TRAILER_RE.findall(body)) - {sha}
     groups = [[sha] for sha in shas if sha in cited]
     rest = [sha for sha in shas if sha not in cited]
     return " then ".join(
@@ -496,53 +497,19 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str], reverts: list[di
                     for sha in back}
 
 
-def _same_work(repo: str, one: str, other: str) -> bool:
-    """Whether two commits with the same diff are the same work, not the same lines added twice:
-    neither is built on the other, and `one` applied over `other` changes nothing. A git that cannot
-    say it (below 2.40) answers no."""
-    if _ancestor(repo, one, other) or _ancestor(repo, other, one):
-        return False
-    code, out, _ = _git_run(repo, "merge-tree", "--write-tree", f"--merge-base={one}^1", other, one)
-    return code == 0 and out.split()[:1] == _read(repo, "rev-parse", f"{other}^{{tree}}").split()
+def _applied(repo: str, release: str):
+    """Whether applying the commit `sha` to the tip of the primary changes nothing (spec 3335): one
+    `git merge-tree`, which writes only loose objects. A conflict, a commit with no parent or a git that
+    cannot say it (`--merge-base` came in 2.40) answers no. No merge driver decides it (`merge=ours`,
+    `union`): it would keep the primary's side and hide a missing change, or run a command of the person."""
+    drivers = _git(repo, "config", "--name-only", "--get-regexp", r"^merge\..*\.driver$").split("\n")
+    plain = [word for name in ("merge.union.driver", *filter(None, drivers)) for word in ("-c", f"{name}=false")]
+    tree = _git(repo, "rev-parse", f"{release}^{{tree}}").split()
 
-
-def _still_there(repo: str, release: str, reverts: list[dict]):
-    """Whether the primary still has what its commit `sha` brought: no live revert after it undoes it
-    or what it copies."""
-    live = _live([r for r in reverts if r["on"] == release])[0]
-
-    def there(sha: str) -> bool:
-        said = {sha, *(TRAILER_RE.findall(_read(repo, "log", "-1", "--format=%B", sha, "--")) if live else ())}
-        return not any(said & r["hits"] and _ancestor(repo, sha, r["sha"]) for r in live)
-    return there
-
-
-def _lacked(repo: str, tips: tuple[str, str], brought: dict[str, dict[str, list[str]]],
-            owner: dict[str, str | None], doubts: dict[str, dict], copied: dict[str, list[str]],
-            paths: dict[str, list[str]], reverts: list[dict]) -> dict[str, dict[str, list[str]]]:
-    """`brought` of the missing commits, less the specs whose own commit, or, by a copy, one of the
-    range that names them (a squash), is the same work and is still on the primary: by a copy
-    (`copied`) or by its own sha (the equal patch of a doubt). Nothing else frees a spec by itself: a
-    person brings the commit or declares it (spec 3335)."""
-    held = {sha for sha in brought.keys() & paths.keys() - copied.keys()
-            if {name for names in brought[sha].values() for name in names} - {owner.get(sha)}}
-    alike: dict[tuple, list[str]] = {}
-    for other in copied.keys() & paths.keys():
-        alike.setdefault(tuple(paths[other]), []).append(other)
-    near = {sha: alike[tuple(paths[sha])] for sha in held if tuple(paths[sha]) in alike}
-    key = {sha: diff for diff, sha in _diffs(repo, "--no-walk", *sorted({*near}.union(*near.values())))
-           } if near else {}
-    there = _still_there(repo, tips[0], reverts)
-    same = {sha: [o for o in (*(o for o in near.get(sha, ()) if sha in key and key[sha] == key.get(o)),
-                              *doubts.get(sha, {}).get("primary", ()))
-                  if any(map(there, copied.get(o, [o]))) and _same_work(repo, sha, o)] for sha in held}
-    wanted = {other for others in same.values() for other in others}
-    owners, named = _bringers(repo, tips, wanted, reverts) if wanted else ({}, {})
-    kept = dict(brought)
-    for sha, others in same.items():
-        done = set().union(*(owners[o].union(*(named[o].values() if o in owner else ())) for o in others))
-        kept[sha] = {carrier: [n for n in names if n not in done] for carrier, names in brought[sha].items()}
-    return kept
+    def applied(sha: str) -> bool:
+        code, out, _ = _git_run(repo, *plain, "merge-tree", "--write-tree", f"--merge-base={sha}^1", release, sha)
+        return code == 0 and out.split()[:1] == tree
+    return applied
 
 
 def _history(repo: str, tip: str) -> dict[str, dict]:
@@ -910,10 +877,6 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     hit = {sha for revert in reverts for sha in revert["hits"]}
     owners, brought = (_bringers(repo, (release, integration), hit, reverts, missing) if hit or missing
                        else ({}, {}))
-    if missing:
-        brought = _lacked(repo, (release, integration), brought, owner, doubts,
-                          {sha: made for sha, made in standing.items() if sha not in partial},
-                          {c["sha"]: c["paths"] for e in entries for c in e["commits"]}, reverts)
     for revert in reverts:
         revert["undone"] = in_range & revert["specs"].union(
             (owner.get(sha) for sha in revert["hits"]),
@@ -949,11 +912,15 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                 if promotion == "selective":
                     row["alsoNames"] = _also_named([brought[c["sha"]]], None)
                 payload["unowned"].append(row)
+    applied = _applied(repo, release) if promotion == "selective" and missing else None
     if promotion == "selective" and payload["unowned"]:
         # no verb promotes these, so any equal patch is a doubt, whatever its trailer names
         matched = _patch_matches(repo, release, {u["sha"] for u in payload["unowned"]}, set())
         maybe = {**{sha: {"primary": found} for sha, found in matched.items()},
                  **{u["sha"]: partial[u["sha"]] for u in payload["unowned"] if u["sha"] in partial}}
+        for u in payload["unowned"]:
+            if u["alsoNames"] and u["sha"] not in maybe and applied(u["sha"]):
+                u["alsoNames"] = []
         payload["unownedDoubtful"] = [
             {**u, **maybe[u["sha"]], "remedy": _remedy(
                 repo, 'commit ' + u['sha'][:9], [{"sha": u["sha"], **maybe[u["sha"]]}], [u["sha"]])
@@ -991,10 +958,15 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
         row["paths"] = sorted({p for c in pending for p in c["paths"]})
         if promotion == "selective":
             mine = {c["sha"]: brought[c["sha"]] for c in pending if owner[c["sha"]] in (spec, None)}
+            mine = {sha: by for sha, by in mine.items() if _also_named([by], spec)
+                    and (sha in doubts or not applied(sha))}
             row["alsoNames"] = _also_named(mine.values(), spec)
-            row["declare"] = {also["id"]: _declare(repo, f"the part of {also['id']}", [
-                sha for sha, by in mine.items() if any(also["id"] in names for names in by.values())])
-                for also in row["alsoNames"]}
+            row["declare"] = {}
+            for also in (a["id"] for a in row["alsoNames"]):
+                part = {sha: by for sha, by in mine.items() if any(also in names for names in by.values())}
+                counts = [spec, *(a["id"] for a in _also_named(part.values(), spec) if a["id"] != also)]
+                row["declare"][also] = (f"{_declare(repo, f'the part of {also}', [*part])} and open its PR: that "
+                                        f"part then counts as delivered for {', '.join(counts)} too")
         waiting.append((row, pending))
         if spec in why:
             row["reverts"] = [{**{k: r[k] for k in ("sha", "subject", "on", "undoes")},
@@ -1042,14 +1014,16 @@ def joint(payload: dict, chosen: list[str]) -> list[dict]:
             if (spec in chosen) == (other in chosen):
                 continue
             merges = ", ".join(sha[:9] for sha in also["merges"])
+            others = [a["id"] for a in row["alsoNames"] if a is not also]
             message = (f"what {merges} brought with spec {spec} is also of {other}, a spec or another work "
                        f"item that is not in this call: {other} is delivered once the inventory names it nowhere"
                        if spec in chosen else
                        f"{other} has a part in commit {row['sha'][:9]}, which no spec owns and no promotion "
-                       f"carries: {row['remedy']}" if spec is None else
+                       f"carries: {row['remedy']}"
+                       + (f". A declaration of it counts as delivered for {', '.join(others)} too" if others else "")
+                       if spec is None else
                        f"{other} has a part in what {merges} brought with spec {spec}. If the primary is as it "
-                       f"should be, on a branch cut from it run {row['declare'][other]} and open its PR: that "
-                       f"part then counts as delivered for spec {spec} too. Else promote spec {spec}"
+                       f"should be, on a branch cut from it run {row['declare'][other]}. Else promote spec {spec}"
                        + (f" ({reverted_text(row) if row.get('reverts') else row['remedy']})"
                           if row.get("remedy") else ""))
             found.append({"spec": spec, **also, "message": message})
