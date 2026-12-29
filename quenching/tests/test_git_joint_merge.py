@@ -7,7 +7,7 @@ from __future__ import annotations
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from quenching.common.workref import named_specs
+from quenching.common.workref import commit_specs, named_specs
 from quenching.git import carried
 from quenching.git.inventory import _human, build_inventory, identify, named_in
 from test_git_inventory import FLOW, SELECTIVE, Flow, git, ids
@@ -36,6 +36,22 @@ class WhatAMergeNames(unittest.TestCase):
                             ("see Related work items: #104", "104"), ("Related work items:\n\nsee #9", None)):
             with self.subTest(body=body):
                 self.assertEqual(identify(SUBJECT, body, []), (owner, owner and "workItem"))
+
+    def test_only_the_list_right_after_the_colon_names(self):
+        for line, named in (("none (follow-up of #9)", []), ("see #9", []), ("Bug #104", []),
+                            ("#104, #105 (follow-up of #9)", ["104", "105"]), ("#104; #105 #106", ["104", "105", "106"]),
+                            ("#104\n\n#9 is the follow-up", ["104"]), ("none\nRelated work items: #104", ["104"])):
+            with self.subTest(line=line):
+                self.assertEqual(named_specs(SUBJECT, f"Related work items: {line}"), named)
+        commits = [{"subject": "plan/104-x: 1.1 work"}]
+        self.assertEqual(identify(SUBJECT, "Related work items: none (follow-up of #9)", commits), ("104", "subject"))
+
+    def test_a_commit_that_is_no_merge_names_by_its_prefix_or_the_line(self):
+        for subject, named in (("plan/104-x: 1.1 work", ["104"]), ("plan/104-x: merge (squash)", ["104"]),
+                               ("fix/3-way merge", []), ("fix/3-way merge: a bug", []), ("feat(x): 1.1 y", [])):
+            with self.subTest(subject=subject):
+                self.assertEqual(commit_specs(subject, ""), named)
+                self.assertEqual(commit_specs(subject, azure("7")), [*named, "7"])
 
     def test_a_proof_needs_the_line(self):
         self.assertTrue(carried.names(SUBJECT, azure("104", "105"), "105"))
