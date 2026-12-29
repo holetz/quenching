@@ -4,10 +4,10 @@ title: Upgrade actions — what a version asks of a deployed repository
 description: "A release ships actions as JSON files; `cq deploy` asks each one's read-only checks, records the pending ids in the deploy manifest and prints what to do, and never runs an action."
 resource: quenching/assets/bin/quenching/common/upgrade.py, quenching/assets/bin/quenching/deploy/upgrade.py, quenching/assets/bin/quenching/deploy/cli.py, quenching/assets/bin/quenching/specs/proven_no.py
 tags: [architecture, deploy, upgrade, release]
-timestamp: 2026-12-28
+timestamp: 2026-12-29
 audience: both
 authority: current
-source: spec 3120; spec 3219; spec 3313; spec 3318; spec 3325
+source: spec 3120; spec 3219; spec 3313; spec 3318; spec 3325; spec 3328
 maintainer: quenching
 ---
 
@@ -45,10 +45,21 @@ loss or forces. A payload that breaks any of this refuses the deploy (`ct-upgrad
 A check is a `cq` verb of class `read` in the MCP catalog, in a pillar `quenching-specs` owns, with
 no flag at all. It runs with the `cq` of the running payload, `--json` appended, no shell, in the
 target, for 60 seconds at most. Exit `yes` is yes and the other of 0 and 1 is no, only when stdout
-is a JSON object. Anything else is **unknown**: the action stays pending, the check and its exit are
-reported, and its steps and command line are withheld. `done` is asked before `applies`.
+is a JSON object. Anything else is **unknown**: the action stays pending, and its steps and command
+line are withheld. `done` is asked before `applies`. One deploy runs the same words once, for both checks
+of an action and for two actions alike, and reads each `yes` from that exit; nothing is kept for the next
+deploy.
+
+The entry of an unknown action has the `exit`, the `code` of the refusal when it is shaped like one, and
+in `check` the line that runs that check by hand in the target, with `--json`, which prints the whole
+refusal. **The report repeats no advice of a refusal**: the verb knows the state it met, and a copy has
+to be right in every state.
 
 ## The proofs of a no
+
+`tracker-store`, `card-choice`, `findings-log` and `findings-backlog` first refuse a configuration file
+that is there and gives no document: one that does not parse, a folder, a dangling link
+(`sp-config-unparseable`, exit 2). Neither a yes nor a proof is looked for.
 
 A no takes the action off the list of every clone, so a check that reads the store, a tracker or a
 remote gives one only through `prove_no` (`quenching/assets/bin/quenching/specs/proven_no.py`), on one
@@ -79,7 +90,9 @@ force; `GIT_CEILING_DIRECTORIES` can hide a repository and never shows another.
 
 **Everything else is exit 2, `sp-clone-unsure`, and the action stays pending.** The list is closed: to
 answer no in one more case, add a proof that holds for every clone, never a reason to doubt to code
-that says no by default. A repository on a self-hosted forge declares the key the refusal names, once.
+that says no by default. The refusal states these proofs in one text for every check and promises no
+result: it never says what this clone lacks. A repository on a self-hosted forge declares the key of
+proof 1 or 3, once.
 
 A no is also final: old lines of a spec being built are owed when the build ends, so
 `findings-backlog` with nothing else left is exit 2 (`sp-import-deferred`). Its counts go with the

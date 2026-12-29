@@ -64,7 +64,7 @@ on). Act from this output, never from the pending file.
   `do` steps. After the OK, before the first front, run that line as printed, under its own grant,
   or follow the steps. A refusal leaves the action pending: report it, adding no flag.
 - A `person` action, an `unknown` one and an id the deploy does not ship go to the report and stop
-  nothing. Name an `unknown` one's check and exit.
+  nothing. Name each `unknown` exit, code and check.
 - Then `.agents/quenching/bin/cq deploy --settle-actions --json` <!-- cli: no MCP tool for deploy -->
   drops what is done; report what stays. On `written: false`, the `settled` ids leave at the
   next `cq deploy --write`: say so.

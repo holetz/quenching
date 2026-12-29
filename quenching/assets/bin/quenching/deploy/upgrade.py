@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,6 +24,8 @@ CHECK_SECONDS = 60
 LAUNCHER = r".agents\quenching\bin\cq.cmd" if os.name == "nt" else ".agents/quenching/bin/cq"
 # A check's answer besides yes and unknown (`upgrade.YES`, `upgrade.UNKNOWN`).
 NO = "no"
+# What the `code` of a refusal looks like. Anything else a check prints there is not repeated.
+_CODE = re.compile(r"[a-z][a-z0-9-]{0,79}")
 
 
 def owned_pillars(source: Path) -> set[str]:
@@ -131,8 +134,16 @@ def answer(action: upgrade.Action, target: Path,
     for state, check, code in ((done, action.done, done_exit),
                                (applies, action.applies, applies_exit)):
         if state == upgrade.UNKNOWN:
-            return upgrade.UNKNOWN, {"check": shell_line(["cq", *check["cq"]]), "exit": code}
+            return upgrade.UNKNOWN, _unanswered(check, code, seen[tuple(check["cq"])][1])
     return upgrade.YES, None
+
+
+def _unanswered(check: dict, code: int | None, document: dict | None) -> dict:
+    """The exit and the `code` of the refusal, and in `check` the line that runs the check by hand. The
+    reason and the way out are for that run to say: the verb knows the state, this report does not."""
+    said = (document or {}).get("code")
+    return {"check": shell_line([LAUNCHER, *check["cq"], "--json"]), "exit": code,
+            **({"code": said} if isinstance(said, str) and _CODE.fullmatch(said) else {})}
 
 
 def _named(action: upgrade.Action, status: str) -> dict:
@@ -174,8 +185,11 @@ def lines(report: list[dict], unknown_ids: list[str], ignored: int) -> list[str]
             out.append(f"    run: {item['command']}")
         out.extend(f"    - {step}" for step in item.get("do", ()))
         if "check" in item:
-            code = "nothing" if item["exit"] is None else f"exit {item['exit']}"
-            out.append(f"    `{item['check']}` answered {code}: steps withheld")
+            said = "nothing" if item["exit"] is None else f"exit {item['exit']}"
+            if "code" in item:
+                said += f", {item['code']}"
+            out.append(f"    its check answered {said}: steps withheld")
+            out.append(f"    to see why, run in the target: {item['check']}")
     if unknown_ids:
         out.append("  ids this cq does not ship, kept and not followed: " + ", ".join(unknown_ids))
     if ignored:
