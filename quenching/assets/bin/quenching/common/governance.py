@@ -10,8 +10,8 @@ from __future__ import annotations
 import os
 
 from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config,
-                                     load_config, lost_config, namespace, repeated_key,
-                                     repository_document)
+                                     load_config, lost_config, namespace, passed_over_config,
+                                     repeated_key, repository_document)
 from quenching.common.opencode_guard import (GITHOOKS, _hooks_path, _hooks_text, guard_report,
                                              hooks_call)
 
@@ -98,6 +98,9 @@ def declared_controls(root: str) -> tuple[dict, str | None]:
     git = shared.get("git") if isinstance(shared.get("git"), dict) else {}
     identity = shared.get("gitIdentity")
     mode, _, unreadable = leak_mode(root)
+    # The identity check refuses over a file the one read hides, so nothing here is known either.
+    if not unreadable and (passed := passed_over_config(root)):
+        unreadable = f"{passed[1] or config_name(passed[0])} cannot be read ({UNREADABLE})"
     declared = {"protectBranches": git.get("protectBranches") is True,
                 "subjectPatterns": bool(git.get("subjectPatterns")),
                 "gitIdentity": isinstance(identity, dict) and "allowedEmails" in identity,

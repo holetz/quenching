@@ -337,6 +337,8 @@ def find_repo_root(specs_root: str) -> str:
     home, nested, outer = _config_home(specs_root)
     if home:
         return home
+    if folder := _lost_folder(specs_root):
+        return folder
     if nested and outer:
         return nested
     start = os.path.abspath(specs_root)
@@ -366,6 +368,26 @@ def find_repo_root(specs_root: str) -> str:
     if top:
         return native_path(top)
     return os.path.dirname(start)
+
+
+def _lost_folder(root: str) -> str | None:
+    """The folder below the top of its repository whose configuration `HEAD` still tracks, from
+    `root` up: it goes on governing when the file is lost. Only a folder below a top asks git."""
+    start = os.path.abspath(root)
+    walk = start
+    while not os.path.lexists(os.path.join(walk, ".git")):
+        up = os.path.dirname(walk)
+        if up == walk:
+            return None
+        walk = up
+    if walk == start or not os.path.isdir(start) or not (held := lost_config(start)):
+        return None
+    # `<folder>/.agents/quenching.json`: what is left is the folder, counted from the top.
+    depth = held[0].count("/") - 1
+    if not depth:
+        return None
+    below = os.path.relpath(start, walk).split(os.sep)
+    return os.path.join(walk, *below[:depth])
 
 
 def detect_provider(root: str) -> tuple[str | None, str | None]:

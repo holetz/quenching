@@ -17,6 +17,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.common import config as config_mod
+from quenching.common import governance, identity
 
 CQ = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
 NAME = ".agents/quenching.json"
@@ -86,6 +87,22 @@ class LostFile(Repository):
         self.assertIn("git restore", done.stderr)
 
 
+class BelowTheTop(Repository):
+    def test_the_folder_goes_on_governing_and_its_list_judging(self):
+        self.committed(IDENTITY, f"sub/{NAME}")
+        self.write("sub/deep/main.py", "")
+        self.lose(f"sub/{NAME}")
+        deep = os.path.join(self.root, "sub", "deep")
+        self.assertEqual(os.path.join(self.root, "sub"), config_mod.find_repo_root(deep))
+        self.assertEqual(["ok@example.org"], identity.load_allowlist(deep))
+
+    def test_a_folder_head_tracks_nothing_for_answers_the_top(self):
+        self.committed(IDENTITY)
+        self.write("src/main.py", "")
+        self.lose()
+        self.assertEqual(self.root, config_mod.find_repo_root(os.path.join(self.root, "src")))
+
+
 class SparseCheckout(Repository):
     def test_the_printed_command_brings_the_file_back(self):
         self.committed(IDENTITY)
@@ -98,6 +115,15 @@ class SparseCheckout(Repository):
         subprocess.run(command, shell=True, cwd=self.root, env=self.env, check=True,
                        capture_output=True)
         self.assertTrue(os.path.isfile(os.path.join(self.root, NAME)))
+
+
+class Doctor(Repository):
+    def test_an_unreadable_legacy_file_leaves_the_controls_unknown(self):
+        self.committed(IDENTITY)
+        os.makedirs(os.path.join(self.root, ".claude", "quenching.json"))
+        declared, unreadable = governance.declared_controls(self.root)
+        self.assertEqual({None}, set(declared.values()))
+        self.assertIn(".claude", unreadable)
 
 
 if __name__ == "__main__":
