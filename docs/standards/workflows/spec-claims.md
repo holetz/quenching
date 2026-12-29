@@ -103,6 +103,9 @@ build from starting meanwhile.
   branch cut with no claim. An `approved` stamp is refused with `sp-record-revoking` too, before it
   can answer that the approval already stands. That lease read of an approval waits 10 s: with no
   answer the stamp goes on, as with any lease that cannot be read, and a warning on stderr says so.
+  That refusal marks the clone's cached copy as
+  old, and a restated `approved` is judged on the fetched spec (`sp-record-revoked` when its
+  approval was taken back; with no answer in 10 s, on the clone's copy, with a warning).
   A task tick (`check`, `descope`) and a `pr` record are refused with the
   same sentence, judged on the document already read, with no fetch of their own.
 - **No remote, no revocation** (`sp-revoke-remote`). A build goes on unreserved when the remote does

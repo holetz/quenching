@@ -441,6 +441,65 @@ class TheRemoteThatHangs(RevokeFixture):
             "record", self.one, "branch", "--set", "base=develop", "--set", "work=feat/x"))
 
 
+class TheOldCopy(RevokeFixture):
+    """Another clone, inside the 30 s of its cache (finding 20261229-e764b955)."""
+
+    def setUp(self):
+        super().setUp()
+        self.approve()
+        self.assertEqual(0, self.cli("push")[0])
+        self.other = str(pathlib.Path(self.path).parent / f"{pathlib.Path(self.path).name}-outro")
+        subprocess.run(["git", "clone", "--quiet", self.remote, self.other], check=True,
+                       capture_output=True)
+        self.addCleanup(shutil.rmtree, self.other, True)
+        self.assertEqual(0, self.fresh("show", self.one, root=self.other)[0])     # its old copy
+
+    def there(self, *argv):
+        return self.fresh("record", self.one, "approved", *argv, root=self.other)
+
+    def refused_while_revoking(self) -> None:
+        release = hold_revocation(self)
+        self.assert_refused("sp-record-revoking", self.there("--set", "by=human"))
+        release()
+
+    def test_approving_again_after_the_refusal_is_judged_on_the_revoked_spec(self):
+        self.refused_while_revoking()
+        self.assertEqual(0, self.revoke()[0])
+        code, said = self.there("--set", "by=human")
+        self.assertEqual(0, code, said)
+        # A person's new approval, written over the revocation, and not the old copy's answer.
+        text = self.document(root=self.other)
+        self.assertIn("\nrevoked:", text)
+        self.assertIn("\napproved:", text)
+
+    def test_a_clone_that_was_never_refused_is_not_told_it_stands(self):
+        self.assertEqual(0, self.revoke()[0])
+        self.assert_refused("sp-record-revoked", self.there("--set", "by=human"))
+
+    def test_another_word_than_the_one_held_is_told_of_the_revocation(self):
+        self.assertEqual(0, self.revoke()[0])
+        self.assert_refused("sp-record-revoked", self.there("--set", "by=session"))
+
+    def test_a_read_after_the_refusal_sees_the_revocation(self):
+        self.refused_while_revoking()
+        self.assertEqual(0, self.revoke()[0])
+        code, said = self.there()
+        self.assertEqual((1, None), (code, said.get("value")), said)
+
+    def test_a_standing_approval_restated_answers_as_before(self):
+        code, said = self.there("--set", "by=human")
+        self.assertEqual((0, "human"), (code, said.get("value", {}).get("by")), said)
+
+    def test_with_the_remote_away_the_restated_approval_answers_from_the_copy(self):
+        away = self.remote + ".away"
+        os.rename(self.remote, away)
+        try:
+            code, said = self.there("--set", "by=human")
+        finally:
+            os.rename(away, self.remote)
+        self.assertEqual((0, "human"), (code, said.get("value", {}).get("by")), said)
+
+
 class ApprovingAgain(RevokeFixture):
     def setUp(self):
         super().setUp()

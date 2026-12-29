@@ -602,10 +602,11 @@ def _reapproval_refusal(backend, info: dict, by: str) -> dict | None:
                        f"approves it: by={' or by='.join(PERSON_BY)}, not by={by}"}
 
 
-def _revoking_refusal(root: str, info: dict, within: float | None = None) -> dict | None:
+def _revoking_refusal(root: str, backend, info: dict, within: float | None = None) -> dict | None:
     """Why neither `approved:` nor `branch:` is stamped while a revocation is under way. A remote
     that does not answer refuses nothing, as an unreserved build goes on. `within` bounds the read
-    in seconds, and a read it leaves unanswered is said on stderr."""
+    in seconds, and a read it leaves unanswered is said on stderr. A refusal marks what `backend`
+    holds as old: the next read is not answered by the approval being taken back."""
     if str(info["id"]).isdigit():
         try:
             with deadline(within) if within else contextlib.nullcontext():
@@ -616,6 +617,8 @@ def _revoking_refusal(root: str, info: dict, within: float | None = None) -> dic
                       f"checked whether its approval is being revoked: {unread}", file=stderr())
             return None
         if sha and claims.revoking(claims.view(lease, "", claims.now())):
+            if expire := getattr(backend, "expire_fetch", None):
+                expire()
             return {"code": "sp-record-revoking",
                     "message": "the approval is being revoked now; read the spec again"}
     return None
@@ -623,7 +626,7 @@ def _revoking_refusal(root: str, info: dict, within: float | None = None) -> dic
 
 def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
     """Why `branch:` is not stamped: a revocation under way, or one that stands."""
-    if refusal := _revoking_refusal(root, info):
+    if refusal := _revoking_refusal(root, backend, info):
         return refusal
     if str(info["id"]).isdigit():
         try:
@@ -631,6 +634,22 @@ def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
         except (AttributeError, BackendRefusal):
             pass
     return revoked_refusal(info)
+
+
+def _fetched_for_restatement(backend, info: dict) -> dict:
+    """`info` as the remote holds it, for the write-once answer of `approved`: a cached copy may
+    still hold an approval taken back since. A remote that does not answer leaves `info`, and
+    stderr says so."""
+    if str(info["id"]).isdigit():
+        try:
+            with deadline(APPROVAL_READ_S):
+                return backend.read_spec_fetched(int(info["id"])) or info
+        except AttributeError:
+            pass
+        except BackendRefusal as unread:
+            print(f"warning: spec {info['id']} could not be fetched, so this answer about its "
+                  f"approval is this clone's copy: {unread.err.get('message')}", file=stderr())
+    return info
 
 
 def revoked_refusal(info: dict) -> dict | None:
@@ -746,10 +765,18 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                  f"refused: `{args.name}:` is not written through this command")
         return 2
     # Before the write-once answer: the approval being taken back still reads as given.
-    if args.name == "approved" and (refusal := _revoking_refusal(root, info, APPROVAL_READ_S)):
+    if args.name == "approved" and (refusal := _revoking_refusal(root, backend, info,
+                                                                APPROVAL_READ_S)):
         out.emit(args.json, {"ok": False, "record": args.name, **refusal},
                  f"refused: {refusal['message']}")
         return 2
+    if args.name == "approved" and current and supersede is None:
+        held = _fetched_for_restatement(backend, info)
+        if refusal := revoked_refusal(held):
+            out.emit(args.json, {"ok": False, "record": args.name, **refusal},
+                     f"refused: {refusal['message']}")
+            return 2
+        current = held["frontmatter"].get("approved") or current
     if rspec.get("writeOnce") and current and supersede is None:
         if _restates(current, args.set):
             out.emit(args.json, {"ok": True, "id": info["id"], "record": args.name, "value": current},
