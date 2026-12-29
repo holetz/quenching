@@ -75,7 +75,9 @@ selects one of its tests, of `.github/workflows/ci-develop.yml`
 ([test-cost.md](/docs/standards/ci-cd/test-cost.md) §The Windows job of a pull request): it runs the
 Windows-sensitive unit tests that `scripts/toolchain/windows_job.py` lists
 as the quick signal; it patches `os.name` and
-`os.symlink` for the branches and runs them natively. `Windows (full gate)` is the `windows-gate`
+`os.symlink` for the branches and runs them natively. There `cq bootstrap --check` runs through the
+deployed `cq.cmd` and the old `bootstrap.cmd`; `--write` does not, because it sets the real user's `Path`
+in the registry, so no run proves it. `Windows (full gate)` is the `windows-gate`
 job of `.github/workflows/windows-gate.yml`, a `workflow_dispatch`-only workflow that never runs on
 push or pull request, because push CI stays fast and what is slow runs on demand. It runs
 `uv run bash scripts/verify_repo.sh` in the runner's Git Bash, with `uv sync --frozen --all-groups`,
