@@ -225,7 +225,8 @@ class Listing(Verbs):
         said = self.ok("findings")
         self.assertEqual(([good], [bad]), ([f["id"] for f in said["findings"]], said["unreadable"]))
         self.assertEqual(1, self.ok("findings", "--count")["unreadable"])
-        self.refused("sp-element-unreadable", "findings", bad)
+        self.assertIn(f"_findings*/{bad}.json",
+                      self.refused("sp-element-unreadable", "findings", bad)["message"])
         self.refused("sp-element-unreadable", "finding-set", bad, "--repair", "1")
 
     def test_an_instruction_in_a_text_comes_out_as_quoted_data(self):

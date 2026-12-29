@@ -774,10 +774,11 @@ def _no(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
 
 
-def _held_elsewhere(root: str, ids: list[str]) -> None:
-    """Refuse when another session holds a live claim on one of `ids`."""
+def _held_elsewhere(root: str, ids: list[str], session: str | None = None) -> None:
+    """Refuse when another session than the caller's (`session`, else the client's) holds a live
+    claim on one of `ids`."""
     snap = claims.snapshot(root)
-    session = claims.session_id()
+    session = claims.session_id(session)
     for spec_id in ids:
         lease = claims.reading(snap, spec_id)
         if not lease or not lease["live"]:
@@ -942,7 +943,8 @@ def _link_move(args, root: str, out: Emitter) -> int:
             return _refuse(out, args, "sp-step-needs-person",
                            f"spec {source} waits for {'; '.join(map(said, waits))}: an agent takes "
                            "no member out of what a step holds; a person runs this move")
-    _held_elsewhere(root, [i for i in (source, dest, *ids) if i and not split_ref(i)[0]])
+    _held_elsewhere(root, [i for i in (source, dest, *ids) if i and not split_ref(i)[0]],
+                    getattr(args, "session", None))
     rows: list[dict] = []
 
     def judge(docs: dict) -> dict:

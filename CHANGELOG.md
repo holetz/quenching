@@ -13,6 +13,56 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 14.3.0
+
+Minor release about the per-user setup and what `cq` prints. The setup that a deploy generated as a script is now a verb,
+`cq bootstrap`, which a pull keeps current; a lost configuration file no longer turns controls off in silence, and the output of a
+failure or a leak carries no secret.
+
+**Before you upgrade.**
+
+- **A setup script that calls `.quenching/bootstrap/bootstrap.py`** keeps working in this version. Change it to
+  `.agents/quenching/bin/cq bootstrap`: the next major version removes the old files.
+- **If you pasted the VS Code block of `cq doctor --access`**, paste it again to be asked before `cq bootstrap --write`.
+
+### Added
+
+- The per-user setup is a verb: `cq bootstrap` reports (`--check`, the default) and `cq bootstrap --write` applies. It runs from the deployed runtime, so a pull updates it and a fresh clone has it. With no `cq` on the `PATH` yet, call `.agents/quenching/bin/cq bootstrap --write` (`.agents\quenching\bin\cq.cmd` on Windows). The items and the options are the same (spec 3350).
+- `.quenching/bootstrap/bootstrap.py`, `.sh` and `.cmd` keep working and only forward to `cq bootstrap`; they need Python 3.11, as `cq` does, and exit 3 on a malformed command line. The next major version removes them: change a setup script that calls them to `cq bootstrap` (spec 3350).
+- The backups of `cq bootstrap --write` go to `~/.local/share/quenching/backups/` (`$XDG_DATA_HOME` when set). The ones already in `.quenching/bootstrap/backups/` stay, and releasing a worktree slot no longer discards them (spec 3350).
+- Claude Code and OpenCode ask you before an agent runs `cq bootstrap --write`, or the old files with `--write`; VS Code does once you paste the block of `cq doctor --access` again. Any command with `bootstrap` before a `--write` asks too. It is a safeguard, not a barrier: a flag or a verb split by quotes, a variable, a glob or a script that holds the command passes it (spec 3350).
+
+Targets: deploy
+
+### Fixed
+
+- A `quenching.json` lost from the working tree and still tracked by `HEAD` no longer turns off the identity allowlist or a `leakCheck: block`: both go on judging by the committed version and name the command that restores it, which now works in a sparse checkout; a configuration below the git top is found too, and `cq doctor` says the controls are unknown when an unreadable legacy file sits beside a valid one (spec 3337).
+- The leak check shows the path of a file with a finding in its content masked, so a secret in a file or folder name is no longer printed there, and `cq toolchain outdated` answers a failed uv call with a fixed sentence instead of uv's own text, which can repeat the credential sent to the index (spec 3338).
+- Under `shared.git.promotion: selective`, an id mentioned in the prose of a `Related work items:` line no longer takes a merge from its spec: only the list right after the colon counts. The `released` stamp now asks the remote the promotion used (`--remote` in `cq specs record`, `remote` in `specs_record`, default `origin`). No upgrade action (spec 3339).
+- The "Responsável" filter of the Board, the Portfólio and the Gantt is always in the bar, with "Todos"; when no person is declared and no spec has an owner, its list says "nenhum responsável declarado" instead of the filter leaving in silence (spec 3347).
+- `cq git worktree acquire --spec` over a slot that already holds the branch stamps the missing `branch` record and reports it in `branchRecord`, as it does when it switches a slot (spec 3348).
+- `cq git audit` follows a rename of the audited branch, so in a reused worktree the branch switches of earlier specs are no longer listed as rewrites of this one (spec 3349).
+- A configuration file whose two values are separated only by a comment (`1/* x */2`) is refused as invalid JSON instead of being read as one value (spec 3350).
+- Portal: the Início screen no longer shows "Faltam números de: Portfólio" while the provider has not answered about pull requests: it says how many are being asked and reads again when the answers arrive; a query that failed is still said as not read. A closed pull request is now remembered between runs of the portal and is asked again (spec 3352).
+- Refusals of `cq` name the call that works where it was read: the commit refusals say `paths` to a tool call; `finding-add`, `finding-list`, `archive`, `workarea`, `search` and `config get` suggest the right verb; `specs show --section` names `specs section`; the push confirmation names `git_external(verb="push")`; and a stale MCP server says `serverStale` once instead of in every answer. Nothing a guard allows or refuses changes (spec 3353).
+- The `Related work items:` list reads `AB#<id>` and ids separated by `;` or `and` again, as 14.2.0 did; it still ends at any other word, so an id in prose names nobody. No upgrade action (spec 3356).
+- Deleting on purpose a `quenching.json` whose committed `allowedEmails` list is malformed can be committed again once the deletion is staged; a file only missing from the working tree is still judged by `HEAD`. No upgrade action (spec 3356).
+
+Targets: deploy
+
+### Pull requests
+
+- feat(bootstrap): The per-user setup runs as cq bootstrap, with no generated script in the repository (#1782, spec 3350)
+- fix(git): The work-items list keeps its written forms, and a malformed configuration can be deleted (#1791, spec 3356)
+- fix(leak): What cq prints about a failure or a leak carries no secret (#1790, spec 3338)
+- fix(git): Read only the listed work item ids and ask the remote the promotion used (#1784, spec 3339)
+- A lost configuration file no longer turns off the identity and leak controls in silence (#1787, spec 3337)
+- fix(portal): Home does not report pull requests still being checked as missing numbers (#1788, spec 3352)
+- fix(cq): A refusal of cq names the call that works, in the surface that was called (#1786, spec 3353)
+- fix(git): The audit of a reused slot reads the branch switches of earlier specs as rewrites of this one (#1785, spec 3349)
+- fix(git): worktree acquire over a slot that already holds the branch leaves the spec without its branch record (#1783, spec 3348)
+- feat(portal): The owner filter stays with Todos and says when nobody is declared (#1781, spec 3347)
+
 ## 14.2.0
 
 Minor release about the portal's filters and the upgrade actions of a deploy. The Board, the Portfólio and the Gantt share one

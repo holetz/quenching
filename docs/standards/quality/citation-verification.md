@@ -82,7 +82,8 @@ agent under `quenching/agents/**` are loaded inside a **target** checkout, with 
 paths. So is what `quenching/assets/**` installs (templates, `cq` code, hooks): half 3 sweeps every
 file type there, all but `checks/`, `evals/` and the two READMEs, which are not installed. `cq deploy` writes no standard under `/docs/`: a target gets the ones the skeleton
 `quenching/assets/knowledge/` carries, and the `automation/` ones a components flow creates from
-`quenching/assets/templates/automation/<name>-standard.md`. A citation of any other standard
+`quenching/assets/templates/automation/<name>-standard.md`. `design align` installs those of
+`quenching/assets/design/brand-pack/docs/`, which count as the skeleton's. A citation of any other standard
 resolves here and in no other repository.
 
 **Half 2 cannot see this, and is not wrong to miss it.** Its header already states that a shipped

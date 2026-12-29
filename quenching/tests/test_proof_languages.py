@@ -128,6 +128,13 @@ class ProjectsOfOtherLanguages(unittest.TestCase):
             conditional = conditional_status(build_inventory(directory)[0])
             self.assertNotIn("pf-no-floor", conditional)
 
+    def test_an_artifact_the_ratchet_cannot_read_is_named_in_the_note(self):
+        for text in ("", "broken", "{}"):
+            with self.subTest(text=text):
+                conditional = _read("go.mod", "go test ./...", {"measuredRoots": ["src"]},
+                                    {"src/a.go": "package a\n", "coverage.json": text})[2]
+                self.assertIn("refuses `coverage.json`", conditional["pf-no-floor"])
+
     def test_without_a_manifest_the_floor_stays_an_error(self):
         codes = _read("README.md", "make test", {"measuredRoots": ["src"]}, {"src/a.go": ""})[1]
         self.assertIn("pf-no-floor", codes)
@@ -175,16 +182,15 @@ class ProjectsOfOtherLanguages(unittest.TestCase):
         declared = {"cost": {"scopes": {"ci": "npm test"}}}
         self.assertNotIn("pf-no-ci", _read("package.json", "npm test", declared, files)[2])
 
-    def test_text_status_prints_the_notes_of_another_language_only(self):
-        for manifest, command, printed in (("go.mod", "go test ./...", True),
-                                           ("pyproject.toml", "pytest", False)):
+    def test_text_status_prints_the_conditional_notes_of_every_runner(self):
+        for manifest, command, note in (("go.mod", "go test ./...", "pf-empty-layer"),
+                                        ("pyproject.toml", "pytest", "pf-untested-entrypoint")):
             with self.subTest(manifest=manifest), tempfile.TemporaryDirectory() as directory:
                 _tree(Path(directory), manifest, command)
                 output = io.StringIO()
                 with contextlib.redirect_stdout(output):
                     main(["--root", directory, "status"])
-                self.assertIn("proof status", output.getvalue())
-                self.assertEqual(printed, "[note ]" in output.getvalue())
+                self.assertIn(f"[note ] {note}", output.getvalue())
 
     def test_an_unrecognised_ci_is_could_not_tell_and_not_an_error(self):
         for command in ("./build/verify.sh", "npm install jest", "mvn package -DskipTests",

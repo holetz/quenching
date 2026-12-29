@@ -159,14 +159,13 @@ def _status_payload(payload: dict) -> dict:
     }
 
 
-def _human_status(payload: dict, runner: str) -> str:
-    notes = _notes(payload) if runner == "other" else []
+def _human_status(payload: dict) -> str:
     return "\n".join([(f"proof status — {payload['root']}\n"
             f"  layers: {len(payload['layers'])}\n"
             f"  fixture library: {payload['fixtureLibrary']['fixtures']} fixture(s)\n"
             f"  findings: {', '.join(f'{key}={value}' for key, value in payload['findings'].items()) or '(none)'}\n"
             "  suite: not run\n"
-            f"  {summary_line(payload['controls'])}"), *notes])
+            f"  {summary_line(payload['controls'])}"), *_notes(payload)])
 
 
 def main(argv: list[str]) -> int:
@@ -243,5 +242,5 @@ def main(argv: list[str]) -> int:
     assert payload is not None
     summary = _status_payload(payload)
     summary["controls"] = owner_controls("proof", root)
-    emit(as_json, summary, _human_status(summary, payload["runner"]))
+    emit(as_json, summary, _human_status(summary))
     return 0 if summary["ok"] else 1

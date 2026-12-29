@@ -5,7 +5,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_marcos as marcos_case
-from quenching.common.remote import commit_base
+from quenching.common.remote import commit_base, github_slug
 from quenching.specs import store_loan
 
 
@@ -23,6 +23,18 @@ class CommitBase(unittest.TestCase):
                        "https://github.com/Owner/repo.git", "https://me:secret-token@github.com/Owner/repo/"):
             with self.subTest(remote=remote):
                 self.assertEqual(commit_base(remote), "https://github.com/Owner/repo/commit/")
+
+    def test_ssh_on_port_443_gives_owner_and_name(self):
+        for remote in ("ssh://git@ssh.github.com:443/o/n.git", "ssh://git@ssh.github.com:443/o/n"):
+            with self.subTest(remote=remote):
+                self.assertEqual(github_slug(remote), "o/n")
+
+    def test_another_host_a_bracket_or_a_second_at_gives_no_repository(self):
+        for remote in ("ssh://git@example.com:443/o/n", "ssh://git@ssh.github.com.example.com:443/o/n",
+                       "ssh://git@[ssh.github.com]:443/o/n", "git@github.com:o/n[1]",
+                       "ssh://git@x@ssh.github.com:443/o/n", "git@x@github.com:o/n"):
+            with self.subTest(remote=remote):
+                self.assertEqual(github_slug(remote), "")
 
     def test_azure_devops_in_every_form_is_one_https_base(self):
         for remote in ("git@ssh.dev.azure.com:v3/org/My%20Project/repo",
