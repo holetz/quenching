@@ -13,6 +13,116 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 14.2.0
+
+Minor release about the portal's filters and the upgrade actions of a deploy. The Board, the Portfólio and the Gantt share one
+filter bar whose choice lives in the address, `/quenching-specs execute` shows a recap before it builds a spec nobody approved,
+and a pending upgrade action leaves the list only on proof that it is done or does not apply.
+
+**Before you upgrade.**
+
+- **Expect old upgrade actions to be asked once more.** The first `cq deploy --write` over a manifest of an earlier version
+  asks every action again; those already done leave the list by their own checks.
+- **A repository on a self-hosted forge** may see an action stay pending with `sp-clone-unsure`; its message states the proofs
+  that settle it.
+
+### Fixed
+
+- The `repair_set` MCP tool accepts `open=[]`, which writes the list of a repair again as `cq specs repair-set <id> --open` does; it refused it as `mcp-bad-arguments`. A call with no `open` answers as before (spec 3307).
+
+Targets: deploy
+- Fixes from the review of spec 3289: `doctor`, `promote` and `findings-log` name an unreadable finding of the log; the findings screen's "Com spec" number counts what open specs hold (`cq specs findings --held`); the findings standard no longer says `finding-return` names a finding a spec took.
+Targets: deploy
+### Changed
+
+- `/quenching-specs execute` on a `ready` spec nobody approved shows a recap before it asks: the problem and the result, each decision with its reason and who took it, the assumptions, the open decisions, the risks, and what changed in the repository since the spec was captured. The person approves, refines decisions and sees the recap again, or stops, all before the build is reserved or a worktree is cut. A spec another machine holds, or one that waits for a human step, stops before the recap. An `autonomous` run is unchanged. No upgrade action (spec 3311).
+
+Targets: deploy
+- The pending upgrade actions of a deploy are recorded in the deploy manifest (`upgradePending`), no longer in `.agents/.quenching-upgrade.json`. In a repository that ignores dotfiles, a deploy made in a worktree slot now brings its list to the primary checkout with the merge, and leaves no ignored file that holds the slot. `cq deploy --settle-actions` in the main checkout leaves the tree clean; in a linked worktree it edits the manifest of that branch (spec 3313).
+
+  A list an earlier version wrote is still read. If one holds a slot, run `cq deploy --write` there: it moves the ids to the manifest and deletes the file. No upgrade action.
+
+Targets: deploy
+### Fixed
+
+- `cq config set shared.mcp` and the Configuração screen refuse a `mount` that names a pillar nobody has, instead of leaving it to the next deploy or session (spec 3314).
+- A pushed promotion branch with copies of only part of a release's members, as when one was wholly discarded, is now named by `cq git release status` under `git-release-branch-partial`, and the promote step opens no PR over it (spec 3314).
+- The PO flow's write list in the management standard includes `effort`, and a test of the gate's slots no longer fails on a slow machine (spec 3314).
+
+Targets: deploy
+### Fixed
+
+- Portal: the bulk project picker of the Portfólio no longer offers a project every selected spec already inherits; an e-mail refused in a project's name or goal names the field; focus stays on the project card after Pausar, Concluir or Reativar; the Gantt wraps the load subtitle, keeps the label of today in sight and off the first load row; "Agrupar" no longer breaks inside the word, and a count of one is written in the singular (spec 3315).
+
+Targets: deploy
+### Fixed
+
+- `cq git commit --task` now names in `warnings`, in the payload and the text output, each committed path the task does not declare in its `files:`, the deploy's mirrors aside. It only warns (spec 3317).
+
+Targets: deploy
+- A pending upgrade action leaves the list only when its own checks say it is done or does not apply. An action settled on a branch that never merges is asked again on the others, and a deploy by 14.1.0 or earlier no longer erases the list: the manifest always carries `upgradePending`, empty when nothing is pending, and one without it has the shipped actions asked again. `cq deploy --settle-actions` in the main checkout names what is done, and the next `cq deploy --write` drops it. `cq doctor` calls the ids recorded, because it runs no check (spec 3318).
+
+  The first `cq deploy --write` over a manifest of an earlier version asks every action once. No upgrade action.
+
+Targets: deploy
+### Fixed
+
+- The MCP `specs_write(verb="repair_set")` keeps every id of `open`, so findings are no longer dropped with an `ok` answer and two reviews are refused as `sp-repair-mixed`. `cq git release status` looks for a promotion branch only under `promotion: selective`, so under `merge` `signal.branch`, `missing` and `partial` are empty and a leftover branch neither is named as the release's nor stops it (spec 3319).
+
+Targets: deploy
+### Fixed
+
+- A person asked to approve a spec again sees first that its approval was revoked, with the date, who and the reason: in the recap of `/quenching-specs execute`, in the question asked after the runner comes back blocked, and at the close of `develop`. While a revocation is under way `cq` refuses the approval with `sp-record-revoking`; before, a repeated approval answered that it already stood. No upgrade action (spec 3322).
+
+Targets: deploy
+### Fixed
+
+- The undeclared-path warning of `cq git commit --task` leaves out the files a deploy generates in any repository or subfolder, reads globs and folders in `files:` by one rule, names at most five paths in `message` (all in `paths`), and its remedy names `--reason` and lists in `refused` the paths `task add-files` would not take (spec 3323).
+
+Targets: deploy
+- An upgrade action is no longer dropped for everyone by a clone that cannot know. The checks of 3119, 3127, 3131 and 3289 answer no only on a proof that holds for every clone: the tracked configuration file declares it; `origin` is the one remote, with one address to fetch and to push, and its store, just fetched and with nothing unsent, owes nothing; that `origin` has no store, and either the tracked file says `"backend": "git"` or the host is GitHub, Azure DevOps, `gitlab.com` or `bitbucket.org` with no spec in its tracker; or the repository names no remote. Everything else is exit 2 (`sp-clone-unsure`) and the action stays pending. The deploy asks about its target even where `GIT_DIR` or a similar variable points git to another repository. This changes `cq specs tracker-store`, `card-choice`, `findings-log` and `findings-backlog` for a person too. A repository on a self-hosted forge declares the key the refusal names, once, in `.agents/quenching.json`. `findings-backlog` is also exit 2, with its counts, while the only old lines left are of specs being built, and `/quenching-specs findings import` ends on `remaining`. `cq deploy --write` in the main checkout names the recorded actions it took off the list and asks for the manifest, and a configuration file with changes, to be committed on that branch before a switch, and `/quenching-align` says when settled ids leave the manifest. No upgrade action (spec 3325).
+
+Targets: deploy
+- The Board, the Portfólio and the Gantt of the project portal share one filter bar: text, project, team, owner, type, epic, milestone, tag, health and "Mostrar concluídas", each screen drawing the ones it has something to choose in. The choice is in the address, so a link, a reload and Back keep it, and it stays while an item opens, changes and closes beside the screen. "Ver no Gantt" and "Ver no Portfólio" carry it whole. A filter the other screen does not apply, or a value nobody has any more, filters nothing, and the bar names it with the way to take it out. On the Gantt a filter picks the group or its lines, and the bar, the counts and the date of a group stay those of the whole. On a narrow screen the bar folds and the filters that are on stay in sight. "Ocultar concluídos" of the Portfólio is now "Mostrar concluídas", off as before (spec 3326).
+
+Targets: deploy
+- `cq deploy`, `--actions` and `--settle-actions` now show why an upgrade check is unknown: the entry has the `code` of the refusal, and its `check` is the line to run in the target, which prints the whole reason. One deploy runs a check once where `done` and `applies`, or two actions, ask the same words, so an origin that is not a known forge is contacted half as often. `cq specs tracker-store`, `card-choice`, `findings-log` and `findings-backlog` refuse first a configuration file that is there and cannot be read (`sp-config-unparseable`), and `sp-clone-unsure` states the proofs that exist instead of naming a key to declare. No upgrade action (spec 3328).
+
+Targets: deploy
+### Fixed
+
+- Under `shared.git.promotion: selective`, a spec listed second in the `Related work items:` line of an Azure DevOps merge, or listed there while the branch names another spec, is no longer stamped `released` while the primary lacks what that merge brought. The refusal names the spec to promote. `cq git inventory` lists the same specs as before and adds `alsoNames` to a row whose merges name other ids; `cq git promotion-branch`, `cq git window open` and `cq git release status` say so (`joint`) when only one side is chosen. A spec stamped before this version keeps its date: `alsoNames` shows whether a part of it still waits. No upgrade action (spec 3330).
+
+Targets: deploy
+- A deploy preview, `--actions` and `--settle-actions` print, for an unknown upgrade check, a line that names the `cq` that ran the check: the one installed in the target may be older and lack the verb. After `--write` it names the installed one, as before. No upgrade action (spec 3333).
+
+Targets: deploy
+- The filter bar of the project portal (3334): in Times, and in Carga for a team the directory does not declare, a line stays only for one spec that passes every filter, so a feature no longer shows for a story of another team. The lists hold the values of every row on the screen, concluded ones included, and every person the directory declares. When anything those lists come from could not be read, a value that is missing stays in force and the bar says "não lido aqui", never "não encontrado aqui", so a failed read no longer turns a filter into the whole list. A project that could not be read refuses, and is no longer said not to exist.
+
+Targets: deploy
+
+### Pull requests
+
+- revert(git): Go back to the joint merge check of 3330 (#1778, spec 3336)
+- fix(portal): Redesign after repair 3332 (#1776, spec 3334)
+- fix(git): A commit missing from the primary holds every spec that names it (#1775, spec 3331)
+- The preview of a deploy names a command that answers there (#1774, spec 3333)
+- feat(portal): The portal screens share one richer filter bar, and going from Portfólio to Gantt keeps the filters (#1773, spec 3326)
+- fix(git): A spec listed second in a joint merge counts as part of that merge (#1772, spec 3330)
+- fix(deploy): The deploy says why an upgrade check is unknown, and runs each check once (#1771, spec 3328)
+- fix(deploy): Redesign after repair 3324 (#1770, spec 3325)
+- fix(specs): Redesign after repair 3320 (#1768, spec 3322)
+- fix(git): Redesign after repair 3321 (#1769, spec 3323)
+- fix(deploy): The pending upgrade list survives a dropped branch and a deploy by an older cq (#1767, spec 3318)
+- fix(specs): Repair of the review of spec 3312 at f37de62 (#1766, spec 3319)
+- fix(git): A task commit takes a file the task does not declare, and says nothing (#1765, spec 3317)
+- feat(specs): Execute opens a developed spec with a recap and lets the person refine its decisions before the go (#1761, spec 3311)
+- Repair of the review of spec 3289 at 8cdfa07 (#1763, spec 3309)
+- Portal: project dialogs that name the field and keep focus, the bulk picker without inherited projects, and the Gantt labels that are cut (#1760, spec 3315)
+- fix(deploy): A deploy made in a slot leaves its pending upgrade actions where nobody sees them (#1762, spec 3313)
+- Four small faults: the MCP mount at the write, the promotion branch in the release status, a test clock and a list in a standard (#1759, spec 3314)
+- fix(mcp): The repair_set tool refuses open=[], which repair.md asks for to write the list again (#1758, spec 3307)
+
 ## 14.1.0
 
 Minor release about delivery. The portal gains the read-only Entregas screen, the forecast of a milestone counts the queue
