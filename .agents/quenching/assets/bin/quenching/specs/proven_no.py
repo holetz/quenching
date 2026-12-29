@@ -17,7 +17,7 @@ from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.backends.git import open_git_backend
 
 GIT_KEY = 'when no spec is left in a tracker, declare `"backend": "git"`'
-CARD_KEY = "declare `specs.card.provider`: `github` keeps the cards, `none` stops them"
+CARD_KEY = "declare `specs.card.provider` (`github` keeps the cards, `none` stops them)"
 
 
 def names_git(document: dict) -> bool:
