@@ -2,7 +2,7 @@
 allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Bash, Read, Edit, Write, AskUserQuestion, Skill
 ---
 
-# /quenching-git release — conduct one release: select, test, promote, publish, return
+# /quenching-git release — conduct one release: select, test, promote, publish, after the deploy, return
 
 **Input**: `$ARGUMENTS` — optionally `spec:<id>` (the release to resume), `specs:<id>,<id>` (the
 specs to carry), the exact `X.Y.Z` (omitted → proposed from what accumulated), `remote:<name>`
@@ -19,13 +19,14 @@ which are on, which are done and what comes next, so any session resumes one fro
 | test | `specs.release.testCost` or `specs.release.run`, integration flow, a store with artifacts | 3 |
 | promote | integration flow | 4 |
 | publish | `specs.release.publish`, else a `CHANGELOG.md` | 5 |
+| after-deploy | `specs.release.afterDeploy` in the commit released; `release_status` lists it only then | 5b |
 | return | integration flow | 6 |
 
 The target's own version artifacts (a `package.json`, a `pyproject.toml`) move by its standards;
 this flow versions the changelog and the tag only.
 
-**`Bash`, `Write` and `Edit`.** Steps 3 and 6 run the commands the target declares
-(`specs.release.run`, `specs.release.window`), which no pattern can enumerate; step 3 writes the
+**`Bash`, `Write` and `Edit`.** Steps 3, 5b and 6 run the commands the target declares
+(`specs.release.run`, `afterDeploy`, `window`), which no pattern can enumerate; step 3 writes the
 executor of the tests; step 5 edits `CHANGELOG.md` when the human corrects the entry. No other step
 uses them beyond the calls it shows.
 
@@ -55,6 +56,10 @@ Run it from [step 5](.agents/skills/quenching-git/references/release-stages/step
 **Done when:** the tag is on the remote and the publish answered, or the run stopped at the step
 that refused.
 
+### 5b. After the deploy
+Run it from [step 5b](.agents/skills/quenching-git/references/release-stages/step-5b-after-deploy.md).
+**Done when:** every step is `done` or `skipped`, or the run stopped naming the pending ones.
+
 ### 6. Return and report
 Run it from [step 6](.agents/skills/quenching-git/references/release-stages/step-6-return.md).
 **Done when:** `next` is null and the report names every stage, or what is pending.
@@ -63,6 +68,8 @@ Run it from [step 6](.agents/skills/quenching-git/references/release-stages/step
 
 - The merge into the primary needs its own declaration: the word `merge`, or the human's yes on step
   4's sheet. `autonomous` alone stops before it with the sheet.
+- A step after the deploy is applied only on a person's yes over its preview: neither `merge` nor
+  `autonomous` gives it.
 - Never push to the integration branch; to the primary, only step 5's release commit and tag.
 - Never tag before the confirmation, and never publish before the tag is on the remote.
 - A cost verdict of `stop` or `unknown` is the human's to answer, `autonomous` included.

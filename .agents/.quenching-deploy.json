@@ -1274,6 +1274,8 @@
 
     ".agents/skills/quenching-git/references/release-stages/step-5-publish.md": "source",
 
+    ".agents/skills/quenching-git/references/release-stages/step-5b-after-deploy.md": "source",
+
     ".agents/skills/quenching-git/references/release-stages/step-6-return.md": "source",
 
     ".agents/skills/quenching-git/references/release.md": "source",
@@ -1501,6 +1503,8 @@
     ".claude/skills/quenching-git/references/release-stages/step-4-promote.md": "source",
 
     ".claude/skills/quenching-git/references/release-stages/step-5-publish.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-5b-after-deploy.md": "source",
 
     ".claude/skills/quenching-git/references/release-stages/step-6-return.md": "source",
 

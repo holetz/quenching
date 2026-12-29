@@ -40,6 +40,12 @@ second confirmation is asked. `action: none` or `merged` closes it. Exit 1 leave
 the back-merge as **pending** with its `url` and `reason`, and on `back-merge-conflict` also the
 `files` and the `recipe`; never resolve the conflict here. The hotfix itself stays closed either way.
 
+**Then run what the target declares after a deploy**, for the hotfix alone:
+`git_read(verb="release_steps", spec=<id>)`. `declared: false` or `next: null` → nothing to do. Else follow
+[step 5b of the release](.agents/skills/quenching-git/references/release-stages/step-5b-after-deploy.md)
+with this spec's id. Steps left pending are reported by name, and undo nothing: a conclude of the
+archived hotfix resumes them.
+
 **Then bring the local base up to the remote** — the merge moved only `origin/<base>`:
 `git_write(verb="refresh", base=<branch.base>)`, and after a hotfix also without `base`. Fast-forward only: it never discards a commit or change nor switches branch;
 `diverged` or `merge-refused` is reported, never forced.
