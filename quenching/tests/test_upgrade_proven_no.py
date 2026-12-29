@@ -20,6 +20,7 @@ except ModuleNotFoundError:
 from _legacy_store import CQ, DOCS, AzureStore, GitHubStore
 from quenching.common import remote as remotes
 from quenching.common import upgrade
+from quenching.common.git import GIT_LOCATION_ENV
 from quenching.deploy import upgrade as deploy_upgrade
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1]
@@ -106,6 +107,17 @@ class Shapes:
         self.git("clone", "-q", str(self.repo), str(self.base / "second"), cwd=self.base)
         self.repo = self.base / "second"
 
+    def injected(self, **values):
+        """Settings from `GIT_CONFIG_COUNT`, `__` standing for the dot of a key."""
+        for at, (key, value) in enumerate(values.items()):
+            self.env.update({f"GIT_CONFIG_KEY_{at}": key.replace("__", "."), f"GIT_CONFIG_VALUE_{at}": value})
+        self.env["GIT_CONFIG_COUNT"] = str(len(values))
+
+    def old_form(self, name):
+        """A remote in a file of `.git/remotes`, which `git remote` does not list."""
+        (self.repo / ".git/remotes").mkdir()
+        (self.repo / ".git/remotes" / name).write_text(f"URL: {UPSTREAM}\n", encoding="utf-8")
+
     def no_git(self):
         (self.repo / ".git").rename(self.base / "elsewhere")
 
@@ -158,6 +170,39 @@ ROWS = {
     "path_of_another_clone_that_declares_git": (
         [("store", dict(old=True, then=NAMES_GIT)), ("cloned",)], {**every(UNKNOWN), MOVE: NO}),
     "declaration_behind_skip_worktree": ([("store", dict(card=True)), ("second",), ("flagged",)], every(UNKNOWN, MOVE, CARDS)),
+    # The verdict: one remote with more than one address, then what else names another place.
+    "push_address": ([("store",), ("git", "config", "remote.origin.pushurl", UPSTREAM)], every(UNKNOWN)),
+    "push_address_and_no_store": (
+        [("file", NAMES_NONE), ("git", "config", "remote.origin.pushurl", UPSTREAM)], every(UNKNOWN)),
+    "push_address_that_declares_git": (
+        [("file", NAMES_GIT), ("git", "config", "remote.origin.pushurl", UPSTREAM)], {**every(UNKNOWN), MOVE: NO}),
+    "two_addresses": ([("store",), ("git", "remote", "set-url", "--add", "origin", UPSTREAM)], every(UNKNOWN)),
+    "two_addresses_and_no_store": (
+        [("file", NAMES_NONE), ("git", "remote", "set-url", "--add", "origin", UPSTREAM)], every(UNKNOWN)),
+    "push_rewritten": ([("store",), ("git", "config", "url.git@github.com:other/.pushInsteadOf", "git@github.com:org/")],
+                       every(UNKNOWN)),
+    "push_by_default_elsewhere": ([("store",), ("git", "config", "remote.pushDefault", UPSTREAM)], every(UNKNOWN)),
+    "branch_pushed_elsewhere": ([("store",), ("git", "config", "branch.main.pushRemote", UPSTREAM)], every(UNKNOWN)),
+    "branch_of_an_address": ([("store",), ("git", "config", "branch.main.remote", UPSTREAM)], every(UNKNOWN)),
+    "group_of_another_address": ([("store",), ("git", "config", "remotes.origin", UPSTREAM)], every(UNKNOWN)),
+    "remote_in_the_old_form": ([("store",), ("old_form", "upstream")], every(UNKNOWN)),
+    "only_a_remote_in_the_old_form": (
+        [("file", NAMES_NONE), ("git", "remote", "remove", "origin"), ("old_form", "upstream")], every(UNKNOWN)),
+    "no_remote_and_a_branch_of_an_address": (
+        [("file", NAMES_NONE), ("git", "remote", "remove", "origin"), ("git", "config", "branch.main.remote", UPSTREAM)],
+        every(UNKNOWN)),
+    "address_from_the_environment": ([("store",), ("injected", dict(remote__origin__url=UPSTREAM))], every(UNKNOWN)),
+    "remote_from_the_environment": ([("store",), ("injected", dict(remote__origin__proxy="x"))], every(UNKNOWN)),
+    # One address, whatever the way to write it.
+    "short_prefix": ([("store",), ("origin", "gh:org/repo.git"),
+                      ("git", "config", "url.git@github.com:.insteadOf", "gh:")], every(NO)),
+    "short_prefix_and_no_store": ([("file", NAMES_NONE), ("origin", "gh:org/repo.git"),
+                                   ("git", "config", "url.git@github.com:.insteadOf", "gh:")], every(NO)),
+    "names_only_origin": ([("store",), ("git", "config", "remote.pushDefault", "origin"),
+                           ("git", "config", "branch.main.remote", "origin"),
+                           ("git", "config", "branch.work.remote", ".")], every(NO)),
+    "settings_from_the_environment": (
+        [("store",), ("injected", {"core__hooksPath": "/none", "url__git@github.com:__insteadOf": "gh:"})], every(NO)),
     # Proof 1, the tracked file.
     "declared_beside_a_second_remote": ([("file", NAMES_ALL), ("second",)],
                                         {**every(UNKNOWN), MOVE: NO, CARDS: NO}),
@@ -198,7 +243,7 @@ class OnGitHub(Shapes, GitHubStore):
 
     def shape(self, steps):
         for name, *args in steps:
-            named = args.pop() if args and isinstance(args[-1], dict) and name == "store" else {}
+            named = args.pop() if args and isinstance(args[-1], dict) and name in ("store", "injected") else {}
             getattr(self, name)(*args, **named)
 
     def test_a_shape_nobody_listed_is_unknown(self):
@@ -230,6 +275,18 @@ class OnGitHub(Shapes, GitHubStore):
         code, said = self.cq("specs", "findings-backlog")
         self.assertEqual((2, "sp-clone-unsure", 0, 2), (code, said["code"], said["remaining"], said["judged"]))
 
+    def test_the_backlog_of_a_repository_with_no_remote_has_the_same_counts_at_zero(self):
+        self.store()
+        _, held = self.cq("specs", "findings-backlog")
+        self.git("remote", "remove", "origin")
+        code, said = self.cq("specs", "findings-backlog")
+        self.assertEqual((0, held), (code, said))
+        code, said = self.cq("specs", "findings-backlog", "--batch", "3", "--cap", "1")
+        self.assertEqual((0, 0, []), (code, said["remaining"], said["lines"]))
+        self.old_form("upstream")
+        code, said = self.cq("specs", "findings-backlog")
+        self.assertEqual((2, 0, "sp-clone-unsure"), (code, said["remaining"], said["code"]))
+
     def test_the_deploy_keeps_an_action_it_could_not_answer(self):
         self.store(card=True)
         self.origin(ALIAS)
@@ -238,6 +295,44 @@ class OnGitHub(Shapes, GitHubStore):
         code, said = self.cq("deploy", "--target", str(self.repo), "--settle-actions")
         (action,) = said["upgrade"]["actions"]
         self.assertEqual((1, [], "unknown", 2), (code, said["settled"], action["status"], action["exit"]))
+
+    def elsewhere(self):
+        """The variables that point git to another repository, one with no remote."""
+        other = self.base / "other"
+        self.git("init", "-q", str(other), cwd=self.base)
+        return {"GIT_DIR": str(other / ".git"), "GIT_WORK_TREE": str(other)}
+
+    def test_a_deploy_asks_about_its_target_whatever_the_environment_points_to(self):
+        self.store(card=True, old=True)
+        (self.repo / upgrade.PENDING_LIST).write_text(
+            json.dumps({"schemaVersion": 1, "pending": [IMPORT, CARDS]}), encoding="utf-8")
+        for env in (self.elsewhere(), {"GIT_NAMESPACE": "x"}, {"GIT_CONFIG": os.devnull}):
+            with self.subTest(env):
+                code, said = self.cq("deploy", "--target", str(self.repo), "--settle-actions", **env)
+                self.assertEqual((1, [], ["pending"] * 2),
+                                 (code, said["settled"], [one["status"] for one in said["upgrade"]["actions"]]))
+        self.env.update(self.elsewhere())
+        self.assertEqual(every(YES, IMPORT, CARDS), self.ask(IMPORT, CARDS))
+
+    def test_no_verb_says_no_while_a_variable_points_git_elsewhere(self):
+        self.store(then=NAMES_ALL)
+        self.assertEqual(every(NO), self.ask(*ALL))
+        everywhere = self.elsewhere()
+        for name in GIT_LOCATION_ENV:
+            for verb in ("tracker-store", "card-choice", "findings-log", "findings-backlog"):
+                with self.subTest(name, verb=verb):
+                    code, _ = self.cq("specs", verb, **{name: everywhere.get(name, str(self.repo / ".git"))})
+                    self.assertNotEqual(0, code)
+        code, said = self.cq("specs", "tracker-store", **everywhere)
+        self.assertEqual((2, "sp-clone-unsure"), (code, said["code"]))
+        self.assertIn("GIT_DIR", said["remedy"])
+
+    def test_a_ceiling_never_moves_the_question_to_another_repository(self):
+        self.store(card=True, old=True)
+        self.env["GIT_CEILING_DIRECTORIES"] = str(self.repo)
+        self.repo = self.repo / "folder"
+        self.repo.mkdir()
+        self.assertEqual(every(YES, IMPORT, CARDS), self.ask(IMPORT, CARDS))
 
     def test_the_actions_about_one_key_read_the_file_alone(self):
         self.git("remote", "rename", "origin", "upstream")

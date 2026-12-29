@@ -6,11 +6,14 @@ action stays pending. Never add a reason to doubt here: a shape nobody listed is
 A yes needs no proof."""
 from __future__ import annotations
 
+import contextlib
+import os
+import re
 from collections.abc import Callable
 
 from quenching.common.config import (config_name, find_repo_root, hidden_config, load_config, origin_remote,
                                      posix_path)
-from quenching.common.git import _git_run
+from quenching.common.git import GIT_LOCATION_ENV, _git_run
 from quenching.common.remote import is_network, names_its_forge
 from quenching.specs.backends import _ask_tracker, named_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
@@ -18,6 +21,9 @@ from quenching.specs.backends.git import open_git_backend
 
 GIT_KEY = 'when no spec is left in a tracker, declare `"backend": "git"`'
 CARD_KEY = "declare `specs.card.provider` (`github` keeps the cards, `none` stops them)"
+
+# The settings, beside the remotes, whose value is the name of a remote, or an address.
+_NAMES_A_REMOTE = re.compile(r"remotes\..+|remote\.pushdefault|branch\..+\.(?:push)?remote", re.DOTALL)
 
 
 def names_git(document: dict) -> bool:
@@ -43,39 +49,77 @@ def on_known_forge(root: str) -> bool:
     return names_its_forge(origin_remote(root)) and shared_document(root) is not None
 
 
+def _remotes(repo: str) -> set[str] | None:
+    """Every remote or address the repository names: the remotes git lists, each setting whose value is
+    one, and the files of the form git no longer writes. None when git did not say, when `origin` has a
+    `pushurl`, or when the environment sets a remote."""
+    listed, out, _ = _git_run(repo, "remote")
+    asked, held, _ = _git_run(repo, "config", "-z", "--show-scope", "--get-regexp", r"^(remotes?|branch)\.", raw=True)
+    placed, common, _ = _git_run(repo, "rev-parse", "--git-common-dir")
+    if listed or asked not in (0, 1) or placed:
+        return None
+    names, fields = set(out.split()), held.split("\0")
+    for scope, entry in zip(fields[::2], fields[1::2]):
+        key, _, value = entry.partition("\n")
+        if key == "remote.origin.pushurl" or scope == "command" and key.startswith("remote."):
+            return None
+        if _NAMES_A_REMOTE.fullmatch(key):
+            names.update(value.split())
+    for folder in ("remotes", "branches"):
+        with contextlib.suppress(FileNotFoundError):
+            names.update(os.listdir(os.path.join(repo, common.strip(), folder)))
+    return names - {"."}
+
+
+def _one_address(repo: str) -> bool:
+    """Whether git fetches `origin` from one network address and pushes it to the same one, after
+    `insteadOf` and `pushInsteadOf`."""
+    fetched, pushed = (_git_run(repo, "remote", "get-url", *push, "--all", "origin") for push in ((), ("--push",)))
+    url = fetched[1].strip()
+    return fetched[0] == pushed[0] == 0 and url == pushed[1].strip() and "\n" not in url and is_network(url)
+
+
+def _proven(root: str, owes_nothing, declares, tracker_empty) -> bool:
+    document, repo = shared_document(root), find_repo_root(root)
+    if document and declares(document):
+        return True
+    remotes = _remotes(repo)
+    if remotes is not None and not remotes:
+        return True
+    if remotes != {"origin"} or not _one_address(repo):
+        return False
+    store, refusal = open_git_backend(root)
+    if refusal:
+        raise BackendRefusal(refusal)
+    store.fetched_view()
+    if store._pending() is not None:
+        return False
+    if store.tracked_tip() is not None:
+        return owes_nothing(store)
+    return names_git(document or {}) or on_known_forge(root) and (
+        tracker_empty() if tracker_empty else not _ask_tracker(root, load_config(root), store))
+
+
 def prove_no(root: str, remedy: str, owes_nothing: Callable[[SpecBackend], bool], *,
              declares: Callable[[dict], bool] = lambda document: False,
              tracker_empty: Callable[[], bool] | None = None) -> None:
-    """Return when a no holds for every clone of the repository; refuse otherwise.
+    """Return when a no holds for every clone of the repository; refuse otherwise. No proof holds while
+    a variable of `GIT_LOCATION_ENV` points git to another repository.
 
     1. file: the tracked configuration file declares the answer (`declares`);
-    2. store: `origin` is the one remote, on the network, its store branch was fetched now, this clone
-       holds no write that it did not send, and the store `owes_nothing`;
+    2. store: `origin` is the one remote, with one network address to fetch and to push, its store branch
+       was fetched now, this clone holds no write that it did not send, and the store `owes_nothing`;
     3. empty host: the same, with no store branch, and the tracked file names the git store or the
        tracker of a known forge is empty (`tracker_empty`: asked here unless the caller did);
-    4. alone: git read the repository and lists no remote."""
-    document = shared_document(root)
-    if document and declares(document):
+    4. alone: git read the repository, and nothing in it names a remote."""
+    moved = [name for name in GIT_LOCATION_ENV if name in os.environ]
+    if not moved and _proven(root, owes_nothing, declares, tracker_empty):
         return
-    code, out, _ = _git_run(find_repo_root(root), "remote")
-    if code == 0 and not out.split():
-        return
-    if code == 0 and out.split() == ["origin"] and is_network(origin_remote(root)):
-        store, refusal = open_git_backend(root)
-        if refusal:
-            raise BackendRefusal(refusal)
-        store.fetched_view()
-        if store._pending() is None:
-            if store.tracked_tip() is not None:
-                proven = owes_nothing(store)
-            else:
-                proven = names_git(document or {}) or on_known_forge(root) and (
-                    tracker_empty() if tracker_empty else not _ask_tracker(root, load_config(root), store))
-            if proven:
-                return
     name = posix_path(config_name(load_config(root)["path"]))
     raise BackendRefusal({
         "code": "sp-clone-unsure", "exit": 2,
         "message": "nothing seen from this clone proves a no that holds for every clone",
-        "remedy": f"{remedy} in {name}, a file git tracks; or ask in a clone whose one remote is `origin`, "
-                  "on a host known by name, with every store write sent (`cq specs push`)"})
+        "remedy": f"unset {', '.join(moved)}, which may point git to another repository" if moved else
+                  f"{remedy} in {name}, a file git tracks; or ask in a clone whose one remote is `origin`, "
+                  "with one address to fetch and to push, on a host known by name, and with every store "
+                  "write sent (`cq specs push`)"})

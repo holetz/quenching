@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from quenching.common import upgrade
+from quenching.common.git import without_git_location
 from quenching.common.output import shell_line
 from quenching.mcp import catalog
 
@@ -90,8 +91,8 @@ def run_check(check: dict, target: Path) -> tuple[str, int | None]:
             [sys.executable, catalog.ROUTER_PATH, *check["cq"], "--json"], cwd=target,
             stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=CHECK_SECONDS, check=False,
-            # A check reads: not even bytecode lands in the target.
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+            # About the target, not the repository a variable names; and not even bytecode lands in it.
+            env={**without_git_location(), "PYTHONDONTWRITEBYTECODE": "1"})
     except (OSError, subprocess.SubprocessError):
         return upgrade.UNKNOWN, None
     try:
