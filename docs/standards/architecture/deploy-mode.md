@@ -4,10 +4,10 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-12-28
+timestamp: 2026-12-29
 audience: both
 authority: current
-source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
+source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740, 3350; lineage in ADR 0017, ADR 0019 and ADR 0022
 maintainer: quenching
 ---
 
@@ -133,7 +133,7 @@ the target is a conflict (below).
 
 A folder the deploy **writes whole** — each generated skill's folder in every skill directory it
 publishes, and each payload subtree copied whole from the source (`references/`, `agents/`, `bin/`,
-the templates, translation, git hooks, bootstrap and hook bodies, the selected modules' assets, and
+the templates, translation, git hooks and hook bodies, the selected modules' assets, and
 each vendored or mirrored package) — holds nothing but the new tree. A file in one that neither
 the new tree nor the previous manifest carries — left behind when a merge took another branch's
 manifest while git kept the files — goes the same delete path: equal to `HEAD`, a `delete` that
@@ -264,7 +264,7 @@ Code expands `${VAR:-default}` in `command` (code.claude.com/docs/en/mcp) and so
 CLI in its MCP configuration values, so a machine where `<prefix>` does not run — on Windows, the
 Store alias or uv's extensionless `python3` script, which a direct process start never reaches —
 sets the variable to an absolute interpreter path and every other machine keeps running
-`<prefix>`. `.quenching/bootstrap/bootstrap.py` reports it (item `python`): `--check` only shows,
+`<prefix>`. `cq bootstrap` reports it (item `python`): `--check` only shows,
 `--write` on Windows sets `HKCU\Environment\QUENCHING_PYTHON` to what `uv python find`, then
 `py -3`, then `python` returns — never a WindowsApps path — and an empty or broken value is
 reported. A prefix of several words (`py -3`) stays literal, because an absolute path would not
@@ -324,7 +324,7 @@ rule that matches applies: there every rule stays where it is (§The `opencode.j
 missing final line break, or blank lines after the last content), an object that was empty before
 the entry, which leaves with it, and the added `$schema`, which stays. A file the deploy writes
 whole stays LF. A file that is not valid UTF-8 is never rewritten: a warning names the MCP file, and
-`.claude/settings.json` refuses the deploy (`ct-deploy-settings`). The per-user bootstrap embeds the same module for the global JSON it edits.
+`.claude/settings.json` refuses the deploy (`ct-deploy-settings`). The per-user bootstrap uses the same module for the global JSON it edits.
 
 **The runtime.** The command points at the vendored entry point, which a `uvx` runtime omits: with
 a declared `shared.mcp` that runtime refuses (`ct-deploy-mcp`); without one it registers nothing
@@ -357,6 +357,10 @@ merge also writes:
   that only quotes the send in an argument matches too, as in
   `specs finding-new --title 'finding-return with --write'`. It is recorded in
   `opencodeConfig.ask`, and a recorded pattern the source no longer ships leaves.
+- The same `ask` for `cq bootstrap` with `--write`, which edits the person's own files (§The per-user
+  bootstrap): `*cq* bootstrap*--write*`, one pattern for every spelling, because a client that allows
+  by default needs no allow of the deploy to run it, and `*.quenching*bootstrap.* *--write*` for the
+  forwarders.
 
 No `permission.external_directory` pattern is written: the slot and store patterns name one
 machine's checkout, so a committed copy grants nothing on a clone at another path. The per-user
@@ -388,10 +392,12 @@ rule whose action and resource match decides (v2.4.5). So **a deploy never turns
   warning.
 - The output names the user's rules that prevail over an allow of the deploy, and those allows.
 
-The `ask` follows the same care: none is written when a rule of the user's file names
-`finding-return`, and a pattern that an earlier `deny` matches is left out.
+The `ask` follows the same care: a rule of the user's file that names one of the commands
+(`finding-return`, `cq … bootstrap`, a forwarder) settles that command and its patterns are not
+written, and a pattern that an earlier `deny` matches is left out. A rule for `cq bootstrap --check`
+settles nothing.
 
-**A generated agent whose `tools:` hold an unscoped `Bash` denies the same four patterns**
+**A generated agent whose `tools:` hold an unscoped `Bash` denies the same patterns**
 (`quenching-spec-runner`): `"*": allow`, then `deny`. An agent's rules are read after the
 project's, so the project `ask` would not reach it, and `opencode run --auto` approves an `ask`.
 OpenCode's documentation says that an agent with any `shell` deny also refuses a command it cannot
@@ -437,9 +443,9 @@ merged, never owned, so it is not in the manifest's `files`.
   `--check` and `--write` want the same rules, so a committed file is not drift on another
   machine. A target outside git gets no rule.
 - **`permissions.ask`.** Beside the allows, one `Bash(… *specs *finding-return*--write*)` rule per
-  spelling of the entry point, recorded in `claudeSettings.ask`: Claude Code reads `ask` before
-  `allow`, so the send asks and the dry run does not. When a rule of the user's in `allow`, `ask`
-  or `deny` names `finding-return`, none is added. Their other `ask` entries stay, and only a
+  spelling of the entry point and the two patterns of `cq bootstrap --write`, recorded in
+  `claudeSettings.ask`: Claude Code reads `ask` before `allow`, so the write asks and the dry run does
+  not. When a rule of the user's in `allow`, `ask` or `deny` names a command, none is added for it. Their other `ask` entries stay, and only a
   recorded one ever leaves. A `permissions.ask` that is not a list is `ct-deploy-settings`.
 - **`--check`.** The merge result differing from the file is `settings` drift (exit 1).
 - **Removal.** Selecting fewer modules drops the hooks of the module that left; a harness list
@@ -504,7 +510,8 @@ is to repair the file first. Both read the one decision of `deploy/opencode_rule
 longer exists is `stale`: in `opencode.json` `cq deploy --target . --write` strips a recorded one,
 and in a user file it is the user's to remove. It prints the VS Code
 block — `chat.tools.terminal.autoApprove` with the three `cq` forms, a `false` rule for
-`specs finding-return --write` (a safeguard, not a barrier: a flag split with quotes passes it) and
+`specs finding-return --write` and one for `bootstrap --write` (a safeguard, not a barrier: a flag
+split with quotes passes it) and
 `chat.tools.terminal.blockDetectedFileWrites: "never"`, the only value that stops the
 outside-workspace write block — and the Copilot CLI invocation, one `--add-dir` per existing slot or
 store. The file stays the user's: the deploy never writes or rewrites `.vscode/settings.json`, and
@@ -567,17 +574,29 @@ only when absent, never listed in the manifest, never drift-checked and never re
 <!-- rules -->
 What lives outside the repository (the user's `cq` launcher, the global OpenCode config, the Claude
 Code plugins, the VS Code user settings) cannot be written by a deploy that stays inside the
-target. The deploy therefore GENERATES `.quenching/bootstrap/bootstrap.py` and its two thin
-launchers, `bootstrap.sh` (POSIX) and `bootstrap.cmd` (Windows), on every `--write`, and never runs
-them. The user runs the script by hand:
+target. `cq bootstrap`, a top-level verb beside `cq deploy`, writes it. It runs from the versioned
+runtime, so a pull updates it and a fresh clone has it; nothing of it is generated. A person starts it:
 
+- **The first run** has no `cq` on the `PATH`, so it goes by the path of the deployed launcher:
+  `.agents/quenching/bin/cq bootstrap --write` (`.agents\quenching\bin\cq.cmd` on Windows). It installs
+  the per-user `cq`, and the next runs are `cq bootstrap`.
+- **The repository** is `--root`, else the one that carries the running `cq`, else the current
+  directory; one with no deployed launcher is refused (exit 2). The version, the harnesses and the
+  VS Code declaration are read from its manifest and configuration on each run.
 - `--check` (the default) only reads: it prints each item as `ok`, `todo`, `manual` or `n/a` and
-  exits 0 when nothing is pending, 1 when something is, 2 on an error.
+  exits 0 when nothing is pending, 1 when something is, 2 on an error. A malformed command line
+  exits 3, as in every `cq` verb.
 - `--write` is explicit. It first prints every write outside the repository, backs up each existing
-  file it will change into `.quenching/bootstrap/backups/<date-time>/`, then applies. A second run
+  file it will change into `${XDG_DATA_HOME:-~/.local/share}/quenching/backups/<date-time>/`, a folder
+  only the person can read, then applies. A second run
   with everything done writes nothing. Each run that changes a file gets a folder of its own
   (`<date-time>-2` when the name is taken): a backup never reuses or overwrites one, and a backup
   that fails stops the run before any change.
+- **An agent asks first.** The deploy writes an `ask` for `--write` into the project's permissions
+  (§The `opencode.json` permission, §The `.claude/settings.json` merge) and a generated agent that runs
+  every command gets a `deny`. It is no MCP tool and no generated grant reaches it. It is a safeguard,
+  not a barrier: a command built from variables passes it. A repository's own setup script that a
+  person started runs it as a subprocess, with no terminal and no question.
 - One `--write` plans and applies at a time for the person, across repositories: it holds
   `~/.local/share/quenching/bootstrap.lock`, waits up to 60 s for another one, then exits 2 with
   nothing written. The system releases the lock when the process ends, even killed; the empty file
@@ -604,12 +623,18 @@ them. The user runs the script by hand:
   "*"}` included), unless a `deny` or `ask` read after it, or held by another global file, refuses
   part of the pattern.
 
-Nothing calls the script: no hook, no CI step, no grant and no `allowed-tools` entry. The three
-files are not in the manifest's `files`, because `.quenching/` is not versioned and a clone would
-read their absence as drift; the manifest's `bootstrap` list names them, `--check` reports a
-present copy that differs only as a warning, never as a change (the copy is local and
-regenerable, so a release never turns the gate red; `--write` refreshes it), and `--remove` deletes them and keeps the backups. The
+Nothing calls it: no hook, no CI step and no `allowed-tools` entry. The
 Claude Code approval of the `quenching` MCP server needs no item: the settings merge already writes it.
+
+**The forwarders, until the next major.** The bootstrap was a script the deploy generated into
+`.quenching/bootstrap/`. For the callers of that path, `--write` still writes `bootstrap.py`,
+`bootstrap.sh` and `bootstrap.cmd`, the same bytes in every repository and with no logic: they run
+`cq bootstrap` on their own repository with the same arguments, return its exit code and name it on
+stderr. They are not in the manifest's `files`, because `.quenching/` is not versioned and a clone
+would read their absence as drift; the manifest's `bootstrap` list names them, `--check` reports a
+present copy that differs only as a warning, and `--remove` deletes them. The backups an earlier
+version left in `.quenching/bootstrap/backups/` are the person's: no deploy, `--remove` or slot
+release deletes them.
 
 ### The OpenCode plugins of the bootstrap
 
@@ -622,7 +647,7 @@ reads the Claude subscription token and sends it only to its provider; a test ho
 
 - **Where.** Each is copied to `${XDG_DATA_HOME:-~/.local/share}/quenching/plugins/<name>/` and that
   path is listed in the global `plugins`, so it outlives the repository. A marker holds the version:
-  a newer repository updates the copy, an older one leaves it. A folder the script did not write is
+  a newer repository updates the copy, an older one leaves it. A folder the bootstrap did not write is
   never replaced.
 - **Leaving one out.** `--without-plugin <name>` with `--write` is remembered in `state.json` beside
   the copies, and so is an entry the person removes later: neither comes back until
@@ -637,8 +662,7 @@ reads the Claude subscription token and sends it only to its provider; a test ho
 
 ## What deploy does not do
 
-- It does not run the per-user bootstrap or edit anything outside the target, the bootstrap
-  included: it only writes the script. The one exception is a `/.quenching` line in the repository's
+- It does not run the per-user bootstrap or edit anything outside the target. The one exception is a `/.quenching` line in the repository's
   `info/exclude` (the common git directory, which a linked worktree keeps elsewhere), added by a
   `--write` when git does not ignore that folder yet; the target's `.gitignore` is never edited.
 - It does not install `/docs/` or call an align; the target runs its own
