@@ -493,7 +493,7 @@ export function Segmented({ label, options, value, onPick, test }) {
 export function Select({ label, value, onPick, all, options, test }) {
   return html`<label class="field">${label} <select value=${value} data-test=${test} onChange=${(e) => onPick(e.target.value)}>
     ${all === undefined ? null : html`<option value="">${all}</option>`}
-    ${options.map(([id, text]) => html`<option value=${id}>${text}</option>`)}</select></label>`;
+    ${options.map(([id, text, off]) => html`<option value=${id} disabled=${Boolean(off)}>${text}</option>`)}</select></label>`;
 }
 
 // Uma lista cuja escolha grava: nada acontece até o botão (ou Enter nele). Uma lista fechada muda com a seta ou com uma
