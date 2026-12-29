@@ -898,8 +898,9 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                 + f"; else {u['remedy']}"}
             for u in payload["unowned"] if u["sha"] in maybe]
         payload["unowned"] = [
-            {**u, "remedy": "on a branch cut from the primary run `git cherry-pick -x --allow-empty "
-                            f"--keep-redundant-commits {u['sha']}` and open its PR. The next time, {u['remedy']}"}
+            {**u, "remedy": "on a branch cut from the primary run `" + shell_line(
+                ["git", "cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", u["sha"]])
+                + f"` and open its PR. The next time, {u['remedy']}"}
             for u in payload["unowned"] if u["sha"] not in maybe]
     listed, waiting = [], []
     for spec, row in specs.items():
