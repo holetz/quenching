@@ -32,6 +32,28 @@ def _git_store(root: str):
     return backend
 
 
+class _NoStore:
+    """What a repository with no remote has for a store: nothing, counted as in any other."""
+
+    def list_specs(self, phase: str | None = None) -> list:
+        return []
+
+    def read_specs(self, ids) -> dict:
+        return {}
+
+    def read_archived_marked(self, marker: str) -> list:
+        return []
+
+    def list_elements(self, kind: str) -> tuple[list, list]:
+        return [], []
+
+    def list_findings(self, closed: bool = False) -> dict:
+        return {"open": [], "closed": [], "unreadable": []}
+
+    def read_notice(self) -> None:
+        return None
+
+
 def _old_specs(backend) -> list[dict]:
     """Every spec that holds old lines: `{spec, phase, date, texts}`."""
     open_specs = backend.read_specs([row["id"] for row in backend.list_specs("plans")])
@@ -179,10 +201,7 @@ def cmd_findings_backlog(args, root: str, out: Emitter) -> int:
     except BackendRefusal as refused:
         if refused.err.get("code") != "sp-git-no-remote":
             raise
-        prove_no(root, GIT_KEY, lambda store: False)
-        out.emit(args.json, {"ok": True, "remaining": 0, "capped": False},
-                 "0 old line(s) to judge: the repository has no remote, so no store")
-        return 0
+        backend = _NoStore()
     counts, pending = _backlog(backend, root, since, args.cap)
     refusal = {} if counts["remaining"] else _not_the_end(root, counts, since)
     batch = [] if counts["capped"] else [
