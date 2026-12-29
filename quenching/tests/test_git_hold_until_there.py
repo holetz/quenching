@@ -337,6 +337,92 @@ class Undone(Reverting):
         self.held(self.mine)
 
 
+class Texts(Reverting):
+    """Every command printed for an undone commit is run, and the two trees compared."""
+
+    def test_redone_in_another_file(self):
+        self.revert(self.squash({"bad.txt": "bad\n"}))
+        self.flow.spec(self.topic, {"good.txt": "good\n"})
+        self.deliver(self.mine)
+        self.delivered(self.mine)
+        self.assertEqual((self.names(), [self.follow(t) for t in self.texts()], self.differ()), ([], [0, 0], []))
+
+    def test_redone_in_the_same_file_and_every_text_followed(self):
+        self.revert(self.squash({"sq.txt": "bad\n"}))
+        self.squash({"sq.txt": "good\n"}, title="part two again")
+        text = self.held(self.mine)
+        self.assertEqual(self.follow(text), 1)
+        self.assertEqual(self.differ(), [])
+        self.delivered(self.mine)
+        self.assertEqual([self.follow(t) for t in self.texts()], [0, 0])
+
+    def test_a_revert_that_was_itself_reverted_holds(self):
+        self.revert(self.revert(self.squash({"sq.txt": "bad\n"})))
+        self.held(self.mine)
+        self.assertEqual([self.follow(t) for t in self.texts()], [1, 0, 0])   # the two reverts cancel out
+        self.assertEqual(self.differ(), [])
+        self.delivered(self.mine)
+
+    def test_the_revert_of_the_revert_of_the_revert_undoes_it(self):
+        sha = self.squash({"sq.txt": "bad\n"})
+        for _ in range(3):
+            sha = self.revert(sha)
+        self.flow.direct({"sq.txt": "other\n"}, "chore: another")
+        self.delivered(self.mine)
+        for text in self.texts():
+            self.follow(text)
+        self.assertEqual(self.differ(), [])
+
+    def test_an_undone_squash_the_primary_may_have_prints_only_a_declaration(self):
+        sha = self.squash({"sq.txt": "bad\n"})
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(sha, trailer=False)
+        self.revert(sha)
+        text = self.flow.inventory()["unownedDoubtful"][0]["remedy"]
+        self.assertNotIn("cherry-pick -x", text)
+        before = git(self.repo, "rev-parse", "origin/main^{tree}")
+        self.assertEqual(self.follow(text), 1)
+        self.assertEqual(git(self.repo, "rev-parse", "origin/main^{tree}"), before)
+        self.assertEqual([self.follow(t) for t in self.texts()], [1])   # the revert, which is missing
+        self.assertEqual(self.differ(), ["m.txt"])
+
+    def test_the_primary_has_the_work_and_only_the_revert_is_missing(self):
+        sha = self.squash({"sq.txt": "bad\n"})
+        self.flow.copy(sha)
+        self.revert(sha)
+        self.assertEqual([self.follow(t) for t in self.texts()], [1])
+        self.assertEqual(self.differ(), [])
+
+    def test_a_duplicate_undone_with_the_commit_brings_nothing(self):
+        """The release branch copied the squash and was merged back; one revert took both out."""
+        sha = self.squash({"sq.txt": "bad\n"})
+        git(self.repo, "checkout", "-q", "-b", "release/1.0", "main")
+        git(self.repo, "cherry-pick", "-x", sha)
+        self.merge("release/1.0", "Merge branch 'release/1.0' into develop")
+        self.held(self.mine)
+        self.revert(sha)
+        self.flow.direct({"sq.txt": "other\n"}, "chore: another")
+        self.delivered(self.mine)
+        for text in self.texts():
+            self.follow(text)
+        self.assertEqual(self.differ(), [])
+
+    def test_a_reapply_undone_once_more_brings_nothing(self):
+        sha = self.squash({"sq.txt": "bad\n"})
+        first = self.revert(sha)
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", "-X", "theirs", sha, first)
+        self.flow.push()
+        self.revert(first)
+        self.held(self.mine)
+        self.revert(sha)
+        self.flow.direct({"sq.txt": "other\n"}, "chore: another")
+        self.delivered(self.mine)
+        for text in self.texts():
+            self.follow(text)
+        self.assertEqual(self.differ(), [])
+
+
 class Promotions(History):
     def test_a_promotion_undone_and_redone(self):
         made = self.flow.spec(self.other, {"b.txt": "b\n"}, body=f"Related work items: #{self.mine}")

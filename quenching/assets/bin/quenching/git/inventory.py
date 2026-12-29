@@ -208,6 +208,10 @@ def _declare(repo: str, who: str, shas: list[str]) -> str:
         for group in [*groups, rest] if group)
 
 
+def _nothing(why: str) -> str:
+    return f"nothing to bring to the primary: {why}"
+
+
 def _remedy(repo: str, who: str, doubts: list[dict], pending: list[str]) -> str:
     """The ways out of a doubt, as commands to follow to the letter: only the shas in doubt are
     declared promoted."""
@@ -1067,10 +1071,13 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
         payload["unownedDoubtful"] = [
             {**u, **maybe[u["sha"]], "remedy": _remedy(
                 repo, 'commit ' + u['sha'][:9], [{"sha": u["sha"], **maybe[u["sha"]]}], [u["sha"]])
-                + f"; else {u['remedy']}"}
+                + f"; else {u['remedy']}" if u["sha"] not in spent else
+                f"{_nothing(spent[u['sha']])}. If the primary is as it should be, on a branch cut from it run "
+                + _declare(repo, 'commit ' + u['sha'][:9], [u["sha"]]) + " and open its PR"}
             for u in payload["unowned"] if u["sha"] in maybe]
         payload["unowned"] = [
-            {**u, "remedy": "on a branch cut from the primary run `" + shell_line(
+            {**u, "remedy": _nothing(spent[u["sha"]]) if u["sha"] in spent else
+                "on a branch cut from the primary run `" + shell_line(
                 ["git", "cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", u["sha"]])
                 + f"` and open its PR. The next time, {u['remedy']}"}
             for u in payload["unowned"] if u["sha"] not in maybe]
