@@ -380,8 +380,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Release spec**](standards/workflows/release-flow.md) — the composite that conducts a release of
   several specs, titled `Release <YYYY-MM-DD> — <n>`: its members are what the release carries, its
   `## Out of Scope` what stayed. One spec alone conducts its own release and needs none.
-- [**Release stage**](standards/workflows/release-flow.md) — one of the five steps of
-  `/quenching-git release` (select, test, promote, publish, return), turned on by the configuration;
+- [**Release stage**](standards/workflows/release-flow.md) — one of the six steps of
+  `/quenching-git release` (select, test, promote, publish, after-deploy, return), turned on by the configuration;
   `cq git release status` reads which are done from what each one leaves.
 - [**Release window**](standards/git/branching.md) — the ref `refs/quenching/release-window`, open
   while a release is under test: `cq git pr merge` answers `release-window`, a wait, for a PR into the

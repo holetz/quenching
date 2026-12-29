@@ -75,20 +75,20 @@ def _has_remote(repo: str) -> bool:
     return _git_run(repo, "remote", "get-url", "--", REMOTE)[0] == 0
 
 
-def _remote_sha(repo: str) -> str | None:
-    return _run(repo, "ls-remote", "--", REMOTE, REF).partition("\t")[0].strip() or None
+def _remote_sha(repo: str, ref: str = REF) -> str | None:
+    return _run(repo, "ls-remote", "--", REMOTE, ref).partition("\t")[0].strip() or None
 
 
 def _names(value) -> bool:
     return isinstance(value, list) and all(isinstance(name, str) for name in value)
 
 
-def _content(repo: str, sha: str) -> str | None:
+def _content(repo: str, sha: str, name: str = FILE) -> str | None:
     """The raw document, None when git lists the tree of `sha` and the file is not in it. Any git
     that fails raises: a document nobody read may be a valid window."""
-    if not _run(repo, "ls-tree", "--full-tree", "--name-only", sha, "--", FILE).strip():
+    if not _run(repo, "ls-tree", "--full-tree", "--name-only", sha, "--", name).strip():
         return None
-    return _run(repo, "cat-file", "blob", f"{sha}:{FILE}", raw=True)
+    return _run(repo, "cat-file", "blob", f"{sha}:{name}", raw=True)
 
 
 def read(repo: str) -> tuple[str | None, dict | None]:
@@ -111,25 +111,26 @@ def read(repo: str) -> tuple[str | None, dict | None]:
     return sha, window
 
 
-def _make(repo: str, window: dict) -> str:
+def _make(repo: str, document: dict, name: str = FILE, subject: str | None = None) -> str:
     require_store_writes()
     blob = _run(repo, "hash-object", "-w", "--stdin",
-                stdin=json.dumps(window, indent=2, sort_keys=True) + "\n").strip()
-    tree = _run(repo, "mktree", stdin=f"100644 blob {blob}\t{FILE}\n").strip()
-    return _run(repo, "commit-tree", tree, "-m", f"release window {window['spec']}").strip()
+                stdin=json.dumps(document, indent=2, sort_keys=True) + "\n").strip()
+    tree = _run(repo, "mktree", stdin=f"100644 blob {blob}\t{name}\n").strip()
+    return _run(repo, "commit-tree", tree, "-m",
+                subject or f"release window {document['spec']}").strip()
 
 
-def _swap(repo: str, new: str | None, expected: str | None) -> bool:
+def _swap(repo: str, new: str | None, expected: str | None, ref: str = REF) -> bool:
     """Move the ref from `expected` to `new` (None: absent): False when another writer won."""
     require_store_writes()
     code, out, err = _git_run(repo, "push", "--quiet", "--porcelain",
-                              f"--force-with-lease={REF}:{expected or ''}", "--", REMOTE,
-                              f"{new or ''}:{REF}")
+                              f"--force-with-lease={ref}:{expected or ''}", "--", REMOTE,
+                              f"{new or ''}:{ref}")
     if code == 0:
         return True
-    if _remote_sha(repo) != expected:
+    if _remote_sha(repo, ref) != expected:
         return False
-    raise WindowError(f"git could not move {REF}: {(err or out).strip()}")
+    raise WindowError(f"git could not move {ref}: {(err or out).strip()}")
 
 
 def _globs(repo: str, cfg: dict) -> dict:

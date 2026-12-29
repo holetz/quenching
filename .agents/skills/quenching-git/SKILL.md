@@ -57,7 +57,7 @@ returns `STATE: blocked` with `NOTE: needs-human:` carrying it.
 | `revert` | [references/revert.md](.agents/skills/quenching-git/references/revert.md) | the request names `revert`: undoing one known commit into a new commit |
 | `cleanup` | [references/cleanup.md](.agents/skills/quenching-git/references/cleanup.md) | `cleanup` named, or merged branches to delete: pruning them, gone ones, orphan worktrees |
 | `promote` | [references/promote.md](.agents/skills/quenching-git/references/promote.md) | the request names `promote`: the promote stage alone, the integration branch or the chosen specs to the primary by PR, with the back-merge |
-| `release` | [references/release.md](.agents/skills/quenching-git/references/release.md) | the request names `release`: the whole release, by the stages the configuration turns on (select, test, promote, publish, return), started or resumed |
+| `release` | [references/release.md](.agents/skills/quenching-git/references/release.md) | the request names `release`: the whole release, by the stages the configuration turns on (select, test, promote, publish, after-deploy, return), started or resumed |
 | `pr-status` | [references/pr-status.md](.agents/skills/quenching-git/references/pr-status.md) | a read-only read of a PR's checks, reviews and mergeability |
 
 **`push`, `revert`, `promote` and `release` run only on an explicit mention; `cleanup` also on a plain request to delete merged branches**, which prunes only those, never forced. No stage or description picks them otherwise: each publishes, rewrites or deletes. A running flow that names `/quenching-git push` as its step (`pr-review`) may call it, under `push`'s own confirmation.

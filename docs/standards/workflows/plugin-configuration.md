@@ -706,6 +706,7 @@ repeats it or cannot be read.
 | `specs.release.run` | a command; accepts `{id}` (below) | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
 | `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
 | `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
+| `specs.release.afterDeploy` | `{confirm: command, steps?: [{name, preview, apply, on?: ["release", "hotfix"]}], specSteps?: path with {id}, runner?: "flow" or "pipeline", results?: command, timeoutSeconds?: integer ≥ 1}` — an unknown sub-key or a bad value refuses `sp-selective-config-invalid` (exit 2); `confirm` is required; `results` goes with `runner: "pipeline"` and only then, where `preview` and `apply` are optional | absent — nothing runs after a deploy; `on` covers both, `runner` `"flow"`, `timeoutSeconds` `600` | `cq git release status`, `steps`, `confirm` and `step`, from the commit on the primary and not the checkout; see [release-flow.md](release-flow.md) §The steps after a deploy |
 | `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, or with a dependency it could not check, it exits 1 and the release stops, with `select` on or off; a release reads it, and the exceptions, from the commit being released (`cq toolchain outdated --rev`); `cq git release status` says when the check is due and on which commit (`vulnerabilityCheck`, `vulnerabilityCommit`) and refuses an invalid value in that commit; see [release-flow.md](release-flow.md) §The dependency check |
 | `specs.release.uncheckedExceptions` | a list of `{dependency, reason}`, both non-empty and no other key — anything else refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is let through | `cq toolchain outdated`, only with `blockVulnerabilityFrom` declared; see [release-flow.md](release-flow.md) §The dependency check |
 
@@ -716,6 +717,11 @@ the id is all digits, with no quoting or expansion of the command. `${id}`, a sh
 `cq git release status --spec <id>` (`run`) and the one holding the open window (`cq git window
 show`, `open` and `close`). With no such release, the command carrying `{id}` comes back `null`
 and its declared text under `templates`: a template, never a command ready to run.
+
+The commands of `afterDeploy` accept four placeholders, by the same rule: `{id}` (the conducting spec's or
+the hotfix's; in a step a spec declares, that spec's), `{sha}` (the commit deployed), `{version}` (the
+release's tag) and `{kind}` (`release` or `hotfix`). One with no value for the delivery leaves the command
+`null`, with its text under `templates`, and its step cannot be applied.
 
 ## Provider-derived selection
 

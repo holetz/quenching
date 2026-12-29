@@ -4,7 +4,7 @@ title: Extension points contract
 description: The extension point — an event a command declares for the repository that installed the plugin to attach its own work; the three-part contract (the declaration lives in config the core reads and never interprets; the body announces name, command and prompt and moves on; `condition` is never evaluated by whoever announces); the declared shape; and why the extension lives in config rather than in a command
 resource: .agents/quenching.json, quenching/skills/quenching-specs/references/execute.md, quenching/assets/bin/quenching/specs/**
 tags: [automation, extension, configuration, plugin]
-timestamp: 2026-08-11
+timestamp: 2026-12-29
 audience: both
 authority: current
 source: extensible-surface-and-budget-retirement plan (task 3.1, 2026-08-06)
@@ -96,6 +96,12 @@ loads into every session; a hook is a row in a file the core reads on demand. Th
 grow by configuration — a repository declares a hook, the owning command announces it, nothing
 new was minted and nothing new loads. That is the property the spec-kit's
 `.specify/extensions.yml` proved, and the reason the extension point exists here.
+
+**A command whose exit code or output decides is run by `cq`, and one that acts is announced.** The test-cost
+estimator, and `confirm` and `results` of `specs.release.afterDeploy`, answer a question a verb needs, so the
+verb runs them. The `preview` and `apply` of a step act on the target: `cq` shows them, the agent runs them
+under its own permissions, and `cq` records the result
+([release-flow.md](../workflows/release-flow.md) §The steps after a deploy).
 
 The other half of the same rule: a hook is **not** a command's back door. It cannot extend a
 command that does not announce it — an event nobody owns is a declaration nothing acts on — and
