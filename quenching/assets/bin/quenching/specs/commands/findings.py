@@ -19,7 +19,7 @@ from quenching.specs.commands.plan import _ids
 from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
 from quenching.specs.notehint import hint_line, may_hint, note_hint
-from quenching.specs.proven_no import GIT_KEY, prove_no
+from quenching.specs.proven_no import prove_no, refuse_unreadable
 from quenching.specs.roles import is_agent_run
 
 # `finding-set` flag -> the move it asks for.
@@ -152,6 +152,7 @@ def _not_read(said: dict) -> str:
 def cmd_findings_log(args, root: str, out: Emitter) -> int:
     """The check of the upgrade action: exit 1 while `findings-settle` has something to write, 0 when
     it is proven for every clone that it has nothing."""
+    refuse_unreadable(root)
     try:
         said = _owed(root, write=False)
     except BackendRefusal as refusal:
@@ -159,7 +160,7 @@ def cmd_findings_log(args, root: str, out: Emitter) -> int:
             raise
         said = {"findings": 0, "to": {}}
     if not said["findings"]:
-        prove_no(root, GIT_KEY, lambda store: not _owed(root, write=False)["findings"])
+        prove_no(root, lambda store: not _owed(root, write=False)["findings"])
     out.emit(args.json, {"ok": not said["findings"], **said},
              f"{said['findings']} finding(s) a spec took to settle ({_counted(said)}): `cq specs "
              "findings-settle`" + _not_read(said) if said["findings"] else

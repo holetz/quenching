@@ -18,7 +18,7 @@ from quenching.specs.parse import execution
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.sections import parse_sections
 from quenching.specs.parse.text import body_after_frontmatter, has_real_content
-from quenching.specs.proven_no import GIT_KEY, prove_no
+from quenching.specs.proven_no import prove_no, refuse_unreadable
 
 RUNS = "runs"
 _MARK = re.compile(r"(\d{1,11}):([0-9a-f]{12})=(stale|noise|unsure|duplicate:(\S{1,40}))", re.ASCII)
@@ -184,7 +184,7 @@ def _not_the_end(root: str, counts: dict, since: str | None) -> dict:
         return not now["remaining"] and not now["deferred"]
 
     try:
-        prove_no(root, GIT_KEY, owes_nothing)
+        prove_no(root, owes_nothing)
     except BackendRefusal as refused:
         if refused.err["code"] != "sp-clone-unsure":
             raise
@@ -196,6 +196,7 @@ def cmd_findings_backlog(args, root: str, out: Emitter) -> int:
     since = _since(args.since)
     if any(n is not None and n < 1 for n in (args.batch, args.cap)):
         raise findings.refuse("sp-import-invalid", "`--batch` and `--cap` are 1 or more")
+    refuse_unreadable(root)
     try:
         backend = _git_store(root)
     except BackendRefusal as refused:
