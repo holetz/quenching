@@ -31,6 +31,8 @@ stage not done, None when the release is over.
 `next`. That commit, not the checkout, is where `blockVulnerabilityFrom` is read. With `select` off it
 is due before `test` and `promote` (the integration branch of `<remote>`), and before `publish` where
 nothing is promoted (the primary); with `select` on, only before the PR of a pushed promotion branch.
+A pushed branch with copies of only part of the members is not that branch: `promote`'s signal names
+it in `partial`, under the code `git-release-branch-partial`.
 This verb never runs it.
 
 Without a spec, `openReleases` lists the release specs still open (spec 3257): the stages answered
@@ -189,23 +191,31 @@ def _publication(repo: str, remote: str, primary: str, tags: dict[str, str], tag
 
 
 def _promotion_branch(repo: str, remote: str, flow: dict, heads: set[str],
-                      wanted: dict[str, set[str]]) -> tuple[str | None, list[str]]:
+                      wanted: dict[str, set[str]]) -> tuple[str | None, list[str], dict | None]:
     """The branch of `remote` that carries copies of every spec in `wanted` (`{spec: pending
-    shas}`), and the pending commits it does not carry: a fix not brought yet, or an empty copy."""
+    shas}`), and the pending commits it does not carry: a fix not brought yet, or an empty copy.
+    With no such branch, the third value names the one that carries the most specs, and those it
+    carries no copy of: a copy discarded in a conflict, or a branch not built to the end."""
     if not wanted:
-        return None, []
+        return None, [], None
     refs = [f"^refs/remotes/{remote}/{flow[key]}" for key in ("releaseBranch", "base")]
-    found = []
+    found, part = [], []
     for head in sorted(heads - {flow["releaseBranch"], flow["base"]}):
         _code, out = _ask(repo, "log", "--grep=cherry picked from commit", "--format=%B",
                           f"refs/remotes/{remote}/{head}", *refs, "--")
         copied = set(TRAILER_RE.findall(out))
-        if all(copied & shas for shas in wanted.values()):
+        absent = [spec for spec, shas in wanted.items() if not copied & shas]
+        if not absent:
             found.append((sorted(set().union(*wanted.values()) - copied), head))
-    if not found:
-        return None, []
-    missing, head = min(found, key=lambda row: (len(row[0]), row[1]))
-    return head, missing
+        elif len(absent) < len(wanted):
+            part.append((len(absent), head, sorted(absent)))
+    if found:
+        missing, head = min(found, key=lambda row: (len(row[0]), row[1]))
+        return head, missing, None
+    if not part:
+        return None, [], None
+    _count, head, absent = min(part)
+    return None, [], {"code": "git-release-branch-partial", "branch": head, "specs": absent}
 
 
 def _member(key: str, info: dict | None) -> dict:
@@ -300,7 +310,7 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
                  else {"specs": [], "doubtful": [], "reverted": []})
     rows = inventory["specs"] + inventory["doubtful"] + inventory["reverted"]
     pending = {row["spec"]: {c["sha"] for c in row["commits"]} for row in rows if row["spec"] in ids}
-    branch, missing = _promotion_branch(repo, remote, flow, heads, pending)
+    branch, missing, partial = _promotion_branch(repo, remote, flow, heads, pending)
 
     signals = {"select": (bool(members), {"members": ids})}
     if members:
@@ -314,6 +324,8 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
                 "doubtful": [row["spec"] for row in rows if row.get("doubts") and row["spec"] in pending],
                 "pr": record_of(conductor["info"], "pr").get("url") if conductor["composite"] else None,
                 "unreleased": [row["spec"] for row in members if not row["date"]]}
+        if partial:
+            seen["partial"] = partial
     else:
         same = _ask(repo, "diff", "--quiet", release, base, "--", answers=(0, 1))[0] == 0
         landed = not conductor and (same or _contained(repo, base, release))

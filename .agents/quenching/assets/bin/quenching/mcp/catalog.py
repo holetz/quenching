@@ -530,8 +530,10 @@ def _check(action: argparse.Action, value):
     kind = prop["type"]
     values = value if kind == "array" else [value]
     item = prop.get("items", prop)
-    if kind == "array" and (not isinstance(value, list) or not value):
-        raise ToolArgs(f"`{action.dest}` must be a non-empty array")
+    # an option declared `nargs="*"` means something with no value, so `[]` is its bare flag
+    bare = action.nargs == "*" and bool(action.option_strings)
+    if kind == "array" and (not isinstance(value, list) or not (value or bare)):
+        raise ToolArgs(f"`{action.dest}` must be {'an' if bare else 'a non-empty'} array")
     for one in values:
         if item["type"] == ["string", "integer"]:
             ok = (isinstance(one, int) and not isinstance(one, bool)) or (
@@ -619,7 +621,7 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
     by_cwd = row.pillar in ROOT_BY_CWD
     head = ["--root", root] if router().PILLARS[row.pillar].takes_root and not by_cwd else []
     out = [*head, row.pillar, *row.path]
-    options, positionals, skipped = [], [], None
+    options, positionals, bare, skipped = [], [], [], None
     for dest, action in actions.items():
         if dest not in args or args[dest] is None:
             if not action.option_strings:
@@ -642,6 +644,8 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
         if isinstance(value, bool):
             if value != isinstance(action, argparse._StoreFalseAction):
                 options.append(flag)
+        elif value == []:
+            bare.append(flag)   # last, so `nargs="*"` takes no positional after it
         else:
             options += [f"{flag}={one}" for one in (value if isinstance(value, list) else [value])]
     if not head and not by_cwd and _declares(verb.parser, "--root"):
@@ -649,7 +653,7 @@ def argv(row: Row, args: dict, root: str) -> tuple[list[str], bool]:
     as_json = _declares(verb.parser, "--json")
     if as_json:
         options.append("--json")
-    return out + options + positionals, as_json
+    return out + options + positionals + bare, as_json
 
 
 def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
