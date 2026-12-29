@@ -6,7 +6,10 @@ ships (`assets/upgrades/<spec>-<slug>.json`), the pending list a target keeps (i
 asks about. Running the checks is `quenching.deploy.upgrade`'s.
 
 The list is in the manifest because that file is tracked: a list of its own was ignored by a target
-that ignores dotfiles, so it stayed in the worktree the deploy ran in.
+that ignores dotfiles, so it stayed in the worktree the deploy ran in. It is always there, empty
+when nothing is pending: a manifest without it was written by a `cq` that does not know the list, and
+its actions are asked again. Only an action's own checks take it out, on the tree in front of them;
+no answer is remembered anywhere else.
 
 The instructions and the commands of an action come from the payload alone. The target's file
 holds ids, so nothing read from it is ever an instruction: an id the payload does not ship is
@@ -26,8 +29,6 @@ from quenching.common.io import write_text
 # Where an earlier version kept the list: read still, and moved to the manifest by the next write.
 PENDING_LIST = ".agents/.quenching-upgrade.json"
 MANIFEST_KEY = "upgradePending"
-# In the git directory of the clone: the ids its main checkout settled.
-SETTLED_RECORD = "quenching-upgrade.json"
 ACTIONS_DIR = "assets/upgrades"
 NEXT = "next"
 RUNNERS = ("command", "agent", "person")
@@ -164,22 +165,24 @@ def load(root: Path) -> dict[str, Action]:
 class Pending(NamedTuple):
     ids: tuple[str, ...] = ()
     ignored: int = 0  # values that are not ids: counted, never repeated
+    marked: bool = True  # False: a manifest whose writer recorded no list, not even an empty one
 
 
 def read_pending(target: Path, versioned: bool = True) -> Pending:
-    """What is pending in the target: the manifest's ids and those of the old list, less the ones
-    this clone settled. `StateError` when a file that is there cannot be read. `versioned=False`
-    leaves the manifest out, for a deploy that already read it as no manifest."""
-    values = _old_list(Path(target))
+    """What is pending in the target: the manifest's ids and those of the old list. `StateError`
+    when a file that is there cannot be read. `versioned=False` leaves the manifest out, for a
+    deploy that already read it as no manifest."""
+    values, marked = _old_list(Path(target)), True
     if versioned:
         manifest = read_manifest(str(target))
         if manifest is None and os.path.lexists(Path(target) / MANIFEST):
             raise StateError(f"{MANIFEST} is not readable JSON")
-        recorded = (manifest or {}).get(MANIFEST_KEY, [])
-        values = [*values, *(recorded if isinstance(recorded, list) else [recorded])]
+        if manifest is not None:
+            recorded = manifest.get(MANIFEST_KEY)
+            marked = isinstance(recorded, list)
+            values = [*values, *(recorded if marked else [] if recorded is None else [recorded])]
     ids = {value for value in values if _is_id(value)}
-    ignored = sum(not _is_id(value) for value in values)
-    return Pending(tuple(sorted(ids - settled(target) if ids else ids)), ignored)
+    return Pending(tuple(sorted(ids)), sum(not _is_id(value) for value in values), marked)
 
 
 def _is_id(value) -> bool:
@@ -202,86 +205,60 @@ def _old_list(target: Path) -> list:
     return document["pending"]
 
 
-def _clone(target: Path) -> tuple[Path, str, bool] | None:
-    """`(record, key, main)`: the clone's settled record, the target's place in it, and whether the
-    target is in the main checkout. `None` where git does not answer."""
-    code, out, _err = _git_run(str(target), "rev-parse", "--git-dir", "--git-common-dir",
-                               "--show-prefix", raw=True)
+def _main_checkout(target: Path) -> bool:
+    """Whether the target is in the main checkout of a clone; `False` with no git."""
+    code, out, _err = _git_run(str(target), "rev-parse", "--git-dir", "--git-common-dir", raw=True)
     lines = out.split("\n")
-    if code != 0 or len(lines) < 3:
-        return None
-    own, common = (os.path.realpath(os.path.join(target, line)) for line in lines[:2])
-    return Path(common) / SETTLED_RECORD, lines[2] or ".", own == common
+    return code == 0 and len(lines) > 1 and len(
+        {os.path.realpath(os.path.join(target, line)) for line in lines[:2]}) == 1
 
 
-def _settled_record(path: Path) -> dict:
-    """An absent or unreadable record settles nothing: more is asked, nothing is hidden."""
-    try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return {}
-    found = document.get("settled") if isinstance(document, dict) else None
-    return {key: [value for value in values if _is_id(value)]
-            for key, values in found.items() if isinstance(values, list)} \
-        if isinstance(found, dict) else {}
+def settle_ids(target: Path, keep: list[str]) -> bool:
+    """Leave `keep` as what the manifest lists, and say whether it was written.
 
-
-def settled(target: Path) -> set[str]:
-    """The ids the main checkout of this clone settled, which no worktree of it asks again."""
-    clone = _clone(target)
-    return set(_settled_record(clone[0]).get(clone[1], ())) if clone else set()
-
-
-def settle_ids(target: Path, ids: list[str], keep: list[str]) -> None:
-    """Take `ids` out of what is pending, leaving `keep`.
-
-    In the main checkout the clone's record takes them, so clearing a notice never dirties a
-    protected branch. In a linked worktree the manifest does: what a branch did may never be
-    merged, and there the edit travels with it."""
-    clone = _clone(target)
-    if clone and clone[2]:
-        if ids:
-            record = _settled_record(clone[0])
-            record[clone[1]] = sorted({*record.get(clone[1], ()), *ids})
-            write_text(str(clone[0]), json.dumps({"schemaVersion": 1, "settled": record},
-                                                 indent=2) + "\n")
-        return
-    manifest = read_manifest(str(target))
-    if manifest is None or MANIFEST_KEY not in manifest:
-        return
+    Never in the main checkout, whose branches share the uncommitted tree: an edit made on one would
+    hide the action on the next. The next deploy asks the checks there. In a linked worktree the
+    edit belongs to its branch and travels with it."""
+    manifest = None if _main_checkout(target) else read_manifest(str(target))
+    if manifest is None:
+        return False
     record_pending(manifest, keep)
     write_text(str(Path(target) / MANIFEST), dumps_hash_manifest(manifest))
+    return True
 
 
 def record_pending(manifest: dict, ids) -> None:
-    """Put `ids` in the manifest document, and no key when there is none."""
-    manifest.pop(MANIFEST_KEY, None)
-    if ids:
-        manifest[MANIFEST_KEY] = sorted(set(ids))
+    """Put `ids` in the manifest document, an empty list included."""
+    manifest[MANIFEST_KEY] = sorted(set(ids))
 
 
-def pending_text(ids) -> str:
-    return json.dumps({"schemaVersion": 1, "pending": sorted(set(ids))}, indent=2) + "\n"
+def unrecorded(actions: dict[str, Action], installed: str) -> list[str]:
+    """The ids to ask where no list was recorded: those the installed version already reached. A
+    later one is asked by the deploy that brings it."""
+    if not VERSION_SHAPE.fullmatch(installed):
+        return list(actions)
+    return [action.id for action in actions.values()
+            if version_key(action.version) <= version_key(installed)]
 
 
 def candidates(actions: dict[str, Action], installed: str | None, new: str,
-               pending=(), settled=()) -> list[str]:
+               pending=(), marked: bool = True) -> list[str]:
     """The ids a deploy asks about, going from `installed` to `new`.
 
     No installed version is a fresh install, which is asked nothing. A version of another shape
-    asks about every action, and the checks decide. A newer one adds nothing to what was pending.
-    One of `settled` is never asked again."""
+    asks about every action, and the checks decide; so does a manifest that is not `marked`. A newer
+    one adds nothing to what was pending."""
     if installed is None:
         return []
     kept = {action_id for action_id in pending if action_id in actions}
-    if not VERSION_SHAPE.fullmatch(installed):
+    if not marked or not VERSION_SHAPE.fullmatch(installed):
         kept.update(actions)
     elif version_key(installed) <= version_key(new):
         kept.update(
             action.id for action in actions.values()
             if action.version == NEXT
             or version_key(installed) < version_key(action.version) <= version_key(new))
-    return sorted(kept - set(settled), key=lambda action_id: order_key(actions[action_id]))
+    return sorted(kept, key=lambda action_id: order_key(actions[action_id]))
 
 
 def settle(actions: dict[str, Action], answers: dict[str, str]) -> list[str]:

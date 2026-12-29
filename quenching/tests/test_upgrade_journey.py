@@ -116,8 +116,10 @@ class Journey(unittest.TestCase):
 
         self.config(seed_document(str(self.target)))
         code, payload = self.deployed("deploy", "--settle-actions")
-        self.assertEqual((code, payload["settled"], self.listed()), (0, expected, None))
+        self.assertEqual((code, payload["settled"]), (0, expected))
         self.assertEqual(self.deployed("deploy", "--actions")[0], 0)
+        self.assertEqual(self.from_source("--write")[0], 0)
+        self.assertEqual(self.listed(), None)
 
 
 if __name__ == "__main__":
