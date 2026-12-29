@@ -376,6 +376,18 @@ class Outdated(unittest.TestCase):
         self.assertEqual(["lint", "lint"], [r["name"] for r in part["updates"]])
         self.assertEqual("not-measured", part["state"])
 
+    def test_a_failed_uv_call_quotes_none_of_uv(self):
+        """An index can answer with the credential it was sent, and uv prints it (spec 3338)."""
+        self.write("uv.lock")
+        secret = "plain-" + "Zq9" * 6
+        said = f"error: Failed to fetch\n  Caused by: Server message: you sent user:{secret}\n"
+        with mock.patch.object(sources, "run", lambda *_args, **_kwargs: (2, "", said)):
+            part = self.part()
+        self.assertEqual("not-measured", part["state"])
+        self.assertEqual(["`uv pip compile` failed; run it beside the lock to see why"],
+                         part["reasons"])
+        self.assertNotIn(secret, json.dumps(part))
+
     def test_a_private_python_package_reaches_no_public_registry(self):
         """Defect 1 of spec 3093: `web` is private, and PyPI has a 99.0.0 of the same name."""
         self.write("uv.lock")
