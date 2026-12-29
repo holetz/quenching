@@ -36,7 +36,7 @@ const useResource = () => (""" + read + """);
 const bar = (projects) => {
   seed = [["1"], {milestones: ["m1"], projects}];
   const out = Table({rows: [{id: "1", title: "a", segments: {done: 0, build: 1, design: 0, blocked: 0}}],
-    milestones: [{id: "m1", name: "M"}], projects: [{id: "p1"}], allPeople: [], allTeams: [], can: {place: true}});
+    filters: {}, offers: {}, milestones: [{id: "m1", name: "M"}], projects: [{id: "p1"}], allPeople: [], allTeams: [], can: {place: true}});
   return out.slice(out.indexOf('data-test="bulk-place"')).split(">")[0];
 };
 """ + body, own=OWN + ("useState", "useResource", "heldThrough"))
