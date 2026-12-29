@@ -6,6 +6,7 @@ the verification policy (a declared scalar with a closed value set), `tags`/`ass
 own `writtenBy`/`writeOnce` rules)."""
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import re
@@ -13,7 +14,7 @@ import re
 from quenching.common.output import flag_value, say as print, shell_line
 from quenching.common.config import GitFlowRefusal, declared_promotion
 from quenching.common.config import load_config as load_repo_config
-from quenching.common.git import _git_run
+from quenching.common.git import _git_run, deadline
 from quenching.common.workspace import CQ
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
@@ -37,6 +38,8 @@ from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES
 RUN_VERDICTS = ("pass", "fail")
 # Whose word takes an approval back, and whose approves again after that: a person's alone.
 PERSON_BY = ("human", "human-in-context")
+# What an approval waits for the remote before it goes on without that answer, in seconds.
+APPROVAL_READ_S = 10
 
 
 def cmd_verification(args, root: str, out: Emitter) -> int:
@@ -599,13 +602,18 @@ def _reapproval_refusal(backend, info: dict, by: str) -> dict | None:
                        f"approves it: by={' or by='.join(PERSON_BY)}, not by={by}"}
 
 
-def _revoking_refusal(root: str, info: dict) -> dict | None:
+def _revoking_refusal(root: str, info: dict, within: float | None = None) -> dict | None:
     """Why neither `approved:` nor `branch:` is stamped while a revocation is under way. A remote
-    that does not answer refuses nothing, as an unreserved build goes on."""
+    that does not answer refuses nothing, as an unreserved build goes on. `within` bounds the read
+    in seconds, and a read it leaves unanswered is said on stderr."""
     if str(info["id"]).isdigit():
         try:
-            sha, lease = claims.Store(root).read(info["id"])
-        except claims.ClaimError:
+            with deadline(within) if within else contextlib.nullcontext():
+                sha, lease = claims.Store(root).read(info["id"])
+        except claims.ClaimError as unread:
+            if within:
+                print(f"warning: the lease of spec {info['id']} could not be read, so it was not "
+                      f"checked whether its approval is being revoked: {unread}", file=stderr())
             return None
         if sha and claims.revoking(claims.view(lease, "", claims.now())):
             return {"code": "sp-record-revoking",
@@ -738,7 +746,7 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                  f"refused: `{args.name}:` is not written through this command")
         return 2
     # Before the write-once answer: the approval being taken back still reads as given.
-    if args.name == "approved" and (refusal := _revoking_refusal(root, info)):
+    if args.name == "approved" and (refusal := _revoking_refusal(root, info, APPROVAL_READ_S)):
         out.emit(args.json, {"ok": False, "record": args.name, **refusal},
                  f"refused: {refusal['message']}")
         return 2

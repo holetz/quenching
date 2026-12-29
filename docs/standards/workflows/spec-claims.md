@@ -101,7 +101,9 @@ build from starting meanwhile.
   replaced is put back, and kept as replaced when the remote refuses that too.
 - **The `branch` stamp refuses too** (`sp-record-revoking`, `sp-record-revoked`), which covers a
   branch cut with no claim. An `approved` stamp is refused with `sp-record-revoking` too, before it
-  can answer that the approval already stands. A task tick (`check`, `descope`) and a `pr` record are refused with the
+  can answer that the approval already stands. That lease read of an approval waits 10 s: with no
+  answer the stamp goes on, as with any lease that cannot be read, and a warning on stderr says so.
+  A task tick (`check`, `descope`) and a `pr` record are refused with the
   same sentence, judged on the document already read, with no fetch of their own.
 - **No remote, no revocation** (`sp-revoke-remote`). A build goes on unreserved when the remote does
   not answer; a revocation does not, since nothing would protect it.

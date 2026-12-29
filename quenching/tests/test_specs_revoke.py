@@ -2,6 +2,7 @@
 the build and what the readers answer afterwards. Over a temporary git store."""
 from __future__ import annotations
 
+import contextlib
 import datetime
 import io
 import json
@@ -9,6 +10,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import time
 import unittest
 from unittest import mock
 
@@ -16,10 +18,13 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 import _ready
 import test_specs_steps as steps_test
 from quenching.specs import backends as backends_mod
+from quenching.common import git as git_common
 from quenching.specs import claims, contract, mcp
+from quenching.specs.commands import fields
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.commands.cli import main
 from quenching.specs.parse.sections import approval_version, filled_bodies
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -62,6 +67,27 @@ class RevokeFixture(steps_test.VerbFixture):
         pathlib.Path(self.path, ".agents").mkdir(exist_ok=True)
         pathlib.Path(self.path, ".agents", "quenching.json").write_text(
             json.dumps({"specs": {"people": list(rows)}}))
+
+
+def warned_cli(case, *argv):
+    """`(code, payload, stderr)` of one verb."""
+    git_mod._STORES.clear()
+    backends_mod._BACKEND_CACHE.clear()
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = main(["--root", case.path, *argv, "--json"])
+    return code, json.loads(out.getvalue()), err.getvalue()
+
+
+def hold_revocation(case):
+    """The lease of a revocation under way, held from the first clone; returns its release."""
+    store = claims.Store(case.path)
+    me = claims.holder_of(claims.machine_id(case.path), "s1")
+    lease = claims.new_lease(case.one, me, None, claims.REVOKE_MINUTES, claims.now(),
+                             stage=claims.REVOKE_STAGE)
+    mine = store.make(lease)
+    case.assertTrue(store.swap(case.one, mine, None))
+    return lambda: case.assertTrue(store.swap(case.one, None, mine))
 
 
 class TheRevocation(RevokeFixture):
@@ -360,6 +386,59 @@ class ProgressOnARevokedSpec(RevokeFixture):
     def test_the_tick_goes_on_after_a_person_approves_again(self):
         self.approve()
         self.assertEqual(0, self.cli("task", "--spec", self.one, "--check", "1.1")[0])
+
+
+@unittest.skipUnless(os.name == "posix", "the hanging remote is a shell script")
+class TheRemoteThatHangs(RevokeFixture):
+    """The lease read of an approval has its own deadline (finding 20261229-a55eaac7)."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(0, self.cli("push")[0])
+        for patched in (mock.patch.object(fields, "APPROVAL_READ_S", 1, create=True),
+                        mock.patch.dict(os.environ, {git_common.TIMEOUT_ENV: "8"})):
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def slow(self, seconds: int) -> None:
+        """Every `ls-remote` and fetch of `origin` waits `seconds` before git answers it."""
+        script = pathlib.Path(self.path).parent / f"{pathlib.Path(self.path).name}-slow.sh"
+        script.write_text(f'#!/bin/sh\nsleep {seconds}\nexec git-upload-pack "$@"\n')
+        script.chmod(0o755)
+        self.addCleanup(script.unlink)
+        subprocess.run(["git", "-C", self.path, "config", "remote.origin.uploadpack",
+                        str(script)], check=True)
+
+    def approve_timed(self):
+        began = time.monotonic()
+        code, said, warned = warned_cli(self, "record", self.one, "approved", "--set",
+                                        "by=human-in-context")
+        return code, said, warned, time.monotonic() - began
+
+    def test_an_approval_does_not_wait_the_git_limit_and_says_what_it_did_not_read(self):
+        self.slow(30)
+        code, said, warned, took = self.approve_timed()
+        self.assertEqual(0, code, said)
+        self.assertLess(took, 6)
+        self.assertIn("could not be read", warned)
+
+    def test_a_lower_git_limit_still_applies(self):
+        self.slow(30)
+        with mock.patch.object(fields, "APPROVAL_READ_S", 20, create=True), \
+                mock.patch.dict(os.environ, {git_common.TIMEOUT_ENV: "1"}):
+            code, said, warned, took = self.approve_timed()
+        self.assertEqual(0, code, said)
+        self.assertLess(took, 6)
+
+    def test_an_answering_remote_is_read_and_nothing_is_warned(self):
+        code, said, warned, _ = self.approve_timed()
+        self.assertEqual((0, ""), (code, warned), said)
+
+    def test_the_branch_stamp_keeps_the_git_limit(self):
+        hold_revocation(self)
+        self.slow(3)
+        self.assert_refused("sp-record-revoking", self.fresh(
+            "record", self.one, "branch", "--set", "base=develop", "--set", "work=feat/x"))
 
 
 class ApprovingAgain(RevokeFixture):
