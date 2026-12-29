@@ -36,6 +36,8 @@ const [outside] = groupsOf({...data({1: {...done, epics: []}, 2: {...open, epics
 assert.equal(outside.sub, "1 linha · 1 concluída oculta");
 const [lit] = groupsOf(data({1: {...done, hidden: false}}), "times", {});
 assert.equal(lit.sub, "1 linha");
+const [mixed] = groupsOf(data({1: done, 2: open, 3: spec("3", {state: "dropped", hidden: true, team: "T", team_id: "t"})}), "times", {});
+assert.equal(mixed.sub, "1 linha · 1 concluída oculta");
 """)
 
 
