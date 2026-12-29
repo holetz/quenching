@@ -137,7 +137,28 @@ While an id is there:
   message;
 - `release status` keeps such a member in `waiting`, with the pair in `signal.joint`.
 
-The limits: a squash that names no id holds nobody, since git does not say whose it is; and a commit
+**When it stops holding.** A missing commit holds a spec that does not own it only while the primary
+lacks what the commit changes (`inventory._lacked`). The primary lacks nothing of it when:
+
+- every path it changes is the same at both tips, a file moved later followed to its new name. A commit
+  in doubt still holds: an equal patch with no trailer is a person's to judge;
+- the same work is already there: a commit with the same diff, byte for byte, that the spec owns, or a
+  commit of the range that names the spec, is on the primary by a standing copy or by its own sha, and
+  no revert there undid it. Neither commit is built on the other, and applying one over the other
+  changes nothing, so the same lines added twice in a file stay two works;
+- a revert that stands on the integration undid it. The revert has one parent, comes after the commit
+  and takes out all that it names. It stands while nothing later brings the work back: a revert of it,
+  or a copy that names the commit, one a back-merge brought included.
+
+In any other case, or when git cannot tell (below 2.40 two equal diffs are not compared), it holds. The
+owner of a commit is not touched by this, nor are the rows of `undone`, whose work is off the primary.
+
+No text prints a command that brings an undone commit: the `remedy` of its row says that there is
+nothing to bring and names the revert, and one in doubt keeps only its declaration. The same goes for
+the revert, when the primary never had what it undoes: it holds nobody.
+
+The limits: work redone by a commit that names nobody and has no trailer holds nobody;
+a squash that names no id holds nobody, since git does not say whose it is; and a commit
 that another spec's branch, cut from this one, took to the integration first holds this spec only by its
 own subject or line.
 
