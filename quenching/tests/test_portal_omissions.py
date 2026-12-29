@@ -65,8 +65,12 @@ class MilestoneForm(project_writes.Portal):
     def test_the_form_that_failed_to_link_names_its_milestone_as_one_when_changed(self):
         self.make()
         real = tarefas.Tarefas._retried
-        refused = lambda panel, ctx, argv: ((2, {"ok": False, "code": "sp-git-push-failed", "message": "no"})
-                                            if argv[0] == "project-set" else real(panel, ctx, argv))
+
+        def refused(panel, ctx, argv):
+            if argv[0] == "project-set":
+                return 2, {"ok": False, "code": "sp-git-push-failed", "message": "no"}
+            return real(panel, ctx, argv)
+
         body = {"name": "Entrega", "due": "2099-05-01", "project": "programa-novo", "form_key": "m1"}
         with mock.patch.object(tarefas.Tarefas, "_retried", refused):
             self.post("milestone-new", body)
