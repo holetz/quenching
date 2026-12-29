@@ -101,7 +101,8 @@ export function groupsOf(data, mode, filters) {
   const items = data.items;
   const { [GROUP_BY[mode]]: group, ...own } = filters;
   const narrow = choosing(own);
-  const keep = (i) => !narrow || passes(i, own);
+  // A linha passa por todos, o que escolhe o grupo também: uma story de outro time não segura a feature no grupo.
+  const keep = (i) => passes(i, filters);
   const picked = (groups) => (group ? groups.filter((g) => g.key === group) : groups);
   if (mode === "marcos") {
     return picked(data.milestones.map((m) => {
@@ -212,13 +213,13 @@ const weeksOf = (s) => {
 };
 
 // Uma linha por pessoa, com todo o esforço dela. Um filtro escolhe as linhas, nunca corta a carga de uma delas: fica quem
-// tem uma spec escolhida. O time é o da pessoa; um que o diretório não declara é o da spec.
+// tem uma spec escolhida. O time é o da pessoa; um que o diretório não declara é o da própria spec escolhida.
 function loadRows(data, { team, ...own }) {
   const { people, teams, specs } = data.load;
-  const inTeam = (p) => !team || (teams.some((t) => t.id === team) ? p.teams.includes(team)
-    : specs.some((s) => s.person === p.id && s.team_id === team));
+  const declared = teams.some((t) => t.id === team);
+  const inTeam = (p, s) => !team || (declared ? p.teams.includes(team) : s.team_id === team);
   const chosen = (s) => s.chosen && (!choosing(own) || Boolean(data.items[s.id]) && passes(data.items[s.id], own));
-  const picked = people.filter((p) => inTeam(p) && specs.some((s) => s.person === p.id && chosen(s)));
+  const picked = people.filter((p) => specs.some((s) => s.person === p.id && chosen(s) && inTeam(p, s)));
   const rows = picked.map((p) => {
     const own = specs.filter((s) => s.person === p.id && !s.waiting), weeks = new Map();
     own.forEach((s) => {
