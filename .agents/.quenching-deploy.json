@@ -438,6 +438,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/marcos.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/offers.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/okrs.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/portfolio.py": "source",

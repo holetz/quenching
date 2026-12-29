@@ -22,13 +22,13 @@ from quenching.common.lent import borrow
 from quenching.config import done as done_rules
 from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
                                     shown_reason, said_by)
-from quenching.portal.panels import achados, marcos, projetos
+from quenching.portal.panels import achados, marcos, offers, projetos
 from quenching.specs.parse import execution
 from quenching.specs.directory import WEEKLY_HOURS
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, Window, age_days, closings, day_before, window, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
-                                             progress, spec_ref, wave_title,
+                                             progress, spec_ref, tags_of, wave_title,
                                              abandoned, delivered, moved, state_of,
                                              VERDICT_WORD, checking, pr_verdicts,
                                              partial as unfinished)
@@ -245,13 +245,6 @@ def _malformed(lines: object) -> list[dict[str, Any]]:
     """`[{line, text}]` of the task lines the grammar does not read, as the verbs report them."""
     return [{"line": int(m.get("line") or 0), "text": str(m.get("text", ""))}
             for m in lines or () if isinstance(m, dict)]
-
-
-def _tags(row: Mapping[str, Any]) -> list[str]:
-    tags = row.get("tags")
-    if isinstance(tags, str):
-        tags = tags.split(",")
-    return [str(t).strip() for t in tags or () if str(t).strip()]
 
 
 def _claimed(claim: object) -> str | None:
@@ -564,52 +557,48 @@ class Tarefas(Panel):
                 "project-holding": lambda ctx, query: projetos.holding(self._verb, ctx, query.get("specs") or "")}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """The open specs as stage columns and as steps, in rank order, filtered by `project`, `epic`, `tag`, `type`,
-        `team`, `person` and `q`; the Concluída step holds the delivered specs the board's rule keeps."""
+        """The open specs as stage columns and as steps, in rank order, filtered by `q` and by what `offers`
+        holds; the Concluída step holds the delivered specs the board's rule keeps."""
         everything = self._open(ctx)
         comps, unread = compositions(partial(self._verb, ctx), everything)
         composites = self._composites(ctx)
         epics = membership(comps, everything, unread, composites)
         specs = [s for s in everything if not s["is_epic"]]
-        epic, tag, text = query.get("epic", ""), query.get("tag", ""), query.get("q", "").strip().lower()
-        kind = query.get("type", "")
-        wanted = query.get("milestone", "")
         config = self._verb(ctx, "config")
         milestones = marcos.Milestones(self._verb, ctx, config)
+        offered = offers.offered(self._verb, ctx, everything, config, milestones)
+        asked, text = offers.taken(query, offered), query.get("q", "").strip().lower()
+        epic, wanted = asked["epic"], asked["milestone"]
         waiting_on: dict[str, list[str]] = {}
         short = False       # the filter's epic was not read whole: what is counted is a floor
         if epic:
             try:
-                comp = self._composition(ctx, spec_ref(epic, "epic"))
+                comp = self._composition(ctx, epic)
                 items, short = comp["items"], bool(comp.get("malformedTasks"))
             except Refused:
-                if composites is None or spec_ref(epic, "epic") not in {e["id"] for e in unread}:
+                if composites is None or epic not in {e["id"] for e in unread}:
                     raise
                 items, short = [], True
             waiting_on = {str(i["spec"]): [str(a) for a in i.get("waitingOn") or ()] for i in items if i.get("spec")}
             # The epic's own members, and the stories of the features among them.
             own = set(waiting_on) | {member for member, listed in (composites or {}).items() if short
-                                     and any(str(c["epic"]) == spec_ref(epic, "epic") for c in listed)}
+                                     and any(str(c["epic"]) == epic for c in listed)}
             inside = own | {member for member, listed in (composites or {}).items()
                             if any(c["epic"] in own and c["level"] == "feature" for c in listed)}
             specs = [s for s in specs if s["id"] in inside]
-        project = query.get("project", "")
-        within = projetos.scope(self._verb, ctx, project)
+        within = projetos.scope(self._verb, ctx, asked["project"])
         if within is not None:
             specs = [s for s in specs if s["id"] in within]
-        if tag:
-            specs = [s for s in specs if tag in _tags(s)]
-        if kind:
-            specs = [s for s in specs if s.get("workItemType") == kind]
+        if asked["tag"]:
+            specs = [s for s in specs if asked["tag"] in tags_of(s)]
+        if asked["type"]:
+            specs = [s for s in specs if s.get("workItemType") == asked["type"]]
         if wanted:
             specs = [s for s in specs if wanted in milestones.by_spec.get(s["id"], ())]
-        team, person = query.get("team", ""), query.get("person", "")
-        teams = sorted({str(s["team"]) for s in specs if s.get("team")})
-        offered_people = sorted({p for s in specs if (p := person_of(s))})
-        if team:
-            specs = [s for s in specs if s.get("team") == team]
-        if person:
-            specs = [s for s in specs if person_of(s) == person]
+        if asked["team"]:
+            specs = [s for s in specs if s.get("team") == asked["team"]]
+        if asked["owner"]:
+            specs = [s for s in specs if (person_of(s) or offers.NOBODY) == asked["owner"]]
         if text:
             specs = [s for s in specs if text in s["title"].lower() or text in (s["id"], f"#{s['id']}")]
         stages = list(STAGES) + sorted({s["stage"] or "unknown" for s in specs} - set(STAGES))
@@ -626,7 +615,7 @@ class Tarefas(Panel):
         columns = [{"stage": stage, "cards": [c for c in cards if c["stage"] == stage]} for stage in stages]
         lanes = [{"lane": name, "title": tr(title), "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
-        filtered = bool(project or epic or tag or kind or wanted or team or person or text)
+        filtered = bool(text or any(asked.values()))
         rule = done_rules.read(ctx.root, "board")
         closed, why, window_ = (None, "", Window()) if filtered else self._concluded(ctx, rule)
         done = [self._done_card(row, at, epics, composites, labels) for row, at in (closed or ())[:MAX_DONE]]
@@ -642,23 +631,16 @@ class Tarefas(Panel):
         elif why:
             lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "unread": why})
         subjects, default_subject = self._subjects(ctx, config)
-        # The catalogue, plus whatever an open spec still carries that it no longer declares. A spec
-        # typed `epic` is no card, so the type is never offered.
-        used = {str(s["workItemType"]) for s in everything if not s["is_epic"] and s.get("workItemType")}
-        offered = (set(labels) - {"epic"}) | used
         return {
             "subjects": subjects, "default_subject": default_subject,
             "columns": columns, "lanes": lanes, "done": done,
-            "teams": teams, "people": offered_people, "team_names": team_of, "person_names": people,
+            "offers": offered,
             "milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "total": len([s for s in everything if not s["is_epic"]]),
             "shown": len(specs),
             "epics": [{"id": s["id"], "title": s["title"]} for s in everything if s["is_epic"]],
-            "tags": sorted({t for s in everything for t in _tags(s)}, key=order),
-            "types": sorted(({"id": k, "name": marcos.type_label(labels, k)} for k in offered), key=lambda t: order(t["name"].lower())),
-            "projects": projetos.listing(self._verb, ctx),
-            "filters": {"project": project, "epic": epic, "tag": tag, "type": kind, "milestone": wanted, "team": team, "person": person,
-                        "q": query.get("q", "")},
+            "projects": offered["project"],
+            "filters": {**asked, "q": query.get("q", "")},
             "epics_unread": unread, "partial": short, "checking": checking(self.loan()),
             "cli": f"{CQ} rank --json",
             **self._rights(ctx),
@@ -687,7 +669,7 @@ class Tarefas(Panel):
             "epic": epics.get(spec["id"]), "tasks": progress(spec.get("tasks")),
             "team": spec.get("team") or None, "age_days": age_days(spec.get("date")),
             "waits": spec["id"] in waits, "due": spec.get("due") or None,
-            "assignee": person_of(spec), "tags": _tags(spec),
+            "assignee": person_of(spec), "tags": tags_of(spec),
             "claimed": _claimed(spec.get("claim")),
             "blocked": spec["stage"] == "blocked" or bool(after), "waiting_on": after,
             "waits_for": [str(s["name"]) for s in spec.get("waitsFor") or ()],
@@ -701,7 +683,7 @@ class Tarefas(Panel):
         return {"id": spec_id, "title": str(row.get("title") or ""), "lane": "done",
                 "type": marcos.type_label(labels, kind), "type_id": kind,
                 **_place(spec_id, row.get("level"), composites),
-                "epic": epics.get(spec_id), "tasks": progress(row.get("tasks")), "tags": _tags(row),
+                "epic": epics.get(spec_id), "tasks": progress(row.get("tasks")), "tags": tags_of(row),
                 "team": row.get("team") or None, "assignee": person_of(row),
                 "complexity": _complexity(row.get("records") or {}), "age_days": age_days(at)}
 
@@ -811,7 +793,7 @@ class Tarefas(Panel):
             "type": marcos.type_label(labels, kind), "type_id": kind,
             "assignee": people.get(who, who) if who else None, "claimed": _claimed(status.get("claim")),
             **_place(str(status["id"]), status.get("level"), composites),
-            "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
+            "tags": tags_of(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
             **self._revocation(status, records, tasks, people),
             # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
@@ -996,7 +978,7 @@ class Tarefas(Panel):
             "milestones": milestones.serving(epic_id), "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed], status.get("service"), lambda: {"milestones": milestones.list}),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
-            "created": str(status.get("date") or ""), "tags": _tags(status),
+            "created": str(status.get("date") or ""), "tags": tags_of(status),
             "team": marcos.team_names(config).get(team, team) if team else None,
             "assignee": marcos.people_names(config).get(who, who) if who else None, "due": due,
             "objective": words["about"], "done_when": words["accepted"], "criteria": words["criteria"],
