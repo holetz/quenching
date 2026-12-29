@@ -17,7 +17,7 @@ from typing import Any, Callable, Mapping
 from quenching.common.dates import local_day, today
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
-from quenching.portal.panels.reading import archived_verdicts, unproven
+from quenching.portal.panels.reading import archived_verdicts, said_whole, unproven
 from quenching.portal.words import noted, tr, trn
 from quenching.specs.steps import HOLDING
 
@@ -150,10 +150,12 @@ class Milestones:
 
     def __init__(self, verb: Verb, ctx: PortalContext, config: Mapping[str, Any]) -> None:
         self.people = people_names(config)
-        declared = verb(ctx, "milestones").get("milestones") or []
+        listed = verb(ctx, "milestones")
+        declared = listed.get("milestones") or []
         self.list: list[dict[str, Any]] = []
         self.by_spec: dict[str, list[str]] = {}
         views = [(meta, verb(ctx, "milestones", str(meta["id"]))) for meta in declared]
+        self.whole = all(map(said_whole, (listed, *(view for _, view in views))))     # nothing of them went unread
         archived = [r["id"] for _, view in views for r in view.get("specs") or () if r.get("phase") == "archive"]
         verdicts = archived_verdicts(       # one read for every milestone
             partial(verb, ctx), archived,

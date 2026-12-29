@@ -33,7 +33,7 @@ from quenching.common.git import _git_run, path_text, quote_path
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, flag_value, shell_line
 from quenching.common.workref import branch_spec
 from quenching.git.base import branch_flow
-from quenching.git.inventory import InventoryRefusal, build_inventory, doubt_text
+from quenching.git.inventory import InventoryRefusal, build_inventory, doubt_text, joint, waits_for
 from quenching.git.promotion import is_generated
 from quenching.specs import claims
 from quenching.specs.backends.base import BackendRefusal, require_store_writes, stamp_refusal
@@ -393,7 +393,8 @@ def _open(args, repo: str) -> int:
     if missing:
         return _refuse(args, "git-window-not-in-inventory", "not waiting on the integration "
                        f"branch: {', '.join(missing)}", specs=missing,
-                       remedy="cq git inventory lists the specs a release may carry")
+                       remedy="; ".join(["cq git inventory lists the specs a release may carry", *(
+                           why for i in missing for why in waits_for(inventory, i))]))
     window = {"spec": release, "members": ids,
               "files": _member_files(repo, [listed[i] for i in ids], _globs(repo, cfg)),
               "openedAt": claims._stamp(claims.now()),
@@ -405,8 +406,10 @@ def _open(args, repo: str) -> int:
     doubts = {i: [d["sha"] for d in listed[i]["doubts"]] for i in ids if listed[i]["doubts"]}
     note = (f"in doubt on the primary: {', '.join(doubts)}; a person decides before the promotion, "
             "`cq git inventory --doubts` lists every sha") if doubts else ""
-    emit(args.json, {"ok": True, "opened": True, "window": window,
-                     **({"doubts": doubts, "note": note} if doubts else {})},
+    parts = joint(inventory, ids)
+    note = "; ".join([*([note] if note else []), *(part["message"] for part in parts)])
+    emit(args.json, {"ok": True, "opened": True, "window": window, **({"doubts": doubts} if doubts else {}),
+                     **({"joint": parts} if parts else {}), **({"note": note} if note else {})},
          f"release window open for {release}: {len(window['files'])} files" + (f"\n{note}" if note else ""))
     return OK
 

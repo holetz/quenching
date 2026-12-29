@@ -424,7 +424,7 @@ class Reads(StoreCase):
         delta = str(self.backend.list_specs("plans")[-1]["id"])
         data = self.board()
         self.assertEqual(self.cards(data)[delta]["tags"], ["infra"])
-        self.assertEqual(data["tags"], ["infra"])
+        self.assertEqual([o["id"] for o in data["offers"]["tag"]], ["infra"])
 
     def test_the_full_list_reuses_the_reservations_across_reads(self):
         claims.invalidate()
@@ -457,7 +457,7 @@ class Reads(StoreCase):
         self.assertEqual(cards[delta]["claimed"], "maria")
         self.assertIsNone(cards[self.alfa]["claimed"])
         self.assertEqual(cards[self.alfa]["tags"], [])
-        self.assertEqual(data["tags"], ["infra", "ux"])
+        self.assertEqual([o["id"] for o in data["offers"]["tag"]], ["infra", "ux"])
         self.assertEqual([c["id"] for col in self.board(tag="ux")["columns"] for c in col["cards"]], [delta])
 
     def test_the_board_shows_and_filters_the_type_under_its_label(self):
@@ -469,7 +469,7 @@ class Reads(StoreCase):
         self.backend.create_spec("plans", text)
         delta = str(self.backend.list_specs("plans")[-1]["id"])
         data = self.board()
-        self.assertEqual(data["types"], [{"id": "urgencia", "name": "Hotfix"}])
+        self.assertEqual(data["offers"]["type"], [{"id": "urgencia", "name": "Hotfix"}])
         self.assertEqual((self.cards(data)[delta]["type"], self.cards(data)[self.alfa]["type"]), ("Hotfix", None))
         self.assertEqual(list(self.cards(self.board(type="urgencia"))), [delta])
         self.assertEqual(self.panel.spec(self.ctx, {"id": delta})["type"], "Hotfix")
@@ -524,14 +524,13 @@ class Reads(StoreCase):
             self.assertEqual((read["rank"], read["open"]), (place, 3))
         self.assertIsNone(self.panel.spec(self.ctx, {"id": self.epic})["rank"])
 
-    def test_the_board_filters_by_team_and_person(self):
+    def test_the_board_filters_by_team_and_owner(self):
         text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\nowner: ana\nteam: web")
         self.backend.create_spec("plans", text)
         delta = str(self.backend.list_specs("plans")[-1]["id"])
-        self.assertEqual((self.board()["teams"], self.board()["people"]), (["web"], ["ana"]))
-        self.assertEqual(set(self.cards(self.board(person="ana"))), {delta})
+        self.assertEqual(set(self.cards(self.board(owner="ana"))), {delta})
         self.assertEqual(set(self.cards(self.board(team="web"))), {delta})
-        self.assertEqual(self.cards(self.board(person="rui")), {})
+        self.assertEqual(set(self.cards(self.board(owner="-"))), {self.alfa, self.beta, self.gama})
 
     def test_the_board_filters_by_epic_and_text(self):
         self.assertEqual(set(self.cards(self.board(q="beta"))), {self.beta})
@@ -666,6 +665,7 @@ class Reads(StoreCase):
 
     def test_a_concluded_card_carries_its_type_and_a_type_filter_leaves_the_step_out(self):
         text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\nworkItemType: bug")
+        self.backend.create_spec("plans", text)      # an open one offers the type
         self.backend.create_spec("archive", text)
         delta = str(self.backend.list_specs("archive")[-1]["id"])
         feed = {"count": 1, "omitted": 0, "events": [{"at": f"{tarefas.today()}T12:00:00Z", "spec": int(delta),

@@ -3,8 +3,9 @@
 // Vistas: "portfolio" (padrão) e "gantt". Datas vêm do cronograma, nunca inventadas. O Gantt fica em
 // /static/screens/portfolio/ (a tela é servida em /screens/portfolio.js, então os imports são absolutos).
 import {
-  detailHref, html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented, SearchField,
-  ApplyPick, Select, StepPill, MultiPick, projectLabel, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
+  detailHref, html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented,
+  ApplyPick, StepPill, MultiPick, projectLabel, heldThrough, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
+  FilterBar, useFilters, applied, passes, carried,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
@@ -21,14 +22,23 @@ const doneCount = (segments, done) => (segments.unread ? atLeast(done) : done);
 const blockedText = (row) => (row.segments.blocked ? " · " + trn("{n} bloqueada", "{n} bloqueadas", row.segments.blocked) : "");
 const total = (row) => Object.values(row.segments).reduce((n, x) => n + x, 0);
 // Com uma linha de tarefa não lida, do épico ou de uma feature dele, a contagem é um piso: a regra da tela do épico.
-const doneText = (row) => (!row.unread_lines && !row.unread_features ? tr("{done} de {total} concluídas", { done: doneCount(row.segments, row.segments.done), total: total(row) })
+const doneText = (row) => (!row.unread_lines && !row.unread_features ? trn("{done} de {total} concluída", "{done} de {total} concluídas", total(row), { done: doneCount(row.segments, row.segments.done), total: total(row) })
   : total(row) ? tr("{done} de ao menos {total} concluídas", { done: atLeast(row.segments.done), total: total(row) }) : "?");
 // O trimestre da data da própria spec, lido do texto "AAAA-MM-DD": sem `Date`, sem fuso. A data de um membro não conta.
 const quarterOf = (row) => (row.due_is === "epic" && row.due ? `${row.due.slice(0, 4)}-${Math.ceil(Number(row.due.slice(5, 7)) / 3)}` : "");
 // Uma story aberta não está concluída; um épico ou uma feature, quando tudo o que conta está.
 const isDone = (row) => Boolean(row.segments) && total(row) > 0 && row.segments.done === total(row) && !row.open_releases;
+const ACCEPTS = ["q", "project", "team", "owner", "type", "epic", "milestone", "tag", "health", "done"];
 // Com mais raízes que isto, os épicos abrem recolhidos.
 const FOLD_OVER = 20;
+
+// Os projetos que o lote oferece: os de `holding` (a leitura `project-holding` das specs escolhidas), sem os herdados.
+function bulkProjects(projects, holding, specs) {
+  if (!holding) return [];
+  const through = heldThrough(specs);
+  const out = new Set(holding.projects.filter(through).map((p) => p.id));
+  return projects.filter((p) => !out.has(p.id));
+}
 
 // As linhas que casam e, acima de cada uma, os pais: `context` são os que só aparecem para situar um filho.
 function matched(rows, match) {
@@ -76,34 +86,22 @@ function Row({ row, depth, folds, open, onToggle, context, team, person, pick })
     <td class="num">${row.due ? shortDate(row.due) : "—"}</td></tr>`;
 }
 
-function Table({ rows, milestones, projects, allPeople, allTeams, can, onDone }) {
+function Table({ rows, filters, offers, milestones, projects, allPeople, allTeams, can, onDone }) {
   const [picked, setPicked] = useState([]);
   const [wanted, setWanted] = useState({ milestones: [], projects: [] });   // o que a barra vai adicionar
   const [shutGroups, setShut] = useState([]);
   const [error, setError] = useState("");
-  const [text, setText] = useState("");
-  const [health, setHealth] = useState("");
-  const [team, setTeam] = useState("");
-  const [kind, setKind] = useState("");
-  const [choice, setChoice] = useState("");
   const [group, setGroup] = useState("none");
-  const [hideDone, setHideDone] = useState(true);
   const [toggled, setToggled] = useState([]);   // o que a pessoa abriu ou recolheu, por linha
-  const q = text.trim().toLowerCase();
-  // O valor de uma pessoa leva prefixo: um nome nunca se confunde com "Todos" nem com "Sem responsável" ("-").
-  const named = [...new Set(rows.map((r) => r.person).filter(Boolean))].sort(byText);
-  const answering = [...named.map((p) => ["p:" + p, p]), ...(rows.some((r) => !r.person) ? [["-", tr("Sem responsável")]] : [])];
-  const who = named.length > 1 && answering.some(([id]) => id === choice) ? choice : "";   // uma opção que sumiu não filtra
   const teams = [...new Set(rows.map((r) => r.team).filter(Boolean))].sort(byText);
-  const types = [...new Map(rows.filter((r) => r.type_id).map((r) => [r.type_id, r.type]))];
-  const inTeam = teams.includes(team) ? team : "";                      // como em `who`: o que sumiu não filtra
-  const ofKind = types.some(([id]) => id === kind) ? kind : "";
-  const passes = (r) => (!hideDone || !isDone(r)) && (!inTeam || r.team === inTeam) && (!ofKind || r.type_id === ofKind)
-    && (!who || (who === "-" ? !r.person : "p:" + r.person === who)) && (!q || r.title.toLowerCase().includes(q) || `#${r.id}`.includes(q));
-  const { hits, shown } = matched(rows, (r) => passes(r) && (!health || r.health === health));
-  const unfiltered = matched(rows, passes).hits;
-  const filtering = Boolean(q || health || inTeam || ofKind || who);
-  const chips = [["", tr("Todos"), unfiltered.size], ...Object.entries(HEALTH).map(([id, [word]]) => [id, word, rows.filter((r) => unfiltered.has(r.id) && r.health === id).length])];
+  // O projeto é da leitura; as concluídas começam escondidas.
+  const { project, done, health, ...own } = applied(filters, ACCEPTS, offers);
+  const kept = (r) => (done === "1" || !isDone(r)) && passes(r, own);
+  const { hits, shown } = matched(rows, (r) => kept(r) && passes(r, { health }));
+  const filtering = Boolean(health || Object.keys(own).length);
+  // A contagem de cada saúde segue as outras escolhas.
+  const judged = matched(rows, kept).hits;
+  const healths = Object.entries(HEALTH).map(([id, [name]]) => ({ id, name, count: rows.filter((r) => judged.has(r.id) && r.health === id).length }));
   const roots = rows.filter((r) => !r.parent);
   const below = new Map();
   rows.forEach((r) => { if (r.parent) below.set(r.parent, [...(below.get(r.parent) || []), r]); });
@@ -132,6 +130,12 @@ function Table({ rows, milestones, projects, allPeople, allTeams, can, onDone })
     onDone();
   };
   const chosen = picked.filter((id) => rows.some((r) => r.id === id));
+  // O lote não oferece o projeto que as escolhidas já herdam, como o diálogo do Board. Sem a leitura, não oferece nenhum.
+  const holding = useResource(can.place && projects.length && chosen.length ? `/api/panels/tarefas/project-holding?specs=${encodeURIComponent(chosen.join(","))}` : "");
+  const offered = bulkProjects(projects, holding.data, chosen);
+  const adding = wanted.projects.filter((id) => offered.some((p) => p.id === id));
+  // Com projeto escolhido e sem a leitura (a caminho ou em falha), "Adicionar" espera: senão a escolha se perderia calada.
+  const waiting = !holding.data && wanted.projects.length > 0;
   const selectable = Boolean(can.team || can.owner || can.place);
   // O que a tela mostrava em cada uma vai junto: o painel só grava por cima disso.
   const set = (name, field, key, value) => run(name, { specs: chosen, [field]: value,
@@ -148,25 +152,22 @@ function Table({ rows, milestones, projects, allPeople, allTeams, can, onDone })
       onToggle=${() => setToggled(toggled.includes(r.id) ? toggled.filter((x) => x !== r.id) : [...toggled, r.id])} />`, ...(open ? inside.flatMap((c) => lines(c, depth + 1)) : [])];
   };
   return html`<section class="card card-flush" aria-label=${tr("Specs")} data-test="rows">
-    <div class="toolbar table-bar">
-      <${SearchField} label=${tr("Filtrar por nome")} value=${text} onInput=${setText} test="pf-text" />
+    <div class="table-bar">
+      <${FilterBar} filters=${filters} accepts=${ACCEPTS} offers=${{ ...offers, health: healths }} done=${done === "1"} />
+      <div class="toolbar">
       ${modes.length > 1 ? html`<span class="field">${tr("Agrupar")} <${Segmented} label=${tr("Agrupar")} options=${modes} value=${mode} onPick=${setGroup} test="pf-group" /></span>` : null}
-      <${Segmented} label=${tr("Saúde")} options=${chips} value=${health} onPick=${setHealth} test="pf-health" />
-      ${teams.length ? html`<${Select} label=${tr("Time")} value=${inTeam} all=${tr("Todos")} options=${teams.map((t) => [t, t])} onPick=${setTeam} />` : null}
-      ${named.length > 1 ? html`<${Select} label=${tr("Responsável")} value=${who} all=${tr("Todos")} options=${answering} onPick=${setChoice} />` : null}
-      ${types.length ? html`<${Select} label=${tr("Tipo")} value=${ofKind} all=${tr("Todos")} options=${types} onPick=${setKind} />` : null}
-      <label class="field"><input type="checkbox" checked=${hideDone} onChange=${(e) => setHideDone(e.target.checked)} /> ${tr("Ocultar concluídos")}</label>
-      <span class="note end" data-test="pf-shown">${trn("{shown} de {n} spec", "{shown} de {n} specs", rows.length, { shown: hits.size })}</span></div>
+      <span class="note end" data-test="pf-shown">${trn("{shown} de {n} spec", "{shown} de {n} specs", rows.length, { shown: hits.size })}</span></div></div>
     ${chosen.length ? html`<div class="filter-note" role="status"><span>${trn("{n} spec selecionada", "{n} specs selecionadas", chosen.length)}</span>
       ${can.owner ? html`<${ApplyPick} label=${tr("Responsável")} options=${[["-", tr("Sem responsável")], ...allPeople.map((p) => [p.id, p.name])]} action=${tr("Aplicar")}
         onApply=${(id) => set("owner", "owner", "owner", id === "-" ? "" : id)} test="bulk-owner" />` : null}
       ${can.team && allTeams.length ? html`<${ApplyPick} label=${tr("Time")} options=${allTeams.map((t) => [t.id, t.name])} action=${tr("Aplicar")}
         onApply=${(id) => set("epic-team", "team", "team_id", id)} test="bulk-team" />` : null}
       ${can.place && milestones.length ? html`<${MultiPick} label=${tr("Marcos")} options=${milestones.map((m) => [m.id, m.name])} chosen=${wanted.milestones} onChange=${(ids) => setWanted({ ...wanted, milestones: ids })} test="bulk-milestones" />` : null}
-      ${can.place && projects.length ? html`<${MultiPick} label=${tr("Projetos")} options=${projects.map((p) => [p.id, projectLabel(p)])} chosen=${wanted.projects} onChange=${(ids) => setWanted({ ...wanted, projects: ids })} test="bulk-projects" />` : null}
-      ${can.place && (wanted.milestones.length || wanted.projects.length) ? html`<button type="button" class="btn btn-small primary" data-test="bulk-place" onClick=${() => run("place", { specs: chosen, ...wanted })}>${tr("Adicionar")}</button>` : null}
+      ${can.place && offered.length ? html`<${MultiPick} label=${tr("Projetos")} options=${offered.map((p) => [p.id, projectLabel(p)])} chosen=${adding} onChange=${(ids) => setWanted({ ...wanted, projects: ids })} test="bulk-projects" />` : null}
+      ${can.place && (wanted.milestones.length || adding.length || waiting) ? html`<button type="button" class="btn btn-small primary" data-test="bulk-place" disabled=${waiting} onClick=${() => run("place", { specs: chosen, ...wanted, projects: adding })}>${tr("Adicionar")}</button>` : null}
       <button type="button" class="btn btn-small" onClick=${() => setPicked([])}>${tr("Limpar seleção")}</button></div>` : null}
     ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
+    ${holding.error ? html`<p class="notice notice-error" role="alert">${holding.error.message}</p>` : null}
     <div class="scroll-x"><table class="table pf-table"><thead><tr>${selectable ? html`<th><span class="sr-only">${tr("Selecionar")}</span></th>` : null}<th>${tr("Spec")}</th>${teams.length ? html`<th>${tr("Time")}</th>` : null}${people ? html`<th>${tr("Responsável")}</th>` : null}
         <th>${tr("Progresso")}</th><th>${tr("Estado")}</th><th>${tr("Próximo marco")}</th><th>${tr("Prazo")}</th></tr></thead>
       <tbody>${sections.filter((s) => s.list.length).map((s) => {
@@ -183,7 +184,8 @@ function Table({ rows, milestones, projects, allPeople, allTeams, can, onDone })
 }
 
 function PortfolioView({ tick }) {
-  const [project, setProject] = useState("");
+  const filters = useFilters();
+  const project = filters.project;
   const res = useResource(`${BASE}/portfolio${project ? "?project=" + encodeURIComponent(project) : ""}`, tick);
   const [held, setHeld] = useState(null);   // a última leitura, para trocar de projeto sem apagar a tabela
   const data = res.data || (res.loading ? held : null);
@@ -193,19 +195,18 @@ function PortfolioView({ tick }) {
   const chosen = data && data.writable && may(data, "tarefas/project-link") ? data.projects.find((p) => p.id === project) : null;
   return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Portfólio") }]} title=${tr("Portfólio")}
       lead=${tr("Épicos, features e stories numa só tabela, em ordem de prioridade, com o que está dentro de cada um aninhado embaixo. Agrupe por time, marco ou trimestre.")}
-      actions=${html`<a class="btn" href="#/portfolio/gantt">${tr("Ver no Gantt")}</a>
+      actions=${html`<a class="btn" data-test="pf-gantt" href=${carried("#/portfolio/gantt")}>${tr("Ver no Gantt")}</a>
         ${data && data.writable && may(data, "tarefas/capture") ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>${tr("Nova story")}</button>` : null}`}>
     ${capturing && data ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} project=${chosen} onClose=${() => setCapturing(false)}
       onDone=${(done) => { if (done) setMade(done); res.reload(); }} />` : null}
     ${made ? html`<p class="notice" role="status" data-test="made">${made.spec ? tr("Criada a #{spec}.", { spec: made.spec }) : made.message || tr("Criada.")} ${made.spec
       ? html`<a href=${detailHref("spec", made.spec)}>${tr("Abrir")}</a>` : null}</p>` : null}
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`
-      ${d.projects.length ? html`<div class="toolbar"><${Select} label=${tr("Projeto")} value=${project} all=${tr("Todos")} options=${d.projects.map((p) => [p.id, p.name])} onPick=${setProject} test="pf-project" /></div>` : null}
       <div class="kpis" data-test="indicators">${d.indicators.map((i) => html`<${Kpi} key=${i.label} ...${i} retry=${res.reload} />`)}</div>
       ${d.checking ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.",
         "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.", d.checking)}</p>` : null}
       ${d.writable ? html`<${RoleNote} data=${d} writes=${[["tarefas/capture", tr("criar story")], ["portfolio/epic-team", tr("trocar o time")], ["portfolio/owner", tr("trocar o responsável")], ["portfolio/place", tr("ligar a marcos e projetos")]]} />` : null}
-      <${Table} rows=${d.rows} milestones=${d.milestones} projects=${d.projects} allPeople=${d.people} allTeams=${d.teams} onDone=${res.reload}
+      <${Table} rows=${d.rows} filters=${filters} offers=${d.offers} milestones=${d.milestones} projects=${d.projects} allPeople=${d.people} allTeams=${d.teams} onDone=${res.reload}
         can=${{ team: d.writable && may(d, "portfolio/epic-team"), owner: d.writable && may(d, "portfolio/owner"), place: d.writable && may(d, "portfolio/place") }} />`}<//><//>`;
 }
 

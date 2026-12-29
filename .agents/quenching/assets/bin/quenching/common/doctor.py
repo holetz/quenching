@@ -545,7 +545,7 @@ def run_workspace(as_json: bool, root: str) -> int:
 def _upgrade_report(root: str) -> dict | None:
     """The recorded upgrade actions by id, title and runner; no check runs. `None` when the
     target records nothing. Titles come from the running payload, never from the target."""
-    from quenching.common import upgrade   # a run with no pending file pays only this read
+    from quenching.common import upgrade   # a run with nothing pending pays only this read
     try:
         pending = upgrade.read_pending(Path(root))
     except upgrade.StateError as exc:
@@ -565,13 +565,13 @@ def _upgrade_report(root: str) -> dict | None:
 def _upgrade_lines(found: dict) -> list[str]:
     if "unreadable" in found:
         return [f"WARNING upgrade actions: {found['unreadable']}"]
-    out = [f"upgrade action pending: {a['id']} [{a['runner']}] {a['title']}"
+    out = [f"upgrade action recorded: {a['id']} [{a['runner']}] {a['title']}"
            for a in found["pending"]]
     if found["unknownIds"]:
         out.append("upgrade ids this cq does not ship: " + ", ".join(found["unknownIds"]))
     if found["ignored"]:
         out.append(f"{found['ignored']} value(s) in the upgrade pending list are not action ids")
-    return [*out, "`cq deploy --actions` lists what each one asks"]
+    return [*out, "`cq deploy --actions` checks which still apply and lists what each one asks"]
 
 
 def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,

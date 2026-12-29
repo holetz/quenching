@@ -1,5 +1,6 @@
 """The shipped action that moves the specs of a tracker onto the git store, asked through the real
 `cq deploy` of a target that still has an old store, over the fakes of `gh` and `az`."""
+import json
 import pathlib
 import shlex
 import subprocess
@@ -28,7 +29,8 @@ class SpecsToGit:
         self.change(self.others)
         self.hold(DOCS)
         (self.repo / upgrade.PENDING_LIST).parent.mkdir(exist_ok=True)
-        (self.repo / upgrade.PENDING_LIST).write_text(upgrade.pending_text([ID]), encoding="utf-8")
+        (self.repo / upgrade.PENDING_LIST).write_text(
+            json.dumps({"schemaVersion": 1, "pending": [ID]}), encoding="utf-8")
 
     def deploy(self, mode):
         """`(exit code, the upgrade report, the whole answer)` of `cq deploy --<mode>` here."""

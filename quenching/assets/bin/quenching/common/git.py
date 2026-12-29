@@ -152,7 +152,12 @@ def timeout_message(argv: list[str] | tuple[str, ...], seconds: float) -> str:
 # A hook or a parent process leaks them: in the MCP server they would beat a call's `root`.
 GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
                     "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
-                    "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE")
+                    "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE", "GIT_CONFIG")
+
+
+def without_git_location() -> dict[str, str]:
+    """This process's environment, for a question about one directory whatever the caller exports."""
+    return {name: value for name, value in os.environ.items() if name not in GIT_LOCATION_ENV}
 
 
 def _git(cwd: str, *argv: str) -> str:

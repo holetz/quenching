@@ -106,7 +106,8 @@ assert.equal([...one.weeks.values()].reduce((a, b) => a + b), 60);
 const specs = [spec("1", "ana", {team_id: "a"}), spec("2", "ana", {team_id: "b", chosen: false}), spec("3", "bia", {chosen: false})];
 assert.deepEqual(loadRows(load(specs), {team: "a"}).rows.map((r) => [r.name, r.own.length]), [["Ana", 2]]);
 assert.deepEqual(loadRows(load(specs), {}).rows.map((r) => r.name), ["Ana"]);
-assert.deepEqual(loadRows(load(specs, []), {team: "b"}).rows.map((r) => [r.name, r.own.length]), [["Ana", 2]]);
+assert.deepEqual(loadRows(load(specs, []), {team: "a"}).rows.map((r) => [r.name, r.own.length]), [["Ana", 2]]);
+assert.deepEqual(loadRows(load(specs, []), {team: "b"}).rows, []);   // a spec dela do time "b" não é a escolhida
 """)
 
     def test_the_limit_is_of_each_person_and_what_is_left_out_is_counted(self):

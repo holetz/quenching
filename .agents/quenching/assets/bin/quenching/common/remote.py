@@ -200,6 +200,25 @@ def other_forge(remote: str) -> bool:
     return remote_host(remote) in _OTHER_FORGES
 
 
+# An SSH or HTTP address: `scheme://host/`, or `[user@]host:path`. A path, a drive letter and the
+# `helper::address` of a remote helper are none.
+_NETWORK_RE = re.compile(r"(?i)(?:https?|ssh|git\+ssh|ssh\+git)://[^/\s]+/|(?:[^\s/@:\\]+@)?[\w.-]{2,}:(?!:|//)")
+# The hosts whose own name says which forge they are, so whether they have a tracker cq reads.
+_FORGE_HOSTS = (*_GITHUB_HOSTS, "dev.azure.com", "ssh.dev.azure.com", "gitlab.com", "bitbucket.org")
+
+
+def is_network(remote: str) -> bool:
+    """Whether `remote` is by its form an SSH or HTTP address."""
+    return bool(_NETWORK_RE.match(remote.strip()))
+
+
+def names_its_forge(remote: str) -> bool:
+    """Whether the host of `remote` is a forge by its own name. Any other may be an SSH alias or a
+    server that nobody can tell from here."""
+    host = remote_host(remote)
+    return host in _FORGE_HOSTS or host.endswith(".visualstudio.com")
+
+
 def declared_provider(remote: str, declared: object) -> str | None:
     """`declared` when the host of `remote` may be an SSH alias and its path has that provider's
     shape. The alias is never resolved: `ssh -G` runs the `Match exec` of the person's config."""

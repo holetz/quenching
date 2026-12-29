@@ -17,8 +17,9 @@ from typing import Any, Mapping
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.panels import marcos
-from quenching.portal.panels.reading import lane, marked, person_of, pr_verdicts, progress, spec_ref, unproven
+from quenching.portal.panels.reading import lane, marked, person_of, pr_verdicts, progress, read_whole, spec_ref, unproven
 from quenching.portal.words import noted, order, tr
+from quenching.specs.parse.fields import has_email
 
 
 def listing(verb: marcos.Verb, ctx: PortalContext) -> list[dict[str, Any]]:
@@ -50,6 +51,9 @@ def _detail(verb: marcos.Verb, ctx: PortalContext, ident: str) -> dict:
         return verb(ctx, "projects", wanted)
     except Refused as error:
         if error.code == "sp-unknown-project":
+            if not read_whole(partial(verb, ctx), ("projects",)):
+                raise Refused(422, "sp-element-unreadable", tr("o projeto `{id}` não pôde ser lido do store, e pode "
+                                                               "existir: rode `cq specs doctor`", id=wanted)) from None
             raise Refused(404, error.code, tr("não há projeto `{id}`", id=wanted)) from None
         raise
 
@@ -209,6 +213,12 @@ def _write(board, ctx: PortalContext, argv: list[str], body: Mapping[str, Any]) 
     with board._naming_leak(ctx, body, (("name", tr("Nome")), ("goal", tr("Objetivo")))):
         code, payload = board._retried(ctx, argv)
         refusal = payload.get("code")
+        if refusal == "sp-project-invalid":
+            for name, word in (("name", tr("Nome")), ("goal", tr("Objetivo"))):
+                if has_email(body.get(name)):
+                    raise Refused(422, "sp-project-email", tr(
+                        "o campo {field} tem um e-mail, que o store não grava: remova e envie de novo; nada foi gravado",
+                        field=word))
         if refusal == "sp-project-exists":
             raise Refused(409, refusal, tr("já existe o projeto `{id}` ({name}), e nada foi gravado: escolha outro "
                                            "nome, ou abra o projeto para editar", id=payload.get("id"),

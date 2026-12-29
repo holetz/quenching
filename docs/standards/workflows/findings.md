@@ -59,6 +59,9 @@ log.
 
 - **It is read on purpose only:** by its id, by its spec (`findings --spec <id>`, `show <id>`, the
   detail of the spec in the portal), with `--state spec` or with `--closed`.
+- **How many each open spec holds** is `findings --held`, which reads the log of the open specs
+  alone. The "Com spec" number of the findings screen adds it to the repairs under a spec, and names
+  those specs; `doctor` reads the whole log to name what cannot be read.
 - **Whatever closes it, it stays under the spec that took it**: resolved by that spec, by a commit, by
   another spec or on a person's word, or dismissed. So `show` and `findings --spec` never lose one.
   Only going back to `open`, `waiting` or `repair` takes it out. The spec is read from the file name.
@@ -263,9 +266,10 @@ links the two.
 **Who may.** Whoever `gh` says may push to quenching, asked at run time. No `gh`, another account, no
 answer in 10 seconds or a refused push: nothing fails, and the finding stays with the reason (`kept`).
 
-**From which state.** Only `open` and `waiting`. One in `repair` or `spec` is somebody's work. One not
-sent yet, one that came here by return, and one whose values say nothing (`other`, or no code and no
-step) stay too, each named in `left` with why.
+**From which state.** Only `open` and `waiting`. One in `repair` is somebody's work. It stays, and so
+do one not sent yet, one that came here by return, and one whose values say nothing (`other`, or no
+code and no step), each named in `left` with why. One a spec took (`spec`) is no open one: it is
+neither returned nor named.
 
 **Once.** The mark writes the field `returned`, the day, and a finding that has it is not returned
 again: reopened, it ends in the origin like any other. A defect still there after that is a new

@@ -230,7 +230,7 @@ def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | Non
         return None
     # deferred: `quenching.git` imports `cmd_record`
     from quenching.git.base import branch_flow
-    from quenching.git.inventory import InventoryRefusal, build_inventory
+    from quenching.git.inventory import InventoryRefusal, build_inventory, named_in, waits_for
 
     def unread(why: str, **extra) -> dict:
         return {**extra, "code": "sp-released-unread",
@@ -251,17 +251,20 @@ def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | Non
         inventory = build_inventory(root, cfg, flow)
     except (GitFlowRefusal, InventoryRefusal) as exc:
         return unread(exc.err["message"], cause=exc.err["code"], remedy=exc.err.get("remedy"))
-    rows = [row for key in ("specs", "doubtful", "reverted", "undone")
+    rows = [row for key in ("specs", "doubtful", "reverted")
             for row in inventory[key] if row["spec"] == spec]
+    rows += [row for row in inventory["undone"] if spec in named_in(row)]
     rows += [row for row in inventory["undoneDoubtful"] if spec in row["specs"]]
-    if not rows:
+    parts = waits_for(inventory, spec)
+    if not rows and not parts:
         return None
+    own = "; ".join(row["remedy"] for row in rows if row.get("remedy")) or (
+        "promote it (/quenching-git promote); a copy discarded in a conflict counts only "
+        "by a person's answer to `cq git promotion-branch --resume --delivered`")
     return {"code": "sp-released-not-on-primary",
-            "message": f"`released` is not stamped on spec {spec}: the inventory still lists it as "
-                       f"missing from `{flow['releaseBranch']}` or in doubt (`cq git inventory`)",
-            "remedy": "; ".join(row["remedy"] for row in rows if row.get("remedy")) or (
-                "promote it (/quenching-git promote); a copy discarded in a conflict counts only "
-                "by a person's answer to `cq git promotion-branch --resume --delivered`")}
+            "message": f"`released` is not stamped on spec {spec}: the inventory still lists it, or "
+                       f"a merge that names it, as missing from `{flow['releaseBranch']}` or in doubt (`cq git inventory`)",
+            "remedy": "; ".join([*([own] if rows else []), *parts])}
 
 
 def record_field_value_error(rspec: dict, k: str, v: str) -> str | None:
@@ -592,18 +595,25 @@ def _reapproval_refusal(backend, info: dict, by: str) -> dict | None:
                        f"approves it: by={' or by='.join(PERSON_BY)}, not by={by}"}
 
 
-def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
-    """Why `branch:` is not stamped: a revocation under way, or one that stands. A remote that
-    does not answer leaves what the clone holds to judge, as an unreserved build goes on."""
+def _revoking_refusal(root: str, info: dict) -> dict | None:
+    """Why neither `approved:` nor `branch:` is stamped while a revocation is under way. A remote
+    that does not answer refuses nothing, as an unreserved build goes on."""
     if str(info["id"]).isdigit():
         try:
-            store = claims.Store(root)
-            sha, lease = store.read(info["id"])
-            if sha and claims.revoking(claims.view(lease, "", claims.now())):
-                return {"code": "sp-record-revoking",
-                        "message": "the approval is being revoked now; read the spec again"}
+            sha, lease = claims.Store(root).read(info["id"])
         except claims.ClaimError:
-            pass
+            return None
+        if sha and claims.revoking(claims.view(lease, "", claims.now())):
+            return {"code": "sp-record-revoking",
+                    "message": "the approval is being revoked now; read the spec again"}
+    return None
+
+
+def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
+    """Why `branch:` is not stamped: a revocation under way, or one that stands."""
+    if refusal := _revoking_refusal(root, info):
+        return refusal
+    if str(info["id"]).isdigit():
         try:
             info = backend.read_spec_fetched(int(info["id"])) or info
         except (AttributeError, BackendRefusal):
@@ -706,6 +716,11 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                   "message": f"`{args.name}:` declares no fields — its one writer is "
                          f"{rspec.get('writtenBy', 'another command')}"},
                  f"refused: `{args.name}:` is not written through this command")
+        return 2
+    # Before the write-once answer: the approval being taken back still reads as given.
+    if args.name == "approved" and (refusal := _revoking_refusal(root, info)):
+        out.emit(args.json, {"ok": False, "record": args.name, **refusal},
+                 f"refused: {refusal['message']}")
         return 2
     if rspec.get("writeOnce") and current and supersede is None:
         if _restates(current, args.set):

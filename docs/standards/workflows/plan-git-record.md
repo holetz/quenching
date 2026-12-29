@@ -4,7 +4,7 @@ title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
 resource: quenching/references/git/**, quenching/assets/bin/quenching/session/spec_sessions.py, quenching/assets/bin/quenching/session/active_time.py, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-12-26
+timestamp: 2026-12-28
 audience: both
 authority: background
 source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519, spec 2750, spec 2799; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
@@ -98,6 +98,14 @@ call refuses when the index already holds a staged path outside them. Whatever t
 (a spec that does not own the branch, an unknown or already checked task, a member spec's item, a
 piped `verify:`, a store that cannot be read or would refuse the write) is refused before anything
 is staged.
+
+With `--task`, a warning lists in `paths` each committed path the task's `files:` does not declare;
+its `message` counts them and names at most five. It never refuses and never changes the exit code
+(specs 3317 and 3323). One rule reads every entry, from the root of the target the command runs in:
+it covers itself and what is under it, or only what is under it when it ends in `/`; `*` and `?` stay
+in one segment, `**` crosses segments, and any other character is literal. The deploy manifest and
+its keys are left out. `refused` lists the paths `task add-files` would not take, when there are any,
+and the text output prints both lists, because the remedy names them.
 
 | What failed | Exit | What is left |
 | --- | --- | --- |

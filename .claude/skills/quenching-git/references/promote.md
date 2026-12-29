@@ -80,7 +80,7 @@ caller's, and this flow never infers it. Read what the integration branch carrie
 git fetch <remote> <base> <releaseBranch>
 ```
 ```text
-git_read(verb="inventory")   # specs[{spec, merge, entered, ageDays, commits, paths, probableDependencies, doubts}], doubtful, unowned, unownedDoubtful, reverted[{spec, reverts, commits, remedy}], undone, undoneDoubtful
+git_read(verb="inventory")   # specs[{spec, merge, entered, ageDays, commits, paths, probableDependencies, alsoNames, doubts}], doubtful, unowned, unownedDoubtful, reverted[{spec, reverts, commits, remedy}], undone, undoneDoubtful
 ```
 An id the inventory does not list in `specs` → stop and name it. One in `doubtful`, and every row of
 `unownedDoubtful`, is in doubt (an equal patch, or a copy in part): report its `doubts` and `remedy`; a person picks
@@ -88,7 +88,9 @@ the way out, never this flow (`git-promotion-doubtful-spec` says the same; a sub
 `needs-human:`). One in `reverted` has a revert in its
 history: report its `reverts` (sha, `on` which branch, what it `undoes`) and its `remedy`, the promotion by hand. A chosen spec whose `probableDependencies`
 names a spec left out, or whose `dependsOn` (`specs_read(verb="status", spec=<id>)`) names one still
-listed, goes on the sheet as a warning; never add it yourself. `unowned` commits are listed and
+listed, goes on the sheet as a warning; never add it yourself. So does each `joint` row of the answer below, by its
+`message`: a merge also names an id left out (another spec, or no spec at all), or a chosen spec has a part
+in the merge of one left out, and then it is not delivered by this promotion. `unowned` commits are listed and
 never promoted. Compose the branch name with `gitConventions.branchName` (`git_read(verb="conventions")`), else `promote/<YYYY-MM-DD>`, then build it in a clean checkout:
 ```text
 git_write(verb="promotion_branch", specs=["<id>", "<id>"], name="<branch>")

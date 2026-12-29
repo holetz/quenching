@@ -78,8 +78,7 @@ class Journey(unittest.TestCase):
         (self.target / ".agents/quenching.json").write_text(json.dumps(document))
 
     def listed(self):
-        path = self.target / upgrade.PENDING_LIST
-        return json.loads(path.read_text())["pending"] if path.exists() else None
+        return list(upgrade.read_pending(self.target).ids) or None
 
     def test_skipped_versions_are_listed_once_and_settled_after_an_interruption(self):
         code, payload = self.from_source("--write")
@@ -117,8 +116,10 @@ class Journey(unittest.TestCase):
 
         self.config(seed_document(str(self.target)))
         code, payload = self.deployed("deploy", "--settle-actions")
-        self.assertEqual((code, payload["settled"], self.listed()), (0, expected, None))
+        self.assertEqual((code, payload["settled"]), (0, expected))
         self.assertEqual(self.deployed("deploy", "--actions")[0], 0)
+        self.assertEqual(self.from_source("--write")[0], 0)
+        self.assertEqual(self.listed(), None)
 
 
 if __name__ == "__main__":

@@ -67,8 +67,8 @@ class Panel(Fixture):
 
 ITEMS = """
 const spec = (id, extra) => item(id, {hidden: false, start: "2026-01-05", end: "2026-01-09", ...extra});
-const done = spec("1", {state: "done", hidden: true, concluded: true, team: "T"});
-const open = spec("2", {team: "T"});
+const done = spec("1", {state: "done", hidden: true, concluded: true, team: "T", team_id: "t"});
+const open = spec("2", {team: "T", team_id: "t"});
 const data = (items) => ({items, epics: [{id: "7", title: "E"}], milestones: [{id: "m", name: "M", due: "2026-03-01",
   stories: Object.keys(items), done: false, totals: {total: 2, remaining: 1, done: 1}}]});
 """
@@ -159,7 +159,7 @@ for (const mode of ["marcos", "epicos", "times"]) {
 
     def test_an_archived_feature_stays_only_while_a_story_of_it_is_open(self):
         check(ITEMS + """
-const feature = spec("9", {level: "feature", state: "unread", hidden: true, concluded: true, team: "T"});
+const feature = spec("9", {level: "feature", state: "unread", hidden: true, concluded: true, team: "T", team_id: "t"});
 const story = {...done, state: "unread", features: ["9"]};
 for (const mode of ["epicos", "times"]) {
   const rows = (items) => groupsOf(data(items), mode, {}).flatMap((g) => g.rows.map((r) => r.item.id));

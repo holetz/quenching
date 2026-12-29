@@ -409,6 +409,13 @@ def _ended(rows: list[dict]) -> list[dict]:
     return [{"id": row["id"], "state": row["state"]} for row in rows]
 
 
+def _unsettled(backend) -> list[str]:
+    """The warning for the findings of the log the end of a spec could not read."""
+    lost = getattr(backend, "unsettled_findings", [])
+    return [f"could not read, so did not settle, the finding(s) {', '.join(lost)} of its log: "
+            "`cq specs doctor`"] if lost else []
+
+
 def _ended_lines(rows: list[dict]) -> str:
     return "".join(f"\n  finding {row['id']}: {row['state']}" for row in rows)
 
@@ -448,6 +455,7 @@ def _complete_outcome(args, backend, info: dict, root: str, out: Emitter) -> int
     warn, settled = [], []
     try:
         settled = _ended(backend.end_findings(int(sid)) if hasattr(backend, "end_findings") else [])
+        warn = _unsettled(backend)
     except BackendRefusal as refusal:       # the outcome stands; the findings follow it later
         warn = [f"the findings it took keep their state ({refusal.err.get('code')}): "
                 "`cq specs findings-settle` settles them"]
@@ -689,9 +697,10 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
     from quenching.specs.commands.push import card_failures, card_warnings  # deferred: writes only
     failures = card_failures(backend)
     settled = _ended(getattr(backend, "ended_findings", []))
+    lost = _unsettled(backend)
     out.emit(args.json,
              {"ok": True, "id": info["id"], "from": info["folder"], "to": dest,
-              "outcome": outcome, "warn": gates["warn"],
+              "outcome": outcome, "warn": gates["warn"] + lost,
               **({"retired": retired} if retired else {}), **({"next": step} if step else {}),
               **({"findings": settled} if settled else {}),
               **({"cardFailures": failures} if failures else {})},
@@ -699,6 +708,7 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
              (f"  (outcome: {outcome})" if outcome else "") +
              (f"\n  moved to ## Execution: {', '.join(retired)}" if retired else "") +
              (f"\n  {step}" if step else "") + _ended_lines(settled) +
+             "".join(f"\n  warning: {w}" for w in lost) +
              ("".join(f"\n  warning: ## {h} is empty" for h in gates["warn"])) +
              card_warnings(failures))
     return 0

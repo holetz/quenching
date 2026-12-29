@@ -36,7 +36,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from quenching.common.config import DENYLIST_KEY, config_name, denylist_declaration
-from quenching.common.git import GIT_LOCATION_ENV
+from quenching.common.git import without_git_location
 from quenching.common.output import shell_line
 from quenching.common.paths import claude_dashed, claude_legacy_name
 from quenching.common.remote import without_credentials
@@ -211,9 +211,8 @@ def _committable(root: str, path: str) -> bool:
         top = _checkout_root(start) if start else None
         if top and os.path.normcase(real).startswith(os.path.normcase(top) + os.sep):
             # A hook exports the location of its own repository; the question is about `top`.
-            env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_ENV}
-            return subprocess.run(["git", "check-ignore", "-q", "--", real], cwd=top, env=env,
-                                  capture_output=True).returncode != 0
+            return subprocess.run(["git", "check-ignore", "-q", "--", real], cwd=top,
+                                  env=without_git_location(), capture_output=True).returncode != 0
     return False
 
 

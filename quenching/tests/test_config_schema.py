@@ -441,6 +441,16 @@ class SetAndUnset(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(out["code"], "cq-config-value-invalid")
 
+    def test_set_refuses_a_mount_that_names_no_routed_pillar(self):
+        code, out = self.cq("set", "shared.mcp", '{"mount": "specs,nobody"}', "--layer", "project")
+        self.assertEqual((2, "cq-config-value-invalid"), (code, out["code"]), out)
+        self.assertIn("nobody", out["message"])
+        with open(self.project) as fh:
+            self.assertNotIn("mcp", json.load(fh)["shared"])
+        for mount in ("all", "core", "specs,git"):
+            code, out = self.cq("set", "shared.mcp", json.dumps({"mount": mount}), "--layer", "project")
+            self.assertEqual(0, code, out)
+
     def test_set_refuses_unknown_keys_and_project_keys_in_the_local_layer(self):
         self.assertEqual(self.cq("set", "shared.nope", "1", "--layer", "local")[1]["code"],
                          "cq-config-key-unknown")

@@ -1,9 +1,15 @@
 """Upgrade actions: what a release asks of a repository that deploys it.
 
 Three things live here, all without running anything: the format of the action files the payload
-ships (`assets/upgrades/<spec>-<slug>.json`), the pending list a target keeps
-(`.agents/.quenching-upgrade.json`, ids only) and the selection that decides which actions a deploy
+ships (`assets/upgrades/<spec>-<slug>.json`), the pending list a target keeps (ids only, under
+`upgradePending` in its deploy manifest) and the selection that decides which actions a deploy
 asks about. Running the checks is `quenching.deploy.upgrade`'s.
+
+The list is in the manifest because that file is tracked: a list of its own was ignored by a target
+that ignores dotfiles, so it stayed in the worktree the deploy ran in. It is always there, empty
+when nothing is pending: a manifest without it was written by a `cq` that does not know the list, and
+its actions are asked again. Only an action's own checks take it out, on the tree in front of them;
+no answer is remembered anywhere else.
 
 The instructions and the commands of an action come from the payload alone. The target's file
 holds ids, so nothing read from it is ever an instruction: an id the payload does not ship is
@@ -16,7 +22,13 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
+from quenching.common.deploy import MANIFEST, dumps_hash_manifest, read_manifest
+from quenching.common.git import _git_run, without_git_location
+from quenching.common.io import write_text
+
+# Where an earlier version kept the list: read still, and moved to the manifest by the next write.
 PENDING_LIST = ".agents/.quenching-upgrade.json"
+MANIFEST_KEY = "upgradePending"
 ACTIONS_DIR = "assets/upgrades"
 NEXT = "next"
 RUNNERS = ("command", "agent", "person")
@@ -153,13 +165,34 @@ def load(root: Path) -> dict[str, Action]:
 class Pending(NamedTuple):
     ids: tuple[str, ...] = ()
     ignored: int = 0  # values that are not ids: counted, never repeated
+    marked: bool = True  # False: a manifest whose writer recorded no list, not even an empty one
 
 
-def read_pending(target: Path) -> Pending:
-    """The target's pending list; `StateError` when the file is there and cannot be read."""
-    path = Path(target) / PENDING_LIST
+def read_pending(target: Path, versioned: bool = True) -> Pending:
+    """What is pending in the target: the manifest's ids and those of the old list. `StateError`
+    when a file that is there cannot be read. `versioned=False` leaves the manifest out, for a
+    deploy that already read it as no manifest."""
+    values, marked = _old_list(Path(target)), True
+    if versioned:
+        manifest = read_manifest(str(target))
+        if manifest is None and os.path.lexists(Path(target) / MANIFEST):
+            raise StateError(f"{MANIFEST} is not readable JSON")
+        if manifest is not None:
+            recorded = manifest.get(MANIFEST_KEY)
+            marked = isinstance(recorded, list)
+            values = [*values, *(recorded if marked else [] if recorded is None else [recorded])]
+    ids = {value for value in values if _is_id(value)}
+    return Pending(tuple(sorted(ids)), sum(not _is_id(value) for value in values), marked)
+
+
+def _is_id(value) -> bool:
+    return isinstance(value, str) and bool(ID.fullmatch(value))
+
+
+def _old_list(target: Path) -> list:
+    path = target / PENDING_LIST
     if not os.path.lexists(path):
-        return Pending()
+        return []
     if path.is_symlink() or not path.is_file():
         raise StateError(f"{PENDING_LIST} is not a regular file")
     try:
@@ -169,25 +202,57 @@ def read_pending(target: Path) -> Pending:
     if not (isinstance(document, dict) and document.get("schemaVersion") == 1
             and isinstance(document.get("pending"), list)):
         raise StateError(f'{PENDING_LIST} is not {{"schemaVersion": 1, "pending": [ids]}}')
-    values = document["pending"]
-    ids = [value for value in values if isinstance(value, str) and ID.fullmatch(value)]
-    return Pending(tuple(sorted(set(ids))), len(values) - len(ids))
+    return document["pending"]
 
 
-def pending_text(ids) -> str:
-    return json.dumps({"schemaVersion": 1, "pending": sorted(set(ids))}, indent=2) + "\n"
+def in_main_checkout(target: Path) -> bool:
+    """Whether the target is in the main checkout of a clone; `False` with no git."""
+    code, out, _err = _git_run(str(target), "rev-parse", "--git-dir", "--git-common-dir", raw=True,
+                               env=without_git_location())
+    lines = out.split("\n")
+    return code == 0 and len(lines) > 1 and len(
+        {os.path.realpath(os.path.join(target, line)) for line in lines[:2]}) == 1
+
+
+def settle_ids(target: Path, keep: list[str]) -> bool:
+    """Leave `keep` as what the manifest lists, and say whether it was written.
+
+    Never in the main checkout, whose branches share the uncommitted tree: an edit made on one would
+    hide the action on the next. The next deploy asks the checks there. In a linked worktree the
+    edit belongs to its branch and travels with it."""
+    manifest = None if in_main_checkout(target) else read_manifest(str(target))
+    if manifest is None:
+        return False
+    record_pending(manifest, keep)
+    write_text(str(Path(target) / MANIFEST), dumps_hash_manifest(manifest))
+    return True
+
+
+def record_pending(manifest: dict, ids) -> None:
+    """Put `ids` in the manifest document, an empty list included."""
+    manifest[MANIFEST_KEY] = sorted(set(ids))
+
+
+def unrecorded(actions: dict[str, Action], installed: str) -> list[str]:
+    """The ids to ask where no list was recorded: those the installed version already reached. A
+    later one is asked by the deploy that brings it."""
+    if not VERSION_SHAPE.fullmatch(installed):
+        return list(actions)
+    return [action.id for action in actions.values()
+            if version_key(action.version) <= version_key(installed)]
 
 
 def candidates(actions: dict[str, Action], installed: str | None, new: str,
-               pending=()) -> list[str]:
+               pending=(), marked: bool = True) -> list[str]:
     """The ids a deploy asks about, going from `installed` to `new`.
 
     No installed version is a fresh install, which is asked nothing. A version of another shape
-    asks about every action, and the checks decide. A newer one adds nothing to what was pending."""
+    asks about every action, and the checks decide; so does a manifest that is not `marked`. A newer
+    one adds nothing to what was pending."""
     if installed is None:
         return []
     kept = {action_id for action_id in pending if action_id in actions}
-    if not VERSION_SHAPE.fullmatch(installed):
+    if not marked or not VERSION_SHAPE.fullmatch(installed):
         kept.update(actions)
     elif version_key(installed) <= version_key(new):
         kept.update(

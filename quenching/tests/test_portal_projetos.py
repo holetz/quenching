@@ -167,7 +167,7 @@ class Filter(ProjectCase):
         self.assertEqual({r["id"]: r.get("context", False) for r in whole["rows"]},
                          {r: False for r in (self.epic, self.feature, self.story, self.both, self.base)})
         for data in (portfolio, board, gantt):
-            self.assertEqual([p["id"] for p in data["projects"]], ["programa", "solto"])
+            self.assertEqual([p["id"] for p in data["offers"]["project"]], ["programa", "solto"])
 
     def test_projects_are_a_read_whose_answer_may_be_kept(self):
         self.assertIn("projects", store_loan._READS)

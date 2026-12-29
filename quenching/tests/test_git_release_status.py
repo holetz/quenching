@@ -322,6 +322,18 @@ class VulnerabilityCheckOfTheBranch(ReleaseOfTwo):
 
 
 class TheWay(ReleaseOfTwo):
+    def test_a_branch_that_carries_only_part_of_the_members_is_named_by_code(self):
+        self.tested()
+        self.assertNotIn("partial", self.signal(self.status("90"), "promote"), "nothing pushed")
+        self.promotion_branch(11)
+        seen = self.signal(self.status("90"), "promote")
+        self.assertEqual((None, {"code": "git-release-branch-partial", "branch": "promote/r",
+                                 "specs": ["12"]}), (seen["branch"], seen["partial"]))
+        self.promotion_branch(11, 12)
+        seen = self.signal(self.status("90"), "promote")
+        self.assertEqual("promote/r", seen["branch"])
+        self.assertNotIn("partial", seen)
+
     def test_a_release_spec_with_no_member_is_still_selecting(self):
         self.release(members=())
         self.assertEqual("select", self.status("90")["next"])
@@ -406,6 +418,47 @@ class TheWay(ReleaseOfTwo):
         self.assertEqual("return", self.status("90")["next"])
         self.cq("window", "close", "--spec", "90")
         self.assertIsNone(self.status("90")["next"])
+
+
+class PartialBranch(ReleaseOfTwo):
+    """A branch with copies of only part of the members is named only where it would be the head of
+    the release PR: under selective promotion (spec 3319)."""
+
+    def seen(self, promotion: str | None, branch: str = "hotfix/urgent", *specs: int) -> dict:
+        shared = {**INTEGRATION, **({"promotion": promotion} if promotion else {})}
+        self.configure(shared, {"testCost": COST, "publish": True})
+        self.tested()
+        git(self.repo, "checkout", "-q", "-B", branch, "main")
+        for spec in specs or (11,):
+            git(self.repo, "cherry-pick", "-x", self.commits[spec])
+        git(self.repo, "push", "-q", "-f", "origin", branch)
+        return self.signal(self.status("90"), "promote")
+
+    def test_a_leftover_hotfix_branch_is_not_partial_with_no_promotion_declared(self):
+        self.assertNotIn("partial", self.seen(None))
+
+    def test_a_leftover_hotfix_branch_is_not_partial_under_merge(self):
+        self.assertNotIn("partial", self.seen("merge"))
+
+    def named_branches(self, spec: str) -> list:
+        payload = self.status(spec)
+        return [self.signal(payload, "promote")["branch"], self.signal(payload, "promote")["missing"],
+                self.signal(payload, "test")["branch"]]
+
+    def test_a_hotfix_branch_with_every_member_is_not_the_branch_under_merge(self):
+        self.seen("merge", "hotfix/urgent", 11, 12)
+        self.assertEqual([None, [], None], self.named_branches("90"))
+
+    def test_a_hotfix_branch_of_the_only_member_is_not_the_branch_with_no_promotion_declared(self):
+        self.seen(None)
+        self.member(11)
+        self.assertEqual([None, [], None], self.named_branches("11"))
+
+    def test_a_hotfix_branch_is_still_partial_under_selective(self):
+        self.assertEqual(["12"], self.seen("selective")["partial"]["specs"])
+
+    def test_a_whole_branch_is_not_partial_under_selective(self):
+        self.assertNotIn("partial", self.seen("selective", "promote/r", 11, 12))
 
 
 class NotOver(ReleaseOfTwo):

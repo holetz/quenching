@@ -139,6 +139,7 @@ class LegacyStore(unittest.TestCase):
     def configure(self, document):
         self.config.parent.mkdir(exist_ok=True)
         self.config.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        self.git("add", "-f", str(self.config))
 
     def cq(self, *argv, **env):
         """`(exit code, the JSON answer)` of one run of the real command; the answer is None for a

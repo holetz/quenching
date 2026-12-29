@@ -491,7 +491,8 @@ and discuss under. The spec on the branch stays the source of truth.
   and printing, so exit 1 always means yes. It opens no spec store. A
   declared key answers alone (`declared`, `git`). With no key, the record on the branch answers no
   (`migrated`); else the tracker the remote implies is read whole, as the migration reads it, which counts the specs the branch lacks
-  (`found`, `none`). An item is a spec only when its body starts with the store marker, so a card is
+  (`found`, `none`). A no that nothing proves for every clone is exit 2 (`sp-clone-unsure`:
+  [upgrade-actions.md](upgrade-actions.md) §The proofs of a no). An item is a spec only when its body starts with the store marker, so a card is
   none. Azure Boards is asked only when `azureStates` and `azurePlacement.areaPath` are declared.
   **One function judges the specs for the dry run and the write**: what the write refuses, the dry
   run reports and exits 1. `problems` names every spec that cannot move, with its id: unreadable, a

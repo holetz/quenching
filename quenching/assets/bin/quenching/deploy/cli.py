@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from quenching.common import access
 from quenching.common import upgrade
 from quenching.common import workarea
-from quenching.common.git import _git_run, real_git_path
+from quenching.common.git import _git_run, real_git_path, without_git_location
 from quenching.common.links import (_exclude_link, _git_folders, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
 from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecode, dumps_hash_manifest,
@@ -308,7 +308,8 @@ def _change(change: str, rel: str) -> dict:
 
 
 def _without_commit(document: dict | None) -> dict | None:
-    return {k: v for k, v in document.items() if k != "sourceCommit"} \
+    """The manifest less what is no drift: the source commit and the pending upgrade actions."""
+    return {k: v for k, v in document.items() if k not in ("sourceCommit", upgrade.MANIFEST_KEY)} \
         if isinstance(document, dict) else document
 
 
@@ -1215,18 +1216,6 @@ def _write_bootstrap(target: Path, built: dict, written: list[str] | None = None
     return written
 
 
-def _write_upgrade(target: Path, keep: list[str] | None) -> None:
-    """Leave `keep` as the target's pending list, and no file when it is empty."""
-    if keep is None:
-        return
-    path = target / upgrade.PENDING_LIST
-    if not keep:
-        _unlink_owned(target, upgrade.PENDING_LIST)
-    elif _contained(target, path) and not path.is_symlink():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _replace(path, upgrade.pending_text(keep).encode("utf-8"))
-
-
 def _ignore_work_area(target: Path) -> str | None:
     """Ignore `.quenching` in the target's `info/exclude` once, never its `.gitignore`: the deploy
     and the tool write there. None when git ignores it now or there is no repository, else why not."""
@@ -1289,11 +1278,15 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> str | 
         if pointer.is_file() and pointer.read_text(encoding="utf-8").strip() == "@AGENTS.md":
             pointer.unlink()
     (target / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
-    # Before the manifest: an interrupted write still reads the old version and lists the same.
-    _write_upgrade(target, built.get("upgrade"))
+    # The version and its pending actions land in one replace: an interrupted write still reads the
+    # old version and lists the same.
+    if built.get("upgrade") is not None:
+        upgrade.record_pending(built["manifest"], built["upgrade"])
     # Every text goes out as bytes: the deployed tree is LF on Windows too, and a merged user
     # file goes out with the line endings its text already carries.
     _replace(target / MANIFEST, dumps_hash_manifest(built["manifest"]).encode("utf-8"))
+    if built.get("upgrade") is not None:
+        _unlink_owned(target, upgrade.PENDING_LIST)
     record = target / WRITTEN
     if (deploy_tree.SOURCE_DERIVED in built["manifest"]["files"].values()
             and _contained(target, record) and not record.is_symlink()):
@@ -1380,39 +1373,48 @@ def _actions_main(target: Path, args) -> int:
                        "remedy": "run one of them at a time"}, args.json, [])
     report = {"actions": [], "unknownIds": [], "ignored": 0}
     settled: list[str] = []
+    dropped = False
     # The source repository records nothing, so it has nothing to ask about.
     if not deploy_tree.self_hosted(target):
         refusal, actions = _upgrade_actions()
-        refusal = refusal or _link_refusal(target, {upgrade.PENDING_LIST})
+        holders = {MANIFEST, upgrade.PENDING_LIST}
+        refusal = refusal or _link_refusal(target, holders)
         if refusal:
             return refuse(refusal, args.json, [])
-        if _escaping(target, {upgrade.PENDING_LIST}):
-            return refuse({"code": "ct-upgrade-state", "path": upgrade.PENDING_LIST,
-                           "message": f"a symlink takes {upgrade.PENDING_LIST} outside the target",
+        escaping = _escaping(target, holders)
+        if escaping:
+            return refuse({"code": "ct-upgrade-state", "path": escaping[0]["path"],
+                           "message": f"a symlink takes {escaping[0]['path']} outside the target",
                            "remedy": "replace the symlink by a regular file or folder"},
                           args.json, [])
         try:
             pending = upgrade.read_pending(target)
         except upgrade.StateError as exc:
-            return refuse({"code": "ct-upgrade-state", "path": upgrade.PENDING_LIST,
+            return refuse({"code": "ct-upgrade-state",
                            "message": f"{exc}; nothing was written",
-                           "remedy": f"restore {upgrade.PENDING_LIST} from git, or delete it to "
-                                     "forget what was pending"}, args.json, [])
+                           "remedy": f"restore {MANIFEST} from git; {upgrade.PENDING_LIST}, which "
+                                     "an earlier version wrote, may also be deleted to forget "
+                                     "what it lists"}, args.json, [])
         from quenching.deploy import upgrade as deploy_upgrade
-        known = [action_id for action_id in pending.ids if action_id in actions]
+        asked = set(pending.ids)
+        if not pending.marked:
+            asked.update(upgrade.unrecorded(actions, _installed(read_manifest(str(target)))))
+        known = sorted(asked & set(actions))
         unknown = [action_id for action_id in pending.ids if action_id not in actions]
         kept, found = deploy_upgrade.evaluate(actions, known, target)
         report = {"actions": found, "unknownIds": unknown, "ignored": pending.ignored}
-        if args.settle_actions and (pending.ids or pending.ignored):
-            settled = sorted(set(known) - set(kept))
-            _write_upgrade(target, [*kept, *unknown])
+        if args.settle_actions and (pending.ids or pending.ignored or not pending.marked):
+            settled = sorted({*pending.ids} & {*known} - {*kept})
+            dropped = upgrade.settle_ids(target, [*kept, *unknown])
     left = bool(report["actions"] or report["unknownIds"])
     payload = {"ok": True, "target": str(target), "upgrade": report}
     if args.settle_actions:
-        payload["settled"] = settled
+        payload.update(settled=settled, written=dropped)
     head = (f"cq deploy --settle-actions — {target}" if args.settle_actions
             else f"cq deploy --actions — {target}")
-    lines = [head, *([f"  settled: {', '.join(settled)}"] if settled else []),
+    lines = [head, *([f"  settled: {', '.join(settled)}" + (
+        "" if dropped else " (the next `cq deploy --write` takes it out of the manifest)")]
+        if settled else []),
              *([] if left else ["  nothing pending"])]
     emit(args.json, payload, "\n".join(lines) + _upgrade_human(report))
     return FINDINGS if left else OK
@@ -1440,7 +1442,8 @@ def _parser() -> argparse.ArgumentParser:
                       help="list the pending upgrade actions and write nothing: exit 0 none, "
                            "1 pending")
     mode.add_argument("--settle-actions", action="store_true",
-                      help="drop the pending upgrade actions that are done or no longer apply; "
+                      help="drop the pending upgrade actions that are done or no longer apply; the "
+                           "main checkout only names them, and its next --write drops them; "
                            "runs none")
     p.add_argument("--force", action="store_true",
                    help="with --write or --remove: replace or delete files edited in the target")
@@ -1489,13 +1492,20 @@ def _upgrade_actions() -> tuple[dict | None, dict | None]:
                 "remedy": "run the deploy from a complete quenching checkout or wheel"}, None
 
 
+def _installed(manifest: dict | None) -> str:
+    """The version the manifest records, "" for one that is no text."""
+    version = (manifest or {}).get("version")
+    return version if isinstance(version, str) else ""
+
+
 def _upgrade_state(args, target: Path, previous: dict | None,
                    new: str) -> tuple[dict | None, dict | None]:
     """What this deploy says of the upgrade actions: `(refusal, None)` or `(None, state)`.
 
     `keep` is the pending list a write leaves, `None` when the file is not the deploy's to touch.
     `--check` runs no check and only names the recorded ids."""
-    empty = {"actions": [], "unknownIds": [], "ignored": 0, "keep": None, "warnings": []}
+    empty = {"actions": [], "unknownIds": [], "ignored": 0, "keep": None, "warnings": [],
+             "left": []}
     if deploy_tree.self_hosted(target):   # the manifest follows the source: nothing to upgrade from
         return None, empty
     refusal, actions = _upgrade_actions()
@@ -1503,7 +1513,7 @@ def _upgrade_state(args, target: Path, previous: dict | None,
         return refusal, None
     from quenching.deploy import upgrade as deploy_upgrade
     try:
-        pending = upgrade.read_pending(target)
+        pending = upgrade.read_pending(target, versioned=previous is not None)
     except upgrade.StateError as exc:
         remedy = (f"restore {upgrade.PENDING_LIST} from git, or delete it to forget what was "
                   "pending")
@@ -1515,16 +1525,32 @@ def _upgrade_state(args, target: Path, previous: dict | None,
     state = {**empty, "unknownIds": unknown, "ignored": pending.ignored}
     if args.check:
         return None, {**state, "actions": deploy_upgrade.recorded(actions, pending.ids)}
-    if previous is None:   # a fresh install is asked nothing
-        return None, empty
-    installed = previous.get("version")
-    installed = installed if isinstance(installed, str) else ""
-    ids = upgrade.candidates(actions, installed, new, pending.ids)
-    kept, report = deploy_upgrade.evaluate(actions, ids, target)
+    if previous is None:
+        # A fresh install is asked nothing and records that nothing is pending. A manifest that
+        # cannot be read, or an old list beside none, says otherwise: it stays without a list.
+        fresh = pending == upgrade.Pending() and not os.path.lexists(target / MANIFEST)
+        return None, {**empty, "keep": [] if fresh else None}
+    installed = _installed(previous)
+    ids = upgrade.candidates(actions, installed, new, pending.ids, pending.marked)
+    kept, report = deploy_upgrade.evaluate(actions, ids, target, written=args.write)
     if actions and not upgrade.VERSION_SHAPE.fullmatch(installed):
         state["warnings"] = ["the installed version is not X.Y.Z: every upgrade action was "
                              "asked, and its checks decided"]
-    return None, {**state, "actions": report, "keep": [*kept, *unknown]}
+    return None, {**state, "actions": report, "keep": [*kept, *unknown],
+                  "left": [action_id for action_id in ids if action_id in pending.ids and action_id not in kept]}
+
+
+def _left_warning(target: Path, left: list[str]) -> str | None:
+    """What a write in the main checkout says of the actions it left out of the list: git carries the
+    uncommitted manifest to the next branch, where they may still apply. A check may have read the
+    configuration file as it is, so its own changes go in the same commit."""
+    if not left or not upgrade.in_main_checkout(target):
+        return None
+    config = config_name_for(str(target))
+    _, changed, _ = _git_run(str(target), "status", "--porcelain", "--", config, env=without_git_location())
+    files = f"{MANIFEST} and {config}" if changed.strip() else MANIFEST
+    return (f"upgrade action(s) {', '.join(left)} left the pending list, which holds for "
+            f"this branch alone: commit {files} on this branch before you switch to another one")
 
 
 def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, dict | None]:
@@ -1631,7 +1657,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     refusal, upgrades = _upgrade_state(args, target, previous, built["manifest"]["version"])
     if refusal:
         return refusal, None
-    built["upgrade"] = upgrades["keep"]
+    built["upgrade"], built["upgradeLeft"] = upgrades["keep"], upgrades["left"]
     result = plan(target, built, previous, workspace=workspace_declared)
     result["warnings"] = [*result.get("warnings", []), *mcp_warnings, *dispatch_warnings,
                           *_duplicate_key_warnings(target),
@@ -1771,6 +1797,9 @@ def main(argv: list[str], before_write=None) -> int:
         written = True
         if unignored:
             result["warnings"] = [*result["warnings"], unignored]
+        left = _left_warning(target, built["upgradeLeft"])
+        if left:
+            result["warnings"] = [*result["warnings"], left]
         reopen = _reopen_warning(result["changes"]) if previous else None
         if reopen:
             result["warnings"] = [*result["warnings"], reopen]
