@@ -1047,7 +1047,7 @@ def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
 def _tracked_bootstrap(path: str) -> set[str]:
     """The bootstrap files git tracks in the slot, which are the branch's own content: neither
     removed nor rewritten. All of them when git cannot say."""
-    from quenching.deploy.bootstrap import DIR, FILES
+    from quenching.deploy.forwarder import DIR, FILES
 
     code, out, _err = _git_run(path, *SAFE, "ls-files", "-z", "--", DIR)
     return set(FILES) if code != 0 else set(FILES) & set(out.split("\0"))
@@ -1058,7 +1058,7 @@ def _clear_bootstrap(path: str) -> list[str]:
     `.quenching/bootstrap/`: a previous branch's copy reads as drift to `cq deploy --check`, while
     an absent one does not, and `cq deploy --write` regenerates it. Only those regular files git
     does not track, and the folder only once empty."""
-    from quenching.deploy.bootstrap import DIR, FILES
+    from quenching.deploy.forwarder import DIR, FILES
 
     cleared = []
     tracked = _tracked_bootstrap(path)

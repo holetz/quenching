@@ -11,6 +11,7 @@ permission:
     "./.agents/quenching/bin/cq *specs *finding-return*--write*": deny
     "python3 .agents/quenching/bin/cq *specs *finding-return*--write*": deny
     "python .agents/quenching/bin/cq *specs *finding-return*--write*": deny
+    "*bootstrap*--write*": deny
   "quenching_*": allow
 tools:
   task: false

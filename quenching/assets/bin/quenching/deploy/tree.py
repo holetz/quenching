@@ -23,7 +23,7 @@ from quenching.common.workspace import TASKS_PATH, snippet as workspace_snippet,
 from quenching.common.version import VERSION
 from quenching.common.deploy import is_bytecode
 from quenching.components.commands import bridge
-from quenching.deploy import bootstrap as deploy_bootstrap
+from quenching.deploy import forwarder
 from quenching.deploy import citations as deploy_citations
 from quenching.deploy import mcpfiles
 from quenching.deploy import rules as deploy_rules
@@ -45,7 +45,7 @@ OPENCODE_AGENTS = ".opencode/agents"
 # `.agents/quenching`) re-reads.
 GITHUB_AGENTS = ".github/agents"
 # The two opt-in OpenCode plugins. The deploy only carries them in the payload and turns none on:
-# the per-user bootstrap, which a person runs, installs its copy from there.
+# `cq bootstrap`, which a person runs, installs its copy from there.
 BANDS = ("opencode-cache", "opencode-quota")
 BAND_FILES = ("package.json", "README.md", "LICENSE", "NOTICE.md", "src", "gui")
 # The installed text a model reads: where a named mount renders tool citations as CLI lines.
@@ -637,8 +637,6 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     whole("assets/githooks")
     for name in ("commit-msg", "deny-claude-coauthor", "protect-branches", "test-required", "_rules"):
         _add_tree(tree, source, f"assets/hooks/{name}.py")
-    # The bootstrap template travels with the payload so a vendored deploy renders it too.
-    whole("assets/bootstrap")
     for module in selected:
         for rel in ASSETS_BY_MODULE.get(module["name"], ()):
             whole(rel, translate.reference_document)
@@ -882,9 +880,8 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         # created only when absent, never listed in the manifest, never drift-checked.
         seeds[".vscode/settings.json"] = workspace_snippet()
         seeds[TASKS_PATH] = tasks_snippet()
-    # Written by the deploy, run by nobody but the user: outside `files` (see `deploy.bootstrap`).
-    bootstrap_files = deploy_bootstrap.files(source, VERSION, harnesses,
-                                             workspace or "github" in (projections or []))
+    # Written for the callers of the old path, until the next major: outside `files` (see `deploy.forwarder`).
+    bootstrap_files = forwarder.files()
     # The rules every hook engine reads, beside the bodies: constants, the resolved `shared.git`
     # keys and the generated surface `guard-edits` protects.
     _add(tree, deploy_rules.PATH,

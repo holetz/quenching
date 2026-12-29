@@ -20,7 +20,8 @@ class RegenerableRulesTests(unittest.TestCase):
             ".hypothesis", "node_modules",
             ".quenching/git-base-cache.json", ".quenching/git-ci-cache.json",
             ".quenching/gate/",
-            ".quenching/bootstrap",
+            ".quenching/bootstrap/bootstrap.py", ".quenching/bootstrap/bootstrap.sh",
+            ".quenching/bootstrap/bootstrap.cmd",
         ))
         rules = ignored.declared_regenerable({})
         for entry in ("build/", "dist/", "nested/build/manual.txt", "nested/dist/manual.txt"):
@@ -34,7 +35,10 @@ class RegenerableRulesTests(unittest.TestCase):
             with self.subTest(entry=entry):
                 self.assertTrue(ignored.is_regenerable(entry, rules))
                 self.assertFalse(ignored.is_regenerable("pkg/" + entry, rules))
-        for entry in (".quenching/bootstrap/", ".quenching/bootstrap/bootstrap.py",
+        for entry in (".quenching/bootstrap/", ".quenching/bootstrap/backups/20260101T000000/home_settings.json"):
+            with self.subTest(entry=entry):
+                self.assertFalse(ignored.is_regenerable(entry, rules))
+        for entry in (".quenching/bootstrap/bootstrap.py",
                       ".quenching/bootstrap/bootstrap.sh", ".quenching/bootstrap/bootstrap.cmd"):
             with self.subTest(entry=entry):
                 self.assertTrue(ignored.is_regenerable(entry, rules))
