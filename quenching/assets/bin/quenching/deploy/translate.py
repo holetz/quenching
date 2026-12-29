@@ -398,7 +398,7 @@ def opencode_permissions(tools: str | None, narrow: bool = False,
     if "Bash" in names:
         # An agent's rules are read after the project's, so the project's `ask` does not reach it,
         # and `opencode run --auto` answers an `ask` by itself: it denies.
-        granted["bash"] = {"*": "allow", **dict.fromkeys(access.RETURN_PATTERNS, "deny")}
+        granted["bash"] = {"*": "allow", **dict.fromkeys(access.ASK_PATTERNS, "deny")}
     elif patterns := _cq_patterns(names) + _shell_patterns(names):
         granted["bash"] = {"*": "ask", **dict.fromkeys(patterns, "allow")}
     else:

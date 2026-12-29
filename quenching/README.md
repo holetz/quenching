@@ -632,7 +632,7 @@ for it; on the base, a detached HEAD or another spec's branch it takes a slot.
 file) gets `quenching` in `enabledMcpjsonServers`, so the registered server starts in a trusted
 folder without a prompt. OpenCode gets `experimental.subagent_depth: 4` in `opencode.json` for the
 conductor → orchestrator → runner → child chain. The allows for the slots (`<repo>-slot-*`, beside the checkout or in its `.worktrees/`) and the
-sibling store (`<repo>.*`) name the machine's own checkout, so the per-user bootstrap writes them
+sibling store (`<repo>.*`) name the machine's own checkout, so `cq bootstrap` writes them
 into the user's Claude Code settings and global OpenCode config, never into a versioned file, and a
 worktree build never stops on an `ask`. A global OpenCode `experimental` block with other keys keeps the depth out, because a
 project block would hide them; the deploy warns with the line to add by hand
@@ -664,9 +664,9 @@ the deployed one for the same command names. Migrate a target once:
    to `/quenching-<vertical> <flow>`.
 
 The accessory plugins for Claude Code, and the HUD and the Specs panes for OpenCode, are retired too:
-`.quenching/bootstrap/bootstrap.sh --cleanup-plugins` (`--write` to apply) unregisters the ones still
-installed. For OpenCode, the same script installs the prompt-cache and quota bands:
-`.quenching/bootstrap/bootstrap.sh` says what each one reads and does, `--write` installs them, and
+`cq bootstrap --cleanup-plugins` (`--write` to apply) unregisters the ones still
+installed. For OpenCode, the same verb installs the prompt-cache and quota bands:
+`cq bootstrap` says what each one reads and does, `--write` installs them, and
 `--without-plugin <name>` leaves one out for good.
 
 Nothing in the target's `/docs/`, `.agents/quenching.json` (or legacy `.claude/quenching.json`) or
