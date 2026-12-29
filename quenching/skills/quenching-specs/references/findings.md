@@ -218,7 +218,7 @@ The `findings_backlog` of step 1, read once with no batch, adds one line to the 
 | `remaining` above 0 | `Old lines not yet extracted: <remaining> — go on with /quenching-specs findings import` |
 | the same and `capped` | `Old lines not yet extracted: <remaining> (limit of <cap> open findings reached) — /quenching-specs findings import --cap <cap+50>` |
 | `remaining` 0, `older` above 0 | `Old lines not yet extracted: <older> older than the window — /quenching-specs findings import --since <oldest>` |
-| exit 2 | `Old lines not yet extracted: not counted (<sp-code>)` |
+| no `remaining` (exit 2) | `Old lines not yet extracted: not counted (<sp-code>)` |
 | both 0 | no line |
 
 ## Invariants

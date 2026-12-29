@@ -47,7 +47,8 @@ class Flow(unittest.TestCase):
                      "Without `--cap` there is no limit", "`tokens` over `measured`",
                      "so that no line is typed again", "Answer in English",
                      '{"stale":[n],"noise":[n],"unsure":[n],"holds":[{...}]}',
-                     "an accepted limit", "a wish for a new capability", "once 20 of a shape",
+                     "`remaining` 0, on exit 0 or 2: go to step 5 with no run",
+                     "**Done when:** `remaining` is 0", "an accepted limit", "a wish for a new capability", "once 20 of a shape",
                      "is not registered again", "cq components session cost"):
             with self.subTest(said=said):
                 self.assertIn(said, self.text)
