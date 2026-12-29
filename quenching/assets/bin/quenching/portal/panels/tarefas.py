@@ -566,7 +566,11 @@ class Tarefas(Panel):
         specs = [s for s in everything if not s["is_epic"]]
         config = self._verb(ctx, "config")
         milestones = marcos.Milestones(self._verb, ctx, config)
-        offered = offers.offered(self._verb, ctx, everything, config, milestones)
+        rule = done_rules.read(ctx.root, "board")
+        closed, why, window_ = self._concluded(ctx, rule)
+        # The concluded cards give values too, read under a filter as well: one of theirs is never unknown here.
+        offered = offers.offered(self._verb, ctx, [*everything, *(row for row, _ in (closed or ())[:MAX_DONE])], config,
+                                 milestones)
         asked, text = offers.taken(query, offered), query.get("q", "").strip().lower()
         epic, wanted = asked["epic"], asked["milestone"]
         waiting_on: dict[str, list[str]] = {}
@@ -616,8 +620,8 @@ class Tarefas(Panel):
         lanes = [{"lane": name, "title": tr(title), "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
         filtered = bool(text or any(asked.values()))
-        rule = done_rules.read(ctx.root, "board")
-        closed, why, window_ = (None, "", Window()) if filtered else self._concluded(ctx, rule)
+        if filtered:        # the step is no part of a filtered board
+            closed, why = None, ""
         done = [self._done_card(row, at, epics, composites, labels) for row, at in (closed or ())[:MAX_DONE]]
         doubts = self._closed_verdicts(ctx, closed)
         for card in done:

@@ -1,8 +1,8 @@
 """What each filter of the Board, the Portfólio and the Gantt offers, and what of a query it takes (spec 3326).
 
-The three screens share one address, so they share one answer: the lists come from every open spec and from the directory,
-whatever the other filters are. A value that is not in them is unknown on any screen: the read ignores it and the bar
-says so."""
+The three screens share one address, so they share one answer: the lists come from every row the read brings, concluded
+ones included, and from the directory, whatever the other filters are. A value that is not in them is unknown: the read
+ignores it and the bar says so."""
 from __future__ import annotations
 
 from typing import Any, Mapping
@@ -18,22 +18,23 @@ NOBODY = "-"
 
 def offered(verb: marcos.Verb, ctx: PortalContext, rows: list[Mapping[str, Any]], config: Mapping[str, Any],
             milestones: marcos.Milestones, epics_are_rows: bool = False) -> dict[str, list[dict[str, Any]]]:
-    """`{filter: [{id, name}]}` over `rows`, the open specs in the order of the ranking. The type of an epic is offered
-    only where an epic is a row of the screen."""
+    """`{filter: [{id, name}]}` over `rows`, the open specs in the order of the ranking and then the concluded ones the
+    read brings. The epics are the open ones, and the type of an epic is offered only where an epic is a row of the screen."""
     def named(ids: set[str], names: Mapping[str, str]) -> list[dict[str, Any]]:
         return sorted(({"id": i, "name": names.get(i, i)} for i in ids), key=lambda o: order(o["name"].lower()))
 
-    teams, labels = marcos.team_names(config), marcos.type_names(config)
+    teams, labels, names = marcos.team_names(config), marcos.type_names(config), marcos.people_names(config)
     people = {person_of(r) for r in rows}
     kinds = {str(r["workItemType"]) for r in rows if r.get("workItemType") and (epics_are_rows or r.get("level") != "epic")}
     kinds |= set(labels) - {"epic"}
-    owners = named(people - {None}, marcos.people_names(config))
+    owners = named(set(names) | people - {None}, names)
     return {
         "project": projetos.listing(verb, ctx),
         "team": named(set(teams) | {str(r["team"]) for r in rows if r.get("team")}, teams),
         "owner": [*owners, {"id": NOBODY, "name": tr("Sem responsável")}] if owners and None in people else owners,
         "type": named(kinds, {k: marcos.type_label(labels, k) or k for k in kinds}),
-        "epic": [{"id": str(r["id"]), "name": str(r.get("title") or "")} for r in rows if r.get("level") == "epic"],
+        "epic": [{"id": str(r["id"]), "name": str(r.get("title") or "")} for r in rows
+                 if r.get("level") == "epic" and r.get("phase", "plans") == "plans"],
         "milestone": [{"id": m["id"], "name": m["name"]} for m in milestones.list],
         "tag": named({t for r in rows for t in tags_of(r)}, {}),
     }

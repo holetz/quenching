@@ -1086,7 +1086,9 @@ class Portfolio(Panel):
                                    and str(n["id"]) not in states and str(n["id"]) not in gone)))
         config = self._verb(ctx, "config")
         milestones = self._milestones(ctx)
-        offered = offers.offered(self._verb, ctx, list(specs.values()), config, milestones)
+        concluded = [everything[i] for n in every_node if (i := str(n["id"])) in everything and i not in specs
+                     and everything[i].get("level") != "epic"]      # an epic is no line here
+        offered = offers.offered(self._verb, ctx, [*specs.values(), *concluded], config, milestones)
         project = offers.taken(query, offered)["project"]
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
