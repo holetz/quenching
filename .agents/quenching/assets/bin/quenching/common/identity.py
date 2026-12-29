@@ -82,8 +82,14 @@ def _lost_block(root: str) -> tuple[dict, str] | None:
     name, document, restore = held
     shared = document.get("shared")
     block = shared.get("gitIdentity") if isinstance(shared, dict) else None
-    if block is None or isinstance(block, dict) and "allowedEmails" not in block:
-        return None
+    try:
+        if _patterns(block) is None:
+            return None
+    except AllowlistInvalid:
+        # A malformed list refuses every commit, the one that deletes the file included.
+        if _git(root, "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "--",
+                f":(top){name}"):
+            return None
     return shared, (f"{name} is gone from the working tree and HEAD still declares {KEY}, so that "
                     f"list is judged; run `{restore}`, or commit the deletion if it was meant")
 
@@ -131,7 +137,11 @@ def _declared(root: str) -> dict:
 
 def load_allowlist(root: str) -> list[str] | None:
     """The declared patterns, or `None` when the repository declares none."""
-    block = _declared(root).get("gitIdentity")
+    return _patterns(_declared(root).get("gitIdentity"))
+
+
+def _patterns(block: object) -> list[str] | None:
+    """The patterns a `gitIdentity` block declares, `None` where it declares none."""
     if block is None:
         return None
     if not isinstance(block, dict):
