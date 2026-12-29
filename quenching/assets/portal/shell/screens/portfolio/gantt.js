@@ -5,7 +5,7 @@
 // vão também no texto da linha, então a cor nunca os carrega sozinha.
 import {
   detailHref, html, useState, useRef, useLayoutEffect, useResource, ResourceView, Page, Card, Kpi, Segmented, TypeTag, shortDate, dayMonth,
-  LANGUAGE, Checking, tr, trn, FilterBar, useFilters, applied, passes,
+  LANGUAGE, Checking, tr, trn, FilterBar, useFilters, applied, passes, carried,
 } from "/static/js/kit.js";
 import { BASE, specHref } from "/static/screens/portfolio/common.js";
 
@@ -469,7 +469,7 @@ export function GanttView({ tick }) {
         <${Segmented} label=${tr("Escala")} options=${[["week", tr("Semanas")], ["month", tr("Meses")]]} value=${zoom} onPick=${setZoom} test="gantt-zoom" />
         ${load ? null : html`<button type="button" class="btn" onClick=${() => setClosed([])}>${tr("Expandir tudo")}</button>
         <button type="button" class="btn" onClick=${() => setClosed(["steps", ...groups.map((g) => g.key)])}>${tr("Recolher tudo")}</button>`}
-        <a class="btn" data-test="gantt-portfolio" href="#/portfolio">${tr("Ver no Portfólio")}</a></div>
+        <a class="btn" data-test="gantt-portfolio" href=${carried("#/portfolio")}>${tr("Ver no Portfólio")}</a></div>
       <${FilterBar} filters=${filters} accepts=${acceptedIn(active)} offers=${d.offers} done=${showDone} />
       ${load ? html`<${Load} data=${d} axis=${axis} load=${load} narrow=${narrow} />` : groups.length || steps.length ? html`
         <section class="card card-flush" aria-label=${tr("Linha do tempo")}><${Frame} data=${d} axis=${axis} head=${HEAD[active]}

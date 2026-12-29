@@ -5,7 +5,7 @@
 import {
   detailHref, html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented,
   ApplyPick, StepPill, MultiPick, projectLabel, heldThrough, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
-  FilterBar, useFilters, applied, passes,
+  FilterBar, useFilters, applied, passes, carried,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
@@ -195,7 +195,7 @@ function PortfolioView({ tick }) {
   const chosen = data && data.writable && may(data, "tarefas/project-link") ? data.projects.find((p) => p.id === project) : null;
   return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Portfólio") }]} title=${tr("Portfólio")}
       lead=${tr("Épicos, features e stories numa só tabela, em ordem de prioridade, com o que está dentro de cada um aninhado embaixo. Agrupe por time, marco ou trimestre.")}
-      actions=${html`<a class="btn" href="#/portfolio/gantt">${tr("Ver no Gantt")}</a>
+      actions=${html`<a class="btn" data-test="pf-gantt" href=${carried("#/portfolio/gantt")}>${tr("Ver no Gantt")}</a>
         ${data && data.writable && may(data, "tarefas/capture") ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>${tr("Nova story")}</button>` : null}`}>
     ${capturing && data ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} project=${chosen} onClose=${() => setCapturing(false)}
       onDone=${(done) => { if (done) setMade(done); res.reload(); }} />` : null}

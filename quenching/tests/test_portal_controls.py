@@ -13,7 +13,7 @@ HREFS = STUBS + "const detailHref = (kind, id) => `#/here?d=${kind}:${id}`;\ncon
 class Gantt(unittest.TestCase):
     def test_the_button_names_the_screen_it_opens(self):
         text = (SCREENS / "portfolio" / "gantt.js").read_text("utf-8")
-        self.assertIn('href="#/portfolio">${tr("Ver no Portfólio")}', text)
+        self.assertIn('href=${carried("#/portfolio")}>${tr("Ver no Portfólio")}', text)
         self.assertNotIn("Priorizar", text)
 
 

@@ -5,6 +5,7 @@ import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_honest_read as honest
+import test_portal_portfolio as portfolio
 import test_portal_tarefas as store
 
 #: An address that moves: the filters live in it and the screens listen to it.
@@ -131,6 +132,24 @@ await button("Cancelar").click();
 await rest();
 assert.equal(location.hash, "#/tarefas/board?team=gone&health=late");
 """, data=json.loads(json.dumps(self.board())))
+
+
+class Links(portfolio.StoreCase, honest.Screens):
+    def test_the_portfolio_and_the_gantt_carry_the_whole_choice_and_not_the_open_item(self):
+        read = json.loads(json.dumps({"portfolio": self.panel.portfolio(self.ctx, {}), "gantt": self.panel.gantt(self.ctx, {})}))
+        self.node(LIVE + """
+const { default: Portfolio } = await import(ROOT + "/screens/portfolio.mjs");
+for (const [name, body] of Object.entries(read)) routes["/api/panels/portfolio/" + name] = [body];
+const all = "?q=a%26b&team=gone&health=late&done=0";
+for (const [view, link, to] of [["portfolio", "pf-gantt", "#/portfolio/gantt"], ["gantt", "gantt-portfolio", "#/portfolio"]]) {
+  render(null, page);
+  location.hash = "#/portfolio" + (view === "gantt" ? "/gantt" : "") + all + "&d=spec:1";
+  await show(html`<${Portfolio} view=${view} tick=${0} />`);
+  assert.equal(by(link)[0].attrs.href, to + all);
+  await type("c");
+  assert.equal(by(link)[0].attrs.href, to + all.replace("a%26b", "c"));
+}
+""", read=read)
 
 
 if __name__ == "__main__":
