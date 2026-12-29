@@ -382,7 +382,9 @@ report says so.
 built**, and say what should happen to it next.
 
 Show what the spec now commits to: the proposal in one line, the task count, the `verification`
-policy in force, the declared `docs/standards/` paths, and the biggest accepted risk. No token-budget
+policy in force, the declared `docs/standards/` paths, and the biggest accepted risk. A `revoked` key
+in `status` comes first, on every track, and only a person approves over it: its `date`, who
+(`person`, else `by`) and `reason`. No token-budget
 check precedes approval; splitting a spec is a scope judgment of §Refine's signals.
 
 **On the complex track, the screen recommends**: option A is the move the signals argue for, with the

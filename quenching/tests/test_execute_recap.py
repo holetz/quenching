@@ -59,6 +59,21 @@ class ExecuteRecapTests(unittest.TestCase):
             self.assertIn(said, before)
         self.assertLessEqual({"claim", "steps"}, STATUS_KEYS)
 
+    def test_a_revocation_is_shown_before_every_approval_question(self):
+        recap = read(RECAP)
+        self.assertLess(recap.index('specs_read(verb="status"'), recap.index("**1. Read.**"))
+        self.assertIn("`revoke`", recap[:recap.index("**1. Read.**")])
+        question = recap[recap.index("**3. Ask**"):recap.index("- **Approve**")]
+        develop = (ROOT / "quenching/references/specs-develop/questions.md").read_text(encoding="utf-8")
+        develop = develop[develop.index("## Approval"):develop.index("| Recommendation |")]
+        for text in (question, develop):
+            for said in ("`revoked`", "`date`", "`person`, else `by`", "`reason`"):
+                self.assertIn(said, text)
+        # Back from the runner the question is the recap's, never one of the NOTE alone.
+        returned = read("via-runner.md").partition("**2. Relay")[2]
+        self.assertIn("as in 1", returned)
+        self.assertNotIn("human-in-context", returned)
+
     def test_the_marks_of_files_are_no_path(self):
         self.assertIn("`(new)`", read(RECAP))
         self.assertIn("`(operational)`", read(RECAP))

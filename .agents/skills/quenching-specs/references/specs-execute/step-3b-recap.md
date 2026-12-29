@@ -4,9 +4,9 @@ Loaded only when [step 3](.agents/skills/quenching-specs/references/specs-execut
 finds a `ready` spec with `approved` unset, outside `autonomous`. It lets the person see how the spec
 was developed, and change it, before the approval.
 
-**First, who holds the spec**, in the `status` in hand, read again after a refinement. A `claim` with
-`live` true and `mine` false, or a `steps` row `open` or `proposed`: **stop** before any recap,
-stamp or refinement, naming the holder and expiry, or each step with its owner and due. The build
+**First, who holds the spec**, in a new `specs_read(verb="status", spec=<id>)`. A `claim` with `live`
+true and either `mine` false or `stage` `revoke` (a revocation under way), or a `steps` row `open` or
+`proposed`: **stop** before any recap, stamp or refinement, naming the holder and expiry, or each step with its owner and due. The build
 could not start, and the claim still decides when it is taken.
 
 **1. Read.** The base comes from `git_read(verb="base")`, unless already in hand:
@@ -41,7 +41,8 @@ Write `none` for an empty item. What does not fit is cut from the least conseque
 how many were left out. Close on the spec's `path`.
 
 **3. Ask**, in one question ([questions.md](.agents/quenching/references/specs-develop/questions.md)
-§The four shared mechanics §1), recommending what the recap supports. A sub-agent with no question
+§The four shared mechanics §1), recommending what the recap supports. A `revoked` key in `status`
+opens the question: its `date`, who (`person`, else `by`) and `reason`. A sub-agent with no question
 tool returns `STATE: blocked` with `NOTE: needs-human:` carrying it.
 
 - **Approve** → `specs_write(verb="record", spec=<id>, name="approved", by="human-in-context")`, which
