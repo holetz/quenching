@@ -966,6 +966,8 @@
 
     ".agents/quenching/assets/portal/shell/index.html": "source",
 
+    ".agents/quenching/assets/portal/shell/js/address.js": "source",
+
     ".agents/quenching/assets/portal/shell/js/capture.js": "source",
 
     ".agents/quenching/assets/portal/shell/js/detail.js": "source",

@@ -6,6 +6,7 @@ import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useErrorBoundary,
 } from "/static/vendor/htm-preact-standalone.module.js";
 import { LANGUAGE, tr, trn } from "/static/js/words.js";
+import { detailHref } from "/static/js/address.js";
 
 export { html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useErrorBoundary };
 export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numbers.js";
@@ -16,6 +17,7 @@ export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 export { SpecProjects, heldThrough, ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, NEW_PROJECT, STATE_WORD } from "/static/js/projects.js";
 export { CaptureDialog } from "/static/js/capture.js";
 
+export { detailHref, itemHref, carried } from "/static/js/address.js";
 export { Markdown, inline, safeHref } from "/static/js/markdown.js";
 // As peças de uma spec e de um épico (painel de detalhe e telas).
 export {
@@ -359,13 +361,6 @@ const SEGMENT_ONE = { done: tr("concluída"), blocked: tr("bloqueada") };
 export const segmentWord = (name, n) => (n === 1 && SEGMENT_ONE[name]) || SEGMENT_WORD[name];
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
-// O endereço de um item no painel: a tela de agora, com o item (`spec`, `milestone` ou `project`) aberto ao lado.
-export const detailHref = (kind, id) => `${(globalThis.location?.hash || "").split("?")[0] || "#/"}?d=${kind}:${encodeURIComponent(id)}`;
-// Um endereço que o servidor deu para um item abre na tela de agora; o resto segue como veio.
-export const itemHref = (href) => {
-  const found = /[?]d=(spec|milestone|project):([^&]+)$/.exec(href);
-  return found ? detailHref(found[1], decodeURIComponent(found[2])) : href;
-};
 export const unreadPanels = (panels) => panels
   .filter(({ summary: s }) => !s.unset && (s.partial || (s.state === "unknown" && Boolean(s.reason)))).map((p) => p.title);
 
