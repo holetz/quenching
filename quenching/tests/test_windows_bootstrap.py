@@ -10,6 +10,7 @@ import contextlib
 import io
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -47,8 +48,11 @@ class TheCheckOnWindows(unittest.TestCase):
         cls.env = {**kept, "USERPROFILE": str(cls.home), "HOME": str(cls.home)}
 
     def cmd(self, line, folder=""):
-        return subprocess.run(f"cmd /d /c {line}", cwd=self.repo / folder, env=self.env,
+        """The run of `line`, with the second in the name of the backup folder taken out of its report."""
+        done = subprocess.run(f"cmd /d /c {line}", cwd=self.repo / folder, env=self.env,
                               stdin=subprocess.DEVNULL, capture_output=True)
+        done.stdout = re.sub(rb"\d{8}T\d{6}", b"<when>", done.stdout)
+        return done
 
     def test_the_deployed_launcher_reports_and_writes_nothing(self):
         done = self.cmd(f"{VERB} --check")
