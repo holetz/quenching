@@ -1380,6 +1380,8 @@
 
     ".agents/skills/quenching-specs/references/specs-execute/step-3-settle-the-approval.md": "source",
 
+    ".agents/skills/quenching-specs/references/specs-execute/step-3b-recap.md": "source",
+
     ".agents/skills/quenching-specs/references/specs-execute/step-4-read-what-tasks-satisfy.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-execute/step-5-implement-tasks.md": "source",
@@ -1605,6 +1607,8 @@
     ".claude/skills/quenching-specs/references/specs-execute/step-2-tree-isolation-state.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-execute/step-3-settle-the-approval.md": "source",
+
+    ".claude/skills/quenching-specs/references/specs-execute/step-3b-recap.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-execute/step-4-read-what-tasks-satisfy.md": "source",
 

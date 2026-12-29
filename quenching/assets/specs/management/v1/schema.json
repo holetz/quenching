@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.34.0",
+  "x-version": "1.35.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -183,6 +183,7 @@
         "openBlock": {"type": "object", "required": ["reason", "close"], "properties": {"reason": {"type": "string"}, "close": {"type": "string"}}, "description": "present when the open spec holds a `blocked:` line of `## Discoveries` nothing has answered; `close` is the command that closes it (spec 2913)"},
         "revoked": {"type": "object", "required": ["date", "by", "reason"], "description": "present while the approval stands revoked and no new one was given (spec 3200); after that it stays under `records` alone", "properties": {"date": {"$ref": "#/$defs/date"}, "by": {"type": "string"}, "person": {"type": "string"}, "reason": {"type": "string"}, "approvedDate": {"$ref": "#/$defs/date"}, "approvedBy": {"type": "string"}}},
         "afterApproval": {"type": "object", "required": ["count", "decisions"], "description": "present when decision lines were added after the approval (spec 3179); the approval stays valid", "properties": {"count": {"type": "integer"}, "decisions": {"type": "array", "items": {"type": "object", "required": ["date", "text"], "properties": {"date": {"$ref": "#/$defs/date"}, "text": {"type": "string"}, "by": {"type": "object", "required": ["agent"], "description": "absent when the feed does not name who wrote the line; `agent` true says an agent wrote it, so no person confirmed it", "properties": {"agent": {"type": "boolean"}, "person": {"type": "string"}}}}}}}},
+        "developed": {"$ref": "#/$defs/date", "description": "present on a developed spec nobody approved: the UTC day it was first developed, which a later refinement does not move (spec 3311); the capture day when the feed does not hold the whole spec"},
         "stepsUnread": {"type": "object", "required": ["files", "message"], "properties": {"files": {"type": "array", "items": {"type": "string"}}, "message": {"type": "string"}}, "description": "present when a step file cannot be read, so it holds nothing (spec 2889)"},
         "notes": {"type": "object", "description": "present when the spec has any: `open`, its questions and decisions no person replied to, and `answers`, the replies on it (spec 2792); `skipped` counts the unreadable lines of the log", "properties": {"skipped": {"type": "integer"}, "open": {"type": "array", "items": {"$ref": "#/$defs/note"}}, "answers": {"type": "array", "items": {"$ref": "#/$defs/note"}}}},
         "path": {"type": "string"},

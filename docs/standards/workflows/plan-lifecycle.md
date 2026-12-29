@@ -4,7 +4,7 @@ title: Plan lifecycle contract
 description: The single-folder lifecycle — plans/ plus archive/ — the derived ready stage and the approved record, `conclude` archiving a `done` spec after its merge and what `## Outcome` asserts before it, the one way back from the archive (a reverted task), the rule that frontmatter records human judgments while the filesystem, git and section presence record everything else, `branch`/`pr`/`merge` split across `execute`-or-`git:branch`, `git:pr:create` and `git:merge` now that `conclude` writes neither of the last two, the append-only archive rule for facts that did not exist at the move, and the moment a follow-up becomes a spec — definition parks it as a finding, close-out mints it
 resource: quenching/assets/specs/schema.json, quenching/assets/bin/quenching/specs/**, quenching/skills/quenching-specs/**, quenching/skills/quenching-git/references/branch.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md, quenching/references/specs-develop/questions.md
 tags: [workflows, specs, lifecycle, stages, frontmatter, records, findings]
-timestamp: 2026-12-16
+timestamp: 2026-12-28
 audience: both
 authority: current
 source: specs-flow-consolidation, move-conclude-merge-last, retire-docs-log, derived-from-the-basename, evaluate-spec-creation-flow, rework-specs-isolate-flow; lineage in ADR 0004
@@ -180,10 +180,14 @@ set — nothing may restate those ten sections elsewhere. It refuses nothing: a 
 file is a **floor** that `execute` reports against, not a verdict.
 
 `approved` sorts after `ready` but does not require it — a human may say go before every section
-is filled. `execute` on an unapproved spec **never refuses**: it asks inline, stamps
-`approved: {date, by: human-in-context}` on a yes (the yes was read in the conversation, so the stamp
-never asks it again), and proceeds — refusing would rebuild the folder hop v3 removed. The
-distinction matters because an agent can satisfy every section itself (`- none — <reason>` counts
+is filled. `execute` on a `ready` spec with no approval **never refuses**: before the claim and the
+worktree it shows a recap of how the spec was developed
+(`references/specs-execute/step-3b-recap.md`, at most one screen) and offers approve, refine or stop.
+A yes stamps `approved: {date, by: human-in-context}` (it was read in the conversation, so the stamp
+never asks it again) and the build proceeds — refusing would rebuild the folder hop v3 removed. A
+refinement runs the refine stage of `develop` and comes back to a new recap; a stop reserves nothing
+and cuts nothing. An `autonomous` run gets no recap: a missing approval blocks it. The
+distinction between `ready` and `approved` matters because an agent can satisfy every section itself (`- none — <reason>` counts
 as filled), so section completeness can never stand in for the human OK.
 
 The orchestrator draws the line before any worker starts, because a worker never talks to the
