@@ -537,17 +537,8 @@ class Tarefas(Panel):
         ]
 
     def _project_ids(self, ctx: PortalContext, waits: list[dict]) -> set[str] | None:
-        """The ids of the store's projects, unreadable ones included, when a wait names one; else, or where the store
-        cannot say, None."""
-        if not any(w.get("project") or w.get("projects") for w in waits):
-            return None
-        try:
-            found = self._verb(ctx, "projects")
-        except Refused:
-            return None
-        if found.get("storeRead"):
-            return None
-        return {str(p["id"]) for p in found.get("projects") or ()} | {str(i) for i in found.get("unreadable") or ()}
+        """`projetos.known_ids` over what waits."""
+        return projetos.known_ids(self._verb, ctx, waits)
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
@@ -794,13 +785,15 @@ class Tarefas(Panel):
             "waiting": waiting, **links,
             **self._held(ctx, status, people),
             **({"schedule_unread": unscheduled} if unscheduled else {}),
-            "steps": projetos.step_rows(status.get("steps"), people),
+            "steps": projetos.step_rows(status.get("steps"), people,
+                                        projetos.gone_projects(self._verb, ctx, status.get("steps"))),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
             "type": marcos.type_label(labels, kind), "type_id": kind,
             "assignee": people.get(who, who) if who else None, "claimed": _claimed(status.get("claim")),
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": tags_of(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
+            "untasked": list(ready.get("untasked") or ()),
             "approved": bool(records.get("approved")),
             **self._revocation(status, records, tasks, people),
             # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
@@ -981,7 +974,8 @@ class Tarefas(Panel):
         parent = {"id": above[0], "title": str((rows.get(above[0]) or {}).get("title") or f"#{above[0]}")} if above else None
         return {
             **self._held(ctx, status, marcos.people_names(config)),
-            "parent": parent, "steps": projetos.step_rows(status.get("steps"), marcos.people_names(config)),
+            "parent": parent, "steps": projetos.step_rows(status.get("steps"), marcos.people_names(config),
+                                                          projetos.gone_projects(self._verb, ctx, status.get("steps"))),
             "milestones": milestones.serving(epic_id), "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed], status.get("service"), lambda: {"milestones": milestones.list}),
             "position": order.index(epic_id) + 1 if epic_id in order else None,

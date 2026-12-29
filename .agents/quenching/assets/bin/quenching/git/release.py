@@ -18,6 +18,7 @@ reaches the provider's own release surface (spec 2630).
 * `status` says which stages of the release are on, which are done and what comes next
   (`release_status.py`, spec 2701).
 * `proof` says whether the CI already judged the content of a commit (`release_proof.py`, spec 3149).
+* `steps`, `confirm` and `step` are what runs once the release is deployed (`after_deploy.py`, spec 3306).
 * `files` compares the version files with the last tag (`release_files.py`, spec 3173).
 * The push command handed to a person runs from any directory: it enters the checkout that holds the
   primary branch and calls that checkout's own `cq` (spec 2891).
@@ -559,8 +560,14 @@ def _files(args) -> int:
     return cmd_files(args)
 
 
+def _after_deploy(args) -> int:
+    from quenching.git.after_deploy import cmd_after_deploy
+    return cmd_after_deploy(args)
+
+
 ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "push": cmd_push, "publish": cmd_publish, "status": _status,
-           "proof": _proof, "files": _files}
+           "proof": _proof, "files": _files,
+           "steps": _after_deploy, "confirm": _after_deploy, "step": _after_deploy}
 
 
 def cmd_release(args) -> int:

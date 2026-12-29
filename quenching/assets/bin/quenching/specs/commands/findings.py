@@ -95,7 +95,8 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
         if ident not in held["ids"]:
             raise model.unknown(ident)
         return out.emit_err(args.json, _refusal(
-            "sp-element-unreadable", f"finding `{ident}` could not be read: `cq specs doctor`"))
+            "sp-element-unreadable", f"finding `{ident}` could not be read: edit or remove "
+            f"`specs/artifacts/_findings*/{ident}.json` on the store branch"))
     if args.spec:
         if wanted not in held["phases"]:
             raise _no_spec(args.spec)

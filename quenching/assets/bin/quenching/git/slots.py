@@ -24,6 +24,7 @@ import shutil
 import socket
 import sys
 import time
+from collections.abc import Callable
 
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run, real_git_path
@@ -475,11 +476,11 @@ def _unlink_shared(path: str, primary: str) -> None:
 
 
 def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
-          freed: list) -> tuple[dict | None, bool, dict | None]:
+          freed: list, incoming: str | None = None) -> tuple[dict | None, bool, dict | None]:
     """`_take_once`, run again over a fresh `survey` while it takes nothing from a pool now under
     the cap: a `migrate` retired the slot between the count and the claim."""
     while True:
-        slot, created, failure = _take_once(cwd, view, cap, reason, base_sha, freed)
+        slot, created, failure = _take_once(cwd, view, cap, reason, base_sha, freed, incoming)
         if slot or failure:
             return slot, created, failure
         view = survey(cwd)
@@ -488,30 +489,40 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
 
 
 def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
-               freed: list) -> tuple[dict | None, bool, dict | None]:
+               freed: list, incoming: str | None) -> tuple[dict | None, bool, dict | None]:
     """Lock one slot for the caller, never one whose HEAD no ref reaches (`_unreferenced_head`,
     asked under the pool mutex): a free clean one, else a new one under the cap, else a held
     one whose session is not alive (`holder_state`, asked under the pool mutex), whose branch is
     merged, whose tree is clean, which holds no ignored content `release` would refuse on, and
-    where no process runs (released first; without `/proc` the process check is skipped). A reused slot's `.quenching/handoff/` is moved to the primary checkout
-    (`slot["handoff"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
-    failed for a reason other than the cap (`git worktree add` itself, or the creation lock), kept
-    only when no merged holder could be reused either."""
+    where no process runs (released first; without `/proc` the process check is skipped). A reused slot's handoff and work area are moved to the primary checkout
+    (`slot["handoff"]`, `slot["workarea"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
+    failed for a reason other than the cap (`git worktree add` itself, or the creation lock), else
+    of a free slot whose files could not be moved, kept only when no merged holder could be reused
+    either."""
     inside = location(view["primary"]) == "inside"
     free = [s for s in view["slots"] if s["state"] == "free"]
     # Under `inside` a free sibling is taken only when nothing else can be: it is waiting for
     # `migrate`, and taking it beats telling the human the pool is full.
     later = [s for s in free if inside and not is_inside(view["primary"], s["path"])]
+    stuck = None
 
     def reuse(candidates: list) -> dict | None:
+        nonlocal stuck
         for slot in candidates:
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: _unreferenced_head(slot["path"])):
                 if _dirty(slot["path"]) is False:
-                    slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
-                    slot["bootstrap"] = _clear_bootstrap(slot["path"])
-                    return slot
-                # Dirty: give it back to the pool still locked, so no cleanup can remove it.
+                    try:
+                        slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
+                        slot["bootstrap"] = _clear_bootstrap(slot["path"])
+                        # The next branch may track a path under the work area: move it first.
+                        slot["workarea"] = _move_workarea(slot["path"], view["primary"], None,
+                                                          leave=_left_in_slot(cwd, incoming))
+                        return slot
+                    except OSError as exc:
+                        # Nothing to take: a switch would overwrite what stayed.
+                        stuck = stuck or _move_refusal(slot, view["primary"], cap, exc)
+                # Not taken: give it back to the pool still locked, so no cleanup can remove it.
                 _claim(cwd, slot["path"], reason, FREE_REASON)
         return None
 
@@ -577,7 +588,21 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                                                   slot["holder"].get("spec"))
                 slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
-    return None, False, failure
+    return None, False, failure or stuck
+
+
+def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError) -> dict:
+    """The refusal of a free slot whose files could not be moved out of it: the folder the system
+    would not let us write (the nearest one that exists) and its reason."""
+    folder = os.path.dirname(exc.filename) if isinstance(exc.filename, str) else ""
+    while folder and not os.path.lexists(folder):
+        folder = os.path.dirname(folder)
+    folder = folder or primary
+    return {"code": "git-worktree-slot-move-failed", "path": slot["path"], "slot": slot["n"],
+            "max": cap, "folder": folder, "needsHuman": True,
+            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: its files could not "
+                       f"be moved, {folder} cannot be written ({exc}) — nothing was deleted; make "
+                       "that folder writable and acquire again"}
 
 
 def holder_state(holder: dict | None) -> str | None:
@@ -823,7 +848,10 @@ def acquire(args) -> int:
     slot = None
     while True:
         if fresh:
-            slot, created, failure = _take(cwd, view, cap["max"], reason, base_sha, freed)
+            # What the switch below will check out, known before a slot is emptied for it.
+            local = _commit(cwd, f"refs/heads/{args.branch}")
+            incoming = local or _remote_work(cwd, args.remote, args.branch) or base_sha
+            slot, created, failure = _take(cwd, view, cap["max"], reason, base_sha, freed, incoming)
             if failure and slot is None:
                 # A failed cut is deterministic, not a full pool: waiting would only burn the timeout.
                 return refuse(failure, args.json)
@@ -882,11 +910,10 @@ def acquire(args) -> int:
                                     "frees it, one without it is a live session's" + hint + stuck},
                       args.json, details=_holder_lines(holders))
     path = slot["path"]
-    if _commit(cwd, f"refs/heads/{args.branch}") is not None:
+    if local is not None:
         switch = ("switch", args.branch)
     else:
-        switch = ("switch", "--no-track", "-c", args.branch, _remote_work(cwd, args.remote,
-                                                                            args.branch) or base_sha)
+        switch = ("switch", "--no-track", "-c", args.branch, incoming)
     code, _out, err = _git_run(path, *SAFE, *switch)
     if code != 0:
         _git_run(path, *SAFE, "switch", "--detach", base_sha)
@@ -906,6 +933,7 @@ def acquire(args) -> int:
                "branch": args.branch, "base": args.base, "start": start, "startSha": base_sha, **unread,
                "lock": reason, "freed": freed,
                "handoff": slot.get("handoff", []),
+               **({"workarea": slot["workarea"]} if slot.get("workarea") else {}),
                "bootstrapCleared": slot.get("bootstrap", []),
                "bootstrapRegenerated": regenerated,
                "paths": results or [],
@@ -1004,11 +1032,32 @@ def _holds_no_file(path: str, entry: str) -> bool:
     return True
 
 
-def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
+def _left_in_slot(cwd: str, incoming: str | None) -> Callable[[str], bool]:
+    """Which work-area files a free slot keeps: those of the bootstrap folder that `incoming`, the
+    commit about to be checked out, does not track. None, or a tree git cannot list, keeps none."""
+    from quenching.deploy.forwarder import DIR
+
+    code, out, _err = _git_run(cwd, *SAFE, "ls-tree", "-r", "-z", "--name-only", "--full-tree",
+                               incoming, "--", DIR.split("/")[0]) if incoming else (1, "", "")
+    if code != 0:
+        return lambda name: False
+    tracked = [t.casefold() for t in out.split("\0") if t]
+
+    def left(name: str) -> bool:
+        low = name.casefold()
+        return name.startswith(f"{DIR}/") and not any(
+            f"{low}/".startswith(f"{t}/") or t.startswith(f"{low}/") for t in tracked)
+
+    return left
+
+
+def _move_workarea(path: str, primary: str, spec: str | None,
+                   leave: Callable[[str], bool] | None = None) -> list[dict]:
     """Move the slot's unrecognized work-area files to
     `<primary area>/slots/slot-<n>-<spec>-<stamp>/<path inside the area>`; nothing is deleted and
     nothing already there is overwritten. Regenerable content stays where it is. The primary's
-    area is the declared one (in the primary checkout) or the legacy `.quenching/`."""
+    area is the declared one (in the primary checkout) or the legacy `.quenching/`. A file `leave`
+    answers true for stays in the slot."""
     from quenching.common import workarea
 
     ignored = ignored_entries(path)
@@ -1018,7 +1067,8 @@ def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
     rules = declared_regenerable(config)
     areas = _area_names(primary)
     unrecognized = [e for e in undeclared(path, ignored, rules)
-                    if not _collected(e) and _collected(e, areas)]
+                    if not _collected(e) and _collected(e, areas)
+                    and not (leave and leave(e.replace(os.sep, "/")))]
     if not unrecognized:
         return []
     root, _rel, _decl = workarea.area_root(primary, namespace(config, "shared"))
@@ -1380,9 +1430,17 @@ def release(args) -> int:
             held, silent = _judge_release(slot, args)
             if held:
                 return refuse(held, args.json)
-            payload["handoff"] = _move_handoffs(path, view["primary"])
-            payload["workarea"] = _move_workarea(path, view["primary"],
-                                                 (slot.get("holder") or {}).get("spec"))
+            try:
+                payload["handoff"] = _move_handoffs(path, view["primary"])
+                payload["workarea"] = _move_workarea(path, view["primary"],
+                                                     (slot.get("holder") or {}).get("spec"))
+            except OSError as exc:
+                return refuse({"code": "git-worktree-release-move-failed", "path": path,
+                               "slot": slot["n"],
+                               "message": f"the files of {path} could not be moved to "
+                                          f"{view['primary']}: {exc} — nothing was deleted and the "
+                                          "slot stays held; make that folder writable and release "
+                                          "again"}, args.json)
             # Under `inside` a sibling slot is retired instead of going back to the pool. The HEAD
             # is read before the switch: a commit no ref reaches stays checked out there.
             retiring = location(view["primary"]) == "inside" \

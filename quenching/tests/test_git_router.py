@@ -17,7 +17,7 @@ ROUTER = REPO / "quenching/skills/quenching-git/SKILL.md"
 FLOWS = ('branch', 'commit', 'merge', 'sync', 'pr-create', 'pr-review', 'pr-status',
          'cleanup', 'commit-incremental', 'push', 'revert', 'conflict-resolve', 'promote', 'release')
 EXPLICIT_MENTION = ('push', 'revert', 'cleanup', 'promote', 'release')
-STAGES = ("select", "test", "promote", "publish", "return")
+STAGES = ("select", "test", "promote", "publish", "after-deploy", "return")
 
 
 def covered(tool, granted):
@@ -74,7 +74,7 @@ class GitRouter(unittest.TestCase):
         body = (ROUTER.parent / "references" / "release.md").read_text(encoding="utf-8")
         for stage in STAGES:
             with self.subTest(stage=stage):
-                step = re.search(rf"^\| {stage} \|.*\| (\d) \|$", body, re.M)
+                step = re.search(rf"^\| {stage} \|.*\| (\d[a-z]?) \|$", body, re.M)
                 self.assertIsNotNone(step)
                 self.assertRegex(body, rf"release-stages/step-{step.group(1)}-{stage}\.md\)")
         for name in re.findall(r"references/(release-stages/[\w.-]+)\)", body):

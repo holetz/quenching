@@ -920,6 +920,7 @@ def _add_next_and_epic(sub) -> None:
                     help="the composite that takes them (omit to leave them loose)")
     lp.add_argument("--group", help="the `### N.` group (wave) of --to; created when new")
     lp.add_argument("--after", help="comma-separated item labels of --to they wait for")
+    lp.add_argument("--session", help="the session id (default: the client's $…SESSION_ID)")
     lp.add_argument("--as-role", dest="as_role", metavar="ROLE",
                     help=f"role to act as ({', '.join(ROLES)}); needs --reason")
     lp.add_argument("--reason", help="why, one line")

@@ -634,6 +634,15 @@ def revoked_refusal(info: dict) -> dict | None:
                        "it: a person approves it again first"}
 
 
+def _outside_error(value: str) -> str | None:
+    """What `effort --outside` takes, asked of `record` too."""
+    from quenching.specs.effort import AGENT_MAX, minutes_of
+    minutes = minutes_of(value)
+    if minutes is None or minutes > AGENT_MAX:
+        return f"`humanTime.outside` takes whole minutes, at most {AGENT_MAX} — got '{value}'"
+    return None
+
+
 def cmd_record(args, root: str, out: Emitter) -> int:
     """Read or merge ONE frontmatter record, through the backend.
 
@@ -775,10 +784,12 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                      f"refused: {message}")
             return 2
         err = record_field_value_error(rspec, k, v)
+        if not err and (args.name, k) == ("humanTime", "outside"):
+            err = _outside_error(v)
         if err:
             out.emit(args.json,
                      {"ok": False, "code": "sp-invalid-record-value", "record": args.name,
-                      "field": k, "given": v, "levels": rspec[k].get("levels", []),
+                      "field": k, "given": v, "levels": rspec.get(k, {}).get("levels", []),
                       "message": err},
                      f"refused: {err}")
             return 2

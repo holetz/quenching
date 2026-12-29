@@ -1171,7 +1171,8 @@ class Portfolio(Panel):
             "steps": [{**row, "critical": bool(node.get("critical")),
                        "specs": [str(n["id"]) for n in nodes if str(node["id"]) in (n.get("afterSteps") or ())]}
                       for node, row in zip(step_nodes, projetos.step_rows(
-                          [n["step"] for n in step_nodes], marcos.people_names(config)))],
+                          [n["step"] for n in step_nodes], marcos.people_names(config),
+                          projetos.gone_projects(self._verb, ctx, [n["step"] for n in step_nodes])))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
             "today": marcos.today(), "checking": self._checking(), "done": {"shown": shown_done},

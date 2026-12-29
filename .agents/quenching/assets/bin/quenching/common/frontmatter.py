@@ -451,6 +451,14 @@ def _read_value(body: list[str], j: int, at: int,
         # A comma-separated scalar continued on the indented line below it.
         val = f"{val} {_split_comment(body[j].strip())[0]}"
         j += 1
+    if (val and val == first and val[0] not in "\"'[{&*!|>"
+            and _name(body[j - 1][:at]) == "description"):
+        # A wrapped `description`, folded as YAML folds it; `: ` or ` #` ends the reading.
+        while (j < len(body) and body[j][:1] in (" ", "\t") and (more := body[j].strip())
+               and not more.startswith("#") and ": " not in more and not more.endswith(":")
+               and not _split_comment(more)[1]):
+            val = f"{val} {more}"
+            j += 1
     if val == "":
         # A block list first: `- name: x` is a list item, not a record key, and testing the
         # record form first would read one as the other.

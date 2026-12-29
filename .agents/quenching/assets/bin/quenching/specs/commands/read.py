@@ -402,7 +402,7 @@ STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "dat
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
                  "pendingReason", "claim", "composition", "objectives", "notes", "openBlock", "repair", "afterApproval",
-                 "revoked")
+                 "revoked", "steps", "stepsUnread")
 
 
 def _effort(info: dict, history=None) -> dict:

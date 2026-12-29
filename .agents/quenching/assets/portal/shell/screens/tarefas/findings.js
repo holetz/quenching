@@ -112,6 +112,9 @@ function List({ data, filters }) {
   const partial = data.unreadable.length > 0;
   // O que só o registro das specs abertas não pôde ler deixa incerto apenas o número "Com spec".
   const heldLost = data.heldUnreadable || [];
+  // O que só a leitura dos fechados não pôde ler deixa incerta a lista, nunca os números dos abertos.
+  const logLost = data.logUnreadable || [];
+  const listPartial = partial || logLost.length > 0;
   const shown = rows.filter((r) => matches(r, filters));
   const set = (name) => (value) => go({ ...filters, [name]: value });
   const held = data.held || {};
@@ -135,16 +138,16 @@ function List({ data, filters }) {
       <label class="field"><input type="checkbox" data-test="filter-closed" checked=${Boolean(filters.closed)}
         onChange=${(e) => go({ ...filters, closed: e.target.checked ? "1" : "", state: !e.target.checked && CLOSED.includes(filters.state) ? "" : filters.state })} />
         ${tr("Mostrar fechados")}</label>
-      <span class="note end" role="status" data-test="shown">${partial && !shown.length ? tr("Número de achados desconhecido")
-        : trn("{n} achado", "{n} achados", shown.length, { n: floor(shown.length, partial) })}</span>
+      <span class="note end" role="status" data-test="shown">${listPartial && !shown.length ? tr("Número de achados desconhecido")
+        : trn("{n} achado", "{n} achados", shown.length, { n: floor(shown.length, listPartial) })}</span>
     </div>
-    <${Unreadable} ids=${[...data.unreadable, ...heldLost]} />
+    <${Unreadable} ids=${[...new Set([...data.unreadable, ...logLost, ...heldLost])]} />
     ${filters.n === "spec" ? html`<${Held} held=${held} />` : null}
     ${shown.length ? html`<${Card} flush><ul class="queue" data-test="findings-list">${shown.map((r) => html`<${Row} row=${r} key=${r.id} />`)}</ul><//>`
       : filtered ? html`<div class="lane-empty board-none" role="status" data-test="findings-none">
-          <span>${partial ? tr("Nenhum achado lido combina com o filtro.") : tr("Nenhum achado combina com o filtro.")}</span>
+          <span>${listPartial ? tr("Nenhum achado lido combina com o filtro.") : tr("Nenhum achado combina com o filtro.")}</span>
           <a class="btn btn-small" href=${listHref({ closed: filters.closed })}>${tr("Limpar filtro")}</a></div>`
-      : html`<${Empty} text=${partial ? tr("Nenhum achado lido.") : filters.closed ? tr("Nenhum achado neste store.") : tr("Nenhum achado aberto neste store.")} />`}`;
+      : html`<${Empty} text=${listPartial ? tr("Nenhum achado lido.") : filters.closed ? tr("Nenhum achado neste store.") : tr("Nenhum achado aberto neste store.")} />`}`;
 }
 
 export function FindingsView({ query, tick }) {

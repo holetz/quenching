@@ -120,6 +120,17 @@ class ValueForms(unittest.TestCase):
                 self.assertIsInstance(got, want_type)
                 self.assertEqual(got, want)
 
+    def test_a_wrapped_plain_description_is_read_whole(self):
+        text = doc("description: A page\n  wrapped onto\n  three lines\nk: a")
+        self.assertEqual(parse_frontmatter(text), {"description": "A page wrapped onto three lines", "k": "a"})
+        self.assertEqual(frontmatter_anomalies(text), [])
+
+    def test_a_line_yaml_would_not_fold_into_a_description_is_still_reported(self):
+        for line in ("key: value", "name:", "# gone\n  more", "more # comment"):
+            with self.subTest(line=line):
+                text = doc(f"description: A page\n  {line}")
+                self.assertEqual(parse_frontmatter(text)["description"], "A page")
+
     def test_block_scalar_header_is_recognised_with_chomping_and_indent_indicators(self):
         for header in ("|", ">", "|-", ">-", "|+", ">2"):
             with self.subTest(header=header):

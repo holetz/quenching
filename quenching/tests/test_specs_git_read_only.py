@@ -126,6 +126,8 @@ STAMPS = {
                    "--url", URL]],
     "commit": [["commit", "--subject", "x", "--spec", "1", "--task", "1.1"]],
     "window open": [["window", "open", "--spec", "1", "--specs", "2"]],
+    "release confirm": [["release", "confirm"]],
+    "release step": [["release", "step", "--step", "target/x", "--result", "previewed"]],
     "window close": [["window", "close", "--spec", "1"],
                      ["window", "close", "--abandon", "--reason", "r"]],
 }
@@ -145,6 +147,7 @@ GIT_OTHER = {
     "pr checks": (READ, ["pr", "checks", "--url", URL]),
     "release status": (READ, ["release", "status"]), "release proof": (READ, ["release", "proof"]),
     "release files": (READ, ["release", "files"]),
+    "release steps": (READ, ["release", "steps"]),
     "window show": (READ, ["window", "show"]),
     "window check": (READ, ["window", "check", "--base", "main", "--head", "HEAD"]),
     "worktree slots": (READ, ["worktree", "slots"]), "identity": (READ, ["identity", "--staged"]),

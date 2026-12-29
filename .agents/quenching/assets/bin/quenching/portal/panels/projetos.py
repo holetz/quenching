@@ -65,14 +65,45 @@ def scope(verb: marcos.Verb, ctx: PortalContext, ident: str) -> set[str] | None:
     return {str(r["id"]) for r in _detail(verb, ctx, ident).get("specs") or ()}
 
 
-def step_rows(found: object, people: Mapping[str, str]) -> list[dict[str, Any]]:
+def known_ids(verb: marcos.Verb, ctx: PortalContext, rows: list[Mapping[str, Any]]) -> set[str] | None:
+    """The ids of the store's projects, unreadable ones included, when a row names one; else, or where the store
+    cannot say, None."""
+    if not any(r.get("project") or r.get("projects") for r in rows):
+        return None
+    try:
+        found = verb(ctx, "projects")
+    except Refused:
+        return None
+    if found.get("storeRead"):
+        return None
+    return {str(p["id"]) for p in found.get("projects") or ()} | {str(i) for i in found.get("unreadable") or ()}
+
+
+def gone_projects(verb: marcos.Verb, ctx: PortalContext, rows: object) -> dict[str, list[str]]:
+    """`{step id: [ids]}`: the projects an open step among `rows` names and the store no longer holds. The rows of a
+    spec and of the schedule carry no link, so the steps are asked for theirs."""
+    if not any(s["state"] in ("proposed", "open") for s in rows or ()):
+        return {}
+    try:
+        steps = verb(ctx, "steps", "--open").get("steps") or []
+    except Refused:
+        return {}
+    known = known_ids(verb, ctx, steps)
+    if known is None:
+        return {}
+    return {str(s["id"]): [str(p) for p in s.get("projects") or () if str(p) not in known] for s in steps}
+
+
+def step_rows(found: object, people: Mapping[str, str],
+              gone: Mapping[str, list[str]] | None = None) -> list[dict[str, Any]]:
     """The human steps a verb answered, with the owner's name and the day each is drawn on: its due, or the day it
-    was closed."""
+    was closed. `gone` is what `gone_projects` answered."""
     return [{"id": str(s["id"]), "name": str(s.get("name") or s["id"]), "state": s["state"],
              "owner": people.get(str(s["owner"]), s["owner"]) if s.get("owner") else None,
              "due": s.get("due") or None, "day": s.get("date") or s.get("due") or None,
              "by": people.get(str(s["by"]), s["by"]) if s.get("by") else None,
              "result": s.get("result") or None, "specs": [str(i) for i in s.get("specs") or ()],
+             "gone": (gone or {}).get(str(s["id"]), []),
              "dependsOn": s.get("dependsOn") or None}
             for s in found or ()]
 

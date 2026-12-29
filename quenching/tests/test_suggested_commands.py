@@ -304,7 +304,7 @@ _WHY = {
          'git could not read the refs of {remote}: {err.strip()}',
         ],
         'git/window.py': [
-         'git could not move {REF}: {(err or out).strip()}',
+         'git could not move {ref}: {(err or out).strip()}',
         ],
         'specs/backends/git.py': [
          "git store needs a '{DEFAULT_REMOTE}' remote in {normalize_paths(repo)}; no "

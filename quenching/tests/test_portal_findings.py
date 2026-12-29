@@ -231,6 +231,20 @@ assert.doesNotMatch(root.text, /desconhecido|Nenhum achado lido/);
 assert.ok(one("findings-unreadable"));
 """)
 
+    def test_with_the_closed_ones_an_unread_file_of_the_log_keeps_the_open_counts_exact(self):
+        self.three()
+        lost = self.new("lost", "low", "session")
+        self.lose(lost)
+        data = self.read(closed="1")
+        self.assertEqual(([], [lost]), (data["unreadable"], data["logUnreadable"]))
+        self.draw(data, """
+await go("#/tarefas/achados/closed=1");
+const numbers = by("number", root).map((n) => n.text);
+assert.doesNotMatch(numbers[0] + numbers[1] + numbers[3], /ao menos|\\?/, numbers.join(" | "));
+assert.match(one("shown").text, /ao menos/);
+assert.ok(one("findings-unreadable"));
+""")
+
     def test_what_is_typed_in_a_text_filter_comes_back_whole_from_the_address(self):
         self.three()
         self.draw(self.read(), """

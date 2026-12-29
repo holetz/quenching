@@ -147,8 +147,9 @@ after the merge — detached at the remote base and re-locked as free under `que
 - At the ceiling, `acquire` takes a held slot only when its branch has a commit of its own in its
   reflog (`commit`, `cherry-pick`, `revert`) and its tip is in the base, its tree is clean, it holds
   no ignored content `release` would refuse on, and no process has its cwd inside it. A branch that
-  only fast-forwarded to the base is never taken. The taken slot's `.quenching/handoff/` is moved
-  to the primary checkout, as `release` does.
+  only fast-forwarded to the base is never taken. A slot taken again, free ones included, has its
+  `.quenching/handoff/` and work area moved to the primary checkout, as `release` does; a free
+  slot keeps a person's bootstrap file the next branch does not track.
 - A reused slot, free or taken from a merged holder, gets its bootstrap forwarders anew: the files
   `cq deploy` generated in `.quenching/bootstrap/` are removed (`bootstrapCleared` in the payload),
   since a previous branch's copy reads as drift to `cq deploy --check`, and after the switch they

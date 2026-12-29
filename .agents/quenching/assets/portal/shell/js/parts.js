@@ -144,12 +144,15 @@ export function Sections({ spec, sections, empty, retry }) {
 
 // O que falta escrever: primeiro o que falta para a spec ficar pronta, depois o resto. Numa concluída nada mais se escreve.
 export function unwrittenLine(s) {
+  // Num reparo, `Tasks` falta também quando um achado não tem a sua: a contagem ao lado não o diz.
+  const owed = (s.untasked || []).length
+    ? ". " + tr("Tasks precisa de uma task para cada achado do reparo, com o id no título; nenhuma cita {ids}", { ids: s.untasked.join(", ") }) : "";
   const names = (list) => list.map((m) => HEADING[m] || m).join(", ");
   const rest = s.phase === "plans" ? s.sections.filter((x) => (x.state === "absent" || x.state === "empty") && !s.missing.includes(x.heading))
     .map((x) => x.heading) : [];
   if (!s.missing.length) return rest.length ? tr("Por escrever: {rest}", { rest: names(rest) }) : "";
-  return rest.length ? tr("Faltam {missing}. Também por escrever: {rest}", { missing: names(s.missing), rest: names(rest) })
-    : tr("Faltam {missing}", { missing: names(s.missing) });
+  return (rest.length ? tr("Faltam {missing}. Também por escrever: {rest}", { missing: names(s.missing), rest: names(rest) })
+    : tr("Faltam {missing}", { missing: names(s.missing) })) + owed;
 }
 
 export const taskWord = (task, running) => (task.checked ? [tr("Feito"), "ok"] : task.blocked ? [tr("Bloqueada"), "critical"] : running ? [tr("Em curso"), "accent"] : [tr("A fazer"), "neutral"]);
@@ -226,7 +229,7 @@ export function Steps({ items }) {
   if (!items.length) return null;
   return html`<div data-test="spec-steps"><h3>${tr("Etapas humanas")}</h3><ul class="rows">${items.map((s) => html`<li key=${s.id}><${Tag} tone=${STEP[s.state][1]}>${STEP[s.state][0]}<//>
     <span class="grow">${s.name}<span class="note"> · ${s.result ? `${s.by || tr("sem autor")}, ${shortDate(s.day)}: ${s.result}`
-      : `${s.owner || tr("sem responsável")}, ${s.due ? shortDate(s.due) : tr("sem data")}`}${s.dependsOn ? ` · ${tr("depende de {who}", { who: s.dependsOn })}` : ""}</span></span></li>`)}</ul></div>`;
+      : `${s.owner || tr("sem responsável")}, ${s.due ? shortDate(s.due) : tr("sem data")}`}${s.dependsOn ? ` · ${tr("depende de {who}", { who: s.dependsOn })}` : ""}${(s.gone || []).map((id) => ` · ${tr("o projeto {id} não existe mais", { id })}`)}</span></span></li>`)}</ul></div>`;
 }
 
 export const OKR_WORD = { planned: tr("prevista"), linked: tr("participa"), pending: tr("medição pendente"), valued: tr("com valor") };

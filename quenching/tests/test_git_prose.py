@@ -307,6 +307,24 @@ class HotfixFlow(unittest.TestCase):
         for field in ("`proved`", "`red`"):
             self.assertIn(field, rule)
 
+    def test_an_apply_is_recorded_as_started_and_approved_before_it_runs(self):
+        # Structure (spec 3306): confirm, preview, the approved start and the result, in that order; the
+        # conclude of a hotfix reads the steps after its back-merge and follows the same file.
+        text = (PLUGIN_ROOT / "references" / "git" / "after-deploy.md").read_text(encoding="utf-8")
+        calls = [assert_tool_call(self, text, "git_external", verb="release_confirm"),
+                 assert_tool_call(self, text, "git_external", verb="release_step", contains=('result="previewed"',)),
+                 assert_tool_call(self, text, "git_external", verb="release_step",
+                                  contains=('result="applying"', "approved=true")),
+                 assert_tool_call(self, text, "git_external", verb="release_step", contains=('result="done"',))]
+        at = [text.index(call) for call in calls]
+        self.assertEqual(sorted(at), at)
+        hotfix = (CONCLUDE / "step-8-archive.md").read_text(encoding="utf-8")
+        steps = assert_tool_call(self, hotfix, "git_read", verb="release_steps")
+        self.assertLess(hotfix.index('verb="back_merge"'), hotfix.index(steps))
+        release = (GIT_FLOWS / "release-stages" / "step-5b-after-deploy.md").read_text(encoding="utf-8")
+        for caller in (hotfix, release):
+            self.assertIn("references/git/after-deploy.md", caller)
+
     def test_every_file_tool_the_release_grants_is_used_by_a_stage(self):
         granted = re.search(r"^allowed-tools: (.*)$",
                             (GIT_FLOWS / "release.md").read_text(encoding="utf-8"), re.M).group(1)
