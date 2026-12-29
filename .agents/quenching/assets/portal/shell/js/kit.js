@@ -17,7 +17,8 @@ export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 export { SpecProjects, heldThrough, ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, NEW_PROJECT, STATE_WORD } from "/static/js/projects.js";
 export { CaptureDialog } from "/static/js/capture.js";
 
-export { detailHref, itemHref, carried } from "/static/js/address.js";
+export { detailHref, itemHref, carried, passes, setFilters } from "/static/js/address.js";
+export { FilterBar, useFilters, applied } from "/static/js/filters.js";
 export { Markdown, inline, safeHref } from "/static/js/markdown.js";
 // As peças de uma spec e de um épico (painel de detalhe e telas).
 export {

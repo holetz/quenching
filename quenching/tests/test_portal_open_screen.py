@@ -21,8 +21,8 @@ from test_portal_extension_shell import HOST
 OPEN = """
 window.dispatchEvent = (e) => { for (const run of [...(heard[e.type] || [])]) run(e); };
 routes["/api/refresh"] = [{ ok: true }];
-const board = { columns: [], lanes: [], done: [], epics: [], epics_unread: [], partial: false, total: 7, projects: [], types: [], tags: [],
-  milestones: [], teams: [], team_names: {}, people: [], person_names: {}, subjects: [], default_subject: "", version: "v", writable: true };
+const board = { columns: [], lanes: [], done: [], epics: [], epics_unread: [], partial: false, total: 7, projects: [],
+  offers: { project: [], team: [], owner: [], type: [], epic: [], milestone: [], tag: [] }, milestones: [], subjects: [], default_subject: "", version: "v", writable: true };
 const DRAW = `const { html, useState, useResource, ResourceView } = kit;
 export default ({ tick }) => { const [text, setText] = useState(""); const list = useResource("/api/panels/jobs/list", tick);
   return html\\`<label>Note<input data-test="job-note" value=\\${text} onInput=\\${(e) => setText(e.target.value)} /></label>

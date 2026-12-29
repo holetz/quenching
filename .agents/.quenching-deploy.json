@@ -974,6 +974,8 @@
 
     ".agents/quenching/assets/portal/shell/js/detail.js": "source",
 
+    ".agents/quenching/assets/portal/shell/js/filters.js": "source",
+
     ".agents/quenching/assets/portal/shell/js/kit.js": "source",
 
     ".agents/quenching/assets/portal/shell/js/markdown.js": "source",

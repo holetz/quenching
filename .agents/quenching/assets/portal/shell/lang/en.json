@@ -1861,5 +1861,14 @@
   "Ver por": "View by",
   "A previsão supõe que o time puxa as specs na ordem do ranking. O esforço que falta não é data: o trabalho anda em paralelo.": "The forecast assumes the team pulls the specs in ranking order. The effort left is not a date: the work runs in parallel.",
   "O que mudou desde": "What changed since",
-  "Dia": "Day"
+  "Dia": "Day",
+ "sim": "yes",
+ "não": "no",
+ "não se aplica aqui": "does not apply here",
+ "não encontrado aqui": "not found here",
+ "Tirar o filtro {name}": "Remove the filter {name}",
+ "Filtros": "Filters",
+ "Filtros · {n} ligado": "Filters · {n} on",
+ "Filtros · {n} ligados": "Filters · {n} on",
+ "Limpar": "Clear"
 }
