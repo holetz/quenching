@@ -4,11 +4,11 @@ It starts from the specs that cite the milestone, goes down the composition of f
 epics to the stories, and follows `dependsOn` and the composites' `after:` transitively. Every
 node reached carries why it is there: `via` (`direct`, `feature`, `epic` or `dependency`, in
 that precedence) and `because` (the id of the feature, epic or spec that asks for it, empty when
-direct). A project is walked from its epics and
-loose specs the same way, then takes what its milestones ask for. A spec abandoned is outside the scope: it can no longer be delivered; a walk that reaches an abandoned
-feature through a composite still goes into its stories, while a link on that feature itself brings
-nothing. Only stories are
-counted; a feature or an epic is a reason. Pure derivation over the documents the caller read,
+direct). A project is walked from its epics and loose specs the same way, then takes what its
+milestones ask for. A spec abandoned is outside the scope: it can no longer be delivered; a walk
+that reaches an abandoned feature (or, for a milestone or a project, epic) through a composite
+still goes into its stories, while a link on it itself brings nothing. Only stories are counted; a
+feature or an epic is a reason. Pure derivation over the documents the caller read,
 with a `visited` set, so a cycle never stops a read."""
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ from quenching.specs.parse.refs import is_remote
 from quenching.specs.schema import is_abandoned, is_done
 
 _RANK = {"direct": 0, "feature": 1, "epic": 2, "dependency": 3}
+# The abandoned composites a milestone's or a project's scope walks through, as completion does.
+_PASSED = ("feature", "epic")
 
 
 def _sid(value) -> str:
@@ -66,8 +68,8 @@ class ScopeIndex:
         return info.get("phase") == "archive" and not is_done(info.get("frontmatter") or {})
 
     def passes(self, key: str, levels: tuple = ("feature",)) -> bool:
-        """An abandoned feature: outside the scope itself, with the stories it lists inside.
-        Completion asks of an abandoned epic too (`levels`)."""
+        """An abandoned composite of `levels`: outside the scope itself, with the stories it lists
+        inside."""
         info = self.infos.get(key)
         return (info is not None and key in self.listed
                 and is_abandoned(info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))
@@ -85,7 +87,7 @@ class ScopeIndex:
         return (bool(info) and not is_abandoned(info.get("phase"), fm.get("outcome"))
                 and organises_work(fm.get("title")))
 
-    def _walk(self, milestone: str, seeds: list[str]) -> dict[str, dict]:
+    def _walk(self, milestone: str, seeds: list[str], levels: tuple = _PASSED) -> dict[str, dict]:
         scope: dict[str, dict] = {}
 
         def put(key: str, via: str, because: str) -> bool:
@@ -105,11 +107,11 @@ class ScopeIndex:
             while queue:
                 holder = queue.pop(0)
                 for member in self.members.get(holder, []):
-                    if self.moved(holder, member):
+                    if self.moved(holder, member, levels):
                         continue
                     if put(member, via, because):
                         queue.append(member)
-                    elif self.passes(member) and member not in passed:
+                    elif self.passes(member, levels) and member not in passed:
                         passed.add(member)
                         queue.append(member)
 
@@ -179,8 +181,9 @@ class ScopeIndex:
         return scope
 
     def of_epic(self, epic) -> dict[str, dict]:
-        """The scope of one composite, walked like a project's that links it alone."""
-        return self._walk(f"epic:{_sid(epic)}", [_sid(epic)])
+        """The scope of one composite, walked like a project's that links it alone, except that an
+        abandoned epic below it stops the walk: `next` names it, with the way out."""
+        return self._walk(f"epic:{_sid(epic)}", [_sid(epic)], ("feature",))
 
     def composition(self, epic) -> tuple[list[str], list[str]]:
         """`(specs, passed)` under `epic` by composition alone: the live specs of `of_epic`, and
