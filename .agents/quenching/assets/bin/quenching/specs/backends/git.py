@@ -136,6 +136,20 @@ def _refusal(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
 
 
+class _Undecodable(BackendRefusal, UnicodeDecodeError):
+    """A spec document that is not UTF-8. Every reader refuses it by name, and the callers that
+    read around undecodable bytes still catch it as what it is."""
+
+    def __init__(self, cause: UnicodeDecodeError, spec_id: int, path: str, branch: str) -> None:
+        UnicodeDecodeError.__init__(self, *cause.args)
+        self.err = {"code": "sp-spec-unreadable", "exit": 2, "id": spec_id,
+                    "message": f"spec {spec_id} is not UTF-8 text: repair `{path}` on branch "
+                               f"'{branch}'"}
+
+    def __str__(self) -> str:
+        return self.err["message"]
+
+
 def _specs_namespace(text: str | None) -> dict:
     """The `specs` object of a `quenching.json` text, or {}."""
     try:
@@ -1339,7 +1353,13 @@ class GitBackend(SpecBackend):
                     raise self._lost("sp-git-object-missing", f"object {blob} of branch "
                                      f"'{self.branch}' is not in this clone")
                 size = int(header[2])
-                cache[blob] = out[newline + 1:newline + 1 + size].decode("utf-8", errors)
+                try:
+                    cache[blob] = out[newline + 1:newline + 1 + size].decode("utf-8", errors)
+                except UnicodeDecodeError as exc:
+                    for path, held in self._view().blobs.items():
+                        if held == blob and (spec_id := _spec_id(path)) is not None:
+                            raise _Undecodable(exc, spec_id, path, self.branch) from None
+                    raise
                 pos = newline + 1 + size + 1
         return {blob: cache[blob] for blob in blobs}
 
@@ -1969,7 +1989,7 @@ class GitBackend(SpecBackend):
                 [ident for ident, row in rows if row is None])
 
     def update_element(self, kind: str, ident: str, change, sync: bool = True,
-                       reads: str | None = None) -> None:
+                       reads: str | None = None, beside: str | None = None) -> None:
         """Write one element, and the `specs` configuration with it, in ONE commit.
 
         `change(element, specs)` gets the element (None when there is none) and the `specs`
@@ -1978,7 +1998,7 @@ class GitBackend(SpecBackend):
         again on a lost push, over the newer view, so it must derive everything from its
         arguments. `sync=False` leaves the write pending, like a spec's. With `reads`, the name
         of a spec artifact, `change` also gets `{spec id: text}` of that artifact, from the same
-        view the write lands on."""
+        view the write lands on; with `beside`, another kind, `{id: element or None}` of it."""
         path = elements.element_path(kind, ident)
 
         def apply(snapshot):
@@ -1989,6 +2009,9 @@ class GitBackend(SpecBackend):
                                "no JSON object; nothing was written")
             document = self._config_document(snapshot)
             extra = (self._spec_artifacts(snapshot, reads),) if reads else ()
+            if beside:
+                extra += ({other: elements.parse(snapshot[p][1], other) for p in snapshot
+                           if (other := elements.ident_of(beside, p))},)
             element, specs = change(current, dict(document.get("specs") or {}), *extra)
             changes: dict[str, str | None] = {}
             self._element_change(changes, path, ident, previous, current, element)
@@ -3675,17 +3698,27 @@ class GitBackend(SpecBackend):
         holders: list[dict] = []
         search_failures: list[dict] = []
 
-        def search_failed(exc: Exception) -> None:
+        def search_failed(exc: Exception, ids: list | None = None) -> None:
             cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
-            search_failures.extend(cards.card_refusal(sid, "updated", cause).err for sid in moved)
+            search_failures.extend(cards.card_refusal(sid, "updated", cause).err
+                                   for sid in ids or moved)
 
         if moved:
             try:
                 named = [sid for sid in self._naming(after, moved) if sid not in changed
                          and new_index.get(sid, ("",))[0] == "plans"]
                 keys = {str(sid) for sid in moved}
+                try:
+                    found = load([(new, new_index, named)])[0]
+                except (BackendRefusal, UnicodeDecodeError):     # read around the bad ones
+                    found = {}
+                    for sid in named:
+                        try:
+                            found.update(load([(new, new_index, [sid])])[0])
+                        except (BackendRefusal, UnicodeDecodeError) as exc:
+                            search_failed(exc, [sid])
                 # A reviewed or executing composite keeps its lane whatever its members do.
-                holders = [info for info in load([(new, new_index, named)])[0].values()
+                holders = [info for info in found.values()
                            if not info["frontmatter"].get("reviewed")
                            and info["stage"] != "executing"
                            and any(str(i["spec"]) in keys for i in parse_items(info))]
@@ -3703,11 +3736,16 @@ class GitBackend(SpecBackend):
 
         try:
             read = read_members(wanted | members_of(holders))
-        except (BackendRefusal, UnicodeDecodeError) as exc:
+        except (BackendRefusal, UnicodeDecodeError):
             if not holders:
                 raise
-            search_failed(exc)
-            holders, read = [], read_members(wanted)
+            read, held, holders = read_members(wanted), holders, []
+            for info in held:        # only the composite that lists the bad member loses its card
+                try:
+                    read.update(read_members(members_of([info])))
+                    holders.append(info)
+                except (BackendRefusal, UnicodeDecodeError) as exc:
+                    search_failed(exc, [info["id"]])
         at_new = {**read, **new_docs}
         # An unchanged spec reads the same at both tips.
         at_old = {**{sid: info for sid, info in at_new.items() if sid not in changed},
