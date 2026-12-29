@@ -103,7 +103,8 @@ spec's entry, identified in a chain: the branch its subject names, a local
 `<branch>: merge (<strategy>)` included, read as a work branch (`plan/<id>-…`, `<type>/<id>-…`); `Related work items: #<id>` in its body; the anchor of its commits'
 subjects. `shared.git.branchPattern` never identifies a spec. What a merge names is decided in one place (`workref.named_specs`), which `cq git pr --spec` reads too: the
 spec of its branch, then every id of its `Related work items:` lines, each once; on a line, only the list
-of `#<id>` right after the colon counts, and the prose after it names nobody. A merge none of them names, and a
+right after the colon counts (`#<id>` or `AB#<id>`, separated by blanks, `,`, `;` or `and`). It ends at
+anything else, and the prose after it names nobody. A merge none of them names, and a
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
 `(cherry picked from commit <sha>)` with its sha; in `merge` mode also when `git cherry` finds an

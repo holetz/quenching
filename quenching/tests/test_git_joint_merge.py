@@ -40,7 +40,11 @@ class WhatAMergeNames(unittest.TestCase):
     def test_only_the_list_right_after_the_colon(self):
         for line, named in (("none (follow-up of #9)", []), ("see #9", []),
                             ("#104, #105 (follow-up of #9)", ["104", "105"]),
-                            ("#104 #105", ["104", "105"]), ("#104\n#9 is a follow-up", ["104"])):
+                            ("#104 #105", ["104", "105"]), ("#104\n#9 is a follow-up", ["104"]),
+                            ("AB#104", ["104"]), ("AB#104, AB#105", ["104", "105"]),
+                            ("#104 and #105", ["104", "105"]), ("#104, and AB#105", ["104", "105"]),
+                            ("#104; #105", ["104", "105"]), ("#104 and see #9", ["104"]),
+                            ("#104 & #9", ["104"])):
             with self.subTest(line=line):
                 self.assertEqual(named_specs(SUBJECT, f"Related work items: {line}"), named)
 
