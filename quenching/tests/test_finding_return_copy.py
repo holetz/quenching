@@ -475,6 +475,12 @@ class Candidates(Returns):
         self.plant(finding(status={"state": "spec", "ref": 77}))
         self.assertEqual({"leaves": [], "left": [], "digest": None}, self.plan())
 
+    def test_the_standard_says_which_ones_are_named(self):
+        rule = (pathlib.Path(__file__).parents[2] / "docs/standards/workflows/findings.md").read_text("utf-8")
+        said = " ".join(rule.split("**From which state.**")[1].split("\n\n")[0].split())
+        self.assertIn("One in `repair` is somebody's work.", said)
+        self.assertIn("One a spec took (`spec`) is no open one: it is neither returned nor named.", said)
+
     def test_one_that_came_by_return(self):
         self.assertIn("came here by return", self.why(finding(stage="return")))
 

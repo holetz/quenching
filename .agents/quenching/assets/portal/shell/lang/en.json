@@ -1515,6 +1515,8 @@
  "{n} achado não pôde ser lido.": "{n} finding could not be read.",
  "{n} achados": "{n} findings",
  "{n} achados não puderam ser lidos.": "{n} findings could not be read.",
+  "{n} achado está numa spec aberta e aparece no detalhe dela:": "{n} finding is in an open spec and shows in its detail:",
+  "{n} achados estão em specs abertas e aparecem no detalhe de cada uma:": "{n} findings are in open specs and show in the detail of each:",
  "Última mudança": "Last change",
   "Este valor não cabe nesta configuração.": "This value does not fit this setting.",
   "Esta configuração não existe nesta versão do quenching.": "This setting does not exist in this version of quenching.",

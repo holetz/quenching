@@ -35,6 +35,7 @@ from quenching.specs.parse.fields import set_frontmatter_key
 from quenching.specs.parse.records import (record_of, terminal, unreadable_evidence,
                                            unreadable_reason)
 from quenching.specs.parse.sections import section_state
+from quenching.specs.schema import canonical_headings
 
 
 class _Rehearsal:
@@ -276,6 +277,8 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                 store.archive(info)
             elif code == 0:
                 row["action"] = "archived"
+                if result.get("warn"):
+                    row["warn"] = result["warn"]
                 row["slot"] = _release_slot(root, fm["branch"], remote, str(info["id"]))
             else:
                 # The provider went silent in between; `unmerged` says it beside the open tasks.
@@ -302,6 +305,8 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     for row in rows:
         human += (f"\n  {row['action']:<13} {row['id']}  {row['title']}  "
                   f"({row['why'] or row['reason']})")
+        for warn in row.get("warn", ()):
+            human += "\n    warning: " + (f"## {warn} is empty" if warn in canonical_headings() else warn)
         if slot := row.get("slot"):
             human += (f"\n    slot released: {slot['path']}" if slot["released"] else
                       f"\n    slot not released: {slot['message']}")
