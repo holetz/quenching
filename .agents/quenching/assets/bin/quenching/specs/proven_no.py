@@ -14,7 +14,7 @@ from collections.abc import Callable
 from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config, load_config,
                                      origin_remote, posix_path)
 from quenching.common.git import GIT_LOCATION_ENV, _git_run
-from quenching.common.remote import is_network, names_its_forge
+from quenching.common.remote import is_network, names_its_forge, same_repository
 from quenching.specs.backends import _ask_tracker, named_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.backends.git import open_git_backend
@@ -24,8 +24,9 @@ from quenching.specs.backends.git import open_git_backend
 PROOFS = (
     "a no needs one of these proofs: git tracks {name} and it declares the answer (`specs.card.provider` for "
     '`card-choice`, `"backend": "git"` for `tracker-store`, right only when no spec is left in a tracker); '
-    "`origin` is the one remote, with one address to fetch and to push, and its store, with every write of "
-    "this clone sent, owes nothing; that `origin` has no store, and the tracked {name} says "
+    "`origin` is the one remote, with one address to fetch and to push (an `insteadOf` or `pushInsteadOf` of "
+    "git's configuration can make two; a known forge's two addresses of one repository count as one), and its "
+    "store, with every write of this clone sent, owes nothing; that `origin` has no store, and the tracked {name} says "
     '`"backend": "git"` or the host is a known forge with no spec in its tracker; or the repository names '
     "no remote")
 
@@ -91,11 +92,12 @@ def _remotes(repo: str) -> set[str] | None:
 
 
 def _one_address(repo: str) -> bool:
-    """Whether git fetches `origin` from one network address and pushes it to the same one, after
+    """Whether git fetches `origin` from one network address and pushes it to the same repository, after
     `insteadOf` and `pushInsteadOf`."""
     fetched, pushed = (_git_run(repo, "remote", "get-url", *push, "--all", "origin") for push in ((), ("--push",)))
-    url = fetched[1].strip()
-    return fetched[0] == pushed[0] == 0 and url == pushed[1].strip() and "\n" not in url and is_network(url)
+    urls = [out.strip() for _, out, _ in (fetched, pushed)]
+    return (fetched[0] == pushed[0] == 0 and all("\n" not in url and is_network(url) for url in urls)
+            and same_repository(*urls))
 
 
 def _proven(root: str, owes_nothing, declares, tracker_empty) -> bool:

@@ -182,6 +182,8 @@ ROWS = {
         [("file", NAMES_NONE), ("git", "remote", "set-url", "--add", "origin", UPSTREAM)], every(UNKNOWN)),
     "push_rewritten": ([("store",), ("git", "config", "url.git@github.com:other/.pushInsteadOf", "git@github.com:org/")],
                        every(UNKNOWN)),
+    "push_over_ssh": ([("store",), ("git", "config", "url.ssh://git@ssh.github.com:443/.pushInsteadOf", "git@github.com:")],
+                      every(NO)),
     "push_by_default_elsewhere": ([("store",), ("git", "config", "remote.pushDefault", UPSTREAM)], every(UNKNOWN)),
     "branch_pushed_elsewhere": ([("store",), ("git", "config", "branch.main.pushRemote", UPSTREAM)], every(UNKNOWN)),
     "branch_of_an_address": ([("store",), ("git", "config", "branch.main.remote", UPSTREAM)], every(UNKNOWN)),

@@ -357,3 +357,18 @@ def github_slug(remote: str) -> str:
         remote = re.sub(r"(github\.com):\d+/", r"\1/", remote)
     match = _GITHUB_REMOTE_RE.search(remote)
     return f"{match.group(1)}/{match.group(2)}" if match else ""
+
+
+def _repository(remote: str) -> str:
+    """The one name of the repository `remote` addresses on a forge that names itself, else ""."""
+    if not names_its_forge(remote):
+        return ""
+    if is_github(remote):       # one repository under `github.com`, `ssh.` and `www.`
+        return github_slug(remote).casefold()
+    return normalize_remote(remote)
+
+
+def same_repository(one: str, other: str) -> bool:
+    """Whether two addresses are one, or name one repository of a forge by its own name. On any other
+    server nobody can tell whether the SSH and the HTTP path lead to the same place."""
+    return one == other or bool(_repository(one)) and _repository(one) == _repository(other)

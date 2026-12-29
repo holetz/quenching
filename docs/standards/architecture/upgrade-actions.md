@@ -7,7 +7,7 @@ tags: [architecture, deploy, upgrade, release]
 timestamp: 2026-12-29
 audience: both
 authority: current
-source: spec 3120; spec 3219; spec 3313; spec 3318; spec 3325; spec 3328
+source: spec 3120; spec 3219; spec 3313; spec 3318; spec 3325; spec 3328; spec 3346
 maintainer: quenching
 ---
 
@@ -75,7 +75,8 @@ the checks without the variables that point git elsewhere (`GIT_LOCATION_ENV`: `
 2. **Store**: `origin` is the one remote and has one address, its store branch was fetched for this
    question, the clone holds no write that it did not send, and the store owes nothing. One address is
    one `url`, no `pushurl`, and the same SSH or HTTP address from git to fetch and to push, after
-   `insteadOf` and `pushInsteadOf`. One remote means that nothing names another: not
+   `insteadOf` and `pushInsteadOf`; two addresses count as one only where both hosts are a forge by its
+   own name and host and path name one repository (GitHub's `ssh.` and `www.` hosts are `github.com`). One remote means that nothing names another: not
    `remote.pushDefault`, the `remote` or `pushRemote` of a branch, a remote group, a file of
    `.git/remotes` or `.git/branches`, nor a `remote.*` setting that comes from the environment.
 3. **Empty host**: the same, with no store branch after the fetch, and either the tracked file says
