@@ -118,8 +118,8 @@ def run_check(check: dict, target: Path, seen: dict | None = None) -> tuple[str,
     return (upgrade.YES if code == check["yes"] else NO), code
 
 
-def answer(action: upgrade.Action, target: Path,
-           seen: dict | None = None) -> tuple[str, dict | None]:
+def answer(action: upgrade.Action, target: Path, seen: dict | None = None,
+           written: bool = False) -> tuple[str, dict | None]:
     """What the checks say of `action`, and the check that answered nothing, if one did.
 
     `done` is asked first: a finished action often no longer applies, and it must still count as
@@ -134,15 +134,19 @@ def answer(action: upgrade.Action, target: Path,
     for state, check, code in ((done, action.done, done_exit),
                                (applies, action.applies, applies_exit)):
         if state == upgrade.UNKNOWN:
-            return upgrade.UNKNOWN, _unanswered(check, code, seen[tuple(check["cq"])][1])
+            return upgrade.UNKNOWN, _unanswered(check, code, seen[tuple(check["cq"])][1], written)
     return upgrade.YES, None
 
 
-def _unanswered(check: dict, code: int | None, document: dict | None) -> dict:
+def _unanswered(check: dict, code: int | None, document: dict | None, written: bool) -> dict:
     """The exit and the `code` of the refusal, and in `check` the line that runs the check by hand. The
-    reason and the way out are for that run to say: the verb knows the state, this report does not."""
+    reason and the way out are for that run to say: the verb knows the state, this report does not.
+
+    The line names a `cq` that has the verb: the installed one once the deploy wrote it, and until
+    then the one that ran the check, since the installed one may be older."""
+    cq = [LAUNCHER] if written else [sys.executable, catalog.ROUTER_PATH]
     said = (document or {}).get("code")
-    return {"check": shell_line([LAUNCHER, *check["cq"], "--json"]), "exit": code,
+    return {"check": shell_line([*cq, *check["cq"], "--json"]), "exit": code,
             **({"code": said} if isinstance(said, str) and _CODE.fullmatch(said) else {})}
 
 
@@ -150,12 +154,13 @@ def _named(action: upgrade.Action, status: str) -> dict:
     return {"id": action.id, "title": action.title, "runner": action.runner, "status": status}
 
 
-def evaluate(actions: dict[str, upgrade.Action], ids: list[str],
-             target: Path) -> tuple[list[str], list[dict]]:
+def evaluate(actions: dict[str, upgrade.Action], ids: list[str], target: Path,
+             written: bool = False) -> tuple[list[str], list[dict]]:
     """Run the checks of `ids`: the ids still pending, and one report entry for each. An unknown
-    one withholds its steps and its command line."""
+    one withholds its steps and its command line. `written` says the deploy writes its payload into
+    `target`."""
     seen: dict = {}
-    answers = {action_id: answer(actions[action_id], target, seen) for action_id in ids}
+    answers = {action_id: answer(actions[action_id], target, seen, written) for action_id in ids}
     kept = upgrade.settle(actions, {key: value[0] for key, value in answers.items()})
     report = []
     for action_id in kept:

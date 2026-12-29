@@ -52,7 +52,8 @@ deploy.
 
 The entry of an unknown action has the `exit`, the `code` of the refusal when it is shaped like one, and
 in `check` the line that runs that check by hand in the target, with `--json`, which prints the whole
-refusal. **The report repeats no advice of a refusal**: the verb knows the state it met, and a copy has
+refusal. The line names the `cq` that ran the check while nothing is written into the target, since the
+installed one may lack the verb, and the installed one after `--write`. **The report repeats no advice of a refusal**: the verb knows the state it met, and a copy has
 to be right in every state.
 
 ## The proofs of a no
