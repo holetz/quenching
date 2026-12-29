@@ -189,6 +189,11 @@ def _linked_refusal(ident: str, held: list[dict], steps: list[str]) -> dict | No
                     "them first, or set its state to `done` or `paused`", linked=linked)
 
 
+def _steps_unread() -> dict:
+    return _refusal("sp-element-unreadable", "the human steps could not be read, so one may name "
+                    "this project: nothing was removed")
+
+
 def project_change(backend, cfg: dict, ident: str, said: dict, *, given: dict, asked: dict,
                    composites: set, why: str | None, at: str, create: bool = True,
                    expect=None, remove_over: list[str] | None = None):
@@ -196,7 +201,7 @@ def project_change(backend, cfg: dict, ident: str, said: dict, *, given: dict, a
     `asked` link lists over the view being written. `said` gets what happened. It runs again over
     a newer view after a lost push; `create=False` refuses a project that view no longer holds.
     `expect` is `--expect`, checked over that view; `remove_over`, the human steps that link the
-    project, makes the change a removal."""
+    project, makes the change a removal, and the steps of the view written over replace it."""
     def linked(before: dict) -> dict:
         """The link lists the `--add`/`--remove` flags change, over the view being written."""
         now = {key: links(before, key) for key in LINKS}
@@ -212,7 +217,7 @@ def project_change(backend, cfg: dict, ident: str, said: dict, *, given: dict, a
                 for key, value in (("epics", epics), ("milestones", milestones),
                                    ("specs", specs)) if value != now[key]}
 
-    def write(current: dict | None, specs: dict):
+    def write(current: dict | None, specs: dict, steps: dict | None = None):
         # Runs again over a newer view after a lost push: everything is read from it.
         # The repository file stands in only for a key the store does not declare: a value that
         # is no list is left as it is, never written over.
@@ -233,7 +238,12 @@ def project_change(backend, cfg: dict, ident: str, said: dict, *, given: dict, a
         if remove_over is not None:
             if found is None:
                 raise BackendRefusal(unknown_project(ident, [], False))
-            refusal = _linked_refusal(ident, [*([current] if current else []), *listed_as], remove_over)
+            over = remove_over
+            if steps is not None:       # one linked since the steps were read holds it too
+                if None in steps.values():
+                    raise BackendRefusal(_steps_unread())
+                over = [i for i, s in steps.items() if ident in links(s, "projects")]
+            refusal = _linked_refusal(ident, [*([current] if current else []), *listed_as], over)
             if refusal:
                 raise BackendRefusal(refusal)
             return None, without if dropped else None
@@ -362,14 +372,13 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
         read = getattr(backend, "read_elements", None)
         held_steps, unread = read("step") if read else ([], [])
         if unread or (read and (backend.read_refusal or backend.element_refusals.get("step"))):
-            return out.emit_err(args.json, _refusal("sp-element-unreadable", "the human steps could not be "
-                                "read, so one may name this project: nothing was removed"))
+            return out.emit_err(args.json, _steps_unread())
         steps = [str(s["id"]) for s in held_steps if ident in links(s, "projects")]
     said: dict = {}
     write = project_change(backend, cfg, ident, said, given=given, asked=asked,
                            composites=composites, why=why, at=activity.stamp(activity.now_utc()),
                            expect=expect, remove_over=steps, create=expect in (None, "none"))
-    backend.update_element("project", ident, write)
+    backend.update_element("project", ident, write, beside="step" if remove else None)
     if remove:
         questions = _open_questions(backend, "project", ident)
         out.emit(args.json, {"ok": True, "removed": ident,
