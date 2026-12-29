@@ -17,7 +17,7 @@ from typing import Any, Mapping
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.panels import marcos
-from quenching.portal.panels.reading import lane, marked, person_of, pr_verdicts, progress, spec_ref, unproven
+from quenching.portal.panels.reading import lane, marked, person_of, pr_verdicts, progress, read_whole, spec_ref, unproven
 from quenching.portal.words import noted, order, tr
 from quenching.specs.parse.fields import has_email
 
@@ -51,6 +51,9 @@ def _detail(verb: marcos.Verb, ctx: PortalContext, ident: str) -> dict:
         return verb(ctx, "projects", wanted)
     except Refused as error:
         if error.code == "sp-unknown-project":
+            if not read_whole(partial(verb, ctx), ("projects",)):
+                raise Refused(422, "sp-element-unreadable", tr("o projeto `{id}` não pôde ser lido do store, e pode "
+                                                               "existir: rode `cq specs doctor`", id=wanted)) from None
             raise Refused(404, error.code, tr("não há projeto `{id}`", id=wanted)) from None
         raise
 

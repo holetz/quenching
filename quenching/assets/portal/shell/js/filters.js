@@ -22,6 +22,9 @@ const FILTERS = [
 const DONE = [{ id: "1", name: tr("sim") }, { id: "0", name: tr("não") }];
 const offered = (name, offers) => offers[name]
   || (name === "health" ? Object.entries(HEALTH).map(([id, [word]]) => ({ id, name: word })) : name === "done" ? DONE : []);
+// Uma lista que veio da leitura, quando algo do que ela lê não foi lido (`offers.unread`): o valor que falta nela não é
+// dado por desconhecido. As de saúde e de concluídas são do próprio código.
+const unread = (name, offers) => Boolean(offers.unread && offers[name]);
 const nameOf = (name, option) => (name === "project" ? projectLabel(option) : option.name);
 
 // Os filtros do endereço, lidos de novo a cada troca.
@@ -35,9 +38,10 @@ export function useFilters() {
   return filtersOf();
 }
 
-// Os que valem nesta tela: ela os aceita e a leitura conhece o valor. Os outros ficam no endereço, e a barra os diz.
+// Os que valem nesta tela: ela os aceita e a leitura conhece o valor, ou não foi lida inteira. Os outros ficam no
+// endereço, e a barra os diz.
 export const applied = (filters, accepts, offers) => Object.fromEntries(Object.entries(filters).filter(([name, value]) =>
-  accepts.includes(name) && (name === "q" ? value.trim() : offered(name, offers).some((o) => o.id === value))));
+  accepts.includes(name) && value && (name === "q" ? value.trim() : unread(name, offers) || offered(name, offers).some((o) => o.id === value))));
 
 // `done` é se as concluídas aparecem agora: sem escolha da pessoa, o que a tela manda.
 export function FilterBar({ filters, accepts, offers, done }) {
@@ -59,7 +63,7 @@ export function FilterBar({ filters, accepts, offers, done }) {
   };
   const chip = ([name, label]) => {
     const option = offered(name, offers).find((o) => o.id === filters[name]);
-    const why = !accepts.includes(name) ? tr("não se aplica aqui") : name === "q" || option ? "" : tr("não encontrado aqui");
+    const why = !accepts.includes(name) ? tr("não se aplica aqui") : name === "q" || option ? "" : unread(name, offers) ? tr("não lido aqui") : tr("não encontrado aqui");
     const title = name === "q" ? tr("Texto") : label;
     return html`<span class=${"filter-on" + (why ? " filter-off" : "")} data-filter=${name} key=${name}>${title}: <bdi>${option ? nameOf(name, option) : filters[name]}</bdi>${why ? html` <em>${why}</em>` : null}
       <button type="button" aria-label=${tr("Tirar o filtro {name}", { name: title })} onClick=${() => drop({ ...filtersOf(), [name]: "" })}>×</button></span>`;

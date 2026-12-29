@@ -85,6 +85,34 @@ await rest();
 assert.equal(location.hash, "#/portfolio?owner=ana&health=zzz&done=7");
 """)
 
+    def test_a_missing_value_stays_in_force_and_is_said_as_not_read_when_the_lists_were_not_read(self):
+        self.bar("""
+offers.unread = true;
+const asked = { project: "p9", team: "gone", owner: "caio", type: "chore", epic: "999", milestone: "m9", tag: "legacy" };
+await bar("#/portfolio?" + new URLSearchParams(asked));
+assert.deepEqual(applied(asked, ALL, offers), asked);
+const said = chips();
+assert.deepEqual(Object.keys(said), Object.keys(asked));
+for (const [name, text] of Object.entries(said)) assert.ok(text.endsWith(asked[name] + " não lido aqui"), text);
+""")
+
+    def test_a_value_the_lists_hold_is_said_as_itself_beside_one_that_was_not_read(self):
+        self.bar("""
+offers.unread = true;
+await bar("#/portfolio?milestone=gone&team=core&q=x");
+assert.deepEqual(applied({ milestone: "gone", team: "core", q: " ", owner: "" }, ALL, offers), { milestone: "gone", team: "core" });
+assert.deepEqual(chips(), { q: "Texto: x", team: "Time: Time Core", milestone: "Marco: gone não lido aqui" });
+""")
+
+    def test_the_lists_of_the_code_are_always_whole_and_a_filter_out_of_its_screen_says_that(self):
+        self.bar("""
+offers.unread = true;
+accepts = ["health", "done"];
+await bar("#/portfolio?team=gone&health=zzz&done=7");
+assert.deepEqual(applied({ team: "gone", health: "zzz", done: "7" }, accepts, offers), {});
+assert.deepEqual(chips(), { team: "Time: gone não se aplica aqui", health: "Saúde: zzz não encontrado aqui", done: "Mostrar concluídas: 7 não encontrado aqui" });
+""")
+
     def test_a_filter_this_screen_does_not_apply_stays_in_the_address_and_is_said(self):
         self.bar("""
 accepts = ["q", "team"];

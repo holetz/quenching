@@ -54,6 +54,52 @@ assert.deepEqual(lines("marcos", {q: "alvo"}), {m: "2", n: "2"});
 assert.deepEqual(lines("marcos", {q: "nada"}), {});
 """)
 
+    #: The feature 5 is of team Core, of epic 7, and has no owner; its story 6 is of team Web and of Ana, and 10 is
+    #: concluded, of Core and of Bia.
+    MIXED = """
+items[5] = item("5", {level: "feature", epics: ["7"], in_epics: ["7"]});
+items[6] = item("6", {features: ["5"], in_epics: ["7"], team: "Web", team_id: "web", person: "Ana", person_id: "ana", type_id: "spike", milestones: ["m"]});
+items[10] = item("10", {features: ["5"], in_epics: ["7"], person: "Bia", person_id: "bia", type_id: "chore", state: "done", hidden: true, milestones: ["m"]});
+data.milestones[0].stories.push("6", "10");
+"""
+
+    def test_times_drops_a_feature_whose_chosen_story_is_of_another_team(self):
+        self.check(self.MIXED + """
+assert.deepEqual(lines("times", {team: "core", type: "spike"}), {});
+assert.deepEqual(lines("times", {team: "core", owner: "ana"}), {core: "9"});   // a 9 fica pela 1, que é da Core
+""")
+
+    def test_times_keeps_the_story_in_its_own_team(self):
+        self.check(self.MIXED + """
+assert.deepEqual(lines("times", {team: "web", type: "spike"}), {web: "6"});
+assert.deepEqual(lines("times", {type: "spike"}), {core: "5", web: "6"});
+""")
+
+    def test_times_keeps_a_feature_by_itself(self):
+        self.check(self.MIXED + """
+assert.deepEqual(lines("times", {team: "core", q: "#5"}), {core: "5"});
+assert.deepEqual(lines("times", {team: "core", type: "feat"}), {core: "5,9,3"});
+""")
+
+    def test_times_keeps_a_feature_by_a_concluded_story_of_the_team(self):
+        self.check(self.MIXED + """
+assert.deepEqual(lines("times", {team: "core", type: "chore"}), {core: "5"});
+""")
+
+    def test_marcos_and_epicos_prove_a_line_by_one_spec(self):
+        self.check(self.MIXED + """
+assert.deepEqual([lines("marcos", {team: "core", type: "spike"}), lines("epicos", {team: "core", type: "spike"})], [{}, {}]);
+assert.deepEqual(lines("marcos", {milestone: "m", team: "web", type: "spike"}), {m: "6"});
+assert.deepEqual(lines("epicos", {epic: "7", team: "web", type: "spike"}), {7: "5"});
+assert.deepEqual([lines("marcos", {milestone: "n", type: "spike"}), lines("epicos", {epic: "8", type: "spike"})], [{}, {}]);
+""")
+
+    def test_a_milestone_with_no_story_stays_when_it_is_the_only_choice(self):
+        self.check("""
+data.milestones.push(stone("vazio", []));
+assert.deepEqual(lines("marcos", {milestone: "vazio"}), {vazio: ""});
+""")
+
     def test_a_group_stays_for_a_chosen_line_that_is_hidden(self):
         self.check("""
 assert.deepEqual(lines("marcos", {tag: "api"}), {n: ""});
@@ -83,6 +129,24 @@ assert.deepEqual(found({epic: "8"}), ["Ana2", 1]);
 assert.deepEqual(found({team: "core"}), ["Ana2", 0]);
 assert.deepEqual(found({team: "web"}), ["Ana2", 1]);   // o diretório não a declara: vale o time da spec
 assert.deepEqual(found({owner: "bia", project: "p"}), ["Bia1", 0]);
+""")
+
+
+    CARGA = """
+const spec = (id, person) => ({id, title: "", person, team_id: items[id].team_id, minutes: 60, origin: "recorded", waiting: false, start: "2026-01-05", end: "2026-01-09", chosen: true});
+data.load = {teams: [{id: "core"}], specs: [spec("1", "ana"), spec("2", "ana")], people: [{id: "ana", name: "Ana", teams: ["core"], weekly_hours: 20}]};
+const found = (filters) => loadRows(data, filters).rows.map((r) => r.name + r.own.length).join();
+"""
+
+    def test_carga_drops_a_person_whose_spec_of_the_team_is_not_the_chosen_one(self):
+        self.check(self.CARGA + """
+assert.equal(found({team: "web", tag: "ux"}), "");
+""")
+
+    def test_carga_keeps_a_person_by_one_spec_of_the_team_that_is_chosen(self):
+        self.check(self.CARGA + """
+assert.equal(found({team: "web", q: "alvo"}), "Ana2");
+assert.equal(found({team: "core", tag: "ux"}), "Ana2");
 """)
 
 
