@@ -31,8 +31,8 @@ stage not done, None when the release is over.
 `next`. That commit, not the checkout, is where `blockVulnerabilityFrom` is read. With `select` off it
 is due before `test` and `promote` (the integration branch of `<remote>`), and before `publish` where
 nothing is promoted (the primary); with `select` on, only before the PR of a pushed promotion branch.
-A pushed branch with copies of only part of the members is not that branch: `promote`'s signal names
-it in `partial`, under the code `git-release-branch-partial`.
+Under `promotion: selective`, a pushed branch with copies of only part of the members is not that
+branch: `promote`'s signal names it in `partial`, under the code `git-release-branch-partial`.
 This verb never runs it.
 
 Without a spec, `openReleases` lists the release specs still open (spec 3257): the stages answered
@@ -324,7 +324,8 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
                 "doubtful": [row["spec"] for row in rows if row.get("doubts") and row["spec"] in pending],
                 "pr": record_of(conductor["info"], "pr").get("url") if conductor["composite"] else None,
                 "unreleased": [row["spec"] for row in members if not row["date"]]}
-        if partial:
+        # under `merge` the head of the release PR is the integration branch, whatever copies exist
+        if partial and resolve_promotion(cfg, flow) == "selective":
             seen["partial"] = partial
     else:
         same = _ask(repo, "diff", "--quiet", release, base, "--", answers=(0, 1))[0] == 0

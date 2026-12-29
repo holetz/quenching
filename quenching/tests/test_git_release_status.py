@@ -420,6 +420,33 @@ class TheWay(ReleaseOfTwo):
         self.assertIsNone(self.status("90")["next"])
 
 
+class PartialBranch(ReleaseOfTwo):
+    """A branch with copies of only part of the members is named only where it would be the head of
+    the release PR: under selective promotion (spec 3319)."""
+
+    def seen(self, promotion: str | None, branch: str = "hotfix/urgent", *specs: int) -> dict:
+        shared = {**INTEGRATION, **({"promotion": promotion} if promotion else {})}
+        self.configure(shared, {"testCost": COST, "publish": True})
+        self.tested()
+        git(self.repo, "checkout", "-q", "-B", branch, "main")
+        for spec in specs or (11,):
+            git(self.repo, "cherry-pick", "-x", self.commits[spec])
+        git(self.repo, "push", "-q", "-f", "origin", branch)
+        return self.signal(self.status("90"), "promote")
+
+    def test_a_leftover_hotfix_branch_is_not_partial_with_no_promotion_declared(self):
+        self.assertNotIn("partial", self.seen(None))
+
+    def test_a_leftover_hotfix_branch_is_not_partial_under_merge(self):
+        self.assertNotIn("partial", self.seen("merge"))
+
+    def test_a_hotfix_branch_is_still_partial_under_selective(self):
+        self.assertEqual(["12"], self.seen("selective")["partial"]["specs"])
+
+    def test_a_whole_branch_is_not_partial_under_selective(self):
+        self.assertNotIn("partial", self.seen("selective", "promote/r", 11, 12))
+
+
 class NotOver(ReleaseOfTwo):
     """What still waits on the integration branch keeps the promotion open, stamped or not (spec 2772)."""
 
