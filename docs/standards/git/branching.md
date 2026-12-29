@@ -238,7 +238,16 @@ the branch, pushes it and opens its PR under `shared.ci.enforce` and a `full` re
 `released` only on the ids it promoted, and back-merges as above. `cq specs record <id> released`, the
 MCP tool included, fetches both branches and refuses a new or changed `date` on a spec the inventory
 still lists as missing from the primary or in doubt (`sp-released-not-on-primary`), or when it cannot
-be read (`sp-released-unread`); adding `version` to a stored date is not asked. The integration branch stays ahead
+be read (`sp-released-unread`); adding `version` to a stored date is not asked.
+
+**The stamp asks `origin` unless the caller names the remote** (`--remote <name>`, `remote` in the tool,
+with `released` alone); nothing in the clone records where a promotion ran. On another remote, not being
+listed proves nothing, since a remote that never heard of the spec lists nothing either. Its primary must
+also show the spec: a commit of its own, or a copy still standing with the `(cherry picked from commit
+<sha>)` line. What was reverted there is no evidence. When no merge of that remote's integration branch
+names the spec, `origin`'s integration branch says which commits it has.
+
+The integration branch stays ahead
 of the primary by design, so the release no longer waits for a promote. Under `selective` the
 `guard-shell` hook lets a `gh pr create --base <release>` / `az repos pr create --target-branch
 <release>` through when every merge base of the head with `origin/<integration>` is in
