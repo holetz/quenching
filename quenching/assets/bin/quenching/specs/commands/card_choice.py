@@ -8,7 +8,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.cards import card_choice, carded, declared_card
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import repository_values
-from quenching.specs.proven_no import CARD_KEY, prove_no
+from quenching.specs.proven_no import prove_no, refuse_unreadable
 
 SAID = {
     "undeclared": "{count} spec(s) have a tracker card and `specs.card.provider` is not declared: "
@@ -21,6 +21,7 @@ NO_STORE = {"owed": False, "provider": None, "reason": "no-card", "count": 0}
 
 
 def _answer(root: str) -> dict:
+    refuse_unreadable(root)
     try:
         answer = card_choice(root)
     except BackendRefusal as refused:
@@ -28,7 +29,7 @@ def _answer(root: str) -> dict:
             raise
         answer = NO_STORE
     if not answer["owed"]:
-        prove_no(root, CARD_KEY, declares=lambda document: bool(declared_card(repository_values(document))),
+        prove_no(root, declares=lambda document: bool(declared_card(repository_values(document))),
                  owes_nothing=lambda store: bool(declared_card(store.read_config())) or not carded(store))
     return answer
 

@@ -28,6 +28,7 @@ MOVE, IMPORT, CARDS, LOG = ALL = ("3119-specs-to-git", "3127-extract-old-finding
                                   "3289-findings-log")
 KEYS = {"3177-guidance-develop": {"shared": {"guidance": {"develop": "x"}}},
         "3263-host-writes": {"specs": {"hostWrites": True}}}
+CHECKS = ("tracker-store", "findings-backlog", "card-choice", "findings-log")
 YES, UNKNOWN, NO = upgrade.YES, upgrade.UNKNOWN, "no"
 NAMES_NONE, NAMES_GIT = {"specs": {}}, {"backend": "git"}
 NAMES_ALL = {"backend": "git", "specs": {"card": {"provider": "none"}}}
@@ -264,6 +265,50 @@ class OnGitHub(Shapes, GitHubStore):
         self.file(NAMES_ALL)
         self.assertEqual(every(NO), self.ask(*ALL))
 
+    def test_the_refusal_says_the_same_for_every_check_and_every_shape(self):
+        """It states the proofs, so nothing in it can be wrong about one clone: declared or not, second
+        remote, unsent write, flagged file."""
+        self.store(then=NAMES_ALL)
+        self.second()
+        said = {self.cq("specs", verb)[1]["remedy"] for verb in ("findings-log", "findings-backlog")}
+        self.file(NAMES_NONE)
+        self.unsent()
+        said |= {self.cq("specs", verb)[1]["remedy"] for verb in CHECKS}
+        self.origin(ALIAS)
+        self.flagged()
+        said |= {self.cq("specs", verb)[1]["remedy"] for verb in CHECKS}
+        self.assertEqual(1, len(said), said)
+        self.assertTrue(said.pop().startswith("a no needs one of these proofs: "))
+
+    def unreadable(self):
+        """Each way the configuration file is there and gives no document."""
+        self.config.write_text('{"backend": "git",', encoding="utf-8")
+        yield "cut"
+        self.config.write_text("[]", encoding="utf-8")
+        yield "no object"
+        self.config.write_bytes(b'{"backend": "\xff"}')
+        yield "no UTF-8"
+        self.config.unlink()
+        self.config.mkdir()
+        yield "a folder"
+        self.config.rmdir()
+        self.config.symlink_to("nowhere.json")
+        yield "a dangling link"
+
+    def test_a_file_nobody_can_read_is_refused_first_by_every_check(self):
+        self.store(card=True, old=True)     # each check but the move would say yes or no
+        for url in (self.ORIGIN, ALIAS):
+            self.origin(url)
+            for shape in self.unreadable():
+                for verb in CHECKS:
+                    with self.subTest(url, shape=shape, verb=verb):
+                        code, said = self.cq("specs", verb)
+                        self.assertEqual((2, "sp-config-unparseable", ".agents/quenching.json"),
+                                         (code, said["code"], said["config"]))
+                        self.assertNotIn("remedy", said)
+            self.config.unlink()
+        self.assertEqual([], self.calls())
+
     def test_a_backlog_with_nothing_to_judge_keeps_its_counts_beside_the_refusal(self):
         self.store(old=True)
         self.ok("specs", "claim", "acquire", "1")
@@ -319,7 +364,7 @@ class OnGitHub(Shapes, GitHubStore):
         self.assertEqual(every(NO), self.ask(*ALL))
         everywhere = self.elsewhere()
         for name in GIT_LOCATION_ENV:
-            for verb in ("tracker-store", "card-choice", "findings-log", "findings-backlog"):
+            for verb in CHECKS:
                 with self.subTest(name, verb=verb):
                     code, _ = self.cq("specs", verb, **{name: everywhere.get(name, str(self.repo / ".git"))})
                     self.assertNotEqual(0, code)
