@@ -26,7 +26,8 @@ also satisfies a `dependsOn`. `specs:` naming one under `autonomous` is asked.
 alternatives. **The set is closed over `dependsOn`**: a dependency still in the inventory enters the
 proposal by name, with the spec that brings it. `probableDependencies` left out are warnings.
 `alsoNames` of a listed spec holds the other ids of its merges, each another spec or no spec at all: one
-in the set, with that listed spec left out, is a warning too, since it is not released without it.
+in the set, with that listed spec left out, is a warning too, since it is not released without it. So is one in
+the `alsoNames` of an `unowned` commit: a person brings that commit by its `remedy`.
 `specs:` with `autonomous` is the answer, unless it leaves a `dependsOn` out: then ask. A sub-agent
 without an answer returns `STATE: blocked`, `NOTE: needs-human:` carrying the sheet.
 
