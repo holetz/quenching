@@ -25,7 +25,8 @@ _SEMANTIC_OWN = re.compile(SEMANTIC + r"(?:\d+(?:\.\d+)+ |conclude |record |merg
 PR_FROM_RE = re.compile(r"^Merge pull request #?(\d+) from (\S+?)(?: into \S+)?\s*$")
 _MERGE_BRANCH_RE = re.compile(r"^Merge (?:remote-tracking )?branch '([^']+)'")
 # The line Azure DevOps writes with every work item linked to the pull request, sometimes twice.
-_WORK_ITEMS_RE = re.compile(r"^(.*?)Related work items:(?:\s*(?=#))?(.*)$", re.M)
+# Only the list right after the colon names ids: what follows it on the line is prose.
+_WORK_ITEMS_RE = re.compile(r"^(.*?)Related work items:((?:\s*#\d+(?:[ \t,]*#\d+)*)?)", re.M)
 
 
 def branch_spec(branch: str | None) -> str | None:
