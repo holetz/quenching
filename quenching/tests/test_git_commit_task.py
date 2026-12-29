@@ -593,3 +593,96 @@ class Renew(CommitCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UndeclaredPaths(CommitCase):
+    def setUp(self):
+        super().setUp()
+        self.declare("a.txt")
+
+    def declare(self, files):
+        self.backend = self.backend.__class__()
+        line = f"\n      files: {files}" if files else ""
+        self.backend.create_spec("plans", "---\ntitle: S\ndate: 2026-10-25\n---\n## Problem\nx\n\n"
+                                          f"## Tasks\n\n- [ ] 1.1 First{line}\n      verify: true\n")
+
+    def put(self, name, text="x\n"):
+        os.makedirs(os.path.dirname(os.path.join(self.repo, name)), exist_ok=True)
+        self.write(name, text)
+
+    def named(self, *paths):
+        argv = [value for path in paths for value in ("--path", path)]
+        code, out = self.commit(*argv, "--spec", "1", "--task", "1.1")
+        self.assertEqual((0, True), (code, out["ticked"]), out)
+        return [p for w in out["warnings"] if w["code"] == "git-commit-undeclared"
+                for p in w["paths"]]
+
+    def test_an_undeclared_path_is_named_and_the_commit_still_passes(self):
+        self.put("a.txt")
+        self.put("b.txt")
+        self.assertEqual(["b.txt"], self.named("a.txt", "b.txt"))
+
+    def test_the_text_output_names_it_too(self):
+        self.put("b.txt")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = git_main(["commit", "--subject", SUBJECT, "--path", "b.txt",
+                             "--spec", "1", "--task", "1.1"])
+        self.assertEqual(0, code)
+        self.assertIn("warning: task 1.1 of 1 does not declare in `files:`: b.txt", out.getvalue())
+
+    def test_a_path_staged_by_hand_is_compared_too(self):
+        self.put("b.txt")
+        git(self.repo, "add", "b.txt")
+        self.assertEqual(["b.txt"], self.named())
+
+    def test_a_commit_with_no_task_warns_nothing(self):
+        self.put("b.txt")
+        code, out = self.commit("--path", "b.txt")
+        self.assertEqual((0, False), (code, "warnings" in out), out)
+
+    def test_a_task_with_no_files_declares_nothing(self):
+        self.declare("")
+        self.put("a.txt")
+        self.assertEqual(["a.txt"], self.named("a.txt"))
+
+    def test_a_new_annotation_still_declares_the_path(self):
+        self.declare("./a.txt (new)")
+        self.put("a.txt")
+        self.assertEqual([], self.named("a.txt"))
+
+    def test_a_rename_names_both_sides(self):
+        git(self.repo, "mv", "seed.txt", "moved.txt")
+        self.assertEqual(["moved.txt", "seed.txt"], self.named())
+
+    def test_a_deletion_is_named(self):
+        os.remove("seed.txt")
+        self.assertEqual(["seed.txt"], self.named("seed.txt"))
+
+    def test_a_folder_given_as_a_path_names_the_files_under_it(self):
+        self.declare("d/a.txt")
+        self.put("d/a.txt")
+        self.put("d/b.txt")
+        self.assertEqual(["d/b.txt"], self.named("d"))
+
+    def test_a_generated_mirror_is_left_out_and_a_deleted_one_is_not(self):
+        manifest = ".agents/.quenching-deploy.json"
+        self.put(".agents/old.py")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "an old mirror")
+        os.remove(".agents/old.py")
+        self.declare("quenching/a.py")
+        self.put("quenching/a.py")
+        self.put(".agents/a.py")
+        self.put(manifest, json.dumps({"files": {".agents/a.py": "h"}}))
+        self.assertEqual([".agents/old.py"],
+                         self.named("quenching/a.py", ".agents", manifest))
+
+    def test_without_the_deploy_source_a_manifest_key_is_named(self):
+        self.put(".agents/a.py")
+        self.put(".agents/.quenching-deploy.json", json.dumps({"files": {".agents/a.py": "h"}}))
+        self.assertEqual([".agents/.quenching-deploy.json", ".agents/a.py"], self.named(".agents"))
+
+    def test_a_comparison_that_fails_leaves_the_commit_as_it_was(self):
+        self.put("b.txt")
+        with mock.patch("quenching.git.commit._undeclared", side_effect=OSError("unreadable")):
+            self.assertEqual([], self.named("b.txt"))

@@ -19,6 +19,9 @@ call that ticks it.
 whatever the tick would refuse is refused before anything is staged. `--renew` (CLI only) then
 renews the spec's reservation.
 
+With `--task`, `warnings` names each committed path the task's `files:` does not declare, the
+deploy's mirrors aside. It never refuses and never changes the exit code.
+
 Exit 0 committed · 1 git refused the commit (HEAD unchanged), HEAD moved some other way
 (`head-unclear`), or it landed and the tick or the reservation did not follow or anything else
 raised (`sha` in the payload: never commit again) ·
@@ -252,8 +255,10 @@ def _unclear(args, spec: str | None, before: tuple[str, str], after: tuple[str, 
     return INTERRUPTED if interrupted else FINDINGS
 
 
-def _task_refusal(spec: str, ident: str, subject: str, as_json: bool) -> tuple[str, int | None]:
-    """`(spec id, None)` when `task --check` would accept this tick, asked before any write."""
+def _task_refusal(spec: str, ident: str, subject: str,
+                  as_json: bool) -> tuple[str, int | None, list[str]]:
+    """`(spec id, None, files)` when `task --check` would accept this tick, asked before any
+    write; `files` is what the task declares."""
     from quenching.git.pull import _spec_vs_head
     from quenching.specs.backends import open_backend
     from quenching.specs.commands.task import _find_task
@@ -264,17 +269,17 @@ def _task_refusal(spec: str, ident: str, subject: str, as_json: bool) -> tuple[s
     head = _git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
     bad = _spec_vs_head(spec, head)
     if bad:
-        return spec, _refused(as_json, bad["message"], bad["code"])
+        return spec, _refused(as_json, bad["message"], bad["code"]), []
     backend, err = open_backend(find_repo_root(os.getcwd()))
     info, err = (None, err) if err else backend.read_spec(spec)
     if err or not info:
         return spec, _refused(as_json, (err or {}).get("message", "no such spec"),
-                              (err or {}).get("code"))
+                              (err or {}).get("code")), []
     sid = str(info["id"])
     blocked = backend.write_blocker()
     if blocked:
         return spec, _refused(as_json, f"{blocked}; the tick would fail after the commit",
-                              "sp-read-only")
+                              "sp-read-only"), []
     task = _find_task(info["tasks"], ident)
     if any(str(item["label"]) == ident for item in parse_items(info)):
         why = ("sp-link-derived-task", f"'{ident}' in {sid} is a member spec's item, never ticked")
@@ -289,8 +294,38 @@ def _task_refusal(spec: str, ident: str, subject: str, as_json: bool) -> tuple[s
     elif not SUBJECT_RE.match(subject) or scalar_break(subject):
         why = ("sp-bad-subject", "a commit subject must be one non-empty line")
     else:
-        return sid, None
-    return sid, _refused(as_json, why[1], why[0])
+        return sid, None, task["files"]
+    return sid, _refused(as_json, why[1], why[0]), []
+
+
+def _undeclared(top: str, committed: list[str], files: list[str]) -> list[str]:
+    """The committed paths no `files:` entry declares. The deploy's mirrors are left out by the
+    spec-verifier's scope rule: only where `quenching/` is touched, the manifest and its keys."""
+    from quenching.common.paths import repo_path
+    from quenching.specs.commands.validate import _deploy_manifest_files
+
+    declared = [repo_path(entry) for entry in files]
+    out = [path for path in committed if not _covers(declared, path)]
+    if any(path.startswith("quenching/") for path in (*committed, *declared)):
+        mirrors = _deploy_manifest_files(top) | {".agents/.quenching-deploy.json"}
+        out = [path for path in out if path not in mirrors]
+    return out
+
+
+def _scope_warnings(spec: str, ident: str, top: str, committed: list[str],
+                    files: list[str]) -> list[dict]:
+    """The warning for what the commit took beyond the task. The commit exists: a comparison
+    that fails says nothing rather than change its answer."""
+    try:
+        paths = _undeclared(top, committed, files)
+    except Exception:  # noqa: BLE001 — advice only
+        return []
+    if not paths:
+        return []
+    return [{"code": "git-commit-undeclared", "severity": "warn", "task": ident, "paths": paths,
+             "message": f"task {ident} of {spec} does not declare in `files:`: {', '.join(paths)}",
+             "remedy": "uncheck the task, `task add-files` the paths, then check it again with "
+                       "the same subject and sha"}]
 
 
 def _tick(spec: str, ident: str, subject: str, sha: str) -> dict:
@@ -382,6 +417,8 @@ def _after_commit(args, spec: str, payload: dict, human: str) -> int:
     """The tick and the renewal of a commit that exists; `payload` already carries its sha."""
     sha, subject, ident = payload["sha"], payload["subject"], args.task.strip()
     payload.update(spec=spec, task=ident)
+    scope = payload.get("warnings", [])
+    human += "".join(f"\nwarning: {w['message']} — {w['remedy']}" for w in scope)
 
     def stop(reason: str, message: str) -> int:
         payload.update(ok=False, reason=reason, message=message)
@@ -393,7 +430,7 @@ def _after_commit(args, spec: str, payload: dict, human: str) -> int:
         retry = _tick_call(payload, spec, ident, args.renew)
         return stop("tick-failed", f"committed {sha[:7]}, task {ident} not ticked: "
                                    f"{tick['message']}. Do not commit again; run: {retry}")
-    payload.update(ticked=True, warnings=tick["warnings"])
+    payload.update(ticked=True, warnings=scope + tick["warnings"])
     human += f"\ntask {ident} of {spec} checked" + "".join(
         f"\nwarning: {w['message']} — {w['remedy']}" for w in tick["warnings"])
     if args.renew:
@@ -439,7 +476,7 @@ def cmd_commit(args) -> int:
         if locked := stamp_refusal("the task tick", "--spec` and `--task"):
             return emit_err(args.json, locked)
         try:
-            spec, refused = _task_refusal(spec.strip(), task.strip(), subject, args.json)
+            spec, refused, files = _task_refusal(spec.strip(), task.strip(), subject, args.json)
         except Exception as exc:  # noqa: BLE001 — nothing is written yet: any failure refuses
             err = getattr(exc, "err", {})
             return _refused(args.json, f"the task could not be checked, so nothing was committed: "
@@ -510,12 +547,16 @@ def cmd_commit(args) -> int:
             raise interrupted
         payload["subject"] = recorded
         payload["subjectMatches"] = recorded == subject
-        if names:
+        if names or spec is not None:
             # Plumbing: no user configuration (signatures, `log.showRoot`) changes its output.
             against = [before[1]] if before[1] else ["--root"]
-            payload["paths"] = _listed("diff-tree", "-r", "--no-commit-id", "--name-only",
-                                       "--no-renames", "--ignore-submodules=none", "-z",
-                                       *against, sha)
+            committed = _listed("diff-tree", "-r", "--no-commit-id", "--name-only",
+                                "--no-renames", "--ignore-submodules=none", "-z",
+                                *against, sha)
+            if names:
+                payload["paths"] = committed
+            if spec is not None:
+                payload["warnings"] = _scope_warnings(spec, task.strip(), top, committed, files)
         human = f"committed {sha[:7]} — {recorded}"
         if spec is not None:
             return _after_commit(args, spec, payload, human)
