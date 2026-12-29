@@ -13,6 +13,7 @@ const heard = {};
 window.addEventListener = (type, run) => (heard[type] ||= new Set()).add(run);
 window.removeEventListener = (type, run) => heard[type] && heard[type].delete(run);
 window.scrollTo = () => {};
+globalThis.history = { state: null, replaceState(state, _, hash) { this.state = state; location.hash = hash; } };
 const root = make("div");
 const proto = Object.getPrototypeOf(root);
 proto.focus = function () { document.activeElement = this; };

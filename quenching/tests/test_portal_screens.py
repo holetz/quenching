@@ -23,6 +23,15 @@ const dayMonth = (d) => d || "";
 OWN = ("html", "plural", "dayMonth")
 COUNTS = re.findall(r"^export (const (floor|told) = .*)$", (SCREENS.parent / "js" / "parts.js").read_text("utf-8"), re.M)
 
+JS = SCREENS.parent / "js"
+_BAR = (JS / "filters.js").read_text("utf-8")
+#: What decides which rows a filter leaves, from the modules that ship it: a stub in its place would leave them all.
+CHOOSING = ("const { passes, applied } = (() => {\n"
+            + re.sub(r"^export ", "", (JS / "address.js").read_text("utf-8")
+                     + _BAR[_BAR.index("const DONE = "):_BAR.index("// Os filtros do endereço, lidos")]
+                     + re.search(r"^export const applied = .*?;$", _BAR, re.M | re.S)[0], flags=re.M)
+            + "\nreturn { passes, applied };\n})();\n")
+
 
 def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
     """Evaluate `body` (assertions) after the source of `module`, in one module."""
@@ -35,8 +44,9 @@ def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
     names = {n.strip() for n in names} - {"", "LANGUAGE", "tr", "trn", *own}
     # how a count is said is what these tests read: it comes from the module that ships it
     counts = {name: line for line, name in COUNTS} if names & {name for _, name in COUNTS} else {}
-    silent = "".join(f"const {n} = () => '';\n" for n in sorted(names - set(counts)))
-    source = WORDS + stubs + "".join(f"{line}\n" for line in counts.values()) + silent + text + "\nimport assert from 'node:assert/strict';\n" + body
+    silent = "".join(f"const {n} = () => '';\n" for n in sorted(names - set(counts) - {"passes", "applied"}))
+    choosing = ("" if "HEALTH" in names | set(own) else "const HEALTH = {};\n") + CHOOSING if "passes" in names else ""
+    source = WORDS + stubs + "".join(f"{line}\n" for line in counts.values()) + silent + choosing + text + "\nimport assert from 'node:assert/strict';\n" + body
     done = subprocess.run(["node", "--input-type=module"], input=source, capture_output=True, text=True, timeout=60)
     if done.returncode:
         raise AssertionError(done.stderr[-2000:])

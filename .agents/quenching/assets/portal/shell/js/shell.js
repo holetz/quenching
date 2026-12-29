@@ -6,6 +6,7 @@ import {
   Loading, Empty, ErrorState, Offline, ago, clock, daysSince, api, refusalText, retryFailed, may,
   useErrorBoundary, LANGUAGE, tr, trn, unreadPanels, detailHref, itemHref,
 } from "./kit.js";
+import { address, pathOf, filtersOf, openOf, settle } from "/static/js/address.js";
 import { Panel } from "./panel.js";
 
 // Início abre o menu sem título; Suporte fica no pé; as seções de uma extensão ficam entre Specs e Suporte, com o título
@@ -16,25 +17,24 @@ const FOOT = "settings";
 
 // Um `%` que não é um escape fica como está: um endereço escrito à mão não derruba a tela.
 const decoded = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
-// O caminho escolhe a tela; `?d=<tipo>:<id>` abre um item no painel ao lado dela.
+// O caminho escolhe a tela; a consulta traz os filtros dela e o item aberto no painel ao lado (`address.js`).
 function parse() {
-  const [path, query] = location.hash.split("?");
+  const path = pathOf();
   const raw = path.replace(/^#\/?/, "").split("/").filter(Boolean);
   const parts = raw.slice(0, 2).map(decoded);
   // Os filtros dos achados são uma consulta, que a tela decodifica: aqui ela passa como está, uma vez só.
   parts[2] = parts[0] === "tarefas" && parts[1] === "achados" ? raw.slice(2).join("/") : decoded(raw[2] || "");
-  const [, kind, id] = /^(spec|milestone|project):(.+)$/.exec(new URLSearchParams(query || "").get("d") || "") || [];
-  return { panel: parts[0] || "", view: parts[1] || "", item: parts[2] || "", path, open: kind ? { kind, id } : null };
+  return { panel: parts[0] || "", view: parts[1] || "", item: parts[2] || "", path, open: openOf(), filters: filtersOf() };
 }
 
 // Os endereços de antes do painel: a página de uma spec abre o Board, a de um épico o Portfólio, cada um com o painel.
 // O de um marco também é o marco escolhido na tela, então só abre o painel quando a página chega por ele.
 function canonical(hash, first) {
-  const [path, query] = hash.split("?");
+  const path = pathOf(hash);
   const page = /^#\/tarefas\/(spec|epic)(?::|%3A)([^/]+)$/i.exec(path);
-  if (page) return (page[1] === "epic" ? "#/portfolio" : "#/tarefas/board") + "?d=spec:" + page[2];
-  const marco = first && !query && /^#\/portfolio\/marcos\/([^/]+)$/.exec(path);
-  return marco ? path + "?d=milestone:" + marco[1] : hash;
+  if (page) return address(page[1] === "epic" ? "#/portfolio" : "#/tarefas/board", filtersOf(hash), { kind: "spec", id: decoded(page[2]) });
+  const marco = first && !openOf(hash) && /^#\/portfolio\/marcos\/([^/]+)$/.exec(path);
+  return marco ? address(path, filtersOf(hash), { kind: "milestone", id: decoded(marco[1]) }) : hash;
 }
 function follow(first) {
   const to = canonical(location.hash, first);
@@ -46,29 +46,32 @@ function follow(first) {
 function closeDetail() {
   const depth = (history.state && history.state.detail) || 0;
   if (depth) { history.go(-depth); return; }
-  history.replaceState(null, "", location.hash.split("?")[0] || "#/");
+  history.replaceState(null, "", address(pathOf(), filtersOf()));
   window.dispatchEvent(new Event("hashchange"));
 }
-const link = (panel, view) => "#/" + [panel, view].filter(Boolean).map(encodeURIComponent).join("/");
+const link = (panel, view, filters) => address("#/" + [panel, view].filter(Boolean).map(encodeURIComponent).join("/"), filters);
 
 function useRoute() {
   const [route, setRoute] = useState(() => follow(true));
   const last = useRef(null);
   useEffect(() => {
-    // Quantas entradas do histórico o painel aberto tem atrás de si, guardado na própria entrada.
+    // Quantas entradas do histórico o painel aberto tem atrás de si, guardado na própria entrada; 0 sem painel. É também
+    // o que diz que a entrada já foi vista.
+    const stamped = () => Boolean(history.state) && history.state.detail !== undefined;
     const seen = (now) => {
-      if (now.open && (!history.state || history.state.detail === undefined)) {
+      if (!stamped()) {
         const was = last.current;
-        const detail = !was ? 0 : was.open ? (was.depth ? was.depth + 1 : 0) : was.path === now.path ? 1 : 0;
+        const detail = !now.open || !was ? 0 : was.open ? (was.depth ? was.depth + 1 : 0) : was.path === now.path ? 1 : 0;
         history.replaceState({ detail }, "", location.hash);
       }
       last.current = { open: Boolean(now.open), path: now.path, depth: now.open ? history.state.detail : 0 };
     };
     const change = () => {
+      settle(stamped());
       const now = follow(false);
       seen(now);
       setRoute((old) => (now.panel === old.panel && now.view === old.view && now.item === old.item
-        && JSON.stringify(now.open) === JSON.stringify(old.open) ? old : now));
+        && JSON.stringify([now.open, now.filters]) === JSON.stringify([old.open, old.filters]) ? old : now));
     };
     window.addEventListener("hashchange", change);
     seen(route);
@@ -145,7 +148,7 @@ function activeLink(route, panels) {
 
 // ---- menu ----------------------------------------------------------------------------------------------------
 
-function Nav({ data, active, open, onPick }) {
+function Nav({ data, route, active, open, onPick }) {
   const [closed, setClosed] = useState((stored("portal-nav-closed") || "").split(",").filter(Boolean));
   const toggle = (id) => {
     const next = closed.includes(id) ? closed.filter((c) => c !== id) : [...closed, id];
@@ -166,6 +169,8 @@ function Nav({ data, active, open, onPick }) {
     aria-label=${trn("{n} item pede atenção", "{n} itens pedem atenção", n, { n: partial ? tr("ao menos {n}", { n }) : n })}>${n}${partial ? "+" : ""}</span>`;
   const mark = (i) => (i.down ? (i.unset ? null : html`<span class="nav-down" role="img" aria-label=${tr("indisponível")}>!</span>`)
     : i.partial && !i.waiting ? html`<span class="nav-down" role="img" aria-label=${tr("não se sabe se algo espera")}>?</span>` : null);
+  // O item da tela aberta mantém os filtros dela; outra tela abre limpa.
+  const to = (i) => link(i.panel, i.view, i.key === active ? route.filters : {});
   // Uma tela escolhida fecha o menu da tela estreita; abrir numa outra aba não escolhe nada aqui.
   const pick = (event) => { if (!(event.ctrlKey || event.metaKey || event.shiftKey)) onPick(); };
   const group = (g) => {
@@ -174,8 +179,8 @@ function Nav({ data, active, open, onPick }) {
       ${g.id === "overview" ? null : html`<button type="button" class="nav-label" aria-expanded=${g.open} onClick=${() => toggle(g.id)}>
         <span>${sectionTitle(data, g.id)}</span><span class="nav-fold">${!g.open && sum ? badge(sum, false, g.items.some((i) => i.partial)) : null}
         <${Icon} name="chevron" size=${12} width=${2.4} /></span></button>`}
-      ${g.open ? html`${g.id === "work" && capture ? html`<a class="nav-new" href="#/tarefas/new" data-test="nav-new" onClick=${pick}><${Icon} name="plus" width=${2.4} />${tr("Nova story")}</a>` : null}
-        <ul>${g.items.map((i) => html`<li key=${i.key}><a href=${link(i.panel, i.view)} data-panel=${i.panel} data-view=${i.view} onClick=${pick}
+      ${g.open ? html`${g.id === "work" && capture ? html`<a class="nav-new" href=${link("tarefas", "new", active === "tarefas/board" ? route.filters : {})} data-test="nav-new" onClick=${pick}><${Icon} name="plus" width=${2.4} />${tr("Nova story")}</a>` : null}
+        <ul>${g.items.map((i) => html`<li key=${i.key}><a href=${to(i)} data-panel=${i.panel} data-view=${i.view} onClick=${pick}
           aria-current=${i.key === active ? "page" : undefined} title=${i.down ? (i.unset ? tr("Não configurado: {reason}", { reason: i.down }) : tr("Indisponível: {reason}", { reason: i.down })) : undefined}>
           <${Icon} name=${i.icon} /><span class="nav-title">${i.title}</span>${mark(i)}
           ${i.waiting ? badge(i.waiting, i.hot, i.partial) : null}</a></li>`)}</ul>` : null}</div>`;
@@ -621,7 +626,7 @@ function App() {
       <${User} user=${data && data.user} />
     </header>
     <div class="layout">
-      ${data ? html`<${Nav} data=${data} active=${active} open=${menu.open} onPick=${menu.pick} />`
+      ${data ? html`<${Nav} data=${data} route=${route} active=${active} open=${menu.open} onPick=${menu.pick} />`
         : html`<div class="side"></div>`}
       <main class="content" id="main-content" tabindex="-1" ref=${mainRef}>
         ${data && offline ? html`<div class="alone"><${Offline} retry=${retry} />

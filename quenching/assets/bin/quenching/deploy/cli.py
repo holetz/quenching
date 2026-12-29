@@ -1532,7 +1532,7 @@ def _upgrade_state(args, target: Path, previous: dict | None,
         return None, {**empty, "keep": [] if fresh else None}
     installed = _installed(previous)
     ids = upgrade.candidates(actions, installed, new, pending.ids, pending.marked)
-    kept, report = deploy_upgrade.evaluate(actions, ids, target)
+    kept, report = deploy_upgrade.evaluate(actions, ids, target, written=args.write)
     if actions and not upgrade.VERSION_SHAPE.fullmatch(installed):
         state["warnings"] = ["the installed version is not X.Y.Z: every upgrade action was "
                              "asked, and its checks decided"]

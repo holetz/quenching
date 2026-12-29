@@ -9,19 +9,15 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 import test_portal_tarefas as store
 from quenching.portal.panels import tarefas
 from quenching.specs import store_loan
+from test_portal_filter_bar import LIVE
 from test_portal_honest_read import Screens
 
-BOARD = """
+BOARD = LIVE + """
 const { default: Tarefas } = await import(ROOT + "/screens/tarefas.mjs");
 routes["/api/panels/tarefas/board"] = [data];
 await show(html`<${Tarefas} view="board" tick=${0} project="p" />`);
 const press = async (test) => { await test.click(); await rest(); };
 const group = (id) => press(page.all((n) => n.attrs["data-value"] === id)[0]);
-const type = async (value) => {
-  const [name, run] = by("filter-text")[0].on.input;
-  run.call(by("filter-text")[0], { type: name, target: { value }, currentTarget: { value } });
-  await rest();
-};
 const href = (n) => n.attrs.href || n.href;
 const columns = () => by("column").map((c) => [c.all((n) => n.localName === "h2")[0].text.trim(),
   by("card", c).map((card) => card.attrs["data-id"])]);

@@ -1490,7 +1490,9 @@
       {
        "ul": [
         "Uma só tabela com épicos, features, stories e releases, cada um com o seu ícone. O filho fica aninhado sob a feature que o lista, senão sob o épico.",
-        "Filtre por nome, saúde, time, responsável ou tipo: o pai de quem casa aparece junto, fora da contagem. Agrupe por time, marco ou trimestre.",
+        "O pai de uma linha que casa com os filtros aparece junto, fora da contagem. Agrupe por time, marco ou trimestre.",
+        "Board, Portfólio e Gantt têm a mesma barra de filtros, e a escolha fica no endereço: copie o link para mostrar a mesma vista a outra pessoa. \"Ver no Gantt\" e \"Ver no Portfólio\" levam a escolha junto.",
+        "Um filtro que a tela não aplica, ou não encontra, continua na barra e diz por quê. Tire um pelo × ou todos em Limpar.",
         "Marque linhas para trocar o responsável ou o time, ou para pôr em vários marcos e projetos de uma vez. Para tirar, abra a spec.",
         "Cada cartão de indicador desenha as últimas semanas; o botão de ajuda no canto diz como o número é contado.",
         "Nova story abre a mesma captura do Board. Um épico se cria com o agente."
@@ -1518,7 +1520,7 @@
      "title": "Aprovar pelo portal",
      "blocks": [{"p": "Um portal aberto por um agente não aprova specs. Para aprovar, abra o portal no seu terminal."}]
     },
-    {"title": "A carga no Gantt", "blocks": [{"p": "A visão Carga do Gantt mostra uma linha por pessoa, com as horas de execução humana (decidir, revisar e agir) de cada semana contra a carga semanal dela: a do cadastro, senão a do projeto, que é de 30 horas."}, {"ul": ["Só stories contam, para o dono ou o primeiro responsável.", "\"Estimado\" marca a spec sem esforço registrado, que entra com o valor automático.", "O filtro de time ou de projeto escolhe as linhas e não corta a carga de ninguém.", "A legenda nomeia só o que está desenhado."]}]}
+    {"title": "A carga no Gantt", "blocks": [{"p": "A visão Carga do Gantt mostra uma linha por pessoa, com as horas de execução humana (decidir, revisar e agir) de cada semana contra a carga semanal dela: a do cadastro, senão a do projeto, que é de 30 horas."}, {"ul": ["Só stories contam, para o dono ou o primeiro responsável.", "\"Estimado\" marca a spec sem esforço registrado, que entra com o valor automático.", "Um filtro escolhe as linhas e não corta a carga de ninguém.", "A legenda nomeia só o que está desenhado."]}]}
    ],
    "words": "tela painel extensão extension"
   },
