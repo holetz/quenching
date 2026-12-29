@@ -245,6 +245,7 @@ code, kbd, pre { font-family: var(--mono); font-size: 12px; }
 .detail:focus, .detail:focus-visible { outline: none; }
 .detail-scroll { flex: 1; min-width: 0; overflow-y: auto; padding: 16px 20px; }
 .detail-close { float: right; margin: 0 0 8px 8px; }
+.detail-close + .card { clear: right; }      /* o cartão do pedido começa abaixo do botão, não sob ele */
 .detail-body { display: flex; flex-direction: column; gap: 12px; }
 .detail-title { margin: 0; font-size: 20px; }
 .detail-actions { flex-wrap: wrap; }
@@ -643,6 +644,14 @@ h3 + .rows { margin-top: 6px; }
 /* ---- Portfólio ---- */
 .table-bar { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .pf-table { min-width: 940px; }
+/* Ao lado do painel de detalhe a caixa fica entre um telefone e a largura mínima: a tabela encolhe em vez de cortar
+   Estado, Próximo marco e Prazo. */
+.scroll-x:has(> .pf-table) { container-type: inline-size; }
+@container (min-width: 480px) and (max-width: 940px) {
+  .pf-table { min-width: 0; }
+  .pf-table th, .pf-table td { padding-inline: 6px; white-space: normal; }
+  .pf-table .pf-progress { min-width: 72px; }
+}
 .pf-table .pf-row:hover > td { background: var(--surface-2); }
 .pf-table td { font-size: 12px; }
 .pf-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; }

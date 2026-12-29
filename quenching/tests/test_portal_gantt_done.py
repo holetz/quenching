@@ -126,14 +126,15 @@ assert.equal(groupsOf(data({1: done, 2: open}), "epicos", {})[0].bar.share, 0.5)
 assert.equal(groupsOf(data({1: done, 2: open}), "marcos", {})[0].bar.share, 0.5);
 """)
 
-    def test_an_epic_with_every_line_hidden_keeps_its_row_and_a_loose_group_does_not(self):
+    def test_a_group_with_every_line_hidden_keeps_its_row(self):
         check(ITEMS + """
 const [epic, ...rest] = groupsOf(data({1: done}), "epicos", {});
 assert.deepEqual([epic.rows.length, epic.bar.share, rest.length], [0, 1, 0]);
 assert.match(epic.sub, /100%/);
 assert.match(GroupRow({group: epic, axis}), /gantt-epic/);
-assert.deepEqual(groupsOf({...data({1: {...done, epics: []}}), epics: []}, "epicos", {}), []);
-assert.deepEqual(groupsOf(data({1: done}), "times", {}), []);
+for (const [mode, from] of [["epicos", {...data({1: {...done, epics: []}}), epics: []}], ["times", data({1: done})]]) {
+  assert.deepEqual(groupsOf(from, mode, {}).map((g) => [g.rows.length, g.bar]), [[0, null]], mode);
+}
 """)
 
     def test_a_feature_counts_its_hidden_story_and_one_not_done_stays(self):
