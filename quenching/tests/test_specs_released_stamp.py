@@ -133,6 +133,31 @@ class Stamp(StampRepo):
         code, said = self.stamp(spec)
         self.assertEqual((code, said["code"]), (2, "sp-released-unread"), said)
 
+    def test_the_remote_of_the_promotion_is_the_one_asked(self):
+        spec = self.new("fork")
+        fork = self.flow.bare + ".fork"
+        subprocess.run(["git", "init", "--quiet", "--bare", fork], check=True)
+        git(self.repo, "remote", "add", "fork", fork)
+        self.flow.spec(f"plan/{spec}-a", {"a.txt": "a\n"})
+        git(self.repo, "push", "-q", "fork", "main", "develop")
+        git(self.repo, "push", "-q", "origin", "+develop:main")   # only origin's primary has it
+        argv = ("specs", "record", spec, "released", f"--set=date={DAY}")
+        code, said = self.cq(*argv, "--remote", "fork")
+        self.assertEqual((code, said["code"]), (2, "sp-released-not-on-primary"), said)
+        payload, failed = mcp.call_tool("specs_record", {
+            "spec": spec, "name": "released", "fields": {"date": DAY}, "remote": "fork"}, self.repo)
+        self.assertEqual((failed, payload["code"]), (True, "sp-released-not-on-primary"), payload)
+        self.assertIsNone(self.released(spec))
+        git(self.repo, "push", "-q", "fork", "develop:main")
+        git(self.repo, "push", "-q", "origin", "+develop~1:main")   # now only the fork's has it
+        self.assertEqual(self.cq(*argv, "--remote", "fork")[0], 0)
+
+    def test_the_remote_is_refused_on_another_record(self):
+        spec = self.new("other")
+        code, said = self.cq("specs", "record", spec, "priority", "--set=complexity=low",
+                             "--remote", "fork")
+        self.assertEqual((code, said["code"]), (2, "sp-record-remote-not-released"), said)
+
     def test_a_hotfix_stamps(self):
         spec = self.new("hotfix")
         self.flow.hotfix({"a.txt": "a\n"}, f"hotfix/{spec}-a: fix")

@@ -10,7 +10,7 @@ import datetime
 import json
 import re
 
-from quenching.common.output import say as print
+from quenching.common.output import flag_value, say as print, shell_line
 from quenching.common.config import GitFlowRefusal, declared_promotion
 from quenching.common.config import load_config as load_repo_config
 from quenching.common.git import _git_run
@@ -219,12 +219,14 @@ def _release_work_refusal(root: str, work: str) -> dict | None:
                        f"worktree from `origin/{flow['base']}` (`/quenching-git branch <id>`)"}
 
 
-def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | None:
+def _released_refusal(root: str, spec: str, current, merged: dict,
+                      remote: str = "origin") -> dict | None:
     """Why a new or changed `released.date` is not written, or `None` when it may be.
 
     Under `shared.git.promotion: selective` the date says the spec is in production, so the
     inventory is asked first, on the two branches just fetched: a spec it still lists as missing
-    from the primary, or in doubt, is not (spec 3304). What cannot be read refuses too."""
+    from the primary, or in doubt, is not (spec 3304). What cannot be read refuses too.
+    `remote` is the one the promotion used."""
     day = merged.get("date")
     if not day or day == (current.get("date") if isinstance(current, dict) else current):
         return None
@@ -241,14 +243,14 @@ def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | Non
         cfg = load_repo_config(root, detect_provider_info=False)
         if declared_promotion(cfg) != "selective":
             return None
-        flow = branch_flow(root, cfg)
+        flow = branch_flow(root, cfg, remote)
         if flow["flow"] == "integration":
-            refs = [f"+refs/heads/{b}:refs/remotes/origin/{b}"
+            refs = [f"+refs/heads/{b}:refs/remotes/{remote}/{b}"
                     for b in (flow["releaseBranch"], flow["base"])]
-            code, _out, err = _git_run(root, "fetch", "--quiet", "--no-tags", "origin", *refs)
+            code, _out, err = _git_run(root, "fetch", "--quiet", "--no-tags", "--", remote, *refs)
             if code != 0:
-                return unread(f"git fetch origin failed: {err.strip() or f'exit {code}'}")
-        inventory = build_inventory(root, cfg, flow)
+                return unread(f"git fetch {remote} failed: {err.strip() or f'exit {code}'}")
+        inventory = build_inventory(root, cfg, flow, remote)
     except (GitFlowRefusal, InventoryRefusal) as exc:
         return unread(exc.err["message"], cause=exc.err["code"], remedy=exc.err.get("remedy"))
     rows = [row for key in ("specs", "doubtful", "reverted")
@@ -261,9 +263,11 @@ def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | Non
     own = "; ".join(row["remedy"] for row in rows if row.get("remedy")) or (
         "promote it (/quenching-git promote); a copy discarded in a conflict counts only "
         "by a person's answer to `cq git promotion-branch --resume --delivered`")
+    listing = shell_line(["cq", "git", "inventory",
+                          *([] if remote == "origin" else flag_value("--remote", remote))])
     return {"code": "sp-released-not-on-primary",
             "message": f"`released` is not stamped on spec {spec}: the inventory still lists it, or "
-                       f"a merge that names it, as missing from `{flow['releaseBranch']}` or in doubt (`cq git inventory`)",
+                       f"a merge that names it, as missing from `{flow['releaseBranch']}` or in doubt (`{listing}`)",
             "remedy": "; ".join([*([own] if rows else []), *parts])}
 
 
@@ -663,6 +667,13 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                              "writtenBy": verb, "message": message}, f"refused: {message}")
         return 2
 
+    remote = getattr(args, "remote", None)
+    if remote is not None and args.name != "released":
+        message = f"`--remote` is read only by `released`, never by `{args.name}:`"
+        out.emit(args.json, {"ok": False, "code": "sp-record-remote-not-released",
+                             "record": args.name, "message": message}, f"refused: {message}")
+        return 2
+
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
@@ -824,7 +835,8 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                  f"refused: {refusal['message']}")
         return 2
     if args.name == "released" and (refusal := _released_refusal(root, str(info["id"]),
-                                                                 current, merged)):
+                                                                 current, merged,
+                                                                 remote or "origin")):
         out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refusal},
                  f"refused: {refusal['message']}"
                  + (f"\n{refusal['remedy']}" if refusal.get("remedy") else ""))
