@@ -184,6 +184,9 @@ ROWS = {
                        every(UNKNOWN)),
     "push_over_ssh": ([("store",), ("git", "config", "url.ssh://git@ssh.github.com:443/.pushInsteadOf", "git@github.com:")],
                       every(NO)),
+    "push_to_a_host_that_only_names_github": (
+        [("store",), ("git", "config", "url.https://evil.example/@github.com/.pushInsteadOf", "git@github.com:")],
+        every(UNKNOWN)),
     "push_by_default_elsewhere": ([("store",), ("git", "config", "remote.pushDefault", UPSTREAM)], every(UNKNOWN)),
     "branch_pushed_elsewhere": ([("store",), ("git", "config", "branch.main.pushRemote", UPSTREAM)], every(UNKNOWN)),
     "branch_of_an_address": ([("store",), ("git", "config", "branch.main.remote", UPSTREAM)], every(UNKNOWN)),
@@ -435,6 +438,36 @@ class Addresses(unittest.TestCase):
             self.assertTrue(remotes.names_its_forge(f"https://{host}/o/r"), host)
         for host in ("work.github.com", "github.com-work", "gitlab.example.org", "notgithub.com", "work"):
             self.assertFalse(remotes.names_its_forge(f"git@{host}:o/r"), host)
+
+    def test_the_host_is_the_authority_and_nothing_after_it(self):
+        ours = "https://github.com/o/r"
+        for url, host in (("https://evil.example/@github.com/o/r", "evil.example"),
+                          ("ssh://git@evil.example/x@github.com/o/r", "evil.example"),
+                          ("git@evil.example:x@github.com/o/r", "evil.example"),
+                          ("https://evil.example?@github.com/o/r", ""),
+                          ("ssh://github.com?@evil.example/o/r", ""),
+                          ("ssh://github.com#@evil.example/o/r", ""),
+                          ("ssh://github.com/o/r%40%5Bevil.example%5D/x", ""),
+                          ("https://evil.example/github.com/o/r", "evil.example"),
+                          ("ssh://evil.example%2F@github.com/o/r", ""),
+                          ("git@github.com:o/r@[evil.example]/x", ""),
+                          ("ssh://github.com/o/r@[evil.example]/x", ""),
+                          ("evil::https://github.com/o/r", ""),
+                          ("https://evil.example\\@github.com/o/r", "")):
+            self.assertEqual(host, remotes.remote_host(url), url)
+            self.assertEqual("", remotes.github_slug(url), url)
+            self.assertFalse(remotes.same_repository(ours, url), url)
+
+    def test_the_azure_forms_read_the_authority_too(self):
+        ours = "https://dev.azure.com/org/p/_git/r"
+        for url in ("https://evil.example/@dev.azure.com/org/p/_git/r",
+                    "ssh://git@evil.example/x@ssh.dev.azure.com/v3/org/p/r",
+                    "git@evil.example:x@ssh.dev.azure.com:v3/org/p/r",
+                    "https://evil.example/@org.visualstudio.com/p/_git/r"):
+            self.assertEqual("evil.example", remotes.remote_host(url), url)
+            self.assertIsNone(remotes.azure_target(url), url)
+            self.assertFalse(remotes.same_repository(ours, url), url)
+            self.assertEqual(url, remotes.azure_org(url), url)
 
 
 if __name__ == "__main__":

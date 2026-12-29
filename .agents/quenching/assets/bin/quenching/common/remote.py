@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from urllib.parse import quote, unquote, urlsplit
 
-_GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+_SLUG_RE = re.compile(r"/*([^/\s]+)/([^/\s]+?)(?:\.git)?/?")
 
 
 # What stands before the host's `@`: the whole authority up to its last `@`, or, when a password
@@ -137,15 +137,41 @@ def without_credentials(text: str) -> str:
 
 # The hosts that are GitHub itself. Any other name, `work.github.com` included, may be an SSH alias.
 _GITHUB_HOSTS = ("github.com", "ssh.github.com", "www.github.com")
+_SCHEME_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
+_HOST_RE = re.compile(r"[\w.-]+")
+
+
+def _host_and_path(remote: str) -> tuple[str, str]:
+    """The host (lower-cased, no user or port) and the path of a remote, the host read in its authority
+    alone, so that no `@` or name after it can pass for one. No host where git could read another one."""
+    value = remote.strip()
+    # git takes `@[host]` for the host wherever it stands, the path and an ssh URL's `%40%5B` included.
+    if "@[" in unquote(value):
+        return "", ""
+    scheme, separator, rest = value.partition("://")
+    if separator:
+        authority = rest.split("/", 1)[0]
+        path = rest[len(authority):]
+        # HTTP ends the authority at `?` and `#`, ssh only at `/`; git decodes an ssh URL before it splits
+        # it, and a `transport::` prefix runs a helper.
+        if (not _SCHEME_NAME_RE.fullmatch(scheme) or re.search(r"[?#\\]", authority)
+                or (scheme.lower() in _SSH_SCHEMES and "%" in authority)):
+            return "", ""
+        host, _, port = authority.rsplit("@", 1)[-1].partition(":")
+        if port and not port.isdecimal():
+            return "", ""
+    else:
+        authority = re.split(r"[:/]", value, maxsplit=1)[0]
+        path = value[len(authority):].removeprefix(":")
+        host = authority.rsplit("@", 1)[-1]
+    if not _HOST_RE.fullmatch(host):
+        return "", ""
+    return host.lower(), path
 
 
 def remote_host(remote: str) -> str:
-    """Return the lower-cased host of an SSH/scp/HTTPS remote, without user or port."""
-    host = remote.strip().split("#", 1)[0]
-    if "://" in host:
-        host = host.split("://", 1)[1]
-    host = host.rsplit("@", 1)[-1]
-    return host.split("/", 1)[0].split(":", 1)[0].lower()
+    """Return the lower-cased host of an SSH/scp/HTTPS remote, without user or port, or "" where doubtful."""
+    return _host_and_path(remote)[0]
 
 
 def host_provider(host: str) -> str | None:
@@ -301,8 +327,8 @@ def azure_org(value: str) -> str:
     """The organization URL `value` names, as `azure_target` writes it: `dev.azure.com/<org>`,
     `<org>.visualstudio.com` and a bare name are one organization. Any other URL stays as given."""
     value = unquote(value.strip()).rstrip("/")
-    bare = value.split("://", 1)[-1].rsplit("@", 1)[-1]
-    host, _, path = bare.partition("/")
+    authority, _, path = value.split("://", 1)[-1].partition("/")
+    host = authority.rsplit("@", 1)[-1]
     if host.lower() == "dev.azure.com" and path:
         name = path.split("/", 1)[0]
     elif host.lower().endswith(".visualstudio.com"):
@@ -350,12 +376,8 @@ def is_github(remote: str) -> bool:
 
 def github_slug(remote: str) -> str:
     """Return `owner/name` for a github.com remote, or an empty string."""
-    if not is_github(remote):
-        return ""
-    # A URL may name the port (`ssh.github.com:443`); in the scp form what follows the colon is the owner.
-    if "://" in remote:
-        remote = re.sub(r"(github\.com):\d+/", r"\1/", remote)
-    match = _GITHUB_REMOTE_RE.search(remote)
+    host, path = _host_and_path(remote)
+    match = _SLUG_RE.fullmatch(path) if host in _GITHUB_HOSTS else None
     return f"{match.group(1)}/{match.group(2)}" if match else ""
 
 
