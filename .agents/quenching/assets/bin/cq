@@ -294,6 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
                + "\n".join(f"  {name:<11} {pillar.help}{absent_note(name)}"
                            for name, pillar in PILLARS.items())
                + "\n\n  deploy      install the quenching surface in a target repository"
+               + "\n  bootstrap   set this user up for the repository (--check, --write)"
                + "\n\n`cq doctor --help` prints the top-level prerequisite check; "
                  "`cq deploy --help` prints the deployment contract; "
                  "`cq <pillar> --help` prints that pillar's own subcommands.")
@@ -382,13 +383,15 @@ def _provider_refusal() -> int | None:
 
 
 def _run_top_deploy(argv: list[str], command_index: int) -> int:
+    command = argv[command_index]
     try:
-        from quenching.deploy.cli import main as deploy_main
+        run_command = importlib.import_module(
+            "quenching.deploy." + ("cli" if command == "deploy" else command)).main
     except ImportError:
-        print("cq: deploy belongs to module quenching-specs, which is not deployed here",
+        print(f"cq: {command} belongs to module quenching-specs, which is not deployed here",
               file=sys.stderr)
         return 2
-    return deploy_main(argv[:command_index] + argv[command_index + 1:])
+    return run_command(argv[:command_index] + argv[command_index + 1:])
 
 
 def main(argv: list[str]) -> int:
@@ -396,7 +399,7 @@ def main(argv: list[str]) -> int:
     if command == "doctor" and command_index is not None:
         refused = _provider_refusal()
         return refused if refused is not None else _run_top_doctor(argv, command_index)
-    if command == "deploy" and command_index is not None:
+    if command in ("deploy", "bootstrap") and command_index is not None:
         return _run_top_deploy(argv, command_index)
     if command == "modules" and command_index == 0:
         return run_modules(argv[1:])

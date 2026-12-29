@@ -79,7 +79,7 @@ class DeclarationsTest(unittest.TestCase):
     def test_vscode_block_approves_the_entry_and_stops_the_write_block(self):
         block = access.vscode_block()
         self.assertEqual("never", block[access.BLOCK_WRITES])
-        self.assertEqual([True, True, True, False], list(block[access.AUTO_APPROVE].values()))
+        self.assertEqual([True, True, True, False, False], list(block[access.AUTO_APPROVE].values()))
         snippet = access.vscode_snippet()
         self.assertIn("chat.tools.terminal.autoApprove", snippet)
         self.assertIn("blockDetectedFileWrites", snippet)
@@ -88,13 +88,41 @@ class DeclarationsTest(unittest.TestCase):
         approve = access.vscode_block()[access.AUTO_APPROVE]
         deny = [re.compile(key[1:-1]) for key, value in approve.items() if value is False]
         for prefix in access.CQ_PREFIXES:
-            for tail in ("specs finding-return --write", "specs --json finding-return --plan x --write"):
+            for tail in ("specs finding-return --write", "specs --json finding-return --plan x --write",
+                         "bootstrap --write", "--root . bootstrap --cleanup-plugins --write"):
                 with self.subTest(command=f"{prefix} {tail}"):
                     self.assertTrue(any(rule.search(f"{prefix} {tail}") for rule in deny))
-            for tail in ("specs finding-return --json", "specs status 1"):
+            for tail in ("specs finding-return --json", "specs status 1", "bootstrap", "bootstrap --check"):
                 with self.subTest(command=f"{prefix} {tail}"):
                     self.assertFalse(any(rule.search(f"{prefix} {tail}") for rule in deny))
-        self.assertIn("a safeguard, not a barrier", access.vscode_snippet())
+        for call in ("sh bootstrap.sh", "python3 bootstrap.py", '.agents/quenching/bin/cq "bootstrap"',
+                     ".agents/quenching/bin/cq 'bootstrap'", ".agents/quenching/bin/cq bootstrap \\\n "):
+            with self.subTest(command=call):
+                self.assertTrue(any(rule.search(f"{call} --write") for rule in deny))
+                self.assertFalse(any(rule.search(f"{call} --check") for rule in deny))
+        said = access.vscode_snippet().replace("\n// ", " ")
+        self.assertIn("a safeguard, not a barrier", said)
+        self.assertIn("asks only once this block is in the workspace settings", said)
+
+    def test_only_an_allow_that_covers_the_write_of_the_setup_settles_its_ask(self):
+        entry = ".agents/quenching/bin/cq"
+        covers = ("cq bootstrap *", "cq bootstrap --write", "cq bootstrap --write *", "cq bootstrap --root . --write",
+                  "cq bootstrap * --write*", f"{entry} bootstrap *", f"python3 {entry} bootstrap *",
+                  f"/srv/repo/{entry} --root . bootstrap *", "cq.cmd bootstrap *", "*bootstrap*")
+        does_not = ("cq bootstrap", "cq bootstrap --root .", "cq bootstrap --check", "cq bootstrap --check *",
+                    "cq bootstrap --w", "cq *", f"{entry} *", "*", "npm run bootstrap *", "sh bootstrap.sh --write",
+                    "cq git commit --subject 'feat(bootstrap): x' *", "cq git commit * feat(bootstrap)*",
+                    "cq git commit --subject 'feat(bootstrap): run --write'", "cq bootstrap && cq deploy --write")
+        claude = ("Bash(cq bootstrap:*)", "Bash(cq bootstrap --write:*)", f"Bash({entry} bootstrap:*)")
+        not_claude = ("Bash(cq:*)", "Bash(cq bootstrap --check:*)", "Bash(cq bootstrap --w:*)", "Bash(cq boot:*)",
+                      "Bash(cq git commit --subject feat(bootstrap):*)", "Edit(*bootstrap*)")
+        for wanted, rules in ((True, (*covers, *claude, *(f"Bash({rule})" for rule in covers))),
+                              (False, (*does_not, *not_claude, *(f"Bash({rule})" for rule in does_not)))):
+            for rule in rules:
+                with self.subTest(rule=rule):
+                    self.assertEqual(wanted, access.BOOTSTRAP_PATTERN in access.settled([("allow", rule)]))
+                    for effect in ("ask", "deny"):
+                        self.assertNotIn(access.BOOTSTRAP_PATTERN, access.settled([(effect, rule)]))
 
     def test_copilot_invocation_lists_existing_siblings_only(self):
         os.makedirs(os.path.join(self.tmp, "proj-slot-1"))
@@ -167,7 +195,7 @@ class ReportTest(unittest.TestCase):
         value = access.report(self.repo)
         self.assertEqual(3, len(value["opencode"]["missingPatterns"]))
         self.assertEqual(9, len(value["claude"]["missingRules"]))
-        self.assertIn("bootstrap.sh --write", access.human(value))
+        self.assertIn("cq bootstrap --write", access.human(value))
 
     def test_a_deny_or_ask_of_the_users_is_their_choice_not_a_missing_grant(self):
         self.project_cq_only()
@@ -182,7 +210,7 @@ class ReportTest(unittest.TestCase):
         text = access.human(value)
         self.assertIn(f"your choice: {denied}", text)
         self.assertNotIn(f"missing pattern: {denied}", text)
-        self.assertIn("bootstrap.sh --write", text)
+        self.assertIn("cq bootstrap --write", text)
 
     def test_only_the_users_refusals_names_no_bootstrap_for_opencode(self):
         self.project_cq_only()
@@ -229,7 +257,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual([], item["unwrittenPatterns"])
         self.assertIn(f"missing pattern: {slots} — your rule(s)", text)
         self.assertNotIn("your choice", text)
-        self.assertIn("bootstrap.sh --write", text)
+        self.assertIn("cq bootstrap --write", text)
 
     def test_a_partial_deny_the_bootstrap_will_not_write_over_names_no_remedy_for_it(self):
         slots, inside, store = self.family()
@@ -305,7 +333,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(self.family(), item["missingPatterns"])
         self.assertEqual({}, item["userRules"])
         self.assertNotIn("your choice", text)
-        self.assertIn("bootstrap.sh --write", text)
+        self.assertIn("cq bootstrap --write", text)
         # Nor does it turn a partial deny of the global config into a whole one.
         item, _text = self.opencode_under(
             {"external_directory": {slots.replace("*", "x/*"): "deny"}},

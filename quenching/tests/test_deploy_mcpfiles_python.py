@@ -73,7 +73,7 @@ class TheWarning(unittest.TestCase):
         self.addCleanup(mcpfiles.forget_probes)
         warning = mcpfiles.unrunnable_warning(["quenching-no-such-python"])
         self.assertIn("QUENCHING_PYTHON", warning)
-        self.assertIn("bootstrap.py --write", warning)
+        self.assertIn("cq bootstrap --write", warning)
 
 
 if __name__ == "__main__":

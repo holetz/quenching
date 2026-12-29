@@ -2,7 +2,7 @@
 type: decision
 title: The quenching-desktop tray app and `cq app open` are removed
 description: Why the Tauri tray app, its release workflow, the `cq app` pillar and the bootstrap `--desktop` offer were removed, what a machine that still has the app sees, and the part of ADR 0026 this supersedes
-resource: quenching/assets/bootstrap/bootstrap.py, quenching/skills/quenching-specs/references/board.md, docs/standards/architecture/specs-portal.md, docs/standards/ci-cd/versioning-release.md
+resource: quenching/assets/bin/quenching/deploy/bootstrap.py, quenching/skills/quenching-specs/references/board.md, docs/standards/architecture/specs-portal.md, docs/standards/ci-cd/versioning-release.md
 tags: [decision, architecture, desktop, deploy, cleanup]
 timestamp: 2026-12-18
 audience: both

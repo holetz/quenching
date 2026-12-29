@@ -71,12 +71,13 @@ class DeployHealth(unittest.TestCase):
 
     def test_the_launcher_missing_warns_with_the_bootstrap_command(self):
         self.launcher(False)
-        self.write(".quenching/bootstrap/bootstrap.py", "")
+        name = "cq.cmd" if os.name == "nt" else "cq"
+        self.write(f".agents/quenching/bin/{name}", "")
         text = self.context()
         self.assertIn("not on PATH", text)
-        self.assertIn("python3 .quenching/bootstrap/bootstrap.py --write", text)
+        self.assertIn(f"the person runs `{os.path.join('.agents', 'quenching', 'bin', name)} bootstrap --write`", text)
 
-    def test_the_launcher_missing_without_the_bootstrap_falls_back_to_the_deploy(self):
+    def test_the_launcher_missing_everywhere_falls_back_to_the_deploy(self):
         self.launcher(False)
         self.assertIn("cq deploy --target . --write", self.context())
 

@@ -9,7 +9,8 @@ import json
 
 
 def _pieces(text: str):
-    """`text` without its comments: each string whole, every other character alone."""
+    """`text` without its comments, a block one left as a space so that it still separates what it stood
+    between: each string whole, every other character alone."""
     index, size = 0, len(text)
     while index < size:
         char = text[index]
@@ -25,6 +26,7 @@ def _pieces(text: str):
         elif text.startswith("/*", index):
             close = text.find("*/", index + 2)
             index = size if close < 0 else close + 2
+            yield " "
         else:
             yield char
             index += 1

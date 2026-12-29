@@ -481,7 +481,7 @@ class TheAskForTheSend(unittest.TestCase):
         self.assertEqual(len(access.CLAUDE_BASH), len(access.RETURN_PATTERNS))
 
     def test_a_recorded_older_pattern_gives_way_to_the_new_one(self):
-        older = [rule.replace("*specs *", "*specs ") for rule in self.ASK]
+        older = [rule.replace("*specs *", "*specs ") for rule in self.ASK if "finding-return" in rule]
         self.assertNotEqual(older, self.ASK)
         text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *older]}})
         merged = self.merge(text, recorded=older)
@@ -501,9 +501,28 @@ class TheAskForTheSend(unittest.TestCase):
         own = "Bash(.agents/quenching/bin/cq specs finding-return:*)"
         for name in ("allow", "ask", "deny"):
             merged = self.merge(json.dumps({"permissions": {name: [own]}}))
-            self.assertEqual([], merged.ask, name)
-            self.assertEqual([own] if name == "ask" else [],
+            rest = [rule for rule in self.ASK if "finding-return" not in rule]
+            self.assertEqual(rest, merged.ask, name)
+            self.assertEqual([own, *rest] if name == "ask" else rest,
                              load(merged)["permissions"].get("ask", []), name)
+
+    def test_the_per_user_setup_asks_unless_a_rule_of_the_users_names_it(self):
+        rule = f"Bash({access.BOOTSTRAP_PATTERN})"
+        self.assertIn(rule, self.merge(None).ask)
+        for name, own, left in (("allow", "Bash(cq bootstrap:*)", False), ("deny", "Bash(cq bootstrap:*)", True),
+                                ("allow", "Bash(cq bootstrap --check)", True), ("allow", "Bash(npm run bootstrap)", True)):
+            self.assertEqual(left, rule in self.merge(json.dumps({"permissions": {name: [own]}})).ask, (name, own))
+
+    def test_the_setup_asks_from_its_old_folder_and_with_the_verb_in_quotes(self):
+        def asked(command):
+            return any(fnmatch.fnmatchcase(command, rule.removeprefix("Bash(").removesuffix(")")) for rule in self.ASK)
+
+        for call in ("sh bootstrap.sh", "./bootstrap.sh", "python3 bootstrap.py", "python3 -m bootstrap",
+                     '.agents/quenching/bin/cq "bootstrap"', "cq 'bootstrap'", "cq bootstrap"):
+            self.assertTrue(asked(f"{call} --write"), call)
+            self.assertTrue(asked(f"{call} --cleanup-plugins --write"), call)
+            self.assertFalse(asked(f"{call} --check"), call)
+            self.assertFalse(asked(call), call)
 
     def test_only_a_recorded_ask_leaves(self):
         text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *self.ASK]}})

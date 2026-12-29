@@ -837,6 +837,17 @@ class TheCeiling(SlotRepo):
             (folder / name).write_text("stale\n", encoding="utf-8")
         return folder
 
+    def test_a_release_carries_the_old_backups_to_the_primary_checkout(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        saved = self._leave_bootstrap(got["path"]) / "backups" / "20260101T000000" / "settings.json"
+        saved.parent.mkdir(parents=True)
+        saved.write_text("mine\n", encoding="utf-8")
+        code, out = self.run_verb("release", path=got["path"])
+        self.assertEqual(code, 0, out)
+        kept, = pathlib.Path(self.main, ".quenching", "slots").rglob("settings.json")
+        self.assertEqual(kept.read_text(encoding="utf-8"), "mine\n")
+        self.assertEqual(kept.parent.relative_to(kept.parents[3]).as_posix(), "bootstrap/backups/20260101T000000")
+
     def test_a_new_slot_clears_no_bootstrap(self):
         code, out = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(code, 0, out)
@@ -1010,7 +1021,7 @@ class TheCeiling(SlotRepo):
         _code, got = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
         self._leave_bootstrap(got["path"])
-        with mock.patch("quenching.deploy.bootstrap.files", side_effect=TypeError("boom")):
+        with mock.patch("quenching.deploy.forwarder.files", side_effect=TypeError("boom")):
             code, out = self.run_verb("acquire", branch="plan/2-y")
         self.assertEqual(code, 0, out)
         self.assertIn("boom", out["bootstrapWarning"])
