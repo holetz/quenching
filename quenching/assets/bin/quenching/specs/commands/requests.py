@@ -247,5 +247,7 @@ def pending_rows(backend, cfg: dict, root: str) -> list[dict]:
                      "type": fm.get("workItemType"), "subject": fm.get("subject"),
                      "team": scope["team"], "owner": scope["owner"],
                      "path": display_locator(s["path"], root),
+                     "need": model.asked_text(
+                         info["sections"].get("Problem", {}).get("body", ""), model.NEED),
                      **model.view(info, ids, texts)})
     return rows

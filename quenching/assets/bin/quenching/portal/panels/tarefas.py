@@ -218,20 +218,6 @@ def text_fields(body: Mapping[str, Any], *names: str) -> None:
             raise Refused(400, "sp-portal-bad-type", tr("`{name}` é texto", name=name))
 
 
-def _asked(problem: str, heading: str) -> str:
-    """What the requester wrote under `### <heading>` of `## Problem`, out of its blockquote."""
-    lines = problem.splitlines()
-    start = next((n + 1 for n, line in enumerate(lines) if line.strip() == f"### {heading}"), None)
-    if start is None:
-        return ""
-    block: list[str] = []
-    for line in lines[start:]:
-        if line.startswith("### "):
-            break
-        block.append(line[2:] if line.startswith("> ") else "" if line == ">" else line)
-    return "\n".join(block).strip()
-
-
 def _request(status: Mapping[str, Any], bodies: Mapping[str, str], people: Mapping[str, str]) -> dict[str, Any]:
     """`{request: …}` of a spec somebody asked for, else `{}`: who asked and when, what they wrote and how it went."""
     held = status.get("request")
@@ -242,7 +228,7 @@ def _request(status: Mapping[str, Any], bodies: Mapping[str, str], people: Mappi
     return {"request": {
         "by": people.get(by, by), "date": str(held.get("date") or ""), "desired": held.get("desired"),
         "situation": held.get("situation"), "question": held.get("question"), "reason": held.get("reason"),
-        "today": _asked(problem, requests_model.TODAY), "need": _asked(problem, requests_model.NEED),
+        "today": requests_model.asked_text(problem, requests_model.TODAY), "need": requests_model.asked_text(problem, requests_model.NEED),
         "log": [{"date": e["date"], "action": e["action"], "by": people.get(e["by"], e["by"]) if e["by"] else None}
                 for e in held.get("log") or ()]}}
 
