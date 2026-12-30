@@ -497,7 +497,9 @@ class Tarefas(Panel):
         shown: list[tuple[dict, str, str]] = []
         for event in reversed(events):
             spec_id = str(event.get("spec") or "")
-            row = rows.get(spec_id) or {}
+            if spec_id not in rows:   # a pending request is not in the store's listing
+                continue
+            row = rows[spec_id]
             kinds = [event.get("kind"), *(event.get("fields") or ())]
             if row.get("phase") != "archive":   # reopened since: it is not concluded now
                 kinds = [k for k in kinds if k != "archive"]

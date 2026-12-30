@@ -7,7 +7,7 @@ could not answer).
 from __future__ import annotations
 
 from quenching.common.leak import guard_store_write
-from quenching.specs import claims
+from quenching.specs import claims, requests
 from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
 from quenching.specs.parse.records import is_revoked, unreadable_reason
@@ -124,6 +124,10 @@ def _list(args, root, store, me, out) -> int:
 
 def _change(args, root, store, me, spec_id, out) -> int:
     action = args.claim_action
+    if action in ("acquire", "take"):
+        info = _infos(root, [spec_id]).get(str(spec_id))
+        if info and requests.pending(info["frontmatter"]):
+            return out.emit_err(args.json, requests.refusal(spec_id))
     at = claims.now()
     own = action in ("renew", "release")
     sha, lease = store.read(spec_id, me, own)

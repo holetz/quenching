@@ -18,6 +18,7 @@ import json
 from quenching.common.output import say as print
 from quenching.common.dates import today
 from quenching.common.git import _git
+from quenching.specs import requests as request_model
 from quenching.specs.backends import open_backend
 from quenching.specs import claims
 from quenching.specs.backends.base import SpecBackend
@@ -501,6 +502,8 @@ def cmd_next(args, root: str, out: Emitter) -> int:
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
+    if request_model.pending(info["frontmatter"]):
+        return out.emit_err(args.json, request_model.refusal(info["id"]))
     base = {"id": info["id"], "phase": info["phase"], "folder": info["folder"],
             "stage": info["stage"], "verification": info["verification"],
             "approved": info["frontmatter"].get("approved") or None,

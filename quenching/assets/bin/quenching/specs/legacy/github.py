@@ -313,7 +313,7 @@ class GitHubReader:
         return out
 
     # -- the five primitives -------------------------------------------------- #
-    def list_specs(self, phase: str | None = None) -> list[dict]:
+    def list_specs(self, phase: str | None = None, requests: bool = False) -> list[dict]:
         rows = [dict(d) for d, _, _, _, _, _, _, _ in self._load()
                 if phase is None or d["phase"] == phase]
         return sorted(rows, key=lambda r: (PHASES.index(r["phase"]), r["id"]))

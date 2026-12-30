@@ -71,7 +71,7 @@ def match_commit(backend: SpecBackend, sha: str, subject: str,
     """`(the spec of a commit, or None, the candidates when it stays ambiguous)`. `owners` answers the
     specs whose branch brought it, and is asked only when no record settles it."""
     by_sha, by_subject = [], []
-    for descriptor in backend.list_specs():
+    for descriptor in backend.list_specs(requests=True):
         info, err = backend.read_spec(descriptor["id"])
         if err or info is None:
             continue
@@ -107,7 +107,7 @@ def find_match(backend: SpecBackend, *, branch: str | None = None, pr: str | Non
     `pr` is already normalised to bare digits by the caller, so this stays pure over whatever a
     backend hands back. `unreadable` collects the ids whose record the
     criterion asks for cannot be read: they may be the owner, so a miss is not proof of none."""
-    for descriptor in backend.list_specs():
+    for descriptor in backend.list_specs(requests=True):
         info, err = backend.read_spec(descriptor["id"])
         if err or info is None:
             continue

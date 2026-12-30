@@ -834,7 +834,7 @@ def acquire(args) -> int:
         return refuse(refusal or {"code": "git-worktree-ref-invalid",
                                   "message": f"the base does not resolve: {args.base}"}, args.json)
     # after the fetch, so a clone that had not seen the integration branch yet is not refused
-    if stamping and (unstampable := _record_refusal(cwd, args.branch)):
+    if stamping and (unstampable := _record_refusal(cwd, args.branch, args.spec)):
         return refuse(unstampable, args.json)
     cap = limits(view["primary"])
     reason = lock_reason(str(args.spec or args.branch), getattr(args, "session", None))
