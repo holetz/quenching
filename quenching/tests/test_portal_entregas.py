@@ -395,7 +395,8 @@ class Period(MarcosCase):
     def test_an_unreadable_date_of_a_spec_leaves_its_delivery_with_no_time(self):
         self.archive("Um", 1, made=3)
         odd = self.archive("Ontem", 1)
-        listed = lambda p: {**p, "specs": [{**r, "date": "ontem"} if str(r["id"]) == odd else r for r in p["specs"]]}
+        def listed(p):
+            return {**p, "specs": [{**r, "date": "ontem"} if str(r["id"]) == odd else r for r in p["specs"]]}
         data = self.read(answers={"list": listed})
         self.assertEqual({r["name"]: r["days"] for r in data["list"]}, {"Um": 2, "Ontem": None})
         self.assertEqual((data["delivered"]["median"], sum(data["delivered"]["bars"])), (2, 1))
@@ -414,7 +415,8 @@ class Period(MarcosCase):
         self.archive("Um", 1, "milestones: [primeiro]\n")
         steps = {"ok": True, "steps": [{"id": "acesso", "name": "Acesso", "state": "open",
                                        "milestones": ["primeiro"]}]}
-        odd = lambda p: {**p, "milestones": [{**m, "due": "ontem"} for m in p["milestones"]]} if "milestones" in p else p
+        def odd(p):
+            return {**p, "milestones": [{**m, "due": "ontem"} for m in p["milestones"]]} if "milestones" in p else p
         data = self.read(answers={"milestones": odd, "steps": lambda _: steps,
                                   "holds": lambda _: {"ok": True, "holds": {}}})
         said = data["blocks"][0]["milestone"]
@@ -424,8 +426,9 @@ class Period(MarcosCase):
     def test_a_request_with_an_unreadable_date_is_outside_the_time_of_answer(self):
         self.add(spec("Pedido sem dia", f"requested: {{by: x, date: ontem}}\nrequestLog:\n  - {self.ago(1)} accepted - x\n"))
         self.add(spec("Resposta sem dia", f"requested: {{by: x, date: {self.ago(3)}}}\n"))
-        listed = lambda p: {**p, "requests": [{**r, "log": [{"action": "accepted", "date": "ontem"}]}
-                                              if r["title"] == "Resposta sem dia" else r for r in p["requests"]]}
+        def listed(p):
+            return {**p, "requests": [{**r, "log": [{"action": "accepted", "date": "ontem"}]}
+                                                      if r["title"] == "Resposta sem dia" else r for r in p["requests"]]}
         said = self.read(answers={"list": listed})["requests"]
         self.assertEqual((said["received"], said["accepted"], said["open"], said["response"]), (1, 1, 0, None))
 
