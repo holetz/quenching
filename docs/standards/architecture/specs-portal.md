@@ -271,7 +271,7 @@ first.
   because the verbs print to the captured stdout.
 
 **A list never writes on its own change** (spec 3279). A closed native list changes on an arrow or a typed letter, so
-a list whose choice writes, or adds a line to the request over Revisão, is chosen and then applied with its button
+a list whose choice writes, or adds a line to the request over Triagem, is chosen and then applied with its button
 (`ApplyPick`, `js/kit.js`): the bulk "Responsável" and "Time" of the Portfólio and "Ligar a um marco" of the detail
 panel. A list that only filters, groups or fills a form a button saves acts at once.
 
@@ -368,7 +368,7 @@ runs `cq specs <verb> --json` in this process, one verb at a time and on streams
 other people); so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
 `cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `q` and by what
-`offers` holds (§The project portal, The filter bar); a lane is a step that groups derived stages: Triagem (`captured`), Desenho
+`offers` holds (§The project portal, The filter bar); a lane is a step that groups derived stages: Capturada (`captured`), Desenho
 (`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
 `pr`) and Concluída (the delivered specs the board's rule still holds, §Concluded specs, from the activity feed, the
 10 newest with their detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
@@ -701,28 +701,43 @@ features into their stories with the stories of no feature apart, and has a pane
 acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Projeto,
 Marcos, Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
 
-**Revisão (specs 2795 and 3262) only reads.** The panel `revisao` (`panels/revisao.py`, section `work`, order 5)
-shows what the PO has not attended to yet and records nothing, neither about a spec nor about who read a note. Its
-reads are the verbs' answers and it keeps no rule of its own about what is unread, what is open or who closes a
-question: `cards`, `notes[?since=&subject=&author=&spec=&milestone=&project=]` (`notes`, unread first) and
-`cited?kind=&id=` (one spec, milestone or project, shown beside the note). `cards` answers one card per spec that has
-unread notes or lacks what the Gantt needs, with its effective milestones and projects, and apart the unread notes
-about a milestone or a project (`heads`). A card says what is missing: `dates` (no bar on the Gantt), `place`
-(neither milestone nor due) and `effort` (no record of effort). Only an open story or feature is listed for missing
-`dates` or `place`; a missing effort is shown and filtered, and lists no spec by itself, since almost none records it.
-The screen groups the cards by milestone or by project: a spec of several is in each group and the totals count it
-once, and a note about a milestone or a project heads its own group. It filters questions, decisions, changes and
-what is missing; `#/revisao/lugar` opens the list of what is missing. In a store that keeps no notes it shows that
-list alone. A shortcut opens the help page of the PO (`#/ajuda/po`). The spec view, the chosen milestone and the
-project show their own notes from `notes` (`NotesCard` of the kit). The summary counts the unread notes and the home
-queue holds one item of kind `note`.
+**Triagem (specs 3363, 2795 and 3262) is where a tech lead or the PO settles what work waits for.** The panel is
+`revisao` (`panels/revisao.py`, section `work`, order 14, after Solicitações): the id and the address `#/revisao`
+keep the old name, so links written to them keep opening it. It has two writes, the triage of a request and the reply
+to a note, and keeps no rule of its own about what is open or who closes a question. Its reads are the verbs' answers:
+`items`, `options` (what an accept offers), `notes[?since=&subject=&author=&spec=&milestone=&project=]` (`notes`,
+unread first) and `cited?kind=&id=` (one spec, milestone or project, shown beside the note). `items` answers three
+lists, one per tab:
 
-**One question counts once** (spec 2876). An open question or decision is in Decidir and, unread, in Revisão; each
+- **Solicitações:** the pending requests that are `requested` or `waiting-information`, the newest first, each with
+  Aceitar (type, team, owner, optional milestone), Pedir informação and Abandonar (reason mandatory). An asked one
+  stays; an accepted or abandoned one leaves. The request panel opened over `#/revisao` offers the same three.
+- **Perguntas e decisões:** the open `question` and `decision` notes, the question a triage asked included, and each
+  item of `## Open Decisions` of an open spec (`openDecisions` of the full row of `list`), each saying where it comes
+  from. A `- none` item and a `decision:` line are not listed. A note is answered there by `message`; an item of
+  `## Open Decisions` changes the design of its spec, so its button shows `/quenching-specs develop <id>` to copy.
+  `#/revisao/perguntas` opens this tab.
+- **Dados faltantes:** the open stories and features lacking `dates` (no bar on the Gantt), `place` (neither
+  milestone nor due) or `owner`. A missing `effort` is shown and filtered, and lists no spec by itself, since almost
+  none records it. "Completar" opens the detail panel. `#/revisao/lugar` opens this tab.
+
+Each tab groups by owner, team, type, milestone or project: a spec of several is in each group and the tab counts it
+once. A notes change that asks for nothing is not on the page; it stays in the notes of its item, which the spec view,
+the chosen milestone and the project show from `notes` (`NotesCard` of the kit), and the PO flow reads and marks it.
+The page links to the table of Solicitações and not to the PO help, which Ajuda keeps. A detail panel opened over it
+still turns a change into a request to copy (below): only the triage is written there. The summary counts the pending
+requests and the open questions and decisions, never missing data, and the home queue holds one item for them.
+
+**A triage that refuses writes nothing and keeps the dialog.** The panel's `triage` (role `triage`) runs `cq specs
+triage`; a request another person already decided is a `409` (`sp-request-decided`), so a stale page acts on nothing.
+The dialog keeps what was typed and the row stays until the next read. `--read-only` and a host that answers for
+other people refuse it.
+
+**One question counts once** (spec 2876). An open question or decision note is in Decidir and in Triagem; each
 screen lists its own. The sums do not repeat it: the summary's `overlap` says how many of its `waiting` another panel
-counts, the navigation group adds `waiting - overlap`, and the home item of Revisão counts only the other unread
-notes. In Decidir and on the spec detail, the actions of an item that carries a note ("Nota", "Registrar a decisão")
-answer that note through `message` instead of writing a discovery, and a person's answer also marks it read, so it
-leaves both screens.
+counts, the navigation group adds `waiting - overlap`, and the home item of Triagem counts only what Decidir does not
+list. In Decidir and on the spec detail, the actions of an item that carries a note ("Nota", "Registrar a decisão")
+answer that note through `message` instead of writing a discovery, and a person's answer also marks it read.
 
 Refusals of the verbs are shown in the portal's language by their `code` (`REFUSALS` in the kit); an unknown code shows
 the verb's text.
@@ -731,13 +746,13 @@ the verb's text.
   does (`QUENCHING_ACTOR`, else the git identity); nothing on the page chooses it. `store_loan.verb` keys a kept
   `notes` answer by that identity, so one person is never answered from another's. With no `specs.people` the reading
   is shared and the screen says so; with people and no match it says nothing can be marked.
-- **The portal marks nothing.** A note leaves Revisão when the PO flow marks it (`note-read`), after the person
+- **The portal marks nothing.** A note stops being unread when the PO flow marks it (`note-read`), after the person
   answers: the portal has no write that marks, on any screen, so nobody marks a note the PO flow never handled.
-- **The screen offers no write**: no reply on its cards, only the link that opens the item. The panel's one route,
-  `message` (`note`, role `capture`), refused under `--read-only`, serves Esperando você and the notes card of the
-  detail panel. An answer given in the portal is a person's note, marks its own question as read and closes it, unless the server
-  itself runs inside an agent (`store_loan.agent_run`): then it is an agent's note, closes nothing and the screen says
-  so. The page never sends `by`. The text passes the verb's e-mail and leak barriers.
+- **A reply** is `message` (`note`, role `capture`), refused under `--read-only`: it serves Triagem, Esperando você
+  and the notes card of the detail panel. An answer given in the portal is a person's note, marks its own question as
+  read and closes it, unless the server itself runs inside an agent (`store_loan.agent_run`): then it is an agent's
+  note, closes nothing and the screen says so. The page never sends `by`. The text passes the verb's e-mail and leak
+  barriers.
 - A write of a notes card or of Esperando você dispatches `portal:changed`, and the shell reads `/api/shell` again at
   once.
 - The write `note` of the Tarefas panel, the box the screens call "Descoberta", records a PO note on the spec

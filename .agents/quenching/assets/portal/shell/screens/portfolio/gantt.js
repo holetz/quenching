@@ -20,7 +20,7 @@ const MONTH = [tr("jan"), tr("fev"), tr("mar"), tr("abr"), tr("mai"), tr("jun"),
 // Em inglês o ano vai inteiro: "Dec 26" seria um dia.
 const monthYear = (d) => `${MONTH[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(LANGUAGE === "en" ? 0 : 2)}`;
 const weekStart = (d) => (LANGUAGE === "en" ? `${MONTH[d.getUTCMonth()]} ${d.getUTCDate()}` : `${iso(d).slice(8)}.${iso(d).slice(5, 7)}`);
-export const STATE = { done: tr("Concluída"), build: tr("Execução e revisão"), design: tr("Desenho e triagem"), blocked: tr("Bloqueada"), unmerged: tr("Sem merge"), unread: tr("Não lida"), dropped: tr("Abandonada") };
+export const STATE = { done: tr("Concluída"), build: tr("Execução e revisão"), design: tr("Capturada e desenho"), blocked: tr("Bloqueada"), unmerged: tr("Sem merge"), unread: tr("Não lida"), dropped: tr("Abandonada") };
 const FILL = { done: "ok", build: "running", design: "", blocked: "critical", unmerged: "attention", unread: "", dropped: "" };
 const MODES = [["marcos", tr("Marcos")], ["epicos", tr("Épicos")], ["times", tr("Times")], ["carga", tr("Carga")]];
 // Os filtros de cada modo. A saúde fica fora: esta leitura não a tem.
