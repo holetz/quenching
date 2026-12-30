@@ -282,6 +282,11 @@ await send(select, "change");
 await send(page.all((n) => n.localName === "form")[0], "submit");
 assert.equal(by("request-about").at(-1).text, "O pedido é sobre o marco: Marco m1");
 assert.equal(by("next").at(-1).text, EFFECT.command);
+const copied = [];
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async (text) => { copied.push(text); } } } });
+await by("copy").at(-1).click();
+await rest();
+assert.equal(copied.at(-1), EFFECT.command);
 """, DATA=data, MOVED=moved, EFFECT=effect)
 
 

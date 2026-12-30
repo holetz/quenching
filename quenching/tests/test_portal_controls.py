@@ -32,14 +32,6 @@ assert.match(out, /href=#\\/here\\?d=milestone:m1/);
 """, stubs=HREFS, own=OWN + ("detailHref", "specHref"))
 
 
-class Entregas(unittest.TestCase):
-    def test_the_simulation_lays_out_its_label_and_its_result_apart_from_the_button(self):
-        css = (SHELL / "portal.css").read_text("utf-8")
-        self.assertIn(".form label.field { align-items: stretch; }", css)
-        self.assertIn(".after-form { margin-top: 12px; }", css)
-        self.assertIn('class="after-form"', (SCREENS / "entregas.js").read_text("utf-8"))
-
-
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Singular(unittest.TestCase):
     def test_one_part_of_a_progress_chart_is_said_in_the_singular(self):

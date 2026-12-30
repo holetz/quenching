@@ -1291,7 +1291,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   open question closes only with the person's literal answer (§Notes).
 - **A copied request is not an approval.** The lines copied from the portal (`#<id> <field>: <value>`) are rows of
   the proposal, each beside the current value, and wait for the person's answer as any other. The request of the
-  Entregas screen names a delivery by its id alone (`marco <id>`, `épico #<id>`, or the English words): the flow reads
+  Marcos and Entregas screens names a delivery by its id alone (`marco <id>`, `épico #<id>`, or the English words): the flow reads
   the delivery by that id, says its name to the person and proposes the write. No name or title of the store travels
   in a request, because an agent reads the paste (spec 3297).
 - **The proposal.** Every write is one row of ONE table per round — the spec, the `specs_write`

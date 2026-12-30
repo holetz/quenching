@@ -545,8 +545,8 @@ right corner, outside the card's link, says how the number is counted. The serie
 "Espera por decisão" keeps no past readiness, so each earlier point counts the specs between `refined` and approval.
 
 **Entregas (spec 3276).** The delivery screen of who manages, a panel of its own (`panels/entregas.py`, `#/entregas`),
-never the start screen adapted by role. It only reads: `entregas[?by=milestone|epic][&since=]` and
-`simulate?milestone=[&ahead=1][&add=N]`; it has no write. On top, the open and proposed steps that say whom they depend
+never the start screen adapted by role. It only reads: `entregas[?by=milestone|epic][&since=]`; it has no write. On top,
+the open and proposed steps that say whom they depend
 on, each once, with since when and the milestones they hold, and the milestones late or at risk. A row is a milestone or
 an open epic, never a spec inside it (an epic is named by its title): situation, date, forecast, done, effort still
 ahead (agent and person apart, never turned into a date), open impediments and whom they depend on. A milestone row is
@@ -555,9 +555,8 @@ open work is in open milestones, each story at its nearest one: the latest forec
 part of it outside, or none, it has neither, says why and gives the PO request to copy. A request names a delivery
 by its id alone, never by its name or title, which are free text an agent would read as part of the request (spec 3297);
 the screen shows the name beside the command, and what is copied is exactly the command. "What changed since" lists only
-what the store records: dates moved (milestone `history`), milestones delivered and epics archived, steps opened and
-closed. The simulation is `forecast --what-if` with the screen's seed (`order=` with the milestone first and the other
-declared orders kept, `add:M=N`), shows who misses the date and writes nothing; the change is asked of the PO flow.
+what the store records: milestones delivered and epics archived, steps opened and closed. The dates that moved and
+the priority simulation are on Marcos.
 
 **Marcos (spec 3266).** The panel's read `marcos[?id=]` (`panels/marcos.py`; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a row **ordered by date, always**, those with no date last: date,
@@ -590,6 +589,14 @@ browser's and not UTC; `cq specs forecast`, `milestones` and `rank` take the sam
 finding's last change and of an OKR contribution is that local day too, sent by the panel beside the stamp (spec
 3301). Changing a date
 requires the reason, written as `milestone-set --why`.
+
+Below the table, Marcos has two sections that write nothing (spec 3364). "Datas que mudaram desde" reads
+`date-changes?since=` — the `due` entries of each milestone's `history` on or after the chosen local day, from the list
+alone. "E se a prioridade mudar" reads `simulate?milestone=[&ahead=1][&add=N]`: `forecast --what-if` with the screen's
+seed (`order=` with the milestone first and the other declared orders kept, `add:M=N`), shows who misses the date and
+gives the PO request to copy, naming the milestone by its id alone. An epic row of Portfólio says what its milestones
+say of it (situation, forecast and, with none, why) through `marcos.epic_outlook`, the function the epic view of
+Entregas reads, over what the page already read: no store read is added.
 
 **Projeto (spec 2790).** The read `projeto[?id=]` (`panels/projetos.py`, an unknown id is `404 sp-unknown-project`;
 by default the first active project) takes the progress from `cq specs projects <id>`, the totals of each milestone

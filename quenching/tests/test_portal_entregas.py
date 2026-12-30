@@ -1,5 +1,5 @@
-"""The `entregas` panel (spec 3276): a delivery per milestone or epic, where a manager can act, what changed since a
-day and the effect of a change of priority. It reads only, so the store stays at the same commit."""
+"""The `entregas` panel (spec 3276): a delivery per milestone or epic, where a manager can act and what changed since a
+day; and the priority simulation and the moved dates of the Marcos screen (spec 3364). Both only read."""
 import json
 import os
 import pathlib
@@ -38,7 +38,7 @@ class Panel(unittest.TestCase):
         panel = entregas.PANEL
         self.assertIsNone(pm.check(panel))
         self.assertEqual((panel.section, panel.screen, set(panel.writes())), ("work", True, set()))
-        self.assertEqual(set(panel.reads()), {"entregas", "simulate"})
+        self.assertEqual(set(panel.reads()), {"entregas"})
         ids = [p.id for p in all_panels()]
         self.assertEqual(ids.index("portfolio") + 1, ids.index("entregas"))
 
@@ -64,6 +64,9 @@ class Deliveries(MarcosCase):
 
     def read(self, **query):
         return self.deliveries.entregas(self.ctx, query)
+
+    def simulate(self, query):
+        return self.panel.reads()["simulate"](self.ctx, query)
 
     def test_a_milestone_has_the_date_and_the_forecast_of_the_marcos_screen(self):
         rows = {r["id"]: r for r in self.read()["rows"]}
@@ -136,7 +139,7 @@ class Deliveries(MarcosCase):
         self.assertEqual(sorted(asked), sorted(without))
 
     def test_a_simulation_shows_each_milestone_before_and_after_and_asks_the_po(self):
-        answer = self.deliveries.simulate(self.ctx, {"milestone": "segundo", "ahead": "1", "add": "3"})
+        answer = self.simulate({"milestone": "segundo", "ahead": "1", "add": "3"})
         said = self.cli("forecast", "--what-if", "order=segundo", "--what-if", "add:segundo=3", "--seed", "1")
         worse = {r["id"]: r["worse"] for r in said["forecast"]["milestones"]}
         self.assertTrue(answer["ok"])
@@ -157,7 +160,7 @@ class Deliveries(MarcosCase):
                 with self.subTest(language=language, name=name), speaking(language):
                     for query, asks in (({"ahead": "1"}, [ahead]), ({"add": "1"}, [one]),
                                         ({"ahead": "1", "add": "3"}, [ahead, many])):
-                        answer = self.deliveries.simulate(self.ctx, {"milestone": f"m{n}", **query})
+                        answer = self.simulate({"milestone": f"m{n}", **query})
                         self.assertEqual(answer["command"],
                                          "/quenching-specs po " + "; ".join(a.format(f"m{n}") for a in asks))
                         self.assertEqual(answer["name"], name)
@@ -182,25 +185,18 @@ class Deliveries(MarcosCase):
         self.declare({"id": ident, "name": "Fim", "due": "2099-01-10"})
         self.assertIn(ident, [r["id"] for r in self.read()["rows"]])
         with self.assertRaises(pm.Refused) as caught:
-            self.deliveries.simulate(self.ctx, {"milestone": ident, "ahead": "1"})
+            self.simulate({"milestone": ident, "ahead": "1"})
         self.assertEqual(caught.exception.status, 422)
 
     def test_the_command_shown_for_a_simulation_gives_the_numbers_of_the_screen(self):
         for query in ({"ahead": "1"}, {"add": "3"}, {"ahead": "1", "add": "3"}):
             with self.subTest(query=query):
-                answer = self.deliveries.simulate(self.ctx, {"milestone": "segundo", **query})
+                answer = self.simulate({"milestone": "segundo", **query})
                 argv = shlex.split(answer["cli"])
                 self.assertEqual((argv[:2], argv[argv.index("--seed") + 1]), (["cq", "specs"], "1"), argv)
                 said = self.cli(*(a for a in argv[2:] if a != "--json"))["forecast"]["milestones"]
                 after = {str(r["id"]): r["after"]["p85"] for r in said if r["after"]}
                 self.assertEqual({r["id"]: r["after"]["date"] for r in answer["rows"]}, after)
-
-    def test_marcos_simulates_what_entregas_simulates(self):
-        for query in ({"milestone": "segundo", "ahead": "1"}, {"milestone": "segundo", "add": "3"},
-                      {"milestone": "primeiro", "ahead": "1", "add": "3"}):
-            with self.subTest(query=query):
-                self.assertEqual(self.panel.reads()["simulate"](self.ctx, query),
-                                 self.deliveries.simulate(self.ctx, query))
 
     def test_the_command_of_the_screen_itself_takes_no_seed(self):
         self.assertEqual(self.read()["cli"], "cq specs milestones --json")
@@ -210,7 +206,7 @@ class Deliveries(MarcosCase):
                               ({"milestone": "segundo", "add": "1001"}, 422), ({"milestone": "--x", "ahead": "1"}, 422),
                               ({"milestone": "segundo", "add": "²"}, 422)):
             with self.subTest(query=query), self.assertRaises(pm.Refused) as caught:
-                self.deliveries.simulate(self.ctx, query)
+                self.simulate(query)
             self.assertEqual(caught.exception.status, status)
 
     def declare(self, *milestones):
@@ -258,7 +254,7 @@ class Deliveries(MarcosCase):
 
     def test_work_pushed_past_the_horizon_loses_the_date_and_says_why(self):
         with mock.patch.object(forecast_mod, "HORIZON_DAYS", 200):
-            answer = self.deliveries.simulate(self.ctx, {"milestone": "primeiro", "add": "1000"})
+            answer = self.simulate({"milestone": "primeiro", "add": "1000"})
         row = next(r for r in answer["rows"] if r["id"] == "primeiro")
         self.assertEqual((row["after"]["date"], row["after"].get("off"), row["loses"]),
                          (None, "Sem previsão: além do horizonte de dez anos.", True), row)
@@ -276,6 +272,12 @@ class Deliveries(MarcosCase):
                 self.read(**query)
             self.assertEqual(caught.exception.status, 422)
 
+    def test_a_bad_day_of_the_moved_dates_refuses(self):
+        for since in ("ontem", "2026-13-01", "20260101", "2026-01-01\n"):
+            with self.subTest(since=since), self.assertRaises(pm.Refused) as caught:
+                self.panel.reads()["date-changes"](self.ctx, {"since": since})
+            self.assertEqual(caught.exception.status, 422)
+
 
 class Requests(honest.Screens):
     """The screen says the name as text beside the request, and copies the request alone."""
@@ -285,8 +287,7 @@ class Requests(honest.Screens):
                "done": 0, "total": 1, "effort": {"agent": None, "human": None}, "impediments": 0, "depends_on": [],
                "delivered": False, "command": "/quenching-specs po ponha o épico #7 em um marco"}
         data = {"by": "epic", "since": "", "today": today(), "checking": 0, "waiting": [], "at_risk": [],
-                "changes": None, "milestones": [], "cli": "cq specs milestones --json"}
-        effect = {"ok": True, "milestone": "m1", "rows": [], "command": "/quenching-specs po passe o marco m1 à frente na fila"}
+                "changes": None, "cli": "cq specs milestones --json"}
         for name in NAMES:
             with self.subTest(name=name):
                 self.node("""
@@ -300,21 +301,10 @@ const said = async (about, command) => {
   await rest();
   assert.equal(copied.at(-1), command);
 };
-routes["/api/panels/entregas/entregas"] = [{ ...DATA, rows: [{ ...ROW, name: NAME }], milestones: [{ id: "m1", name: NAME }] }];
-routes["/api/panels/entregas/simulate"] = [{ ...EFFECT, name: NAME }];
+routes["/api/panels/entregas/entregas"] = [{ ...DATA, rows: [{ ...ROW, name: NAME }] }];
 await show(html`<${Entregas} tick=${0} />`);
 await said("O pedido é sobre o épico: " + NAME, ROW.command);
-const send = async (node, name) => {
-  const [type, run] = node.on[name];
-  await run.call(node, { type, preventDefault() {}, target: node, currentTarget: node });
-  await rest();
-};
-const select = by("what-if-milestone")[0];
-select.value = "m1";
-await send(select, "change");
-await send(page.all((n) => n.localName === "form")[0], "submit");
-await said("O pedido é sobre o marco: " + NAME, EFFECT.command);
-""", DATA=data, ROW=row, EFFECT=effect, NAME=name)
+""", DATA=data, ROW=row, NAME=name)
 
 
 class LocalDay(unittest.TestCase):
@@ -328,11 +318,8 @@ class LocalDay(unittest.TestCase):
         patched.start()
         self.addCleanup(patched.stop)
         time.tzset()
-        loan = SimpleNamespace(verb=lambda root, argv, body=None: (0, {"specs": [], "closings": {}}))
-        milestones = SimpleNamespace(list=[{"id": "a", "name": "A", "delivered": None, "history": [
-            {"field": "due", "from": "2099-01-01", "to": "2099-02-01", "at": at}]}])
-        found = entregas.Entregas(loan=loan)._changes(SimpleNamespace(root="."), milestones, [], since)
-        return [r["day"] for r in found["moved"]]
+        history = [{"field": "due", "from": "2099-01-01", "to": "2099-02-01", "at": at}]
+        return [r["day"] for r in marcos.moved_dates([{"id": "a", "name": "A", "history": history}], since)]
 
     def test_a_date_moved_at_night_west_of_utc_is_of_the_day_before(self):
         self.assertEqual(self.moved("<-03>3", "2026-12-28T01:30:00Z", "2026-12-28"), [])
@@ -542,24 +529,26 @@ class OverTheStore(git_store.GitStoreFixture):
         self.cli("milestone-set", "a", "--due=2099-03-10", "--why=Cliente adiou")
         found = self.panel.entregas(self.ctx, {"since": today()})["changes"]
         # declaring a milestone with a date is no date that moved
-        self.assertEqual([(r["from"], r["to"], r["why"]) for r in found["moved"]],
+        dates = portfolio.Portfolio(loan=store_loan).reads()["date-changes"](self.ctx, {"since": today()})
+        self.assertEqual([(r["from"], r["to"], r["why"]) for r in dates["moved"]],
                          [("2099-01-10", "2099-03-10", "Cliente adiou")])
+        self.assertNotIn("moved", found)
         self.assertEqual([r["name"] for r in found["opened"]], ["Liberar o acesso"])
-        marcos_read = portfolio.Portfolio(loan=store_loan).reads()["date-changes"](self.ctx, {"since": today()})
-        self.assertEqual(marcos_read, {"since": today(), "moved": found["moved"]})
         self.cli("step-set", "acesso", "--done=Acesso liberado", "--by=human-in-context")
         self.cli("milestone-set", "b", f"--delivered={today()}")
         found = self.panel.entregas(self.ctx, {"since": today()})["changes"]
         self.assertEqual([r["name"] for r in found["closed"]], ["Liberar o acesso"])
         self.assertEqual([r["id"] for r in found["delivered"]], ["b"])
         later = self.panel.entregas(self.ctx, {"since": "2099-01-01"})["changes"]
-        self.assertEqual(later, {"moved": [], "delivered": [], "opened": [], "closed": []})
+        self.assertEqual(later, {"delivered": [], "opened": [], "closed": []})
 
     def test_reading_and_simulating_leave_the_store_at_the_same_commit(self):
         tip = self.remote_tip()
         for query in ({}, {"by": "epic"}, {"since": "2026-01-01"}):
             self.panel.entregas(self.ctx, query)
-        self.panel.simulate(self.ctx, {"milestone": "b", "ahead": "1", "add": "2"})
+        marcos_screen = portfolio.Portfolio(loan=store_loan).reads()
+        marcos_screen["date-changes"](self.ctx, {"since": "2026-01-01"})
+        marcos_screen["simulate"](self.ctx, {"milestone": "b", "ahead": "1", "add": "2"})
         self.assertEqual(self.remote_tip(), tip)
 
 

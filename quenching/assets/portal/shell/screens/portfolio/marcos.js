@@ -49,7 +49,7 @@ function Moved({ path, tick }) {
 
 function DateChanges({ today, tick }) {
   const [since, setSince] = useState("");
-  return html`<section class="card marco-card" aria-label=${tr("Datas que mudaram")} data-test="changes">
+  return html`<section class="card marco-card" aria-label=${tr("Datas que mudaram desde")} data-test="changes">
     <div class="marco-row"><h2>${tr("Datas que mudaram desde")}</h2>
       <label>${tr("Dia")} <input type="date" value=${since} max=${today} data-test="since" onChange=${(e) => setSince(e.target.value)} /></label></div>
     ${since ? html`<${Moved} path=${`${BASE}/date-changes?since=${encodeURIComponent(since)}`} tick=${tick} />`

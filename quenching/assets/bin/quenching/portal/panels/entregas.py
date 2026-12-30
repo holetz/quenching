@@ -1,9 +1,10 @@
 """The `entregas` panel: each delivery (a milestone or an epic) as a manager reads it, and where they can act.
 
 It only reads. The milestones are `marcos.Milestones`, so their date, forecast and situation are the ones of the Marcos
-screen and of the detail panel; the epic counts are the Portfólio's (`Portfolio._rows`). Steps come from `cq specs
-steps`, the effort of an epic from `cq specs status <epic> --effort`, and the simulation from the forecast's what-if,
-which writes nothing. No row carries the title of a spec: an epic is named by its title, the name of the delivery."""
+screen and of the detail panel; the epic counts are the Portfólio's (`Portfolio._rows`) and what an epic says by its
+milestones is `marcos.epic_outlook`, as on Portfólio. Steps come from `cq specs steps` and the effort of an epic from
+`cq specs status <epic> --effort`. The dates that moved and the priority simulation are on Marcos. No row carries the
+title of a spec: an epic is named by its title, the name of the delivery."""
 from __future__ import annotations
 
 from typing import Any, Mapping
@@ -52,7 +53,7 @@ class Entregas(Panel):
         return payload
 
     def reads(self):
-        return {"entregas": self.entregas, "simulate": self.simulate}
+        return {"entregas": self.entregas}
 
     # ── the screen ───────────────────────────────────────────────────────────────────────
     def entregas(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
@@ -82,7 +83,6 @@ class Entregas(Panel):
             "at_risk": [r for r in of_milestones
                         if r["situation"] and r["situation"]["key"] in ("late", "risk")],
             "changes": self._changes(ctx, milestones, steps, since) if since else None,
-            "milestones": [{"id": m["id"], "name": m["name"]} for m in milestones.list if not m["delivered"]],
             "cli": self.cli,
         }
 
@@ -139,7 +139,8 @@ class Entregas(Panel):
     # ── what changed ─────────────────────────────────────────────────────────────────────
     def _changes(self, ctx: PortalContext, milestones: marcos.Milestones, steps: list[dict],
                  since: str) -> dict[str, list[dict]]:
-        """What the store records since that day: dates moved, deliveries, impediments opened and closed."""
+        """What the store records since that day: deliveries, impediments opened and closed. The dates that moved are
+        Marcos'."""
         delivered = []
         for m in milestones.list:
             if m["delivered"] and str(m["delivered"])[:10] >= since:
@@ -156,13 +157,8 @@ class Entregas(Panel):
                    "depends_on": s.get("dependsOn"), "dropped": s["state"] == "dropped"}
                   for s in steps if str((s.get("closed") or {}).get("date") or "") >= since]
         newest = lambda rows: sorted(rows, key=lambda r: (r["day"], r["name"]), reverse=True)  # noqa: E731
-        return {"moved": marcos.moved_dates(milestones.list, since), "delivered": newest(delivered), "opened": newest(opened),
+        return {"delivered": newest(delivered), "opened": newest(opened),
                 "closed": newest(closed)}
-
-    # ── the simulation ───────────────────────────────────────────────────────────────────
-    def simulate(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        return marcos.simulate(self._verb, ctx, query)
-
 
 def _left(total: Mapping[str, Any]) -> dict[str, Any]:
     """The effort still ahead of one scope, in minutes, agent and person apart; None where nothing has a basis."""

@@ -765,6 +765,17 @@ details.card[open] > summary { margin-bottom: 10px; }
 .marco-bar label.check { display: flex; align-items: center; gap: 8px; }
 .marco-head { display: flex; flex-wrap: wrap; gap: 12px 16px; justify-content: space-between; align-items: flex-start; }
 .marco-table { min-width: 860px; }
+.marco-card { display: flex; flex-direction: column; gap: 12px; }
+.marco-card h2, .marco-card p { margin: 0; }
+.marco-count { flex: 1; text-align: right; }
+.marco-done { display: flex; flex-direction: column; gap: 4px; }
+.marco-row, .form.marco-row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+.marco-row h2 { margin: 0; }
+.marco-row label, .form.marco-row label { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; }
+.form.marco-row input, .form.marco-row select { width: auto; }
+.form.marco-row input[type="number"] { width: 84px; }
+.form.marco-row label.field { align-items: center; }
+.marco-row input[type="date"] { height: 36px; padding: 0 8px; border: 1px solid var(--control); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 .marco-id { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 3px; }
 .marco-id code { color: var(--muted); }
 .pf-group > td { background: var(--surface-2); }
@@ -820,7 +831,6 @@ details.card[open] > summary { margin-bottom: 10px; }
 .card-project .btn { min-height: 24px; padding: 0 8px; }
 .form label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
 .form label.field { align-items: stretch; }
-.after-form { margin-top: 12px; }
 .form .check input { width: auto; min-height: 0; }
 .project-picker { display: flex; flex-direction: column; gap: 6px; }
 .form label.search { flex: none; flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
