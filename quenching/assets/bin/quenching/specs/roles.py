@@ -51,6 +51,7 @@ PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "note": "capture",
                   "due": "prioritize", "milestone-unlink": "plan",
                   "objective": "prioritize", "result": "prioritize", "contribution": "assign",
                   "message": "capture", "place": "plan",
+                  "triage": "triage",
                   "effort": "assign",
                   "project-new": "plan", "project-edit": "plan", "project-link": "plan", "project-remove": "plan"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
@@ -71,7 +72,7 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
           "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
           "assign": ["assignees", "effort", "record humanTime outside", "okr-link", "portal contribution",
                      "portal effort"],
-          "triage": ["triage"]}
+          "triage": ["triage", "portal triage"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
 _TRUE, _FALSE = ("1", "true", "yes"), ("0", "false", "no")
