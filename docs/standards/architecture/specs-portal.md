@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts the core's panels behind loopback, token, Host/Origin, read-only and CSP gates, takes panels of the project only from a host, under a versioned contract, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py, quenching/assets/bin/quenching/common/language.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-29
+timestamp: 2026-12-30
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274/3276; epics 1768/1810, D1-A (2026-10-30), 732-D4
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274/3276/3362; epics 1768/1810, D1-A (2026-10-30), 732-D4
 maintainer: quenching
 ---
 
@@ -831,6 +831,25 @@ the finding; the page of a spec links to the list filtered by that spec.
   button is `next`, which the verb builds from a fixed table.
 - **What is missing has a sentence:** a store that keeps no findings, an unreadable finding (the counts become floors),
   an id the store does not have, an empty registry and an empty filter.
+
+### The Solicitações screen
+
+`#/solicitacoes` (panel `solicitacoes`, menu entry right after Acompanhamento, before Revisão) is where anyone asks for work and reads what
+became of every request (spec 3362).
+
+- **The page** is one form and one table. The form is the verb `request`: the write `send`, an `Action` with an empty
+  action, since no role covers asking. `--read-only` and a host that answers for other people refuse it. The types and
+  subjects are the configuration's, and "Não sei" is a subject left out. The desired date stays information: an accept
+  never turns it into `due`.
+- **The table** is every request, of everyone, newest first: the pending ones `list` answers under `requests`, and the
+  accepted ones, archived included, whose row carries `request`. Nothing on the screen decides a situation.
+- **A send never writes twice.** It goes with the form key of its own text (`useSendKey`): a lost answer keeps the text
+  typed and the key, and the server replays the first answer.
+- **The detail only reads.** It is the shared panel. While the address is `#/solicitacoes` (`consulting`,
+  `js/address.js`) `may` answers no and the panel draws no action bar, "Esperando você", decision or role note, for any
+  item opened from it, a milestone or a project included. A pending request (abandoned included) draws what the person
+  wrote, its progress and the reason; an accepted one draws the spec with the progress above its facts.
+- A control added to the detail panel is guarded by `may`, or by `consulting` when `may` is not its guard.
 
 ## The extension contract
 

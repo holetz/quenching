@@ -1448,6 +1448,7 @@
          ["Board", "As specs por etapa e em ordem de prioridade, e o detalhe de cada uma num painel ao lado."],
          ["Portfólio, Projeto, Marcos e Gantt", "Épicos, features, projetos e datas ao longo do tempo."],
          ["Acompanhamento", "O que está parado agora e o que foi entregue num período."],
+         ["Solicitações", "Pedir o que precisa e ver o que aconteceu com cada pedido."],
          ["OKRs", "Os objetivos e o que cada spec entregou para eles."],
          ["Revisão", "Os recados não lidos e as specs que ainda não têm lugar no plano."],
          ["Configuração", "Todas as chaves, com o valor em cada camada."],
@@ -1482,6 +1483,19 @@
         "Os filtros de responsável, time, marco, projeto, tipo e épico valem para os bloqueios e as entregas; as solicitações seguem só time e tipo.",
         "O cartão e a coluna de produção só aparecem quando há spec com registro de publicação.",
         "\"Copiar resumo\" leva o período, os números e os bloqueios como texto. As datas que mudaram e a simulação de prioridade ficam em Marcos."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Solicitações",
+     "blocks": [
+      {
+       "ul": [
+        "No alto, o formulário: título, tipo, assunto (\"Não sei\" vale), prazo desejado (opcional), o que acontece hoje e o que a pessoa precisa.",
+        "Embaixo, todos os pedidos, de qualquer pessoa: busca, filtro por situação e por time.",
+        "Um clique abre o detalhe no painel lateral, só para leitura: o que foi escrito, o andamento do pedido e, abandonado, o motivo. O aceito mostra também a spec.",
+        "Quem tem acesso ao portal lê os pedidos. Enviar de novo o mesmo texto depois de uma resposta perdida não cria outro."
        ]
       }
      ]

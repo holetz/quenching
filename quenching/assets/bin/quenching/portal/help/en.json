@@ -1477,6 +1477,7 @@
          ["Board", "The specs by stage and in order of priority, and the detail of each one in a panel beside them."],
          ["Portfolio, Project, Milestones and Gantt", "Epics, features, projects and dates over time."],
          ["Follow-up", "What is stuck now and what was delivered in a period."],
+         ["Requests", "Ask for what you need and see what became of each request."],
          ["OKRs", "The objectives, and what each spec delivered to them."],
          ["Review", "The unread notes and the specs with no place in the plan yet."],
          ["Settings", "Every key, with its value in each layer."],
@@ -1511,6 +1512,19 @@
         "The owner, team, milestone, project, type and epic filters apply to the blocks and the deliveries; requests follow only team and type.",
         "The production card and column show only where some spec has a release record.",
         "\"Copy summary\" takes the period, the numbers and the blocks as text. The dates that moved and the priority simulation are on Milestones."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Requests",
+     "blocks": [
+      {
+       "ul": [
+        "On top, the form: title, type, subject (\"I don't know\" is one), desired date (optional), what happens today and what the person needs.",
+        "Below, every request, whoever asked: search, and a filter by situation and by team.",
+        "A click opens the detail in the side panel, for reading only: what was written, the progress of the request and, when abandoned, the reason. An accepted one also shows the spec.",
+        "Whoever has access to the portal reads the requests. Sending the same text again after a lost answer creates no second one."
        ]
       }
      ]

@@ -6,7 +6,7 @@ import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useErrorBoundary,
 } from "/static/vendor/htm-preact-standalone.module.js";
 import { LANGUAGE, tr, trn } from "/static/js/words.js";
-import { detailHref } from "/static/js/address.js";
+import { detailHref, consulting } from "/static/js/address.js";
 
 export { html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useErrorBoundary };
 export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numbers.js";
@@ -57,6 +57,7 @@ export const ICONS = {
   plus: "M12 5v14M5 12h14",
   chevron: "M6 9l6 6 6-6",
   notes: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
+  inbox: "M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5",
 };
 
 export function Icon({ name, size = 16, width = 1.8 }) {
@@ -554,10 +555,11 @@ export function StateBadge({ state }) {
 
 // Cada leitura traz em `denied` as escritas que o papel da pessoa não permite, `{"painel/escrita": "quem pode"}`, pelo
 // mesmo guarda da escrita: `may` diz se o botão aparece, e `RoleNote` diz quem pode. Quem recusa é sempre o servidor.
-export const may = (data, write) => !((data && data.denied) || {})[write];
+export const may = (data, write) => !consulting() && !((data && data.denied) || {})[write];
 
 // `writes` são `[escrita, o que ela faz]` dos botões que esta tela teria; só as recusadas são ditas.
 export function RoleNote({ data, writes }) {
+  if (consulting()) return null;      // nesta tela ninguém grava, e não é o papel que o impede
   const held = (data && data.denied) || {};
   const who = new Map();
   writes.forEach(([write, word]) => { if (held[write]) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });

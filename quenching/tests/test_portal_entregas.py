@@ -40,7 +40,8 @@ class Panel(unittest.TestCase):
         self.assertEqual((panel.section, panel.screen, set(panel.writes())), ("work", True, set()))
         self.assertEqual(set(panel.reads()), {"entregas"})
         work = sorted((p for p in all_panels() if p.section == "work"), key=lambda p: p.order)
-        self.assertEqual((work[0].id, panel.title), ("entregas", "Acompanhamento"))
+        self.assertEqual([p.id for p in work[:3]], ["entregas", "solicitacoes", "revisao"])
+        self.assertEqual(panel.title, "Acompanhamento")
 
 
 class Simulation(MarcosCase):

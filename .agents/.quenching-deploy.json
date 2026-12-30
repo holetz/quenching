@@ -456,6 +456,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/solicitacoes.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/tarefas.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
@@ -1035,6 +1037,8 @@
     ".agents/quenching/assets/portal/shell/screens/revisao.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/solicitacoes.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas.js": "source",
 
