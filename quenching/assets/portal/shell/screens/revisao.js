@@ -27,6 +27,9 @@ const MISSING = { dates: tr("início e fim"), place: tr("marco ou prazo"), effor
 const SITUATION = { requested: [tr("Solicitada"), "accent"], "waiting-information": [tr("Aguardando informação"), "attention"] };
 const SUBJECT = { question: [tr("Pergunta"), "attention"], decision: [tr("Decisão"), "accent"], "open-decision": [tr("Decisão em aberto"), "accent"] };
 
+// `#/revisao/lugar` é o endereço antigo do que falta; o das perguntas abre a sua aba
+const VIEWS = { lugar: "missing", perguntas: "questions" };
+
 const said = (parts) => parts.filter(Boolean).join(" · ");
 const stepped = (row) => (row.step ? tr("etapa {step}", { step: STEP_WORD[row.step] }) : "");
 const answerable = (row) => (row.person ? tr("responsável {who}", { who: row.person }) : tr("responsável a definir"));
@@ -113,8 +116,8 @@ export default function Triagem({ view, tick }) {
   const res = useResource(`${BASE}/items`, tick);
   const [held, setHeld] = useState(null);
   if (res.data && res.data !== held) setHeld(res.data);
-  const [tab, setTab] = useState(view === "lugar" ? "missing" : "requests");
-  useEffect(() => { if (view === "lugar") setTab("missing"); }, [view]);
+  const [tab, setTab] = useState(VIEWS[view] || "requests");
+  useEffect(() => { if (VIEWS[view]) setTab(VIEWS[view]); }, [view]);
   const [by, setBy] = useState("team");
   const [what, setWhat] = useState("");
   const [closed, setClosed] = useState([]);
