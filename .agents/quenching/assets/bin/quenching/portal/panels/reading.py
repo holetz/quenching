@@ -15,7 +15,7 @@ from quenching.specs.parse.epics import SPEC_REF_RE, organises_work
 from quenching.specs.schema import is_abandoned
 
 #: The steps of the board, in order: each groups derived stages of the store.
-LANES = (("triage", noted("Triagem")), ("design", noted("Desenho")), ("build", noted("Execução")),
+LANES = (("triage", noted("Capturada")), ("design", noted("Desenho")), ("build", noted("Execução")),
          ("review", noted("Revisão")), ("done", noted("Concluída")))
 _LANE = {"captured": "triage", "proposed": "design", "designed": "design", "ready": "design",
          "approved": "build", "executing": "build", "archive": "done"}

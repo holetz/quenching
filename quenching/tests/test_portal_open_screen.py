@@ -510,9 +510,7 @@ const note = (n, over = {}) => ({ id: "n" + n, target: { kind: "spec", id: "1", 
   text: "nota " + n, author: "Ana", at: "2026-01-01T10:00:00Z", unread: true, open: true, ...over });
 const notes = (...list) => ({ ...day, notes: list, reader: { known: true, name: "Ana" }, subjects: [], milestones: [], projects: [], authors: [], skipped: 0, agent: false });
 const P = "/api/panels/revisao/notes";
-const C = "/api/panels/revisao/cards";
-const cards = (...list) => ({ ...day, cards: list.length ? [{ id: "1", title: "Uma spec", notes: list, missing: [], milestones: [], projects: [] }] : [], heads: [],
-  milestones: [], projects: [], kept: true, reader: { known: true, name: "Ana" }, skipped: 0, agent: false });
+const C = "/api/panels/revisao/items";
 const reply = () => root.all((n) => n.localName === "textarea")[0];
 """
 
@@ -575,24 +573,6 @@ assert.equal(sent[0], "/api/panels/revisao/message");
 assert.equal(sent[1].reply, "n1");
 assert.equal(sent[1].text, "meio escrito");
 assert.ok(!field() || field().value === "", "the text leaves once it was sent");
-""")
-
-    def test_revisao_offers_no_reply_and_sends_nothing(self):
-        self.typing(self.NOTES + """
-const posted = [];
-const answer = globalThis.fetch;
-globalThis.fetch = async (path, init) => { if (init && init.method === "POST") posted.push(path); return answer(path, init); };
-const about = note(3, { target: { kind: "milestone", id: "m1", word: "Marco", label: "Marco Um" } });
-routes[C] = [{ ...cards(note(1)), heads: [{ kind: "milestone", id: "m1", label: "Marco Um", notes: [about] }],
-  milestones: [["m1", "Marco Um"]], writable: true }];
-await draw(Revisao, { view: "" }, 0);
-assert.equal(by("note-reply", root).length, 0);
-assert.match(said(), /nota 1/);
-assert.match(said(), /nota 3/);
-assert.ok(by("about", root)[0].all((n) => n.localName === "a" && /d=milestone:m1/.test(n.attrs.href || "")).length, "the milestone opens");
-for (const button of root.all((n) => n.localName === "button")) { button.click(); await rest(); }
-assert.equal(root.all((n) => ["form", "textarea"].includes(n.localName)).length, 0);
-assert.deepEqual(posted, []);
 """)
 
     SPEC = """

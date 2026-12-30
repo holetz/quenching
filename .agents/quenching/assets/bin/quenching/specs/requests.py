@@ -68,6 +68,20 @@ def situation(fm: dict, open_notes=frozenset()) -> str:
     return "requested"
 
 
+def asked_text(problem: str, heading: str) -> str:
+    """What the requester wrote under `### <heading>` of `## Problem`, out of its blockquote."""
+    lines = problem.splitlines()
+    start = next((n + 1 for n, line in enumerate(lines) if line.strip() == f"### {heading}"), None)
+    if start is None:
+        return ""
+    block: list[str] = []
+    for line in lines[start:]:
+        if line.startswith("### "):
+            break
+        block.append(line[2:] if line.startswith("> ") else "" if line == ">" else line)
+    return "\n".join(block).strip()
+
+
 def view(info: dict, open_notes=frozenset(), texts: dict | None = None) -> dict | None:
     """The request behind one spec, or None; `texts` maps a note id to its text."""
     fm = info.get("frontmatter") or {}

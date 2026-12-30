@@ -364,7 +364,7 @@
        "p": "O agente do PO lê o plano e responde. Quando há algo a mudar, mostra uma tabela com cada escrita e espera uma resposta sua: aprovar, ajustar ou recusar. Sem resposta, nada é gravado."
       },
       {
-       "p": "A tela Revisão só lê. A lista de mudanças dela só encolhe quando este fluxo roda."
+       "p": "A tela Triagem grava só a decisão de um pedido e a resposta de uma pergunta. As notas de mudança ficam em cada item, e quem as marca como lidas é este fluxo."
       }
      ]
     },
@@ -417,7 +417,7 @@
      "title": "O pedido copiado do portal",
      "blocks": [
       {
-       "p": "Uma mudança escolhida na tela Revisão não é gravada: ela vira um pedido para copiar. Cole-o no agente. Cada linha entra na tabela ao lado do valor atual, e o OK continua sendo seu."
+       "p": "Uma mudança escolhida no painel aberto da Triagem não é gravada: ela vira um pedido para copiar. Cole-o no agente. Cada linha entra na tabela ao lado do valor atual, e o OK continua sendo seu."
       },
       {
        "code": "/quenching-specs po\n#812 due: 2026-12-18\n#812 milestones: m1, m2"
@@ -1450,7 +1450,7 @@
          ["Acompanhamento", "O que está parado agora e o que foi entregue num período."],
          ["Solicitações", "Pedir o que precisa e ver o que aconteceu com cada pedido."],
          ["OKRs", "Os objetivos e o que cada spec entregou para eles."],
-         ["Revisão", "Os recados não lidos e as specs que ainda não têm lugar no plano."],
+         ["Triagem", "Os pedidos para aceitar, as perguntas e decisões em aberto e os dados que faltam."],
          ["Configuração", "Todas as chaves, com o valor em cada camada."],
          ["Deploy", "Módulos instalados e atualização."]
         ]

@@ -59,6 +59,7 @@ WRITES = {
     "tarefas/effort": ({"spec": "{a}", "decide": 5, "review": 5, "act": 5, "why": "because", "version": ""},
                        "sp-git-fetch-failed"),
     "revisao/message": ({"kind": "spec", "id": "999", "subject": "risk", "text": "a message"}, "sp-unknown-id"),
+    "revisao/triage": ({"spec": "999", "decision": "abandon", "why": "no"}, "sp-unknown-id"),
     "solicitacoes/send": ({"title": "A request", "today": "today", "need": "write to someone@example.com"},
                           "sp-request-email"),
     "portfolio/milestone-new": ({"name": "Milestone", "due": "2027-01-01"}, "sp-git-fetch-failed"),

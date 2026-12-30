@@ -1084,6 +1084,8 @@ type nor a level. Its contract:
   `cq specs triage <id> accept|ask|abandon`: `accept` takes `--type` (unless the request has one),
   `--team` (where teams are declared), `--owner` and `--milestone`; `ask` takes `--question`;
   `abandon` takes `--why`. No verb changes or withdraws a request.
+- **Where it is triaged.** The portal's Triagem page runs `triage` for the three decisions (spec 3363); the first
+  step of the board is named Capturada, so the page and the step do not share a name.
 - **What reads it.** `list` leaves a pending request out of `specs` and `count` and answers it under
   `requests`, whatever the filters and the page; `status` carries `request`, accepted ones
   included, as does an accepted row of `list --full`.
@@ -1316,8 +1318,8 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   attempt, so one removed by another clone while the batch was being sent refuses it too. `doctor`
   names a spec linked to a milestone that does not exist (`sp-milestone-unknown`). It only adds, never removes,
   is guarded by `plan`, and needs the git store (`sp-place-unsupported`). In the portal, the Portfólio's selection bar
-  calls it (spec 3264) and Revisão does not (spec 3262).
-- **The read mark belongs to the PO flow alone.** The portal's Revisão only reads (spec 3262). After the person answers, the review marks, with
+  calls it (spec 3264) and Triagem does not (spec 3262).
+- **The read mark belongs to the PO flow alone.** The portal's Triagem marks nothing (specs 3262 and 3363). After the person answers, the review marks, with
   `note_read`, the ids of the notes it showed and of the replies it wrote, and no other; what was put off stays unread. An
   agent is not refused and its mark says `agent: true`. No answer writes and marks nothing. An
   open question closes only with the person's literal answer (§Notes).

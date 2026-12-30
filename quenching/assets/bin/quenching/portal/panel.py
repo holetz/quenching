@@ -137,6 +137,16 @@ _SAID = {code: said for codes, said in {
     ("sp-deploy-refused", "sp-deploy-bad-modules", "sp-deploy-output", "sp-modules-source"):
         noted("o deploy foi recusado: confira os módulos escolhidos e os conflitos do plano; o detalhe "
               "está no terminal do portal"),
+    ("sp-request-decided", "sp-request-not-requested"):
+        noted("este pedido já foi decidido e nada foi gravado: recarregue; o detalhe está no terminal do portal"),
+    ("sp-request-missing-field",):
+        noted("falta um campo para decidir o pedido: preencha tipo, time, pergunta ou motivo e envie de novo; o "
+              "detalhe está no terminal do portal"),
+    ("sp-request-reason",):
+        noted("abandonar pede um motivo curto, sem e-mail: escreva-o e envie de novo; o detalhe está no terminal "
+              "do portal"),
+    ("sp-request-email",):
+        noted("um pedido não leva endereço de e-mail: remova e envie de novo; o detalhe está no terminal do portal"),
     ("sp-milestone-bad-date",):
         noted("um marco tem uma data que não é um dia: escreva-a como AAAA-MM-DD; o detalhe está no terminal do portal"),
     ("sp-milestone-bad-order",):

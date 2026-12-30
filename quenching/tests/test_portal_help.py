@@ -144,9 +144,9 @@ class Content(unittest.TestCase):
 
 
 class PoPage(unittest.TestCase):
-    def test_the_review_screen_links_to_the_po_page_and_the_page_says_each_mode(self):
+    def test_the_review_screen_leaves_the_po_page_to_the_help_and_the_page_says_each_mode(self):
         screen = (ROOT / "assets" / "portal" / "shell" / "screens" / "revisao.js").read_text("utf-8")
-        self.assertIn('href="#/ajuda/po"', screen)
+        self.assertNotIn("ajuda/po", screen)
         flow = (SKILLS / "quenching-specs" / "references" / "po.md").read_text("utf-8")
         modes = set(re.findall(r"^\| `([a-z]+)` \| §", flow, re.M)) - {"request"}
         for language in LANGUAGES:

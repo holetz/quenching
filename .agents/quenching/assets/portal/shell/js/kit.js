@@ -355,7 +355,7 @@ function KpiCard({ label, value, unit, text, bar, barLabel, waits, href, unread,
 }
 
 export const SEGMENT_WORD = {
-  done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("em desenho e triagem"), blocked: tr("bloqueadas"),
+  done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("capturadas e em desenho"), blocked: tr("bloqueadas"),
   unmerged: tr("sem merge"), todo: tr("por concluir"),
 };
 const SEGMENT_ONE = { done: tr("concluída"), blocked: tr("bloqueada") };
@@ -533,7 +533,7 @@ export function SearchField({ label, value, onInput, test }) {
 }
 
 export const STEP_WORD = {
-  triage: tr("Triagem"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"), unmerged: tr("Sem merge"),
+  triage: tr("Capturada"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"), unmerged: tr("Sem merge"),
   dropped: tr("Abandonada"),
 };
 const STEP_TONE = { build: "accent", review: "accent", done: "ok", blocked: "critical", unread: "attention", unmerged: "attention" };
@@ -719,7 +719,7 @@ export function CopyCommand({ command }) {
 }
 
 // ---- o pedido ao fluxo do PO ----
-// Sobre a Revisão nada se grava: cada troca escolhida no painel vira uma linha, "#<id> <campo>: <valor>", de um pedido
+// Sobre a Triagem nada se grava: cada troca escolhida no painel vira uma linha, "#<id> <campo>: <valor>", de um pedido
 // que se copia. Uma linha por campo de cada spec; o pedido dura o quanto a página durar.
 export const requesting = () => /^#\/revisao(\/|\?|$)/.test(location.hash);
 let lines = {};
@@ -743,6 +743,71 @@ export function RequestCard() {
     <p class="note">${tr("Nada foi gravado: a mudança só foi anotada neste pedido. Copie e rode no agente; até lá a tela mostra o valor atual.")}</p>
     <${CopyCommand} command=${text} />
     <button type="button" class="btn btn-small" data-test="request-clear" onClick=${() => keep({})}>${tr("Descartar o pedido")}</button><//>`;
+}
+
+// ---- a triagem de um pedido ----------------------------------------------------------------------------------
+// As três decisões, na tela Triagem e no painel aberto dela. A recusa do verbo fica no diálogo, com o que se digitou.
+const TRIAGE = "/api/panels/revisao";
+const DECIDE = {
+  accept: [tr("Aceitar solicitação"), tr("Ela entra no Board como Capturada. O desenho e a aprovação para executar vêm depois."), tr("Aceitar")],
+  ask: [tr("Pedir informação"), tr("Quem pediu recebe a pergunta, e a solicitação fica aguardando a resposta."), tr("Enviar pergunta"),
+    "question", tr("O que você precisa saber"), tr("Escreva a pergunta.")],
+  abandon: [tr("Abandonar solicitação"), tr("Quem pediu e os demais veem o motivo em Solicitações."), tr("Abandonar"),
+    "why", tr("Motivo"), tr("Escreva o motivo para abandonar.")],
+};
+
+export function TriageButtons({ request, onPick }) {
+  const about = (word) => tr("{action}: {title}", { action: word, title: request.title });
+  return html`<div class="triage-actions" data-test="triage-actions">
+    <button type="button" class="btn primary" data-triage="accept" aria-label=${about(tr("Aceitar"))} onClick=${() => onPick("accept")}>${tr("Aceitar")}</button>
+    <button type="button" class="btn" data-triage="ask" aria-label=${about(tr("Pedir informação"))} onClick=${() => onPick("ask")}>${tr("Pedir informação")}</button>
+    <button type="button" class="btn" data-triage="abandon" aria-label=${about(tr("Abandonar"))} onClick=${() => onPick("abandon")}>${tr("Abandonar")}</button></div>`;
+}
+
+// `request` é `{id, title, type_id, team}`, com o time sugerido pelo nome.
+export function TriageDialog({ action, request, onClose, onDone }) {
+  const [heading, lead, send, field, label, missing] = DECIDE[action];
+  const options = useResource(action === "accept" ? `${TRIAGE}/options` : "", 0);
+  const [values, setValues] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const once = useSendKey();
+  const set = (name) => (event) => { setValues((old) => ({ ...old, [name]: event.target.value })); setError(""); };
+  const given = options.data;
+  const held = given ? {
+    type: values.type ?? (request.type_id || given.types[0]?.[0] || ""),
+    team: values.team ?? (given.teams.find(([, name]) => name === request.team)?.[0] || ""),
+    owner: values.owner ?? "", milestone: values.milestone ?? "",
+  } : {};
+  const pick = (name, text, list, none) => html`<label>${text}<select value=${held[name]} data-test=${"triage-" + name} onChange=${set(name)}>
+    ${none === undefined ? null : html`<option value="">${none}</option>`}${list.map(([id, word]) => html`<option value=${id}>${word}</option>`)}</select></label>`;
+  const submit = async (event) => {
+    event.preventDefault();
+    const text = (values.text || "").trim();
+    if (field && !text) { setError(missing); return; }
+    setBusy(true);
+    setError("");
+    const body = { spec: request.id, decision: action, ...(field ? { [field]: text } : held) };
+    try {
+      await once((sent) => api(`${TRIAGE}/triage`, { method: "POST", body: sent }), body);
+    } catch (e) { setError(e.offline ? UNSURE : e.message); setBusy(false); return; }
+    const team = given && given.teams.find(([id]) => id === held.team)?.[1];
+    changed();
+    onDone(action === "ask" ? tr("Pergunta enviada a quem pediu.")
+      : action === "abandon" ? tr("Solicitação {id} abandonada. O motivo ficou registrado.", { id: request.id })
+        : team ? tr("Solicitação {id} aceita para {team}.", { id: request.id, team }) : tr("Solicitação {id} aceita.", { id: request.id }));
+  };
+  return html`<${Dialog} title=${heading} onClose=${onClose} test="triage">
+    <p class="note"><strong>${request.title}</strong><br />${lead}</p>
+    <form class="form" onSubmit=${submit} novalidate>
+      ${action === "accept" ? html`<${ResourceView} resource=${options}>${(o) => html`<div class="triage-fields">
+        ${pick("type", tr("Tipo"), o.types)}${o.teams.length ? pick("team", tr("Time"), o.teams, tr("A definir")) : null}
+        ${pick("owner", tr("Responsável"), o.people, tr("A definir"))}${pick("milestone", tr("Marco (opcional)"), o.milestones, tr("Sem marco"))}</div>`}<//>`
+    : html`<label>${label}<textarea rows="4" value=${values.text || ""} data-test="triage-text" onInput=${set("text")}></textarea></label>`}
+      ${error ? html`<p class="notice notice-error" role="alert" data-test="triage-error">${error}</p>` : null}
+      <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>${tr("Cancelar")}</button>
+        <button type="submit" class="btn primary" disabled=${busy || (action === "accept" && !given)} data-test="triage-send">${send}</button></div>
+    </form><//>`;
 }
 
 // ---- notas ----------------------------------------------------------------------------------------------------
@@ -845,7 +910,7 @@ export function NoteItem({ note, writable, onReply, tick, showTarget = true, rep
   </li>`;
 }
 
-// As notas de uma spec, de um marco ou de um projeto, dentro da tela dele. Sem notas, ou sem o painel Revisão neste
+// As notas de uma spec, de um marco ou de um projeto, dentro da tela dele. Sem notas, ou sem o painel Triagem neste
 // store (404), não há cartão; notas que não se leem têm o cartão com o erro.
 export function NotesCard({ kind, id, tick }) {
   const res = useResource(`${NOTES}/notes?${new URLSearchParams({ [kind]: id })}`, tick);

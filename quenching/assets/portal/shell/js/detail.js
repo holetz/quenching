@@ -9,7 +9,7 @@ import {
   History, noteWrite, specWrites, Revoked, Decision, Trail, TabBar, stepOf, parts, Member, Feature, Teams,
   withSteps, EpicGraph, NewChild, api, LevelTag, FeatureDetail, floor, doneOf, linesTold, unreadCount, storiesTold,
   releasesTold, range, daysLeft, shortDate, ago, daysSince, safeHref, longDate, unwrittenLine,
-  requesting, askLine, wanted, askList, RequestCard,
+  requesting, askLine, wanted, askList, RequestCard, TriageButtons, TriageDialog,
 } from "/static/js/kit.js";
 import { tr, trn } from "/static/js/words.js";
 import { consulting } from "/static/js/address.js";
@@ -133,7 +133,7 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
   const [on, setOn] = useState(null);
   const ask = (what) => { setOn(data); setAsking(what); };
   const close = () => setAsking("");
-  // sobre a Revisão a troca é um pedido: não grava, e não depende de quem pode gravar
+  // sobre a Triagem a troca é um pedido: não grava, e não depende de quem pode gravar
   const picking = requesting();
   const may_ = (name) => picking || (data.writable && may(data, "tarefas/" + name));
   const can = (name) => open && may_(name);
@@ -284,8 +284,13 @@ function RequestProgress({ request }) {
 }
 
 // O pedido que ninguém aceitou: o que a pessoa escreveu, como anda e, abandonado, o motivo. Não há o que gravar.
-function Requested({ spec: s }) {
+function Requested({ spec: s, reload }) {
   const r = s.request;
+  const [deciding, setDeciding] = useState("");
+  const [notice, setNotice] = useState(null);
+  // só o painel aberto da Triagem decide, e só o pedido que ainda espera
+  const request = { id: s.id, title: s.title, type_id: s.type_id, team: s.team };
+  const waits = requesting() && (r.situation === "requested" || r.situation === "waiting-information");
   const [word, tone] = SITUATION[r.situation] || SITUATION.requested;
   const texts = [[tr("Motivo do abandono"), r.reason], [tr("Pergunta em aberto"), r.situation === "waiting-information" ? r.question : ""],
     [tr("O que acontece hoje"), r.today], [tr("O que a pessoa precisa"), r.need]].filter(([, text]) => text);
@@ -294,6 +299,11 @@ function Requested({ spec: s }) {
       <${Pill} tone=${tone}>${word}<//><${TypeTag} id=${s.type_id} name=${s.type} />${s.team ? html`<${Tag} tone="dark">${s.team}<//>` : null}</div>
     <h2 class="detail-title" data-test="spec-title">${s.title}</h2>
     <p class="note">${tr("Pedida por {who} em {date}", { who: r.by, date: date(r.date) })}</p>
+    <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
+    ${waits && s.writable ? html`<${RoleNote} data=${s} writes=${[["revisao/triage", tr("triar pedidos")]]} />` : null}
+    ${waits && s.writable && may(s, "revisao/triage") ? html`<${TriageButtons} request=${request} onPick=${setDeciding} />` : null}
+    ${deciding ? html`<${TriageDialog} action=${deciding} request=${request} onClose=${() => setDeciding("")}
+      onDone=${(text) => { setDeciding(""); setNotice({ kind: "ok", text }); reload(); }} />` : null}
     <div class="detail-cards" data-test="detail-cards">
       <${Kpi} label=${tr("Pedida em")} value=${dayMonth(r.date)} text=${ago(daysSince(r.date))} />
       <${Kpi} label=${tr("Prazo desejado")} value=${r.desired ? dayMonth(r.desired) : tr("Sem prazo")} text=${r.desired ? "" : tr("quem pediu não informou")} /></div>
@@ -494,7 +504,8 @@ export function CompositeDetail({ id, tick, wrote = () => {} }) {
 
 export function SpecDetail({ id, tick, wrote = () => {} }) {
   const res = useResource(read("spec", { id }), tick);
-  return html`<${ResourceView} resource=${res}>${(s) => (s.request && s.request.situation !== "accepted" ? html`<${Requested} spec=${s} />`
+  return html`<${ResourceView} resource=${res}>${(s) => (s.request && s.request.situation !== "accepted"
+    ? html`<${Requested} spec=${s} reload=${() => { res.reload(); wrote(); }} />`
     : s.level === "epic" || s.level === "feature" ? html`<${CompositeDetail} id=${id} tick=${tick} wrote=${wrote} />`
     : html`<${Story} spec=${s} resource=${res} tick=${tick} wrote=${wrote} />`)}<//>`;
 }

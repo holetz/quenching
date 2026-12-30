@@ -102,7 +102,7 @@ def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> 
 
 def seed(base: Path) -> tuple[Path, dict]:
     """A project whose specs store holds two open stories under one epic, a dated milestone, a step
-    a few delivered specs and a request in each situation, and the environment that keeps the machine out of it."""
+    a few delivered specs, a request in each situation, a question, a decision and an open choice, and the environment that keeps the machine out of it."""
     (base / "gitconfig").write_text("[user]\n\tname = portal round\n\temail = round@example.invalid\n"
                                     "[init]\n\tdefaultBranch = main\n", encoding="utf-8")
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
@@ -141,6 +141,12 @@ def seed(base: Path) -> tuple[Path, dict]:
                     "One button that exports them.", "--desired", ahead[30], "--json", "--", title)
         if triage:
             _run(project, env, *specs, "triage", str(json.loads(said)["id"]), *triage)
+    # What Triagem lists beside the requests: a question, a decision and a choice a spec leaves open.
+    _run(project, env, *specs, "note", stories[0], "--subject", "question", "--", "which format does the export take?")
+    _run(project, env, *specs, "note", f"milestone:{MILESTONE}", "--subject", "decision", "--",
+         "choose whether the release waits for the export")
+    _run(project, env, *specs, "section", stories[1], "Open Decisions", "--write",
+         stdin="## Open Decisions\n\n- One file for the year, or one for each month?\n")
     _run(project, env, sys.executable, str(CQ), "specs", "push")
     return project, env
 

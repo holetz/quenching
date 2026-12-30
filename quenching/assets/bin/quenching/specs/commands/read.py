@@ -31,10 +31,11 @@ from quenching.specs.parse import PHASES, derive_info, execution, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
                                          block_of, hold_blocked, open_block, parse_items, presentation_level,
                                          unblock_command)
+from quenching.specs.parse.fields import redact_email
 from quenching.specs.parse.records import (is_revoked, revoked_line, spec_item, spec_records,
                                            spec_tags, sweep_owed, unreadable_evidence, unreadable_reason)
-from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
-                                            stray_headings)
+from quenching.specs.parse.sections import (gate_report, open_decisions, ready_report,
+                                            section_state, stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS, scan_phase
 from quenching.specs.parse.tasks import (malformed_field, malformed_lines, malformed_tasks,
                                          spec_progress)
@@ -320,6 +321,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **plan_row(info, cfg, reach),
             **service_row(info, cfg, reach, history),
             "load": load_of(info),
+            **_undecided(info, s["phase"]),
             **({"request": request_model.view(info)}
                if request_model.is_request(info["frontmatter"]) else {}),
         })
@@ -748,6 +750,12 @@ def _request(backend, info: dict) -> dict:
         return {}
     from quenching.specs.commands.requests import request_of
     return {"request": request_of(backend, info)}
+
+
+def _undecided(info: dict, phase: str) -> dict:
+    """`{openDecisions: […]}` of an open spec whose document leaves a choice, else `{}`."""
+    found = open_decisions(info["sections"]) if phase == "plans" else []
+    return {"openDecisions": [redact_email(t) for t in found]} if found else {}
 
 
 def _requests(backend, cfg: dict, root: str, phase: str | None) -> list[dict]:
