@@ -992,6 +992,10 @@ forecast does not read them.
   (`reviewed`) and then its `pr.date` (`pr`). The schedule's `start`/`end` are plans, not facts,
   and never date it. `abandoned` is never throughput; a done spec with no date is `undated`. Both
   are counted and reported, never silently dropped. A store with no feed reads only the records.
+- **A delivery on the portal** (spec 3365). Acompanhamento counts what a manager calls delivered, which is narrower than
+  a departure: a spec archived and not abandoned that lists no member (an epic, a release and a feature with stories are
+  containers), on the local day of its last `archive` event alone (`closings`), the day Portfólio reads. One with no such
+  day is counted apart, and a store with no feed says it cannot read them rather than showing none.
 - **The scope.** Each departure and each open item carries its effective team and area
   (`spec_scope`); `--team`/`--area` narrow the history and the items with `scope_matches`, the
   rule `list` uses.
@@ -1319,7 +1323,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   open question closes only with the person's literal answer (§Notes).
 - **A copied request is not an approval.** The lines copied from the portal (`#<id> <field>: <value>`) are rows of
   the proposal, each beside the current value, and wait for the person's answer as any other. The request of the
-  Marcos and Entregas screens names a delivery by its id alone (`marco <id>`, `épico #<id>`, or the English words): the flow reads
+  Marcos screen names a delivery by its id alone (`marco <id>`, `épico #<id>`, or the English words): the flow reads
   the delivery by that id, says its name to the person and proposes the write. No name or title of the store travels
   in a request, because an agent reads the paste (spec 3297).
 - **The proposal.** Every write is one row of ONE table per round — the spec, the `specs_write`

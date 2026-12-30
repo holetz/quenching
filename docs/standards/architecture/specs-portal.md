@@ -431,7 +431,8 @@ there is no declared person and no spec with an owner, a disabled line of its li
 - `done` is in the address only when the person chose, as `1` or `0`; without it the default is of each screen.
 - Every filter that is on is a chip with its way out, at any width. Under 700 px of its own width the bar folds into one
   button that counts them. "Limpar" takes all out.
-- The Achados keep their own address, and Marcos and Entregas their one control.
+- The Achados keep their own address, and Marcos its one control. Acompanhamento offers its own six filters, kept in the
+  same address.
 
 **The detail panel (spec 3261).** A story, feature, epic, milestone and project open in one panel, at the right of the
 mounted screen, and there is no other view of one. The shell hosts it (`js/panel.js`, bodies in `js/detail.js`), so the
@@ -544,27 +545,31 @@ point equal to the number shown, or says "sem histórico" with fewer than 8 week
 right corner, outside the card's link, says how the number is counted. The series are `series` of `cq specs flow`;
 "Espera por decisão" keeps no past readiness, so each earlier point counts the specs between `refined` and approval.
 
-**Entregas (spec 3276).** The delivery screen of who manages, a panel of its own (`panels/entregas.py`, `#/entregas`),
-never the start screen adapted by role. It only reads: `entregas[?by=milestone|epic][&since=]`; it has no write. On top,
-the open and proposed steps that say whom they depend
-on, each once, with since when and the milestones they hold, and the milestones late or at risk. A row is a milestone or
-an open epic, never a spec inside it (an epic is named by its title): situation, date, forecast, done, effort still
-ahead (agent and person apart, never turned into a date), open impediments and whom they depend on. A milestone row is
-`marcos.Milestones`, so date, forecast and situation are the Marcos screen's. An epic has a forecast only when all its
-open work is in open milestones, each story at its nearest one: the latest forecast and the latest date of those. With
-part of it outside, or none, it has neither, says why and gives the PO request to copy. A request names a delivery
-by its id alone, never by its name or title, which are free text an agent would read as part of the request (spec 3297);
-the screen shows the name beside the command, and what is copied is exactly the command. "What changed since" lists only
-what the store records: milestones delivered and epics archived, steps opened and closed. The dates that moved and
-the priority simulation are on Marcos.
+**Acompanhamento (spec 3365).** What is blocked now and what was delivered in a period, the first item of the Specs
+menu. It is the panel `entregas` (`panels/entregas.py`), so `#/entregas`, the address of the screen it replaced, opens
+it. It only reads: one read, `entregas[?period=7|14|30|week|month][&owner=&team=&milestone=&project=&type=&epic=]`,
+answers the page, so every number comes from the rows the page lists; a filter value no list offers is ignored.
+
+- **Blocks** are the open and proposed human steps and the blocked open specs none of them holds, the oldest first, one
+  with no date last: what is missing, who unblocks it, since when, what it holds and the nearest milestone.
+- **A delivery** is a spec archived as delivered that lists no member (an epic, a release and a feature with stories are
+  containers), on the day `closings` derives, the one Portfólio reads. An abandoned spec is never one; a done spec with
+  no closing day is counted apart and said. Where the feed cannot be read the page says so and shows no number.
+- **The previous period has the same length**: the days just before; the same weekdays of the week before; the same days
+  of the month before, or the days just before the 1st where that month is shorter. The week starts on Monday.
+- **The numbers.** Time until delivery is the calendar days from the spec's date to its closing day (median and 85%,
+  nearest rank); a correction is the type `bug`, `defect` or `hotfix`. The requests of the period follow only the team
+  and type filters. Teams are ordered by count and people by name: the page ranks nobody, and opens on the teams.
+- **The release card and column** show only where some spec of the store has a `released` record.
+- "Copiar resumo" copies the period, the numbers and the blocks as text. Every chart has its values in text.
 
 **Marcos (spec 3266).** The panel's read `marcos[?id=]` (`panels/marcos.py`; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a row **ordered by date, always**, those with no date last: date,
 situation with forecast, owner, progress, what is missing, impediments and the projects that link it. The impediments
 count of a row is what is blocked: its steps nobody has closed and the blocked stories none of those steps holds (as
 `steps.held_specs` answers, through a composite too), so one block on someone outside counts once; never the order
-between specs (specs 3275 and 3294). The epic row of Entregas counts the same way, and the detail lists keep both the
-story and the step. With no id it
+between specs (specs 3275 and 3294). Acompanhamento lists the steps and, of the blocked stories, those no step holds; the detail lists keep
+both the story and the step. With no id it
 chooses no milestone. The screen is a table with that fixed order, with no order number; the portal writes no order
 and the screen says that the autopilot writes the order of the specs (spec 3263). Delivered milestones are hidden by a
 filter that is on by default, and one with no date is marked.
@@ -595,8 +600,8 @@ Below the table, Marcos has two sections that write nothing (spec 3364). "Datas 
 alone. "E se a prioridade mudar" reads `simulate?milestone=[&ahead=1][&add=N]`: `forecast --what-if` with the screen's
 seed (`order=` with the milestone first and the other declared orders kept, `add:M=N`), shows who misses the date and
 gives the PO request to copy, naming the milestone by its id alone. An epic row of Portfólio says what its milestones
-say of it (situation, forecast and, with none, why) through `marcos.epic_outlook`, the function the epic view of
-Entregas reads, over what the page already read: no store read is added.
+say of it (situation, forecast and, with none, why) through `marcos.epic_outlook`, over what the page already read: no
+store read is added.
 
 **Projeto (spec 2790).** The read `projeto[?id=]` (`panels/projetos.py`, an unknown id is `404 sp-unknown-project`;
 by default the first active project) takes the progress from `cq specs projects <id>`, the totals of each milestone
