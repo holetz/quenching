@@ -33,7 +33,7 @@ STATES = ("ok", "unknown", "running", "attention", "critical")
 SECTIONS = ("overview", "work", "settings")
 #: The role-policy actions a write may name (`quenching.specs.roles.ACTIONS`, repeated: this pillar
 #: never imports `specs`).
-ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign")
+ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign", "triage")
 #: An extension's own action, `<extension>:<name>`: outside the role policy, granted by the host (`Caller.actions`).
 #: The names `Caller.writes` and `embed(writes=…)` still accept, with no effect: no write of the core is left for a host.
 HOST_WRITES = ("rank",)

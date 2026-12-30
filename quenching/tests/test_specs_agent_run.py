@@ -53,6 +53,8 @@ CALLS = (
     ("note", {"target": "{1}", "subject": "question", "text": "y", "reply": "{note}",
               "by": "human-in-context"}),
     ("note_read", {"ids": ["{note}"]}),
+    ("request", {"title": "a request", "today": "a", "need": "b"}),
+    ("triage", {"spec": "{request}", "decision": "ask", "question": "which?"}),
     ("team", {"spec": "{1}", "value": "t1"}),
     ("area", {"spec": "{1}", "value": "a1"}),
     ("owner", {"spec": "{1}", "value": "eva"}),
@@ -152,6 +154,8 @@ class Fixture(store.GitStoreFixture):
                                                       self.path, None)
         if verb == "note" and not failed:
             self.ids["note"] = str(payload["note"]["id"])
+        if verb == "request" and not failed:
+            self.ids["request"] = str(payload["id"])
         if verb == "finding_new" and not failed:
             self.ids["finding"] = payload["id"]
         return failed, payload

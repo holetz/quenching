@@ -66,6 +66,8 @@ WRITES = {
     ("record",): ["record", "1", "priority", "--set", "complexity=low"],
     ("note",): ["note", "1", "--subject", "risk", "a note"],
     ("note-read",): ["note-read", "{note}"],
+    ("request",): ["request", "Four", "--today", "a", "--need", "b"],
+    ("triage",): ["triage", "1", "abandon", "--why", "w"],
     ("depends",): ["depends", "1", "--add", "2"],
     ("discover",): ["discover", "1", "decision: a choice"],
     ("task",): ["task", "1", "--check", "1.1"],
