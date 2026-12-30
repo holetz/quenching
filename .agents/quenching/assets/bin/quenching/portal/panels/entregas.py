@@ -263,7 +263,7 @@ class _Facts:
                 "team": [team] if team else [], "type": [kind] if kind else [],
                 "milestone": sorted(self.milestones.by_spec.get(ident, ())) or [NONE],
                 "project": sorted(p for p, held in self.reach.items() if ident in held),
-                "epic": self.epics(ident)}
+                "epic": sorted({*self.epics(ident), *([ident] if level_of(spec) == "epic" else [])})}
 
     def type_word(self, key: str) -> str:
         return marcos.type_label(self.types, key) or key

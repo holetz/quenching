@@ -63,7 +63,8 @@ function CopySummary({ data }) {
 }
 
 function Filters({ data }) {
-  const set = (name, value) => setFilters({ ...data.filters, [name]: value });
+  const filters = useFilters();
+  const set = (name, value) => setFilters({ ...filters, [name]: value });
   const on = Object.keys(data.filters).length;
   return html`<section class="card ac-filters" aria-label=${tr("Filtros")} data-test="filters">
     ${FILTERS.map(([name, label]) => html`<${Select} key=${name} label=${label}
