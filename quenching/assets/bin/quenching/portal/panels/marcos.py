@@ -3,8 +3,9 @@
 The scope of a milestone has one computation (`specs/milestone_scope.py`), which `cq specs milestones <id>`
 answers; every screen that counts what is missing (Marcos, Gantt, board, portfolio, spec) reads that verb and counts
 nothing on its own. The forecast is the `before` side of `cq specs forecast --what-if ""`, each milestone at its place
-in the `rank` queue; a store with too little history answers no date and no chance, and no screen then invents one. The date changes and the priority simulation
-of the Marcos screen live here too. No panel of its own: the `portfolio`, `tarefas` and `entregas` panels use it.
+in the `rank` queue; a store with too little history answers no date and no chance, and no screen then invents one. The
+date changes and the priority simulation of the Marcos screen live here too. No panel of its own: the `portfolio`,
+`tarefas` and `entregas` panels use it.
 Every function takes the panel's `verb` (`verb(ctx, *argv)`).
 
 `today` is the local day of the machine that serves the portal (`common/dates.py`), not the browser's and not UTC."""
