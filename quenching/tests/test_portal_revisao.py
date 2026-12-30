@@ -14,7 +14,7 @@ import test_specs_backends as canonical
 from test_specs_notes import Store
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
-from quenching.portal.panels import all_panels, revisao, solicitacoes, tarefas
+from quenching.portal.panels import revisao, solicitacoes, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends import git as git_mod
@@ -60,7 +60,6 @@ class Contract(unittest.TestCase):
     def test_the_panel_keeps_the_contract_and_follows_the_requests(self):
         panel = revisao.Revisao(loan=store_loan)
         self.assertIsNone(pm.check(panel))
-        ids = [p.id for p in all_panels()]
         self.assertEqual(("revisao", "Triagem"), (panel.id, panel.title))     # the old address keeps opening it
         self.assertGreater(panel.order, solicitacoes.PANEL.order)
         self.assertEqual({"items", "notes", "cited", "options"}, set(panel.reads()))
@@ -89,7 +88,8 @@ class Reading(Portal):
 
     def test_the_reader_is_never_answered_from_another_persons_cache(self):
         self.note(self.a, "1", "from ana", actor="ana")
-        unread = lambda who: [n["unread"] for n in self.get("notes", actor=who)["notes"]]
+        def unread(who):
+            return [n["unread"] for n in self.get("notes", actor=who)["notes"]]
         self.assertEqual([False], unread("ana"))
         self.assertEqual([True], unread("bruno"))
         self.assertEqual([False], unread("ana"))
