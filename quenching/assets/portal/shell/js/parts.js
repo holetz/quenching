@@ -419,7 +419,7 @@ export function Trail({ steps }) {
 // ---- uma spec --------------------------------------------------------------------------------------------------
 
 // As abas pelo padrão do WAI-ARIA: setas, Home e End escolhem e levam o foco; só a escolhida fica na ordem do Tab.
-export function TabBar({ tabs, current, onPick }) {
+export function TabBar({ tabs, current, onPick, label = tr("Seções da spec"), name = "tab", panel = "tab-panel" }) {
   const keys = (event) => {
     const buttons = event.currentTarget.children;
     const at = Array.prototype.indexOf.call(buttons, event.target);
@@ -429,8 +429,8 @@ export function TabBar({ tabs, current, onPick }) {
     onPick(tabs[to][0]);
     buttons[to].focus();
   };
-  return html`<div class="tabs" role="tablist" aria-label=${tr("Seções da spec")} onKeyDown=${keys}>${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
-    aria-selected=${current === key} aria-controls="tab-panel" data-tab=${key} tabindex=${current === key ? 0 : -1} onClick=${() => onPick(key)}>${label}</button>`)}</div>`;
+  return html`<div class="tabs" role="tablist" aria-label=${label} onKeyDown=${keys}>${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${name + "-" + key}
+    aria-selected=${current === key} aria-controls=${panel} data-tab=${key} tabindex=${current === key ? 0 : -1} onClick=${() => onPick(key)}>${label}</button>`)}</div>`;
 }
 
 export const clip = (text, n) => (text.length > n ? text.slice(0, n - 1) + "…" : text);

@@ -1,111 +1,157 @@
-// A tela "Revisão": o que o PO ainda não atendeu e o que falta às specs abertas, um cartão por spec, agrupados por marco
-// ou projeto. Ela só lê; o que é não lido e o que está aberto vêm dos verbos, e quem marca é o fluxo do PO.
+// A tela "Triagem": o que o tech lead ou o PO precisa resolver para o trabalho andar, em três abas. Ela grava a triagem de
+// um pedido e a resposta de uma nota; o resto se completa no painel de detalhe, como um pedido ao fluxo do PO.
 import {
-  html, useState, useEffect, useResource, ResourceView, Page, Card, Segmented, Select, Empty, Tag,
-  NoteItem, CopyCommand, detailHref, RequestCard, tr, trn,
+  html, useState, useEffect, useResource, ResourceView, Page, Segmented, Select, Pill, TypeTag, StepPill, STEP_WORD, Notice,
+  Dialog, FormDialog, CopyCommand, RequestCard, RoleNote, TabBar, TriageButtons, TriageDialog, AGENT_WARNING, writeNote,
+  useSendKey, changed, may, detailHref, dayMonth, byText, tr, trn,
 } from "/static/js/kit.js";
 
 const BASE = "/api/panels/revisao";
-const PAGE = 20;
-const NEWS = "/quenching-specs po news";
-const GROUPS = [["milestone", tr("Marco"), "milestones", tr("Sem marco")], ["project", tr("Projeto"), "projects", tr("Sem projeto")]];
-const change = (n) => n.subject !== "question" && n.subject !== "decision";
-const SHOWS = [
-  ["all", tr("Tudo")],
-  ["question", tr("Perguntas"), (n) => n.subject === "question"],
-  ["decision", tr("Decisões"), (n) => n.subject === "decision"],
-  ["change", tr("Mudanças"), change],
-  ["missing", tr("Falta para o Gantt")],
+const TABS = [
+  ["requests", tr("Solicitações"), tr("Até ser aceita, uma solicitação fica fora do Board, da fila, do Gantt e das previsões."),
+    (n) => trn("{n} solicitação", "{n} solicitações", n)],
+  ["questions", tr("Perguntas e decisões"), tr("Notas de pergunta e itens de “Decisões em aberto” das specs. Cada um sai da lista quando uma pessoa responde."),
+    (n) => trn("{n} item", "{n} itens", n)],
+  ["missing", tr("Dados faltantes"), tr("Specs abertas sem o necessário para aparecer certas no Gantt e nas previsões."),
+    (n) => trn("{n} spec", "{n} specs", n)],
 ];
-const MISSING = { dates: tr("início e fim"), place: tr("marco ou prazo"), effort: tr("esforço estimado") };
-// sem escolher o quê, falta é o que põe a spec na lista: o esforço sozinho não põe
-const lacks = (card, what) => (what ? card.missing.includes(what) : card.missing.includes("dates") || card.missing.includes("place"));
+// cada agrupamento: o nome, os grupos de uma linha e o grupo de quem não tem nenhum
+const GROUPS = [
+  ["owner", tr("Responsável"), (r) => [r.person], tr("Sem responsável")],
+  ["team", tr("Time"), (r) => [r.team], tr("Sem time")],
+  ["type", tr("Tipo"), (r) => [r.type], tr("Sem tipo")],
+  ["milestone", tr("Marco"), (r) => r.milestones, tr("Sem marco")],
+  ["project", tr("Projeto"), (r) => r.projects, tr("Sem projeto")],
+];
+const MISSING = { dates: tr("início e fim"), place: tr("marco ou prazo"), effort: tr("esforço estimado"), owner: tr("responsável") };
+const SITUATION = { requested: [tr("Solicitada"), "accent"], "waiting-information": [tr("Aguardando informação"), "attention"] };
+const SUBJECT = { question: [tr("Pergunta"), "attention"], decision: [tr("Decisão"), "accent"], "open-decision": [tr("Decisão em aberto"), "accent"] };
 
-const reading = (reader) => (reader.single
-  ? tr("Não há pessoas cadastradas: a leitura é compartilhada por todos.")
-  : reader.known ? tr("Lendo como {name}.", { name: reader.name })
-    : tr("Sua identidade do git não está em specs.people: o que você ainda não leu não pode ser separado."));
+const said = (parts) => parts.filter(Boolean).join(" · ");
+const stepped = (row) => (row.step ? tr("etapa {step}", { step: STEP_WORD[row.step] }) : "");
+const answerable = (row) => (row.person ? tr("responsável {who}", { who: row.person }) : tr("responsável a definir"));
 
-// O cartão de cada spec e o que encabeça cada grupo, só com as notas que o filtro deixa.
-function narrowed(data, show, what) {
-  const keep = SHOWS.find(([id]) => id === show)[2];
-  if (show === "missing") return { cards: data.cards.filter((c) => lacks(c, what)), heads: [] };
-  if (!keep) return { cards: data.cards, heads: data.heads };
-  const only = (list) => list.map((c) => ({ ...c, notes: c.notes.filter(keep) })).filter((c) => c.notes.length);
-  return { cards: only(data.cards), heads: only(data.heads) };
-}
-
-// Uma spec com vários marcos ou projetos repete em cada grupo; uma nota de marco ou projeto encabeça o grupo dele.
-function grouped(data, by, { cards, heads }) {
-  const [, word, field, none] = GROUPS.find(([id]) => id === by);
-  const names = data[field];
-  const groups = names.map(([id, name]) => ({
-    key: by + ":" + id, title: name, head: heads.find((h) => h.kind === by && h.id === id),
-    cards: cards.filter((c) => c[field].includes(id)),
-  }));
-  const own = new Set(groups.map((g) => g.head).filter(Boolean));
-  for (const head of heads.filter((h) => !own.has(h))) {
-    groups.push({ key: head.kind + ":" + head.id, title: `${GROUPS.find(([id]) => id === head.kind)[1]}: ${head.label}`, head, cards: [] });
+// Uma linha com vários marcos ou projetos repete em cada grupo; o total a conta uma vez.
+function grouped(rows, by) {
+  const [, , of, none] = GROUPS.find(([id]) => id === by);
+  const groups = new Map();
+  for (const row of rows) {
+    const named = of(row).filter(Boolean);
+    for (const name of named.length ? named : [none]) groups.set(name, [...(groups.get(name) || []), row]);
   }
-  groups.push({ key: "none", title: none, cards: cards.filter((c) => !names.some(([id]) => c[field].includes(id))) });
-  return groups.filter((g) => g.head || g.cards.length);
+  return [...groups].sort(([a], [b]) => (a === none) - (b === none) || byText(a, b));
 }
 
-// Sem resposta aqui: responder fica em Esperando você e nas notas do painel do item.
-function Notes({ notes, tick }) {
-  return html`<ul class="note-list">${notes.map((n) => html`<${NoteItem} key=${n.id} note=${n} showTarget=${false} tick=${tick} replies=${false} />`)}</ul>`;
+function Card({ row, id, pill, meta, text, children }) {
+  const kind = row.kind || "spec";
+  return html`<article class=${"triage-card" + (location.hash.endsWith(`d=${kind}:${row.id}`) ? " selected" : "")} data-item=${id}>
+    <a class="triage-open" href=${detailHref(kind, row.id)} aria-label=${tr("Abrir o detalhe de {id}, {title}", { id: row.id, title: row.title })}>
+      <span class="triage-top"><code>${row.id}</code>${pill}<${TypeTag} id=${row.type_id} name=${row.type} /></span>
+      <strong class="triage-title">${row.title}</strong><span class="triage-meta">${meta}</span></a>
+    <div class="triage-body">${text ? html`<p class="triage-text">${text}</p>` : null}${children}</div></article>`;
 }
 
-function SpecCard({ card, tick }) {
-  return html`<article class="review-card" data-spec=${card.id}>
-    <header class="review-head"><h3><a href=${detailHref("spec", card.id)}>#${card.id} · ${card.title}</a></h3>
-      ${card.missing.length ? html`<span class="review-missing"><span class="note">${tr("Falta:")}</span>
-        ${card.missing.map((m) => html`<${Tag} tone="outline" key=${m}>${MISSING[m]}<//>`)}</span>` : null}</header>
-    ${card.notes.length ? html`<${Notes} notes=${card.notes} tick=${tick} />` : null}
-  </article>`;
+function RequestItem({ row, data, onDecide }) {
+  const [word, tone] = SITUATION[row.situation];
+  const who = row.by_team ? tr("Pedida por {who} ({team}) em {date}", { who: row.by, team: row.by_team, date: dayMonth(row.date) })
+    : tr("Pedida por {who} em {date}", { who: row.by, date: dayMonth(row.date) });
+  return html`<${Card} row=${row} id=${row.id} pill=${html`<${Pill} tone=${tone}>${word}<//>`} text=${row.need}
+    meta=${said([who, row.team ? tr("time sugerido: {team}", { team: row.team }) : "", row.desired ? tr("prazo desejado {date}", { date: dayMonth(row.desired) }) : ""])}>
+    ${data.writable && may(data, "revisao/triage") ? html`<${TriageButtons} request=${row} onPick=${(action) => onDecide({ action, request: row })} />` : null}<//>`;
 }
 
-function Group({ group, tick }) {
-  const [limit, setLimit] = useState(PAGE);
-  return html`<${Card} flush title=${group.title} data-test="group" data-group=${group.key}
-    note=${trn("{n} spec", "{n} specs", group.cards.length)}>
-    ${group.head ? html`<div class="review-about" data-test="about">
-      <p class="review-head"><a href=${detailHref(group.head.kind, group.head.id)}>${tr("Abrir o item")}</a></p>
-      <${Notes} notes=${group.head.notes} tick=${tick} /></div>` : null}
-    ${group.cards.slice(0, limit).map((c) => html`<${SpecCard} key=${c.id} card=${c} tick=${tick} />`)}
-    ${limit < group.cards.length ? html`<button type="button" class="more" onClick=${() => setLimit(limit + PAGE)}>${tr("Mostrar mais ({n})", { n: group.cards.length - limit })}</button>` : null}<//>`;
+function QuestionItem({ row, data, onAnswer }) {
+  const [word, tone] = SUBJECT[row.subject];
+  const author = row.author ? (row.agent ? tr("{who} (agente)", { who: row.author }) : row.author) : tr("um agente");
+  const from = row.note ? tr("Feita por {who}, {date}", { who: author, date: dayMonth(row.at.slice(0, 10)) }) : tr("Registrada no documento da spec");
+  const can = !row.note || (data.writable && may(data, "revisao/message"));
+  return html`<${Card} row=${row} id=${row.key} pill=${html`<${Pill} tone=${tone}>${word}<//>`} text=${row.text}
+    meta=${said([from, stepped(row), row.kind === "spec" ? answerable(row) : ""])}>
+    ${can ? html`<div class="triage-actions"><button type="button" class="btn primary" data-test="triage-answer"
+      aria-label=${tr("{action}: {title}", { action: tr("Responder"), title: row.title })} onClick=${() => onAnswer(row)}>${tr("Responder")}</button></div>` : null}<//>`;
 }
 
-export default function Revisao({ view, tick }) {
+function MissingItem({ row }) {
+  return html`<${Card} row=${row} id=${row.id} pill=${row.step ? html`<${StepPill} step=${row.step} />` : null}
+    meta=${said([row.person ? tr("Responsável {who}", { who: row.person }) : tr("Responsável a definir"), row.projects.join(", ") || tr("sem projeto")])}>
+    <div class="triage-gaps">${row.missing.map((m) => html`<span class="tag tone-attention" key=${m}>${tr("Falta: {what}", { what: MISSING[m] })}</span>`)}</div>
+    <div class="triage-actions"><button type="button" class="btn" data-test="triage-complete"
+      aria-label=${tr("{action}: {title}", { action: tr("Completar"), title: row.title })}
+      onClick=${() => { location.hash = detailHref("spec", row.id); }}>${tr("Completar")}</button></div><//>`;
+}
+
+// Uma nota é respondida aqui; um item de "Decisões em aberto" muda o desenho da spec, e isso é do develop.
+function Answer({ row, agent, onClose, onDone }) {
+  const once = useSendKey();
+  if (!row.note) {
+    return html`<${Dialog} title=${tr("Responder")} onClose=${onClose} test="answer">
+      <p class="note"><strong>${row.title}</strong><br />${row.text}</p>
+      <p>${tr("A resposta muda o desenho da spec: copie o comando e rode no agente.")}</p>
+      <${CopyCommand} command=${`/quenching-specs develop ${row.id}`} />
+      <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>${tr("Fechar")}</button></div><//>`;
+  }
+  return html`<${FormDialog} title=${tr("Responder")} action=${tr("Registrar resposta")} onClose=${onClose}
+    note=${said([row.title, row.text]) + (agent ? " — " + AGENT_WARNING : "")}
+    fields=${[{ name: "text", label: tr("Sua resposta"), type: "textarea" }]}
+    onSubmit=${async ({ text }) => {
+      if (!text.trim()) throw new Error(tr("Escreva a resposta."));
+      const sent = await once((body) => writeNote("message", body), { kind: row.kind, id: row.id, subject: row.subject, text, reply: row.note });
+      changed();
+      onDone(sent.agent ? tr("Gravado como nota de agente: a pergunta segue aberta.") : tr("Resposta registrada na spec."));
+    }} />`;
+}
+
+function Group({ name, rows, word, open, onToggle, children }) {
+  return html`<section class="triage-group" aria-label=${name} data-test="group" data-group=${name}>
+    <button type="button" class="triage-head" aria-expanded=${open} onClick=${onToggle}>
+      <span aria-hidden="true" class="triage-caret">${open ? "▾" : "▸"}</span><strong>${name}</strong><span class="note">${word(rows.length)}</span></button>
+    ${open ? children : null}</section>`;
+}
+
+export default function Triagem({ view, tick }) {
   // O dado anterior fica na tela enquanto é relido, e os filtros não perdem o foco.
-  const res = useResource(`${BASE}/cards`, tick);
+  const res = useResource(`${BASE}/items`, tick);
   const [held, setHeld] = useState(null);
   if (res.data && res.data !== held) setHeld(res.data);
-  const [by, setBy] = useState("milestone");
-  const [show, setShow] = useState(view === "lugar" ? "missing" : "all");
-  useEffect(() => { if (view === "lugar") setShow("missing"); }, [view]);
+  const [tab, setTab] = useState(view === "lugar" ? "missing" : "requests");
+  useEffect(() => { if (view === "lugar") setTab("missing"); }, [view]);
+  const [by, setBy] = useState("team");
   const [what, setWhat] = useState("");
-  return html`<div data-test="revisao"><${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Revisão") }]} title=${tr("Revisão")}
-      actions=${html`<a class="btn" href="#/ajuda/po" data-test="po-help">${tr("Ajuda do PO")}</a>`}
-      lead=${tr("O que o PO ainda não atendeu e o que falta às specs abertas. Esta tela só lê.")}>
+  const [closed, setClosed] = useState([]);
+  const [deciding, setDeciding] = useState(null);
+  const [answering, setAnswering] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const pickTab = (next) => { setTab(next); setClosed([]); };
+  const done = (text) => { setDeciding(null); setAnswering(null); setNotice({ kind: "ok", text }); res.reload(); };
+  const [, , lead, word] = TABS.find(([id]) => id === tab);
+  return html`<div data-test="revisao"><${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Triagem") }]} title=${tr("Triagem")}
+      actions=${html`<a class="btn" href="#/solicitacoes" data-test="all-requests">${tr("Ver todas as solicitações")}</a>`}
+      lead=${tr("O que o tech lead ou o PO precisa resolver para o trabalho andar: pedidos para aceitar, perguntas para responder e dados que faltam.")}>
     <${ResourceView} resource=${{ ...res, data: res.data || (res.loading ? held : null) }}>${(d) => {
-      const found = narrowed(d, show, what);
-      const groups = grouped(d, by, found);
+      const rows = tab === "missing" && what ? d.missing.filter((r) => r.missing.includes(what)) : d[tab];
       return html`
-        ${d.kept ? html`<p class="note" data-test="reader">${reading(d.reader)}</p>
-          <div data-test="who-marks"><p class="note">${tr("A lista só encolhe quando o fluxo do PO roda:")}</p><${CopyCommand} command=${NEWS} /></div>`
-          : html`<p class="notice" role="status" data-test="no-notes">${tr("Este store não guarda notas: a tela mostra só o que falta às specs.")}</p>`}
+        <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
+        ${d.writable ? html`<${RoleNote} data=${d} writes=${[["revisao/triage", tr("triar pedidos")], ["revisao/message", tr("responder notas")]]} />` : null}
+        ${d.kept ? null : html`<p class="notice" role="status" data-test="no-notes">${tr("Este store não guarda notas: a tela mostra o que está nos documentos das specs.")}</p>`}
         ${d.skipped ? html`<p class="notice" role="status">${trn("{n} linha do store não pôde ser lida e ficou de fora.", "{n} linhas do store não puderam ser lidas e ficaram de fora.", d.skipped)}</p>` : null}
+        <${TabBar} label=${tr("O que triar")} name="triage" panel="triage-panel" current=${tab} onPick=${pickTab}
+          tabs=${TABS.map(([id, text]) => [id, html`${text} <span class="count-soft">${d[id].length}</span>`])} />
         <div class="note-filters">
-          <${Segmented} label=${tr("Agrupar por")} test="group-by" value=${by} onPick=${setBy} options=${GROUPS.map(([id, text]) => [id, text])} />
-          <${Segmented} label=${tr("Mostrar")} test="show" value=${show} onPick=${setShow}
-            options=${SHOWS.map(([id, text]) => [id, text, narrowed(d, id, "").cards.length])} />
-          ${show === "missing" ? html`<${Select} label=${tr("O que falta")} value=${what} all=${tr("Todos")} options=${Object.entries(MISSING)} onPick=${setWhat} test="f-missing" />` : null}
+          <span class="triage-by">${tr("Agrupar por")} <${Segmented} label=${tr("Agrupar por")} test="group-by" value=${by}
+            onPick=${(next) => { setBy(next); setClosed([]); }} options=${GROUPS.map(([id, text]) => [id, text])} /></span>
+          ${tab === "missing" ? html`<${Select} label=${tr("O que falta")} value=${what} all=${tr("Tudo")} options=${Object.entries(MISSING)} onPick=${setWhat} test="f-missing" />` : null}
         </div>
         ${location.hash.includes("?d=") ? null : html`<${RequestCard} />`}
-        <p class="note" role="status" data-test="total">${trn("{n} spec", "{n} specs", found.cards.length)}</p>
-        ${groups.map((g) => html`<${Group} key=${g.key} group=${g} tick=${tick} />`)}
-        ${groups.length ? null : html`<${Empty} text=${d.cards.length || d.heads.length ? tr("Nada com esse filtro.") : tr("Nada a revisar.")} />`}`;
+        <p class="note" role="status" data-test="total">${lead}</p>
+        <div class="triage-list" role="tabpanel" id="triage-panel" aria-labelledby=${"triage-" + tab}>
+          ${grouped(rows, by).map(([name, inside]) => html`<${Group} key=${tab + by + name} name=${name} rows=${inside} word=${word}
+            open=${!closed.includes(name)} onToggle=${() => setClosed(closed.includes(name) ? closed.filter((n) => n !== name) : [...closed, name])}>
+            ${inside.map((row) => (tab === "requests" ? html`<${RequestItem} key=${row.id} row=${row} data=${d} onDecide=${setDeciding} />`
+              : tab === "questions" ? html`<${QuestionItem} key=${row.key} row=${row} data=${d} onAnswer=${setAnswering} />`
+                : html`<${MissingItem} key=${row.id} row=${row} />`))}<//>`)}
+          ${rows.length ? null : html`<p class="card triage-empty" data-test="triage-empty">${tr("Nada para resolver aqui.")}</p>`}</div>`;
     }}<//>
+    ${deciding ? html`<${TriageDialog} action=${deciding.action} request=${deciding.request} onClose=${() => setDeciding(null)} onDone=${done} />` : null}
+    ${answering ? html`<${Answer} row=${answering} agent=${Boolean(held && held.agent)} onClose=${() => setAnswering(null)} onDone=${done} />` : null}
   <//></div>`;
 }
