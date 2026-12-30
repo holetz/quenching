@@ -20,6 +20,7 @@ from quenching.common.config import (azure_detect, azure_repository, declared_al
 from quenching.common.git import run_network
 from quenching.common.remote import alias_provider, azure_target, normalize_remote, remote_host
 from quenching.common.tools import spawn_argv
+from quenching.specs import requests
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -575,6 +576,8 @@ def _link_add(args, root: str, out: Emitter) -> int:
     member = got.get(spec_id)
     if member is None:
         return _refuse(out, args, "sp-unknown-id", f"no spec with id '{spec_id}'", id=spec_id)
+    if requests.pending(member.get("frontmatter") or {}):
+        return out.emit_err(args.json, requests.refusal(spec_id))
     items = parse_items(composite)
     mine = own_repo(origin_url(root))
     existing = next((i for i in items
@@ -696,6 +699,9 @@ def _link_add_batch(args, root: str, out: Emitter) -> int:
                        f"the store holding {first} could not be read", id=first)
     descriptor = {k: composite[k] for k in ("id", "phase", "folder", "legacy", "path")
                   if k in composite}
+    for spec_id in ids:
+        if requests.pending((got.get(spec_id) or {}).get("frontmatter") or {}):
+            return out.emit_err(args.json, requests.refusal(spec_id))
     working, rows = composite, []
     for entry, spec_id in zip(entries, ids):
         member = got.get(spec_id)

@@ -85,6 +85,11 @@
         "po",
         "agilist",
         "dev"
+      ],
+      "triage": [
+        "po",
+        "agilist",
+        "dev"
       ]
     }
   },

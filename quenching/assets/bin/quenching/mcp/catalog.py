@@ -177,6 +177,7 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "projects"),
     # Notes between the agents and the managers, with each person's read marks (spec 2792).
     **_rows("specs", "write", "note", "note-read"),
+    **_rows("specs", "write", "request", "triage"),
     **_rows("specs", "read", "notes"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),

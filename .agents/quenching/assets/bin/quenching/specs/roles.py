@@ -19,13 +19,14 @@ import os
 from quenching.specs.directory import ROLES
 from quenching.specs.parse.fields import has_email
 
-ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign")
+ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign", "triage")
 MODES = ("enforce", "warn", "off")
 AGENT_MODES = ("allow", "enforce")
 _PO = ["po", "agilist"]
 DEFAULT_POLICY = {"mode": "enforce", "agents": "allow",
                   "actions": {"capture": list(ROLES), "prioritize": _PO, "approve": _PO,
-                              "plan": _PO, "scope": _PO, "assign": [*_PO, "dev"]}}
+                              "plan": _PO, "scope": _PO, "assign": [*_PO, "dev"],
+                              "triage": [*_PO, "dev"]}}
 # The env var that declares (`1`) or denies (`0`) an agent run, and the ones that imply it.
 AGENT_ENV = "QUENCHING_AGENT"
 AGENT_ENVS = ("CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID")
@@ -39,7 +40,7 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "okr-link": "assign", "step-set": "capture",
                   "finding-new": "capture", "finding-set": "capture",
                   "finding-return": "capture", "findings-mark": "capture",
-                  "repair-set": "capture"}
+                  "repair-set": "capture", "triage": "triage"}
 # The fields of an otherwise unguarded record that hold what a person says, with the action of the
 # verb that writes them: `record` asks the same role as that verb.
 RECORD_PERSON_FIELDS = {"humanTime": {"outside": SETTER_ACTIONS["effort"]}}
@@ -69,7 +70,8 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                    "portal project-link", "portal project-remove"],
           "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
           "assign": ["assignees", "effort", "record humanTime outside", "okr-link", "portal contribution",
-                     "portal effort"]}
+                     "portal effort"],
+          "triage": ["triage"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
 _TRUE, _FALSE = ("1", "true", "yes"), ("0", "false", "no")
@@ -145,7 +147,7 @@ def action_of(cmd: str | None, args) -> str | None:
     if cmd in ("new", "note"):
         return "capture"
     if cmd in ("milestone-order", "place", "okr-link", "finding-new",
-               "finding-set", "findings-mark", "repair-set"):             # no `value`: they always write
+               "finding-set", "findings-mark", "repair-set", "triage"):             # no `value`: they always write
         return SETTER_ACTIONS[cmd]
     if cmd == "finding-return":
         return SETTER_ACTIONS[cmd] if getattr(args, "write", False) else None

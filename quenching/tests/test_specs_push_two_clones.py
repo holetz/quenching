@@ -719,6 +719,7 @@ class TheCostOfARead(TwoClones):
     """A read asks git nothing more than `develop` did before this rule; over a write that landed
     unanswered it reads one blob set less, since the pending commit says what was sent."""
 
+    # The listing with requests reads no document: without them it loads the open ones (spec 3361).
     HEADS = ["rev-parse", "fetch", "for-each-ref", "ls-tree", "ls-tree", "ls-tree"]
 
     def asked(self, read) -> list[str]:
@@ -731,7 +732,7 @@ class TheCostOfARead(TwoClones):
         self.lose(self.a)
         self.send(self.b, self.start)
         self.assertEqual(self.HEADS + ["cat-file"], self.asked(lambda b: b.read_spec(1)))
-        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_specs()))
+        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_specs(requests=True)))
         self.assertEqual(self.HEADS, self.asked(lambda b: b.list_artifacts()))
 
     def test_over_an_unsent_write_and_a_text_put_back(self):
@@ -739,7 +740,7 @@ class TheCostOfARead(TwoClones):
         self.send(self.b, self.start + "\nB\n")
         self.send(self.b, self.start)
         self.assertEqual(self.HEADS + ["cat-file"], self.asked(lambda b: b.read_spec(1)))
-        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_specs()))
+        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_specs(requests=True)))
         self.assertEqual(["rev-parse", *self.HEADS, "cat-file", "cat-file"],     # `doctor`
                          self.asked(lambda b: b.stuck_queue()))
 
@@ -749,7 +750,7 @@ class TheCostOfARead(TwoClones):
         with mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
             self.write(self.a, self.start)
         self.assertEqual(self.HEADS + ["cat-file"], self.asked(lambda b: b.read_spec(1)))
-        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_specs()))
+        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_specs(requests=True)))
         self.assertEqual(self.HEADS, self.asked(lambda b: b.list_artifacts()))
 
 

@@ -1063,6 +1063,32 @@ forecast does not read them.
 - **What the PO agent (759) reads**: `suggestedDue` and `probabilityByDue` to propose or
   challenge a due, `--dues` for the dues at risk, and the `aging` flags to surface. It proposes; it never writes a due on its own.
 
+## Requests
+
+A **request** is a spec somebody asked for and nobody accepted: a state before `captured`, neither a
+type nor a level. Its contract:
+
+- **The document.** `requested: {by, date, desired?, reason?}` and `requestLog`, one
+  `<day> <asked|accepted|abandoned> <note id|-> <who>` line per answer. `## Problem` holds
+  `### Today` and `### Need`, the requester's words as a blockquote. It stays in `specs/`.
+- **Pending** is `requested` with no `accepted` line: stage `requested`. After the accept the stage
+  reads as `captured` and `date` stays the day it was asked. Accepting never approves.
+- **Situation.** `requested`, `waiting-information` (the last line is `asked` and its `question`
+  note has no reply; the requester answers by replying to that note), `accepted`, `abandoned`. An
+  abandoned request stays pending for every reader, with its reason.
+- **Verbs.** `cq specs request <title> --today --need [--type] [--subject] [--desired]` and
+  `cq specs triage <id> accept|ask|abandon`: `accept` takes `--type` (unless the request has one),
+  `--team` (where teams are declared), `--owner` and `--milestone`; `ask` takes `--question`;
+  `abandon` takes `--why`. No verb changes or withdraws a request.
+- **What reads it.** `list` leaves a pending request out of `specs` and `count` and answers it under
+  `requests`, whatever the filters and the page; `status` carries `request`, accepted ones
+  included, as does an accepted row of `list --full`.
+- **The exclusion is the store's listing.** `list_specs` leaves a pending request out unless asked,
+  so a reader of open work is correct by default; a caller that asks for it (`requests=True`) reads
+  every document, not open work. Every other write of that document refuses with
+  `sp-spec-requested`.
+- **The window.** A `cq` older than this contract reads a pending request as `captured`.
+
 ## Roles and the write policy
 
 A role is a **guard against mistakes, not access control**: anyone who edits the store's
@@ -1070,15 +1096,17 @@ A role is a **guard against mistakes, not access control**: anyone who edits the
 the honest slip — a developer reordering another team's backlog, someone outside the PO role
 stamping an approval.
 
-- **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
+- **Actions, not verbs.** The policy speaks of seven actions, and `quenching.specs.roles.action_of`
   maps each invocation to one: `capture` (`new`, `type`, `step-set`, the portal's capture and note), `prioritize` (the
   `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, `milestone-order`), `approve` (the
   `approved` record, the portal's approve), `plan` (`milestone`, `link move`, the one `link` verb guarded), `scope` (`team`,
-  `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
+  `area`, `owner`), `assign` (`assignees`) and `triage` (`triage`, the decision on a request,
+  with the team, owner and milestone an accept sets). `request` is guarded by no role: asking is
+  open to anyone the store lets write. A setter called without a value, `--clear` or
   `--infer` reads and is never guarded; the build's own writes (tasks, sections, the `refined`,
   `branch`, `pr`, `run` and `reviewed` records, `promote`, `push`) are outside the policy.
 - **The defaults.** `capture` admits every role; `prioritize`, `approve`, `plan` and `scope`
-  admit `po` and `agilist`; `assign` admits `po`, `agilist` and `dev`.
+  admit `po` and `agilist`; `assign` and `triage` admit `po`, `agilist` and `dev`.
 - **The policy** is `specs.rolePolicy` in the branch store's `quenching.json` (or
   `.agents/quenching.json`): `{mode, agents, actions}`. `mode` is `enforce` (default), `warn` or
   `off`; `agents` is `allow` (default) or `enforce`; `actions` replaces the role list of each

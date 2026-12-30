@@ -6,6 +6,7 @@ only the path normalization, in one write where the backend batches, and never t
 denylist or generic hit: those have no relative form, and removing them is a human's edit."""
 from __future__ import annotations
 
+from quenching.specs.requests import TRIAGE
 from quenching.common.leak import denylist_path, normalize_paths, patterns, scan_text
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter
@@ -15,7 +16,7 @@ def scrub_report(backend, root: str) -> tuple[list[dict], list[tuple[dict, str]]
     """One row per spec that needs attention, and the `(info, normalized text)` writes the
     path rows would land."""
     pats = patterns(root, require_denylist=False)
-    ids = [row["id"] for row in backend.list_specs()]
+    ids = [row["id"] for row in backend.list_specs(requests=True)]
     rows, writes = [], []
     for spec_id, info in backend.read_specs(ids).items():
         if info is None:
@@ -27,7 +28,7 @@ def scrub_report(backend, root: str) -> tuple[list[dict], list[tuple[dict, str]]
         rows.append({"id": info["id"], "paths": clean != info["text"],
                      "findings": [f.as_dict() for f in findings]})
         if clean != info["text"]:
-            writes.append((info, clean))
+            writes.append(({**info, TRIAGE: True}, clean))
     return rows, writes
 
 

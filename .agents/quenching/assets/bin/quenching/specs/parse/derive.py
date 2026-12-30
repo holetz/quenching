@@ -5,6 +5,7 @@ Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
 from quenching.common.frontmatter import parse_frontmatter
+from quenching.specs import requests
 from quenching.specs.parse.sections import parse_sections, section_state
 from quenching.specs.parse.tasks import malformed_tasks, parse_tasks
 from quenching.specs.parse.text import body_after_frontmatter
@@ -38,6 +39,8 @@ def _stage_match(when: dict, sections: dict, fm: dict, tasks: list[dict]) -> boo
         return any(_stage_match(w, sections, fm, tasks) for w in when["anyOf"])
     if "filled" in when:
         return all(section_state(sections, h) == "filled" for h in when["filled"])
+    if "pendingRequest" in when:
+        return requests.pending(fm)
     if "frontmatter" in when:
         return bool(fm.get(when["frontmatter"]))
     if "taskState" in when:

@@ -196,6 +196,26 @@ def _read_aliases(argv: list[str], parser) -> list[str]:
     return argv
 
 
+def _add_requests(sub) -> None:
+    sp = add_json(sub.add_parser("request", help="ask for work; it waits for a triage"))
+    sp.add_argument("title")
+    sp.add_argument("--today", required=True, help="what happens today")
+    sp.add_argument("--need", required=True, help="what the person needs")
+    sp.add_argument("--type", help="a key from `workItemTypes`")
+    sp.add_argument("--subject", help="a key from `azurePlacement.subjects`; omit when unsure")
+    sp.add_argument("--desired", help="the date wished for, YYYY-MM-DD")
+
+    sp = add_json(sub.add_parser("triage", help="accept, ask about or abandon a request"))
+    sp.add_argument("spec", help="the request's id")
+    sp.add_argument("decision", choices=["accept", "ask", "abandon"])
+    sp.add_argument("--type", help="accept: a key from `workItemTypes`")
+    sp.add_argument("--team", help="accept: a team id of `specs.teams`")
+    sp.add_argument("--owner", help="accept: a person of the directory")
+    sp.add_argument("--milestone", help="accept: a milestone id")
+    sp.add_argument("--question", help="ask: the information that is missing")
+    sp.add_argument("--why", help="abandon: the reason, kept readable")
+
+
 def _add_new(sub) -> None:
     sp = add_json(sub.add_parser("new", help="capture a spec into plans/"))
     sp.add_argument("name")
@@ -1237,6 +1257,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
                          "dependencies); refuses with --spec")
 
     _add_new(sub)
+    _add_requests(sub)
     _add_read(sub)
     _add_section_and_fields(sub)
     _add_record_promote_task(sub)
@@ -1293,6 +1314,8 @@ DISPATCH: dict = _LazyDispatch({
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
     "verify-ran": "quenching.specs.commands.verify_ran:cmd_verify_ran",
     "new": "quenching.specs.commands.create:cmd_new",
+    "request": "quenching.specs.commands.requests:cmd_request",
+    "triage": "quenching.specs.commands.requests:cmd_triage",
     "list": "quenching.specs.commands.read:cmd_list",
     "status": "quenching.specs.commands.read:cmd_status",
     "show": "quenching.specs.commands.granular:cmd_show",

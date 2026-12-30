@@ -640,6 +640,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/repair.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/requests.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/roles.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/runset.py": "source",
@@ -751,6 +753,8 @@
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/repair.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/requests.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/roles.py": "source",
 

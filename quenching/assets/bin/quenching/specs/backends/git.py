@@ -52,6 +52,8 @@ from quenching.common.leak import (DenylistRefused, declared_denylist, guard_sto
                                    scan_text, store_refusal, unwritten)
 from quenching.common.remote import without_credentials
 from quenching.common.turn import turn
+from quenching.specs import requests as request_model
+from quenching.specs.requests import TRIAGE
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact, require_store_writes)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
@@ -406,6 +408,7 @@ _LEAN_FIELDS = {
     "epic": lambda info: info["frontmatter"].get("epic"),
     "workItemType": lambda info: info["frontmatter"].get("workItemType"),
     "level": presentation_level,
+    "pendingRequest": lambda info: request_model.pending(info["frontmatter"]),
 }
 
 
@@ -1402,7 +1405,9 @@ class GitBackend(SpecBackend):
                 "path": LOCATOR_PREFIX + path}
 
     # -- the five primitives --------------------------------------------------- #
-    def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
+    def list_specs(self, phase: str | None = None, lean: bool = False,
+                   requests: bool = False) -> list[dict]:
+        """A pending request is left out unless `requests` asks for it (spec 3361)."""
         snapshot = self._view()
         index = self._read_index(snapshot)
         cache = None
@@ -1415,8 +1420,16 @@ class GitBackend(SpecBackend):
             if cold:
                 self._texts(cold)
         rows = []
+        texts = None
+        if not requests and not lean and phase in (None, "plans"):
+            # One batch for the open documents: what tells a request is in the text.
+            texts = snapshot._backend._texts([snapshot.blobs[path] for spec_phase, path
+                                              in index.values() if spec_phase == "plans"])
         for spec_id, (spec_phase, path) in index.items():
             if phase is not None and spec_phase != phase:
+                continue
+            if texts is not None and spec_phase == "plans" \
+                    and request_model.pending_text(texts[snapshot.blobs[path]]):
                 continue
             row = self._descriptor(spec_id, spec_phase, path)
             if lean:
@@ -1427,6 +1440,8 @@ class GitBackend(SpecBackend):
                     info = self._derive(snapshot, spec_id, spec_phase, path)
                     fields = {name: derive(info) for name, derive in _LEAN_FIELDS.items()}
                     cache.put(key, fields)
+                if fields["pendingRequest"] and not requests and spec_phase == "plans":
+                    continue
                 row.update({"title": fields["title"],
                             "state": "closed" if spec_phase == "archive" else "open",
                             **{name: fields[name] for name in _LEAN_FIELDS},
@@ -1455,7 +1470,7 @@ class GitBackend(SpecBackend):
         self._reads = getattr(self, "_reads", 0) + 1
         if self._reads == 2:
             snapshot.preload()
-        spec, err = resolve_one(self.list_specs(), spec_id)
+        spec, err = resolve_one(self.list_specs(requests=True), spec_id)
         if err:
             return None, err
         blob, text = snapshot[spec["path"][len(LOCATOR_PREFIX):]]
@@ -1569,6 +1584,8 @@ class GitBackend(SpecBackend):
                                f"'{self.branch}'", id=spec_id)
             phase, path = index[spec_id]
             info = derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
+            if request_model.pending_text(info["text"]):
+                raise BackendRefusal(request_model.refusal(spec_id))
             text = guard_store_write(judge(info), self.repo_root, info["text"], BackendRefusal)
             return {path: text}, None
 
@@ -1584,9 +1601,13 @@ class GitBackend(SpecBackend):
             index = self._index(snapshot)
             snapshot._backend._texts([snapshot.blobs[path] for _, path in index.values()])
             docs = {str(i): self._derive(snapshot, i, *hit) for i, hit in index.items()}
+            edited = judge(docs)
+            for i, text in edited.items():
+                if text != docs[i]["text"] and request_model.pending_text(docs[i]["text"]):
+                    raise BackendRefusal(request_model.refusal(int(i)))
             changes = {index[int(i)][1]: guard_store_write(text, self.repo_root, docs[i]["text"],
                                                            BackendRefusal)
-                       for i, text in judge(docs).items()}
+                       for i, text in edited.items()}
             if changes:
                 written.append(True)
             return changes, None
@@ -1620,6 +1641,8 @@ class GitBackend(SpecBackend):
                 if expected and blob != expected:
                     raise stale_write_refusal(spec_id, expected, blob)
                 if current != text:
+                    if not info.get(TRIAGE) and request_model.pending_text(current):
+                        raise BackendRefusal(request_model.refusal(spec_id))
                     changes[path] = text
             return changes, None
 
@@ -1855,6 +1878,8 @@ class GitBackend(SpecBackend):
             if path == dest:
                 return {}, None
             text = snapshot[path][1]
+            if request_model.pending_text(text):
+                raise BackendRefusal(request_model.refusal(spec_id))
             changes = {path: None, dest: text}
             self.ended_findings = self._end_findings(snapshot, changes, spec_id,
                                                       (dest_phase, text))
@@ -2470,6 +2495,8 @@ class GitBackend(SpecBackend):
                     raise _refusal("sp-place-closed", f"spec {spec_id} is closed; nothing was "
                                    "written", id=spec_id)
                 text = snapshot[path][1]
+                if request_model.pending_text(text):
+                    raise BackendRefusal(request_model.refusal(spec_id))
                 new = guard_store_write(edit(text), self.repo_root, text, BackendRefusal)
                 if new != text:
                     changes[path] = new
