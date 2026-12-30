@@ -349,8 +349,11 @@ class Period(MarcosCase):
         self.closings[ident] = self.ago(closed)
         return ident
 
-    def read(self, closings=None, **query):
+    def read(self, closings=None, answers=None, **query):
         def verb(root, argv, body=None):
+            if answers and argv[0] in answers:
+                code, payload = store_loan.verb(root, argv, body)
+                return code, answers[argv[0]](payload)
             if argv[0] == "closings":
                 return (0, {"ok": True, "closings": self.closings}) if closings is None else closings
             return store_loan.verb(root, argv, body)
@@ -387,6 +390,43 @@ class Period(MarcosCase):
         self.backend.create_spec("archive", spec("Sem dia", "outcome: done\n"))
         data = self.read()
         self.assertEqual((data["undated"], data["delivered"]["count"]), (1, 0))
+
+    def test_an_unreadable_date_of_a_spec_leaves_its_delivery_with_no_time(self):
+        self.archive("Um", 1, made=3)
+        odd = self.archive("Ontem", 1)
+        listed = lambda p: {**p, "specs": [{**r, "date": "ontem"} if str(r["id"]) == odd else r for r in p["specs"]]}
+        data = self.read(answers={"list": listed})
+        self.assertEqual({r["name"]: r["days"] for r in data["list"]}, {"Um": 2, "Ontem": None})
+        self.assertEqual((data["delivered"]["median"], sum(data["delivered"]["bars"])), (2, 1))
+
+    def test_an_unreadable_day_of_closing_is_no_day_of_closing(self):
+        self.closings[self.archive("Um", 1)] = "ontem"
+        data = self.read()
+        self.assertEqual((data["undated"], data["delivered"]["count"], data["list"]), (1, 0, []))
+
+    def test_a_step_opened_on_an_unreadable_date_has_no_time_stopped(self):
+        steps = {"ok": True, "steps": [{"id": "acesso", "name": "Acesso", "state": "open", "opened": "ontem"}]}
+        data = self.read(answers={"steps": lambda _: steps, "holds": lambda _: {"ok": True, "holds": {}}})
+        self.assertEqual([(b["since"], b["days"]) for b in data["blocks"]], [(None, None)])
+
+    def test_an_unreadable_date_of_a_milestone_is_no_date(self):
+        self.archive("Um", 1, "milestones: [primeiro]\n")
+        steps = {"ok": True, "steps": [{"id": "acesso", "name": "Acesso", "state": "open",
+                                       "milestones": ["primeiro"]}]}
+        odd = lambda p: {**p, "milestones": [{**m, "due": "ontem"} for m in p["milestones"]]} if "milestones" in p else p
+        data = self.read(answers={"milestones": odd, "steps": lambda _: steps,
+                                  "holds": lambda _: {"ok": True, "holds": {}}})
+        said = data["blocks"][0]["milestone"]
+        self.assertEqual((said["id"], said["due"], said["days"]), ("primeiro", None, None))
+        self.assertEqual({m["due"] for m in data["milestones"] if m["id"] == "primeiro"}, {None})
+
+    def test_a_request_with_an_unreadable_date_is_outside_the_time_of_answer(self):
+        self.add(spec("Pedido sem dia", f"requested: {{by: x, date: ontem}}\nrequestLog:\n  - {self.ago(1)} accepted - x\n"))
+        self.add(spec("Resposta sem dia", f"requested: {{by: x, date: {self.ago(3)}}}\n"))
+        listed = lambda p: {**p, "requests": [{**r, "log": [{"action": "accepted", "date": "ontem"}]}
+                                              if r["title"] == "Resposta sem dia" else r for r in p["requests"]]}
+        said = self.read(answers={"list": listed})["requests"]
+        self.assertEqual((said["received"], said["accepted"], said["open"], said["response"]), (1, 1, 0, None))
 
     def test_an_unread_feed_is_said_and_never_a_zero(self):
         data = self.read(closings=(2, {"ok": False, "code": "sp-x", "message": "no feed"}))

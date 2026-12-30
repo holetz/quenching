@@ -59,6 +59,14 @@ def period_of(kind: str, today: str) -> dict[str, str]:
             "previous_end": (previous + timedelta(days=length - 1)).isoformat()}
 
 
+def _day(value: object) -> str | None:
+    """The `AAAA-MM-DD` day a stored date starts with, None where it reads as none."""
+    try:
+        return date.fromisoformat(str(value or "")[:10]).isoformat()
+    except ValueError:
+        return None
+
+
 def _between(start: str, end: str) -> int:
     return (date.fromisoformat(end) - date.fromisoformat(start)).days
 
@@ -124,12 +132,13 @@ class Entregas(Panel):
             if row.get("phase") != "archive" or abandoned(row) or ident in composed \
                     or level_of(row) in ("epic", "release"):
                 continue
-            day = str(closings.get(ident) or "")[:10]
+            day = _day(closings.get(ident))
             if not day:
                 undated += 1
                 continue
+            made = _day(row.get("date"))
             delivered.append({**facts.row(ident), "day": day, "released": released_day(row),
-                              "days": max(0, _between(str(row["date"])[:10], day)) if row.get("date") else None})
+                              "days": max(0, _between(made, day)) if made else None})
         requests = [*listed.get("requests", ()), *({**r["request"], "id": r["id"], "team": r.get("team"),
                                                     "type": r.get("workItemType")}
                                                    for r in listed["specs"] if r.get("request"))]
@@ -189,7 +198,7 @@ class Entregas(Panel):
             rows = [facts.row(i) for i in dict.fromkeys([*shown, *(i for i in reached if i in facts.specs)])]
             names = [facts.people.get(str(step.get("owner")), step.get("owner"))]
             declared = [str(m) for m in step.get("milestones") or () if str(m) in facts.milestones.index]
-            opened = str(step.get("opened") or "") or None
+            opened = _day(step.get("opened"))
             found.append(_block(f"step-{step['id']}", str(step.get("name") or step["id"]),
                                 step.get("dependsOn") or (names[0] or None), opened, today, rows, len(shown),
                                 declared))
@@ -275,15 +284,16 @@ class _Facts:
         """A row of the list or of the blocks as the screen writes it."""
         first = row.get("first", row)
         due = [self.milestones.index[m] for m in row["milestone"] if m in self.milestones.index]
-        due.sort(key=lambda m: (bool(m["delivered"]), m["due"] is None, m["due"] or "", m["id"]))
+        due.sort(key=lambda m: (bool(m["delivered"]), _day(m["due"]) is None, _day(m["due"]) or "", m["id"]))
+        near = _day(due[0]["due"]) if due else None
         out = {"team_name": self.teams.get(first["team"][0], first["team"][0]) if first and first["team"] else None,
                "owner_name": first["owner_name"] if first else None}
         if "days" in row and "first" in row:
             return {**{k: row[k] for k in ("id", "name", "who", "since", "days", "more")},
                     "spec": first and first["spec"], "title": first and first["name"], **out,
                     "milestones": [m["id"] for m in due],
-                    "milestone": {"id": due[0]["id"], "name": due[0]["name"], "due": due[0]["due"],
-                                  "days": _between(marcos.today(), due[0]["due"]) if due[0]["due"] else None}
+                    "milestone": {"id": due[0]["id"], "name": due[0]["name"], "due": near,
+                                  "days": _between(marcos.today(), near) if near else None}
                     if due else None}
         return {"spec": row["spec"], "name": row["name"], **out, "day": row["day"], "days": row["days"],
                 "released": bool(row["released"]),
@@ -325,7 +335,7 @@ class _Facts:
         for m in self.milestones.list:
             count = sum(m["id"] in r["milestone"] for r in delivered)
             if (chosen["milestone"] == m["id"]) if chosen.get("milestone") else (not m["delivered"] or count):
-                found.append({"id": m["id"], "name": m["name"], "due": m["due"], "done": m["totals"]["done"],
+                found.append({"id": m["id"], "name": m["name"], "due": _day(m["due"]), "done": m["totals"]["done"],
                               "total": m["totals"]["total"], "in_period": min(count, m["totals"]["done"])})
         return found
 
@@ -356,7 +366,7 @@ def _summary(now: list[dict], before: list[dict]) -> dict[str, Any]:
 def _requests(requests: list[dict], chosen: Mapping[str, str], period: Mapping[str, str]) -> dict[str, Any]:
     """The requests received and answered in the period, under the team and type filters only; `open` is today's."""
     def inside(day: object) -> bool:
-        return period["start"] <= str(day or "") <= period["end"]
+        return period["start"] <= (_day(day) or "") <= period["end"]
 
     kept = [r for r in requests
             if all(r.get(name) == chosen[name] for name in REQUEST_FILTERS if name in chosen)]
@@ -371,8 +381,9 @@ def _requests(requests: list[dict], chosen: Mapping[str, str], period: Mapping[s
         elif inside(answer["date"]):
             accepted += answer["action"] == "accepted"
             dropped += answer["action"] == "abandoned"
-            if request.get("date"):
-                response.append(max(0, _between(str(request["date"]), str(answer["date"]))))
+            asked, answered = _day(request.get("date")), _day(answer["date"])
+            if asked and answered:
+                response.append(max(0, _between(asked, answered)))
     return {"received": received, "accepted": accepted, "abandoned": dropped, "open": waiting,
             "response": round(sum(response) / len(response), 1) if response else None,
             "any": bool(requests)}
