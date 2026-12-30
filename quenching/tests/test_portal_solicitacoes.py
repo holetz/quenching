@@ -7,15 +7,12 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_honest_read as honest
-import test_portal_open_screen as open_screen
 import test_portal_revisao as revisao_tests
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels, solicitacoes, tarefas
 from quenching.specs import store_loan
 from quenching.specs.commands import requests as commands
-from test_portal_narrow import FRAME
-from test_specs_notes import PEOPLE
 
 TITLE = "Export the monthly table"
 
