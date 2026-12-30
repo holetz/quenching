@@ -123,7 +123,7 @@ class Contract(StoreCase):
                           "project-new": "plan", "project-edit": "plan", "project-link": "plan",
                           "project-remove": "plan"})
         self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos", "projeto", "effort-milestone",
-                                                   "effort-project", "projects", "project-form"})
+                                                   "effort-project", "projects", "project-form", "date-changes", "simulate"})
 
     def test_without_the_store_loan_the_panel_is_unavailable(self):
         self.assertTrue(portfolio.Portfolio(loan=object()).available(self.ctx))

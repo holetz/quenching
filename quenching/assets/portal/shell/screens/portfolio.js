@@ -58,6 +58,14 @@ function Progressing({ row }) {
     <span data-test="progress">${all ? trn("{done} de {total} tasks@@one", "{done} de {total} tasks", all, { done, total: all }) : tr("sem tasks ainda")}</span></span>`;
 }
 
+// O que o épico diz pelos seus marcos: a situação, a previsão e, sem ela, o motivo.
+function Outlook({ outlook }) {
+  const said = [outlook.situation ? tr("Nos marcos: {word}", { word: outlook.situation.word }) : null,
+    outlook.forecast?.date ? tr("Previsão {date}", { date: dayMonth(outlook.forecast.date) }) : null,
+    outlook.forecast_off].filter(Boolean);
+  return said.length ? html`<span class="sub" data-test="outlook">${said.join(" · ")}</span>` : null;
+}
+
 function State({ row }) {
   if (row.error) return html`<${Pill} tone="attention" class="pill tone-attention wrap">${tr("Sem leitura: {error}", { error: row.error })}<//>`;
   if (!row.health) return html`<${StepPill} step=${row.lane} />`;
@@ -80,7 +88,7 @@ function Row({ row, depth, folds, open, onToggle, context, team, person, pick })
     ${team ? html`<td><strong>${row.team || "—"}</strong></td>` : null}
     ${person ? html`<td>${row.person || "—"}</td>` : null}
     <td><${Progressing} row=${row} /></td>
-    <td><${State} row=${row} /></td>
+    <td><${State} row=${row} />${row.outlook ? html`<${Outlook} outlook=${row.outlook} />` : null}</td>
     <td>${row.next_milestone ? html`<strong>${row.next_milestone.name}</strong><span class="sub num">${[dayMonth(row.next_milestone.due), row.next_milestone.more ? tr("e mais {more}", { more: row.next_milestone.more }) : ""].filter(Boolean).join(" · ")}</span>`
       : html`<span class="muted">${tr("Sem marco")}</span>`}</td>
     <td class="num">${row.due ? shortDate(row.due) : "—"}</td></tr>`;

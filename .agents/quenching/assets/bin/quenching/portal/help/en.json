@@ -1494,7 +1494,9 @@
         "With an active project selected, Project creates a story or a milestone already linked to it.",
         "If linking fails, what was created still exists, outside the project, and the screen says which one.",
         "Milestones is a table ordered by date, with the undated ones last. Delivered ones start hidden.",
-        "The detail of a milestone opens in the side panel; the address of the screen can point to it."
+        "The detail of a milestone opens in the side panel; the address of the screen can point to it.",
+        "Below the table, \"Dates that moved since\" lists the dates moved since the chosen day.",
+        "\"If the priority changes\" shows who misses the date if a milestone moves ahead or gets more specs. Nothing is written: copy the request for the PO flow."
        ]
       }
      ]
@@ -1507,8 +1509,7 @@
         "It only reads. On top, what depends on someone outside the team, with who and since when, and the dates at risk.",
         "One row per milestone or epic, without the specs inside; the detail opens in the side panel.",
         "An epic has a forecast only when all that is left is in milestones.",
-        "\"What changed since\" lists moved dates, deliveries and impediments opened and closed.",
-        "The simulation shows who misses the date if a milestone moves ahead or gets more specs. Nothing is written: copy the request for the PO flow."
+        "\"What changed since\" lists deliveries and impediments opened and closed. The dates that moved and the priority simulation are on Milestones."
        ]
       }
      ]
@@ -1520,6 +1521,7 @@
        "ul": [
         "One table with epics, features, stories and releases, each with its own icon. A child is nested under the feature that lists it, else under the epic.",
         "The parent of a row that matches the filters shows with it, out of the count. Group by team, milestone or quarter.",
+        "The state of an epic shows what its milestones say of it: situation, forecast and, with none, why.",
         "Board, Portfolio and Gantt have the same filter bar, and the choice stays in the address: copy the link to show someone the same view. \"See in the Gantt\" and \"See in the Portfolio\" take the choice along.",
         "A filter the screen does not apply, or does not find, stays in the bar and says why. Take one out with ×, or all with Clear.",
         "Select rows to change the owner or the team, or to add them to several milestones and projects at once. To take one out, open the spec.",

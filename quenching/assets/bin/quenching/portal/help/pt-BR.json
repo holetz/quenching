@@ -1465,7 +1465,9 @@
         "Com um projeto ativo escolhido, o Projeto cria uma story ou um marco já ligados a ele.",
         "Se a ligação falhar, o que foi criado continua existindo, fora do projeto, e a tela diz qual é.",
         "Marcos é uma tabela ordenada por data, com os sem data no fim. Os entregues começam escondidos.",
-        "O detalhe de um marco abre no painel lateral; o endereço da tela pode apontar para ele."
+        "O detalhe de um marco abre no painel lateral; o endereço da tela pode apontar para ele.",
+        "Abaixo da tabela, \"Datas que mudaram desde\" lista as datas movidas desde o dia escolhido.",
+        "\"E se a prioridade mudar\" mostra quem perde a data se um marco passar à frente ou ganhar specs. Nada é gravado: copie o pedido para o fluxo do PO."
        ]
       }
      ]
@@ -1478,8 +1480,7 @@
         "Só lê. No alto, o que depende de alguém de fora do time, com quem e desde quando, e as datas em risco.",
         "Uma linha por marco ou épico, sem as specs de dentro; o detalhe abre no painel lateral.",
         "Um épico só tem previsão quando tudo o que falta está em marcos.",
-        "\"O que mudou desde\" lista datas movidas, entregas e impedimentos abertos e encerrados.",
-        "A simulação mostra quem perde a data se um marco passar à frente ou ganhar specs. Nada é gravado: copie o pedido para o fluxo do PO."
+        "\"O que mudou desde\" lista entregas e impedimentos abertos e encerrados. As datas que mudaram e a simulação de prioridade ficam em Marcos."
        ]
       }
      ]
@@ -1491,6 +1492,7 @@
        "ul": [
         "Uma só tabela com épicos, features, stories e releases, cada um com o seu ícone. O filho fica aninhado sob a feature que o lista, senão sob o épico.",
         "O pai de uma linha que casa com os filtros aparece junto, fora da contagem. Agrupe por time, marco ou trimestre.",
+        "No estado de um épico aparece o que os marcos dizem dele: situação, previsão e, sem ela, o motivo.",
         "Board, Portfólio e Gantt têm a mesma barra de filtros, e a escolha fica no endereço: copie o link para mostrar a mesma vista a outra pessoa. \"Ver no Gantt\" e \"Ver no Portfólio\" levam a escolha junto.",
         "Um filtro que a tela não aplica, ou não encontra, continua na barra e diz por quê. Tire um pelo × ou todos em Limpar.",
         "Marque linhas para trocar o responsável ou o time, ou para pôr em vários marcos e projetos de uma vez. Para tirar, abra a spec.",
