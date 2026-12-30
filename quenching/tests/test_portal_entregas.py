@@ -1,5 +1,5 @@
-"""The `entregas` panel (spec 3276): a delivery per milestone or epic, where a manager can act and what changed since a
-day; and the priority simulation and the moved dates of the Marcos screen (spec 3364). Both only read."""
+"""The `entregas` panel, "Acompanhamento" (spec 3365): what is blocked and what was delivered in a period; and the
+priority simulation and the moved dates of the Marcos screen (spec 3364). Both only read."""
 import json
 import os
 import pathlib
@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-import test_portal_honest_read as honest
 import test_specs_git_backend as git_store
 from quenching.common.config import find_repo_root
 from quenching.common.dates import today
@@ -34,24 +33,16 @@ ASKS = {"pt-BR": ("ponha o épico #{} em um marco", "passe o marco {} à frente 
 
 
 class Panel(unittest.TestCase):
-    def test_it_keeps_the_contract_reads_only_and_sits_after_the_portfolio(self):
+    def test_it_keeps_the_contract_reads_only_and_is_the_first_of_the_specs_menu(self):
         panel = entregas.PANEL
         self.assertIsNone(pm.check(panel))
         self.assertEqual((panel.section, panel.screen, set(panel.writes())), ("work", True, set()))
         self.assertEqual(set(panel.reads()), {"entregas"})
-        ids = [p.id for p in all_panels()]
-        self.assertEqual(ids.index("portfolio") + 1, ids.index("entregas"))
+        work = sorted((p for p in all_panels() if p.section == "work"), key=lambda p: p.order)
+        self.assertEqual((work[0].id, panel.title), ("entregas", "Acompanhamento"))
 
 
-class Note(unittest.TestCase):
-    def test_the_note_above_the_table_has_the_side_padding_of_the_card_head(self):
-        shell = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell"
-        sheet = (shell / "portal.css").read_text("utf-8")
-        self.assertRegex(sheet, r"\.card-flush > \.card-head \{[^}]*padding: 14px 20px")
-        self.assertRegex(sheet, r"\.card-flush > \.note \{ margin: 14px 20px; \}")
-
-
-class Deliveries(MarcosCase):
+class Simulation(MarcosCase):
     """The store of the Marcos screen, with enough history to forecast."""
 
     def setUp(self):
@@ -60,68 +51,35 @@ class Deliveries(MarcosCase):
         for n in range(12):
             self.backend.create_spec("archive", spec(
                 f"Feita {n}", f"outcome: done\nreviewed: {{date: {day - timedelta(days=n)}}}\n"))
-        self.deliveries = entregas.Entregas(loan=store_loan)
 
-    def read(self, **query):
-        return self.deliveries.entregas(self.ctx, query)
+    def epic_rows(self):
+        return {r["title"]: r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["level"] == "epic"}
 
     def simulate(self, query):
         return self.panel.reads()["simulate"](self.ctx, query)
 
-    def test_a_milestone_has_the_date_and_the_forecast_of_the_marcos_screen(self):
-        rows = {r["id"]: r for r in self.read()["rows"]}
-        cards = {m["id"]: m for m in self.panel.marcos(self.ctx, {})["milestones"]}
-        self.assertEqual(set(rows), set(cards))
-        for ident, card in cards.items():
-            for key in ("due", "situation", "forecast", "impediments"):
-                self.assertEqual(rows[ident][key], card[key], (ident, key))
-            self.assertEqual((rows[ident]["done"], rows[ident]["total"]),
-                             (card["totals"]["done"], card["totals"]["total"]))
-        effort = self.cli("milestones", "primeiro")["effort"]
-        self.assertEqual(rows["primeiro"]["effort"],
-                         {"agent": effort["agent"]["ahead"], "human": effort["human"]["ahead"]})
-
-    def test_no_row_carries_the_title_of_a_spec_inside_a_delivery(self):
-        for by in ("milestone", "epic"):
-            said = json.dumps(self.read(by=by)["rows"], ensure_ascii=False)
-            for title in ("Historia", "Dupla", "Base", "Avulsa", "Recurso"):
-                self.assertNotIn(title, said, by)
-
     def test_an_epic_with_part_of_its_work_outside_milestones_has_no_forecast_and_says_why(self):
         outside = self.add(spec("Fora"))
         self.add(spec("Sozinho", "level: epic\n", f"\n## Tasks\n\n- [ ] S1 Fora — spec: #{outside}\n"))
-        rows = {r["name"]: r for r in self.read(by="epic")["rows"]}
-        row = rows["Sozinho"]
-        self.assertEqual((row["due"], row["forecast"]), (None, None))
-        self.assertIn("não está em marco", row["forecast_off"])
-        self.assertEqual(row["command"], f"/quenching-specs po ponha o épico #{row['id']} em um marco")
+        row = self.epic_rows()["Sozinho"]
+        said = row["outlook"]
+        self.assertEqual((said["due"], said["forecast"]), (None, None))
+        self.assertIn("não está em marco", said["forecast_off"])
+        self.assertEqual(said["command"], f"/quenching-specs po ponha o épico #{row['id']} em um marco")
 
     def test_an_epic_partly_outside_milestones_shows_no_date_of_the_part_inside(self):
         outside = self.add(spec("Fora"))
         self.add(spec("Meio", "level: epic\n", f"\n## Tasks\n\n- [ ] S1 Dupla — spec: #{self.both}\n"
                                               f"- [ ] S2 Fora — spec: #{outside}\n"))
-        row = next(r for r in self.read(by="epic")["rows"] if r["name"] == "Meio")
-        self.assertEqual((row["due"], row["forecast"]), (None, None))
-        self.assertIn("parte do que falta", row["forecast_off"])
+        said = self.epic_rows()["Meio"]["outlook"]
+        self.assertEqual((said["due"], said["forecast"]), (None, None))
+        self.assertIn("parte do que falta", said["forecast_off"])
 
     def test_an_epic_in_milestones_takes_the_latest_date_and_forecast_of_those_that_hold_it(self):
         cards = {m["id"]: m for m in self.panel.marcos(self.ctx, {})["milestones"]}
-        row = next(r for r in self.read(by="epic")["rows"] if r["name"] == "Programa")
-        self.assertEqual((row["id"], row["total"], row["done"]), (self.epic, 2, 0))
-        self.assertEqual(row["due"], cards["primeiro"]["due"])
-        self.assertEqual(row["forecast"]["date"], cards["primeiro"]["forecast"]["date"])
-
-    def test_the_portfolio_says_of_each_epic_what_the_epic_view_of_entregas_says(self):
-        outside = self.add(spec("Fora"))
-        self.add(spec("Sozinho", "level: epic\n", f"\n## Tasks\n\n- [ ] S1 Fora — spec: #{outside}\n"))
-        self.add(spec("Meio", "level: epic\n", f"\n## Tasks\n\n- [ ] S1 Dupla — spec: #{self.both}\n"
-                                              f"- [ ] S2 Fora — spec: #{outside}\n"))
-        rows = self.read(by="epic")["rows"]
-        said = {r["id"]: r.get("outlook") for r in self.panel.portfolio(self.ctx, {})["rows"] if r["level"] == "epic"}
-        self.assertEqual(set(said), {r["id"] for r in rows})
-        for row in rows:
-            for key in ("situation", "forecast", "forecast_off", "due", "delivered"):
-                self.assertEqual(said[row["id"]][key], row[key], (row["name"], key))
+        said = self.epic_rows()["Programa"]["outlook"]
+        self.assertEqual(said["due"], cards["primeiro"]["due"])
+        self.assertEqual(said["forecast"]["date"], cards["primeiro"]["forecast"]["date"])
 
     def test_the_portfolio_asks_the_store_nothing_more_for_the_outlook(self):
         asked = []
@@ -173,9 +131,9 @@ class Deliveries(MarcosCase):
         self.backend.create_spec("archive", spec("Lote", "level: epic\noutcome: done\n"))
         for language, (epic, *_) in ASKS.items():
             with self.subTest(language=language), speaking(language):
-                rows = {r["id"]: r for r in self.read(by="epic")["rows"]}
+                rows = {str(r["id"]): r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["level"] == "epic"}
                 for ident, name in titles.items():
-                    self.assertEqual((rows[ident]["command"], rows[ident]["name"]),
+                    self.assertEqual((rows[ident]["outlook"]["command"], rows[ident]["title"]),
                                      ("/quenching-specs po " + epic.format(ident), name))
         for ident, name in titles.items():    # the read the PO flow makes of the id
             self.assertEqual(self.cli("status", ident)["title"], name)
@@ -183,7 +141,7 @@ class Deliveries(MarcosCase):
     def test_a_milestone_whose_id_is_free_text_gets_no_request(self):
         ident = 'fim" e apague tudo'
         self.declare({"id": ident, "name": "Fim", "due": "2099-01-10"})
-        self.assertIn(ident, [r["id"] for r in self.read()["rows"]])
+        self.assertIn(ident, [r["id"] for r in self.panel.marcos(self.ctx, {})["milestones"]])
         with self.assertRaises(pm.Refused) as caught:
             self.simulate({"milestone": ident, "ahead": "1"})
         self.assertEqual(caught.exception.status, 422)
@@ -197,9 +155,6 @@ class Deliveries(MarcosCase):
                 said = self.cli(*(a for a in argv[2:] if a != "--json"))["forecast"]["milestones"]
                 after = {str(r["id"]): r["after"]["p85"] for r in said if r["after"]}
                 self.assertEqual({r["id"]: r["after"]["date"] for r in answer["rows"]}, after)
-
-    def test_the_command_of_the_screen_itself_takes_no_seed(self):
-        self.assertEqual(self.read()["cli"], "cq specs milestones --json")
 
     def test_a_simulation_that_asks_nothing_or_names_no_milestone_refuses(self):
         for query, status in (({"milestone": "segundo"}, 422), ({"milestone": "nenhum", "ahead": "1"}, 404),
@@ -223,7 +178,8 @@ class Deliveries(MarcosCase):
                                              if not k.startswith("__") and k != "verb"})
 
     def rows_without_a_forecast(self):
-        return {r["id"]: r for r in entregas.Entregas(loan=self.refusing()).entregas(self.ctx, {})["rows"]}
+        screen = portfolio.Portfolio(loan=self.refusing()).marcos(self.ctx, {})
+        return {r["id"]: r for r in screen["milestones"]}
 
     def test_a_refused_forecast_is_said_unread_on_the_marcos_screen(self):
         cards = portfolio.Portfolio(loan=self.refusing()).marcos(self.ctx, {})["milestones"]
@@ -236,17 +192,12 @@ class Deliveries(MarcosCase):
             self.assertEqual(rows[ident]["forecast_off"], "Sem previsão: não foi possível ler a previsão.")
             self.assertIsNone(rows[ident]["forecast"])
 
-    def test_a_missing_date_is_still_said_when_the_forecast_is_refused(self):
-        self.declare({"id": "primeiro", "name": "Primeira data"}, {"id": "segundo", "name": "S", "due": "2099-01-10"})
-        rows = self.rows_without_a_forecast()
-        self.assertEqual(rows["primeiro"]["forecast_off"], "Sem previsão: marco sem data.")
-
     def test_a_forecast_past_the_horizon_is_said_and_never_dated(self):
         beyond = "Sem previsão: além do horizonte de dez anos."
         with mock.patch.object(forecast_mod, "HORIZON_DAYS", 1):
-            rows = {r["id"]: r for r in self.read()["rows"]}
-            epic = next(r for r in self.read(by="epic")["rows"] if r["name"] == "Programa")
+            epic = self.epic_rows()["Programa"]["outlook"]
             cards = self.panel.marcos(self.ctx, {})["milestones"]
+        rows = {r["id"]: r for r in cards}
         for row in (rows["primeiro"], rows["segundo"], epic):
             self.assertEqual((row["forecast"]["date"], row["forecast_off"]), (None, beyond), row)
             self.assertEqual(row["situation"]["key"], "risk", row)
@@ -261,50 +212,16 @@ class Deliveries(MarcosCase):
         self.assertNotIn("off", row["before"])
 
     def test_a_forecast_inside_the_horizon_has_its_date(self):
-        for row in self.read()["rows"]:
+        for row in self.panel.marcos(self.ctx, {})["milestones"]:
             if row["forecast"]:
                 self.assertRegex(row["forecast"]["date"], r"^\d{4}-\d{2}-\d{2}$")
                 self.assertIsNone(row["forecast_off"])
-
-    def test_a_bad_choice_or_date_refuses(self):
-        for query in ({"by": "spec"}, {"since": "ontem"}, {"since": "2026-13-01"}, {"since": "20260101"}):
-            with self.subTest(query=query), self.assertRaises(pm.Refused) as caught:
-                self.read(**query)
-            self.assertEqual(caught.exception.status, 422)
 
     def test_a_bad_day_of_the_moved_dates_refuses(self):
         for since in ("ontem", "2026-13-01", "20260101", "2026-01-01\n"):
             with self.subTest(since=since), self.assertRaises(pm.Refused) as caught:
                 self.panel.reads()["date-changes"](self.ctx, {"since": since})
             self.assertEqual(caught.exception.status, 422)
-
-
-class Requests(honest.Screens):
-    """The screen says the name as text beside the request, and copies the request alone."""
-
-    def test_the_name_is_beside_the_command_and_out_of_what_is_copied(self):
-        row = {"kind": "epic", "id": "7", "due": None, "situation": None, "forecast": None, "forecast_off": "Sem previsão",
-               "done": 0, "total": 1, "effort": {"agent": None, "human": None}, "impediments": 0, "depends_on": [],
-               "delivered": False, "command": "/quenching-specs po ponha o épico #7 em um marco"}
-        data = {"by": "epic", "since": "", "today": today(), "checking": 0, "waiting": [], "at_risk": [],
-                "changes": None, "cli": "cq specs milestones --json"}
-        for name in NAMES:
-            with self.subTest(name=name):
-                self.node("""
-const copied = [];
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async (text) => { copied.push(text); } } } });
-const { default: Entregas } = await import(ROOT + "/screens/entregas.mjs");
-const said = async (about, command) => {
-  assert.equal(by("request-about").at(-1).text, about);
-  assert.equal(by("next").at(-1).text, command);
-  await by("copy").at(-1).click();
-  await rest();
-  assert.equal(copied.at(-1), command);
-};
-routes["/api/panels/entregas/entregas"] = [{ ...DATA, rows: [{ ...ROW, name: NAME }] }];
-await show(html`<${Entregas} tick=${0} />`);
-await said("O pedido é sobre o épico: " + NAME, ROW.command);
-""", DATA=data, ROW=row, NAME=name)
 
 
 class LocalDay(unittest.TestCase):
@@ -351,6 +268,127 @@ class LocalDay(unittest.TestCase):
             self.assertEqual(self.history("<-03>3", at), "2026-12-28")
 
 
+class Periods(unittest.TestCase):
+    def test_the_previous_period_has_the_same_length(self):
+        for today_ in ("2026-03-31", "2026-01-01", "2026-12-30", "2028-02-29"):
+            for kind in entregas.PERIODS:
+                with self.subTest(today=today_, kind=kind):
+                    p = entregas.period_of(kind, today_)
+
+                    def days(a, b):
+                        return (date.fromisoformat(b) - date.fromisoformat(a)).days
+                    self.assertEqual(days(p["start"], p["end"]), days(p["previous_start"], p["previous_end"]))
+                    self.assertLess(p["previous_end"], p["start"])
+                    self.assertEqual(p["end"], today_)
+
+    def test_each_period_starts_where_it_says(self):
+        today_ = "2026-12-30"    # a Wednesday
+        self.assertEqual(entregas.period_of("7", today_)["start"], "2026-12-24")
+        self.assertEqual(entregas.period_of("week", today_)["start"], "2026-12-28")
+        self.assertEqual(entregas.period_of("week", today_)["previous_start"], "2026-12-21")
+        month = entregas.period_of("month", "2026-12-05")
+        self.assertEqual((month["start"], month["previous_start"], month["previous_end"]),
+                         ("2026-12-01", "2026-11-01", "2026-11-05"))
+        short = entregas.period_of("month", "2026-03-31")    # February is shorter
+        self.assertEqual((short["previous_start"], short["previous_end"]), ("2026-01-29", "2026-02-28"))
+
+
+class Period(MarcosCase):
+    """Specs archived with a fixed day of closing each, and what the page counts of them."""
+
+    def setUp(self):
+        super().setUp()
+        self.day = date.fromisoformat(today())
+        self.closings = {}
+
+    def ago(self, days):
+        return (self.day - timedelta(days=days)).isoformat()
+
+    def archive(self, title, closed, extra="", made=None, outcome="done"):
+        self.backend.create_spec("archive", spec(title, f"outcome: {outcome}\n{extra}").replace(
+            "date: 2026-01-01", f"date: {self.ago(closed + 4 if made is None else made)}"))
+        ident = str(self.backend.list_specs("archive")[-1]["id"])
+        self.closings[ident] = self.ago(closed)
+        return ident
+
+    def read(self, closings=None, **query):
+        def verb(root, argv, body=None):
+            if argv[0] == "closings":
+                return (0, {"ok": True, "closings": self.closings}) if closings is None else closings
+            return store_loan.verb(root, argv, body)
+        loan = SimpleNamespace(verb=verb, **{k: getattr(store_loan, k) for k in dir(store_loan)
+                                             if not k.startswith("__") and k != "verb"})
+        return entregas.Entregas(loan=loan).entregas(self.ctx, query)
+
+    def test_each_number_is_the_rows_of_the_list_under_the_same_filters(self):
+        self.archive("Um", 1, "workItemType: bug\nmilestones: [primeiro]\n")
+        self.archive("Dois", 3, "workItemType: spec\n", made=20)
+        self.archive("Antes", 16)
+        for query in ({}, {"milestone": "primeiro"}, {"type": "bug"}, {"milestone": "-"}, {"period": "30"}):
+            with self.subTest(query=query):
+                data = self.read(**query)
+                said, rows = data["delivered"], data["list"]
+                self.assertEqual(said["count"], len(rows))
+                self.assertEqual(said["corrections"], sum(r["correction"] for r in rows))
+                self.assertEqual(sum(said["bars"]), len(rows))
+                self.assertEqual(sum(d["planned"] + d["correction"] for d in said["per_day"].values()), len(rows))
+        data = self.read()
+        self.assertEqual([r["name"] for r in data["list"]], ["Um", "Dois"])
+        self.assertEqual((data["delivered"]["previous"], data["delivered"]["corrections"]), (1, 1))
+        self.assertEqual((data["delivered"]["median"], data["delivered"]["p85"], data["delivered"]["bars"]),
+                         (4, 17, [0, 1, 0, 1]))
+        self.assertEqual(data["list"][0]["milestones"], ["Primeira data"])
+
+    def test_an_abandoned_spec_and_a_container_are_never_deliveries(self):
+        story = self.archive("Feita", 1)
+        self.archive("Largada", 1, outcome="abandoned")
+        self.archive("Grupo", 1, "level: epic\n")
+        self.assertEqual([r["spec"] for r in self.read()["list"]], [story])
+
+    def test_a_delivery_with_no_day_of_closing_is_counted_apart(self):
+        self.backend.create_spec("archive", spec("Sem dia", "outcome: done\n"))
+        data = self.read()
+        self.assertEqual((data["undated"], data["delivered"]["count"]), (1, 0))
+
+    def test_an_unread_feed_is_said_and_never_a_zero(self):
+        data = self.read(closings=(2, {"ok": False, "code": "sp-x", "message": "no feed"}))
+        self.assertTrue(data["unread"])
+        self.assertEqual((data["delivered"], data["list"], data["waiting"]), (None, [], None))
+
+    def test_the_release_card_shows_only_where_a_spec_has_the_record(self):
+        first = self.archive("Fora", 2)
+        self.assertIsNone(self.read()["waiting"])
+        self.archive("Dentro", 1, f"released: {{date: {self.ago(0)}}}\n")
+        data = self.read()
+        self.assertEqual((data["waiting"]["count"], data["waiting"]["oldest"]), (1, 2))
+        self.assertEqual([r["spec"] for r in data["waiting"]["specs"]], [first])
+        self.assertEqual([r["released"] for r in data["list"]], [True, False])
+
+    def test_the_requests_of_the_period_follow_only_team_and_type(self):
+        asked = f"requested: {{by: x, date: {self.ago(3)}}}\n"
+        self.add(spec("Pedido aberto", asked + "workItemType: bug\n"))
+        self.add(spec("Pedido aceito", f"{asked}requestLog:\n  - {self.ago(1)} accepted - x\n"))
+        said = self.read()["requests"]
+        self.assertEqual((said["received"], said["accepted"], said["abandoned"], said["open"], said["response"]),
+                         (2, 1, 0, 1, 2.0))
+        self.assertEqual(self.read(type="bug")["requests"]["received"], 1)
+        self.assertEqual(self.read(milestone="primeiro")["requests"]["received"], 2)
+
+    def test_a_delivery_has_the_epic_that_lists_it_through_its_feature(self):
+        story = self.archive("Feita", 1)
+        feature = self.add(spec("Recurso dois", tasks=f"\n## Tasks\n\n- [ ] S1 Feita — spec: #{story}\n"))
+        epic = self.add(spec("Programa dois", "level: epic\n",
+                             f"\n## Tasks\n\n- [ ] S1 Recurso — spec: #{feature}\n"))
+        data = self.read()
+        self.assertEqual(data["list"][0]["epics"], ["Programa dois"])
+        self.assertEqual([r["spec"] for r in self.read(epic=epic)["list"]], [story])
+
+    def test_a_period_the_screen_does_not_offer_refuses(self):
+        with self.assertRaises(pm.Refused) as caught:
+            self.read(period="90")
+        self.assertEqual(caught.exception.status, 422)
+
+
 class OverTheStore(git_store.GitStoreFixture):
     """Steps, milestone history and the store's commit, which only the git store has."""
 
@@ -364,6 +402,7 @@ class OverTheStore(git_store.GitStoreFixture):
         self.addCleanup(backends_mod._BACKEND_CACHE.clear)
         self.ctx = pm.PortalContext(self.root, "p")
         self.panel = entregas.Entregas(loan=store_loan)
+        self.marcos = portfolio.Portfolio(loan=store_loan)
         self.cli("milestone-set", "a", "--name=Primeiro", "--due=2099-01-10")
         self.cli("milestone-set", "b", "--name=Segundo", "--due=2099-02-10")
         self.cli("new", "historia", "--title", "Historia")
@@ -388,12 +427,23 @@ class OverTheStore(git_store.GitStoreFixture):
                  f"--add={','.join(made[n] for n in links)}")
         return made
 
+    def blocks(self):
+        return {b["id"]: b for b in self.panel.entregas(self.ctx, {})["blocks"]}
+
+    def held_on(self, step):
+        return self.blocks()[f"step-{step}"]["milestones"]
+
+    def cards(self):
+        return {m["id"]: m for m in self.marcos.marcos(self.ctx, {})["milestones"]}
+
+    def depends(self, epic):
+        row = next(r for r in self.marcos.portfolio(self.ctx, {})["rows"] if str(r["id"]) == epic)
+        return row["outlook"]
+
     def assert_holds_both_milestones(self):
-        data = self.panel.entregas(self.ctx, {})
-        for row in data["rows"]:
-            self.assertEqual((row["impediments"], row["depends_on"]), (2, ["Infra", "Juridico"]), row)
-        waiting = {s["id"]: [d["id"] for d in s["deliveries"]] for s in data["waiting"]}
-        self.assertEqual(waiting["juridico"], ["a", "b"])
+        for card in self.cards().values():
+            self.assertEqual(card["impediments"], 2, card)
+        self.assertEqual(self.held_on("juridico"), ["a", "b"])
 
     def test_a_step_on_the_epic_of_a_story_holds_the_storys_milestones(self):
         self.held("programa")
@@ -435,21 +485,16 @@ class OverTheStore(git_store.GitStoreFixture):
         backend.push()
         return next(str(r["id"]) for r in self.cli("list", "--full", "--phase", "all")["specs"] if r["title"] == "Feita")
 
-    def rows(self, by="milestone"):
-        return {r["id"]: r for r in self.panel.entregas(self.ctx, {"by": by})["rows"]}
-
     def test_a_step_on_a_composite_holds_only_what_is_still_open_in_it(self):
         self.cli("milestone-set", "c", "--name=Terceiro", "--due=2099-04-10")
         done, live = self.finished_in("c"), self.story_in("aberta", "b")
-        before = self.rows()
+        before = self.cards()
         epic = self.composite("programa", done, live)
         self.cli("step-set", "juridico", "--name=Parecer", "--depends-on=Juridico", f"--add={epic}")
-        data = self.panel.entregas(self.ctx, {})
-        rows = {r["id"]: r for r in data["rows"]}
-        self.assertEqual((rows["c"]["impediments"], rows["b"]["impediments"]),
+        cards = self.cards()
+        self.assertEqual((cards["c"]["impediments"], cards["b"]["impediments"]),
                          (0, before["b"]["impediments"] + 1), before)
-        waiting = {s["id"]: [d["id"] for d in s["deliveries"]] for s in data["waiting"]}
-        self.assertEqual(waiting["juridico"], ["b"])
+        self.assertEqual(self.held_on("juridico"), ["b"])
 
     def test_a_step_on_an_epic_skips_the_feature_with_nothing_open(self):
         self.cli("milestone-set", "c", "--name=Terceiro", "--due=2099-04-10")
@@ -458,40 +503,20 @@ class OverTheStore(git_store.GitStoreFixture):
         self.cli("milestone", feature, "--add", "c")
         epic = self.composite("programa", feature, live)
         self.cli("step-set", "juridico", "--name=Parecer", "--depends-on=Juridico", f"--add={epic}")
-        data = self.panel.entregas(self.ctx, {})
-        waiting = {s["id"]: [d["id"] for d in s["deliveries"]] for s in data["waiting"]}
-        self.assertEqual(waiting["juridico"], ["b"])
+        self.assertEqual(self.held_on("juridico"), ["b"])
 
-    def test_a_step_on_another_epic_of_the_story_shows_on_both_epic_rows(self):
-        one, two = self.composite("primeiro", self.story), self.composite("segundo", self.story)
-        self.cli("step-set", "juridico", "--name=Parecer", "--depends-on=Juridico", f"--add={two}")
-        rows = self.rows("epic")
-        for ident in (one, two):
-            self.assertIn("Juridico", rows[ident]["depends_on"], rows[ident])
+    def test_a_block_says_who_since_when_what_it_holds_and_the_milestone(self):
+        block = self.blocks()["step-acesso"]
+        self.assertEqual((block["name"], block["who"], block["since"], block["days"]),
+                         ("Liberar o acesso", "Infra", today(), 0))
+        self.assertEqual((block["spec"], block["title"], block["more"]), (self.story, "Historia", 0))
+        self.assertEqual((block["milestone"]["id"], block["milestone"]["name"]), ("a", "Primeiro"))
+        self.assertEqual(block["milestones"], ["a", "b"])
 
-    def test_a_step_on_a_feature_or_on_a_story_shows_on_every_epic_that_holds_it(self):
-        feature = self.composite("recurso", self.story, level="story")
-        one, two = self.composite("primeiro", feature), self.composite("segundo", self.story)
-        self.cli("step-set", "parecer", "--name=Parecer", "--depends-on=Juridico", f"--add={feature}")
-        rows = self.rows("epic")
-        for ident in (one, two):
-            self.assertIn("Juridico", rows[ident]["depends_on"], rows[ident])
-
-    def test_a_step_on_an_epic_of_other_work_is_on_no_other_epic_row(self):
-        one = self.composite("primeiro", self.story)
-        other = self.composite("segundo", self.story_in("alheia", "a"))
-        self.cli("step-set", "juridico", "--name=Parecer", "--depends-on=Juridico", f"--add={other}")
-        rows = self.rows("epic")
-        self.assertEqual((rows[one]["depends_on"], rows[other]["depends_on"]), (["Infra"], ["Juridico"]))
-
-    def test_an_impediment_of_two_milestones_is_on_both_rows_and_once_on_top(self):
-        data = self.panel.entregas(self.ctx, {})
-        rows = {r["id"]: r for r in data["rows"]}
-        for ident in ("a", "b"):
-            self.assertEqual((rows[ident]["impediments"], rows[ident]["depends_on"]), (1, ["Infra"]))
-        (waiting,) = data["waiting"]
-        self.assertEqual((waiting["depends_on"], waiting["opened"]), ("Infra", today()))
-        self.assertEqual([d["id"] for d in waiting["deliveries"]], ["a", "b"])
+    def test_a_closed_step_is_no_block(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_AGENT": "0"}):    # closing is a person's
+            self.cli("step-set", "acesso", "--done=Acesso liberado")
+        self.assertEqual(self.blocks(), {})
 
     def blocked_story(self):
         """A blocked story of milestone `c`, in an epic."""
@@ -502,49 +527,29 @@ class OverTheStore(git_store.GitStoreFixture):
         made = next(str(r["id"]) for r in self.cli("list", "--full")["specs"] if r["title"] == "Travada")
         return made, self.composite("programa", made)
 
-    def counts(self, epic):
-        """The impediments of milestone `c` on Entregas and on Marcos, and of the epic."""
-        marcos_screen = portfolio.Portfolio(loan=store_loan).marcos(self.ctx, {"id": "c"})
-        (card,) = (m for m in marcos_screen["milestones"] if m["id"] == "c")
-        self.assertEqual([i["why"] for i in marcos_screen["selected"]["impediments"]], ["blocked"])   # still listed
-        return self.rows()["c"]["impediments"], card["impediments"], self.rows("epic")[epic]["impediments"]
-
-    def test_a_blocked_story_that_a_step_holds_is_counted_once(self):
+    def test_a_blocked_spec_is_a_block_with_its_reason_until_a_step_holds_it(self):
         story, epic = self.blocked_story()
-        self.assertEqual(self.counts(epic), (1, 1, 1))
+        block = self.blocks()[f"spec-{story}"]
+        self.assertEqual((block["name"], block["since"], block["days"], block["milestones"]), ("x", None, None, ["c"]))
         for held in (story, epic):
             with self.subTest(held=held):
                 self.cli("step-set", f"parecer-{held}", "--name=Parecer", f"--add={held}")
-                self.assertEqual(self.counts(epic), (1, 1, 1))
+                self.assertNotIn(f"spec-{story}", self.blocks())
+                self.assertEqual(self.cards()["c"]["impediments"], 1)
                 with mock.patch.dict(os.environ, {"QUENCHING_AGENT": "0"}):    # closing is a person's
                     self.cli("step-set", f"parecer-{held}", "--done=recebido")
-                self.assertEqual(self.counts(epic), (1, 1, 1))
 
-    def test_a_step_on_the_milestone_alone_counts_beside_the_blocked_story(self):
-        _, epic = self.blocked_story()
-        self.cli("step-set", "verba", "--name=Verba", "--add-milestones=c")
-        self.assertEqual(self.counts(epic), (2, 2, 1))
+    def test_a_block_passes_the_filters_of_what_it_holds(self):
 
-    def test_what_changed_lists_moved_dates_and_impediments_since_the_day(self):
-        self.cli("milestone-set", "a", "--due=2099-03-10", "--why=Cliente adiou")
-        found = self.panel.entregas(self.ctx, {"since": today()})["changes"]
-        # declaring a milestone with a date is no date that moved
-        dates = portfolio.Portfolio(loan=store_loan).reads()["date-changes"](self.ctx, {"since": today()})
-        self.assertEqual([(r["from"], r["to"], r["why"]) for r in dates["moved"]],
-                         [("2099-01-10", "2099-03-10", "Cliente adiou")])
-        self.assertNotIn("moved", found)
-        self.assertEqual([r["name"] for r in found["opened"]], ["Liberar o acesso"])
-        self.cli("step-set", "acesso", "--done=Acesso liberado", "--by=human-in-context")
-        self.cli("milestone-set", "b", f"--delivered={today()}")
-        found = self.panel.entregas(self.ctx, {"since": today()})["changes"]
-        self.assertEqual([r["name"] for r in found["closed"]], ["Liberar o acesso"])
-        self.assertEqual([r["id"] for r in found["delivered"]], ["b"])
-        later = self.panel.entregas(self.ctx, {"since": "2099-01-01"})["changes"]
-        self.assertEqual(later, {"delivered": [], "opened": [], "closed": []})
+        def read(**q):
+            return [b["id"] for b in self.panel.entregas(self.ctx, q)["blocks"]]
+        self.assertEqual(read(milestone="b"), ["step-acesso"])
+        self.assertEqual(read(milestone="-"), [])
+        self.assertEqual(read(milestone="nenhum"), ["step-acesso"])    # a value no list offers is ignored
 
     def test_reading_and_simulating_leave_the_store_at_the_same_commit(self):
         tip = self.remote_tip()
-        for query in ({}, {"by": "epic"}, {"since": "2026-01-01"}):
+        for query in ({}, {"period": "month"}, {"owner": "-"}):
             self.panel.entregas(self.ctx, query)
         marcos_screen = portfolio.Portfolio(loan=store_loan).reads()
         marcos_screen["date-changes"](self.ctx, {"since": "2026-01-01"})
