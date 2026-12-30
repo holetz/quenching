@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_honest_read as honest
 import test_specs_git_backend as git_store
 from quenching.common.config import find_repo_root
 from quenching.common.dates import today
@@ -222,6 +223,43 @@ class Simulation(MarcosCase):
             with self.subTest(since=since), self.assertRaises(pm.Refused) as caught:
                 self.panel.reads()["date-changes"](self.ctx, {"since": since})
             self.assertEqual(caught.exception.status, 422)
+
+
+class Screen(honest.Screens):
+    """The screen draws what the read answers, and "Copiar resumo" takes the period, the numbers and the blocks."""
+
+    def test_the_summary_is_copied_and_no_release_record_hides_the_card_and_the_column(self):
+        data = {
+            "period": {"kind": "14", "start": "2026-12-17", "end": "2026-12-30", "previous_start": "2026-12-03",
+                       "previous_end": "2026-12-16"},
+            "today": "2026-12-30", "checking": 0, "filters": {}, "unread": None, "undated": 0, "milestones": None,
+            "offers": {name: [] for name in entregas.FILTERS},
+            "blocks": [{"id": "step-a", "name": "grant the access", "who": "the infrastructure area",
+                        "since": "2026-12-27", "days": 3, "more": 0, "spec": "1", "title": "a story",
+                        "team_name": None, "owner_name": None, "milestones": [], "milestone": None}],
+            "delivered": {"count": 1, "previous": 3, "corrections": 0, "median": 4, "p85": 4, "previous_median": None,
+                          "bars": [0, 1, 0, 0], "bounds": [2, 5, 10],
+                          "per_day": {"2026-12-29": {"planned": 1, "correction": 0}}},
+            "list": [{"spec": "2", "name": "a delivery", "team_name": None, "owner_name": None, "day": "2026-12-29",
+                      "days": 4, "released": False, "type_name": None, "correction": False, "milestones": [],
+                      "projects": [], "epics": []}],
+            "requests": {"received": 0, "accepted": 0, "abandoned": 0, "open": 0, "response": None, "any": False},
+            "waiting": None,
+        }
+        self.node("""
+const copied = [];
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async (text) => { copied.push(text); } } } });
+const { default: Acompanhamento } = await import(ROOT + "/screens/entregas.mjs");
+routes["/api/panels/entregas/entregas"] = [DATA];
+await show(html`<${Acompanhamento} tick=${0} />`);
+assert.equal(by("waiting").length, 0);
+await by("copy-summary").at(-1).click();
+await rest();
+const said = copied.at(-1);
+for (const part of ["2 a menos que os 14 dias anteriores", "1 spec entregue", "grant the access",
+                    "depende de the infrastructure area", "parado há 3 dias"]) assert.ok(said.includes(part), said);
+assert.ok(!said.includes("Fora de produção"), said);
+""", DATA=data)
 
 
 class LocalDay(unittest.TestCase):
