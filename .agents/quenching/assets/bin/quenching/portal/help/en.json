@@ -1476,8 +1476,8 @@
          ["Home", "What waits for you and what happened today."],
          ["Board", "The specs by stage and in order of priority, and the detail of each one in a panel beside them."],
          ["Portfolio, Project, Milestones and Gantt", "Epics, features, projects and dates over time."],
+         ["Follow-up", "What is stuck now and what was delivered in a period."],
          ["Requests", "Ask for what you need and see what became of each request."],
-         ["Deliveries", "Each milestone or epic with its date, forecast, what is left and where a manager can act."],
          ["OKRs", "The objectives, and what each spec delivered to them."],
          ["Review", "The unread notes and the specs with no place in the plan yet."],
          ["Settings", "Every key, with its value in each layer."],
@@ -1503,14 +1503,15 @@
      ]
     },
     {
-     "title": "Deliveries",
+     "title": "Follow-up",
      "blocks": [
       {
        "ul": [
-        "It only reads. On top, what depends on someone outside the team, with who and since when, and the dates at risk.",
-        "One row per milestone or epic, without the specs inside; the detail opens in the side panel.",
-        "An epic has a forecast only when all that is left is in milestones.",
-        "\"What changed since\" lists deliveries and impediments opened and closed. The dates that moved and the priority simulation are on Milestones."
+        "It only reads. Blocks lists what is stuck, who unblocks it, since when, what it holds and the milestone affected, the oldest first.",
+        "Delivered in the period counts the specs done in 7, 14 or 30 days, this week or this month, beside the previous period of the same length. Abandoned ones are left out.",
+        "The owner, team, milestone, project, type and epic filters apply to the blocks and the deliveries; requests follow only team and type.",
+        "The production card and column show only where some spec has a release record.",
+        "\"Copy summary\" takes the period, the numbers and the blocks as text. The dates that moved and the priority simulation are on Milestones."
        ]
       }
      ]
