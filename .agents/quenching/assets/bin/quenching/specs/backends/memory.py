@@ -4,6 +4,8 @@ Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
 from quenching.common.leak import guard_store_name, guard_store_write
+from quenching.specs import requests as request_model
+from quenching.specs.requests import TRIAGE
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact)
 from quenching.specs.parse.epics import presentation_level
@@ -38,10 +40,14 @@ class MemoryBackend(SpecBackend):
         return {"id": spec_id, "phase": phase, "folder": phase, "legacy": False,
                 "path": f"memory://{phase}/{spec_id}"}
 
-    def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
+    def list_specs(self, phase: str | None = None, lean: bool = False,
+                   requests: bool = False) -> list[dict]:
         rows = []
         for spec_id in self.docs:
             if phase is not None and self.docs[spec_id][0] != phase:
+                continue
+            if not requests and self.docs[spec_id][0] == "plans" \
+                    and request_model.pending_text(self.docs[spec_id][1]):
                 continue
             descriptor = self._descriptor(spec_id)
             if lean:
@@ -58,13 +64,15 @@ class MemoryBackend(SpecBackend):
         return sorted(rows, key=lambda r: (PHASES.index(r["phase"]), r["id"]))
 
     def read_spec(self, spec_id: str | int) -> tuple[dict | None, dict]:
-        spec, err = resolve_one(self.list_specs(), spec_id)
+        spec, err = resolve_one(self.list_specs(requests=True), spec_id)
         if err:
             return None, err
         return derive_info(spec, self.docs[spec["id"]][1]), {}
 
     def write_spec(self, info: dict, text: str) -> None:
         phase, held = self.docs[info["id"]]
+        if held != text and not info.get(TRIAGE) and request_model.pending_text(held):
+            raise BackendRefusal(request_model.refusal(info["id"]))
         self.docs[info["id"]] = (phase, guard_store_write(text, None, held, BackendRefusal))
 
     def rewrite_specs(self, judge) -> None:
@@ -72,6 +80,8 @@ class MemoryBackend(SpecBackend):
         texts = {i: guard_store_write(text, None, docs[i]["text"], BackendRefusal)
                  for i, text in judge(docs).items()}
         for spec_id, text in texts.items():
+            if request_model.pending_text(docs[spec_id]["text"]):
+                raise BackendRefusal(request_model.refusal(int(spec_id)))
             self.docs[int(spec_id)] = (self.docs[int(spec_id)][0], text)
 
     def create_spec(self, phase: str, text: str) -> str:
@@ -83,6 +93,8 @@ class MemoryBackend(SpecBackend):
 
     def move_spec(self, info: dict, dest_phase: str) -> str:
         _, text = self.docs[info["id"]]
+        if request_model.pending_text(text):
+            raise BackendRefusal(request_model.refusal(info["id"]))
         self.docs[info["id"]] = (dest_phase, text)
         return f"memory://{dest_phase}/{info['id']}"
 
