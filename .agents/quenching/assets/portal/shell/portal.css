@@ -465,6 +465,23 @@ a.kpi:hover { border-color: var(--control); color: var(--text); }
   font-size: 13px; font-weight: 400;
 }
 
+/* ---- Solicitações ---- */
+.request-form h2 { font-size: 17px; }
+.request-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.request-fields .wide { grid-column: 1 / -1; }
+.request-texts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+.request-form textarea { resize: vertical; }
+.request-send { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.request-send .note { flex: 1 1 280px; }
+.request-bar h2 { flex: 1 1 220px; font-size: 17px; }
+.request-situations { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.request-table { min-width: 960px; }
+.request-table tbody tr { cursor: pointer; }
+.request-table tbody tr:hover, .request-table tbody tr.selected { background: var(--accent-soft); }
+.request-table tbody th { padding: 10px 12px 10px 16px; background: transparent; color: var(--text); font-size: 13px; font-weight: 400; white-space: normal; border-top: 1px solid var(--line); }
+.request-table tbody th a, .request-table tbody th code { display: block; width: fit-content; }
+.request-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* ---- Início ---- */
 .columns-2 { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .columns-2 > .wide { flex: 2 1 480px; min-width: 0; }

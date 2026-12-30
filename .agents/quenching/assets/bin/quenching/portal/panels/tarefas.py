@@ -24,6 +24,7 @@ from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metr
                                     shown_reason, said_by)
 from quenching.portal.panels import achados, marcos, offers, projetos
 from quenching.specs.parse import execution
+from quenching.specs import requests as requests_model
 from quenching.specs.directory import WEEKLY_HOURS
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
@@ -215,6 +216,35 @@ def text_fields(body: Mapping[str, Any], *names: str) -> None:
     for name in names:
         if body.get(name) is not None and not isinstance(body[name], str):
             raise Refused(400, "sp-portal-bad-type", tr("`{name}` é texto", name=name))
+
+
+def _asked(problem: str, heading: str) -> str:
+    """What the requester wrote under `### <heading>` of `## Problem`, out of its blockquote."""
+    lines = problem.splitlines()
+    start = next((n + 1 for n, line in enumerate(lines) if line.strip() == f"### {heading}"), None)
+    if start is None:
+        return ""
+    block: list[str] = []
+    for line in lines[start:]:
+        if line.startswith("### "):
+            break
+        block.append(line[2:] if line.startswith("> ") else "" if line == ">" else line)
+    return "\n".join(block).strip()
+
+
+def _request(status: Mapping[str, Any], bodies: Mapping[str, str], people: Mapping[str, str]) -> dict[str, Any]:
+    """`{request: …}` of a spec somebody asked for, else `{}`: who asked and when, what they wrote and how it went."""
+    held = status.get("request")
+    if not held:
+        return {}
+    problem = bodies.get("Problem", "")
+    by = str(held.get("by") or "")
+    return {"request": {
+        "by": people.get(by, by), "date": str(held.get("date") or ""), "desired": held.get("desired"),
+        "situation": held.get("situation"), "question": held.get("question"), "reason": held.get("reason"),
+        "today": _asked(problem, requests_model.TODAY), "need": _asked(problem, requests_model.NEED),
+        "log": [{"date": e["date"], "action": e["action"], "by": people.get(e["by"], e["by"]) if e["by"] else None}
+                for e in held.get("log") or ()]}}
 
 
 def _slug(title: str) -> str:
@@ -793,6 +823,7 @@ class Tarefas(Panel):
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
             "type": marcos.type_label(labels, kind), "type_id": kind,
             "assignee": people.get(who, who) if who else None, "claimed": _claimed(status.get("claim")),
+            **_request(status, bodies, people),
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": tags_of(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "untasked": list(ready.get("untasked") or ()),

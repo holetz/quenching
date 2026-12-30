@@ -1447,6 +1447,7 @@
          ["Início", "O que espera por você e o que aconteceu hoje."],
          ["Board", "As specs por etapa e em ordem de prioridade, e o detalhe de cada uma num painel ao lado."],
          ["Portfólio, Projeto, Marcos e Gantt", "Épicos, features, projetos e datas ao longo do tempo."],
+         ["Solicitações", "Pedir o que precisa e ver o que aconteceu com cada pedido."],
          ["Entregas", "Cada marco ou épico com data, previsão, o que falta e onde quem gere pode agir."],
          ["OKRs", "Os objetivos e o que cada spec entregou para eles."],
          ["Revisão", "Os recados não lidos e as specs que ainda não têm lugar no plano."],
@@ -1481,6 +1482,19 @@
         "Uma linha por marco ou épico, sem as specs de dentro; o detalhe abre no painel lateral.",
         "Um épico só tem previsão quando tudo o que falta está em marcos.",
         "\"O que mudou desde\" lista entregas e impedimentos abertos e encerrados. As datas que mudaram e a simulação de prioridade ficam em Marcos."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Solicitações",
+     "blocks": [
+      {
+       "ul": [
+        "No alto, o formulário: título, tipo, assunto (\"Não sei\" vale), prazo desejado (opcional), o que acontece hoje e o que a pessoa precisa.",
+        "Embaixo, todos os pedidos, de qualquer pessoa: busca, filtro por situação e por time.",
+        "Um clique abre o detalhe no painel lateral, só para leitura: o que foi escrito, o andamento do pedido e, abandonado, o motivo. O aceito mostra também a spec.",
+        "Quem tem acesso ao portal lê os pedidos. Enviar de novo o mesmo texto depois de uma resposta perdida não cria outro."
        ]
       }
      ]
