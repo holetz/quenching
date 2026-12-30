@@ -19,7 +19,7 @@ from typing import Any, Callable, Mapping
 from quenching.common.dates import local_day, today
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
-from quenching.portal.panels.reading import archived_verdicts, said_whole, unproven
+from quenching.portal.panels.reading import archived_verdicts, level_of, said_whole, unproven
 from quenching.portal.words import noted, tr, trn
 from quenching.specs.steps import HOLDING
 
@@ -188,6 +188,64 @@ def date_changes(verb: Verb, ctx: PortalContext, query: Mapping[str, str]) -> di
     since = since_day(query.get("since") or "")
     declared = verb(ctx, "milestones").get("milestones") or []
     return {"since": since, "moved": moved_dates(declared, since) if since else []}
+
+
+def unfinished_of(epic: Mapping[str, Any], specs: Mapping[str, dict]) -> list[str]:
+    """What the epic still has to do, a release left out."""
+    return [s for s in epic["unfinished"] if level_of(specs.get(s) or {}) != "release"]
+
+
+def epic_outlook(epic: Mapping[str, Any], specs: Mapping[str, dict], stories_of: Mapping[str, list[str]],
+                 milestones: "Milestones") -> dict[str, Any]:
+    """What an epic says by its milestones: situation, date, forecast and, with none, why and the request to copy.
+    `epic` is a row of the Portfólio, and nothing is read here. It has a forecast only when all its open work is in open
+    milestones, each story at its nearest one."""
+    found = {"due": None, "situation": None, "forecast": None, "forecast_off": None, "command": None,
+             "delivered": False}
+    if epic["error"]:
+        return {**found, "forecast_off": tr("Sem leitura: {error}", error=epic["error"])}
+    segments = epic["segments"]
+    total, done = sum(segments.values()), segments.get("done", 0)
+    leaves = [s for s in unfinished_of(epic, specs) if not stories_of.get(s)]
+    undefined = any(m["spec"] is None and m["state"] not in ("done", "dropped") for m in epic["members"])
+    found["delivered"] = bool(total) and done == total and not leaves and not undefined
+    if found["delivered"] or not (leaves or undefined):
+        return found
+    held, outside = {}, undefined
+    for spec in leaves:
+        first = next((i for i in milestones.by_spec.get(spec, ()) if not milestones.index[i]["delivered"]), None)
+        if first is None:
+            outside = True
+        else:
+            held[first] = milestones.index[first]
+    ask = po_command(tr("ponha o épico #{id} em um marco", id=epic["id"]))
+    if not held:
+        return {**found, "command": ask,
+                "forecast_off": tr("Sem previsão: o épico não está em marco, e só os marcos têm lugar na fila.")}
+    dues = [m["due"] for m in held.values() if m["due"]]
+    found["due"] = max(dues) if len(dues) == len(held) else None
+    doubts = tuple(k for k in ("unmerged", "unread") if segments.get(k))
+    blind = next((m for m in held.values() if m["forecast"] is None), None)
+    seen = None
+    if outside:
+        found.update(due=None, command=ask, forecast_off=tr("Sem previsão: parte do que falta está fora de marcos."))
+    elif doubts:
+        found["forecast_off"] = tr(NO_FORECAST[doubts])
+    elif blind is not None:
+        found["forecast_off"] = tr('Sem previsão: o marco "{name}" não tem previsão.', name=blind["name"])
+    else:
+        sides = [m["forecast"] for m in held.values()]
+        risk = next((f["risk"] for f in sides if f["risk"] != "on-track"), "on-track")
+        dates = [f["date"] for f in sides]
+        seen = found["forecast"] = {"date": None if None in dates else max(dates), "risk": risk, "chance": None}
+        if None in dates:
+            found["forecast_off"] = tr(BEYOND)
+    totals = {"total": total, "done": done, "remaining": total - done, "blocked": segments.get("blocked", 0)}
+    word = situation({"due": found["due"]}, totals, seen) if total > done else None
+    if word:
+        text, tone = SITUATION[word]
+        found["situation"] = {"key": word, "word": tr(text), "tone": tone}
+    return found
 
 
 def queue_forecasts(verb: Verb, ctx: PortalContext) -> dict[str, dict[str, Any]]:

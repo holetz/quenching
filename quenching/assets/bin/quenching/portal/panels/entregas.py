@@ -11,7 +11,7 @@ from typing import Any, Mapping
 from quenching.common.lent import borrow
 from quenching.portal.panel import Link, Panel, PortalContext, Refused
 from quenching.portal.panels import marcos, portfolio, tarefas
-from quenching.portal.panels.reading import abandoned, checking, level_of
+from quenching.portal.panels.reading import abandoned, checking
 from quenching.portal.words import noted, tr
 from quenching.specs.steps import HOLDING
 
@@ -119,64 +119,21 @@ class Entregas(Panel):
     def _epic_row(self, ctx: PortalContext, epic: Mapping[str, Any], specs: Mapping[str, dict],
                   stories_of: Mapping[str, list[str]], milestones: marcos.Milestones,
                   steps: list[dict], holds: Mapping[str, list[str]]) -> dict[str, Any]:
-        ident, name = epic["id"], epic["title"]
-        row = {"kind": "epic", "id": ident, "name": name, "due": None, "situation": None, "forecast": None,
-               "forecast_off": None, "command": None, "done": 0, "total": 0, "effort": _left({}),
-               "impediments": 0, "depends_on": [], "delivered": False}
+        row = {"kind": "epic", "id": epic["id"], "name": epic["title"], "done": 0, "total": 0, "effort": _left({}),
+               "impediments": 0, "depends_on": [], **marcos.epic_outlook(epic, specs, stories_of, milestones)}
         if epic["error"]:
-            return {**row, "forecast_off": tr("Sem leitura: {error}", error=epic["error"])}
+            return row
         segments = epic["segments"]
-        total, done = sum(segments.values()), segments.get("done", 0)
-        unfinished = [s for s in epic["unfinished"] if level_of(specs.get(s) or {}) != "release"]
-        leaves = [s for s in unfinished if not stories_of.get(s)]
-        undefined = any(m["spec"] is None and m["state"] not in ("done", "dropped") for m in epic["members"])
-        within = {ident, *unfinished}
+        within = {epic["id"], *marcos.unfinished_of(epic, specs)}
         holding = [s for s in steps if s["state"] in HOLDING and within.intersection(holds.get(str(s["id"]), ()))]
         held = {spec for s in holding for spec in holds.get(str(s["id"]), ())}
         stuck = sum(spec not in held for spec in epic["blocked_specs"])    # a held one is its step, counted once
-        row.update(done=done, total=total, impediments=stuck + len(holding),
-                   depends_on=sorted({s["dependsOn"] for s in holding if s.get("dependsOn")}),
-                   delivered=bool(total) and done == total and not leaves and not undefined)
+        row.update(done=segments.get("done", 0), total=sum(segments.values()), impediments=stuck + len(holding),
+                   depends_on=sorted({s["dependsOn"] for s in holding if s.get("dependsOn")}))
         try:
-            row["effort"] = _left(self._verb(ctx, "status", ident, "--effort").get("effort") or {})
+            row["effort"] = _left(self._verb(ctx, "status", epic["id"], "--effort").get("effort") or {})
         except Refused:
             pass
-        if row["delivered"] or not (leaves or undefined):
-            return row
-        held, outside = {}, undefined
-        for spec in leaves:
-            first = next((i for i in milestones.by_spec.get(spec, ()) if not milestones.index[i]["delivered"]), None)
-            if first is None:
-                outside = True
-            else:
-                held[first] = milestones.index[first]
-        ask = marcos.po_command(tr("ponha o épico #{id} em um marco", id=ident))
-        if not held:
-            return {**row, "command": ask,
-                    "forecast_off": tr("Sem previsão: o épico não está em marco, e só os marcos têm lugar na fila.")}
-        dues = [m["due"] for m in held.values() if m["due"]]
-        row["due"] = max(dues) if len(dues) == len(held) else None
-        doubts = tuple(k for k in ("unmerged", "unread") if segments.get(k))
-        blind = next((m for m in held.values() if m["forecast"] is None), None)
-        seen = None
-        if outside:
-            row.update(due=None, command=ask, forecast_off=tr("Sem previsão: parte do que falta está fora de marcos."))
-        elif doubts:
-            row["forecast_off"] = tr(marcos.NO_FORECAST[doubts])
-        elif blind is not None:
-            row["forecast_off"] = tr('Sem previsão: o marco "{name}" não tem previsão.', name=blind["name"])
-        else:
-            found = [m["forecast"] for m in held.values()]
-            risk = next((f["risk"] for f in found if f["risk"] != "on-track"), "on-track")
-            dates = [f["date"] for f in found]
-            seen = row["forecast"] = {"date": None if None in dates else max(dates), "risk": risk, "chance": None}
-            if None in dates:
-                row["forecast_off"] = tr(marcos.BEYOND)
-        totals = {"total": total, "done": done, "remaining": total - done, "blocked": segments.get("blocked", 0)}
-        word = marcos.situation({"due": row["due"]}, totals, seen) if total > done else None
-        if word:
-            text, tone = marcos.SITUATION[word]
-            row["situation"] = {"key": word, "word": tr(text), "tone": tone}
         return row
 
     # ── what changed ─────────────────────────────────────────────────────────────────────

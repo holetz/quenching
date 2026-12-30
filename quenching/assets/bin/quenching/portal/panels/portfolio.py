@@ -577,7 +577,9 @@ class Portfolio(Panel):
         stories_of = self._stories_of(composites, everything)
         releases = self._releases(composites)
         found = {r["id"]: r for r in epics}
+        open_stories = self._stories_of(composites, specs)
         for row in epics:
+            row["outlook"] = marcos.epic_outlook(row, specs, open_stories, milestones)
             listed = [m["spec"] for m in row["members"] if m["spec"]]
             own = [s for s in listed if s not in gone]
             below = [s for f in listed for s in stories_of.get(f, ()) if s not in gone]

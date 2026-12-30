@@ -108,6 +108,33 @@ class Deliveries(MarcosCase):
         self.assertEqual(row["due"], cards["primeiro"]["due"])
         self.assertEqual(row["forecast"]["date"], cards["primeiro"]["forecast"]["date"])
 
+    def test_the_portfolio_says_of_each_epic_what_the_epic_view_of_entregas_says(self):
+        outside = self.add(spec("Fora"))
+        self.add(spec("Sozinho", "level: epic\n", f"\n## Tasks\n\n- [ ] S1 Fora — spec: #{outside}\n"))
+        self.add(spec("Meio", "level: epic\n", f"\n## Tasks\n\n- [ ] S1 Dupla — spec: #{self.both}\n"
+                                              f"- [ ] S2 Fora — spec: #{outside}\n"))
+        rows = self.read(by="epic")["rows"]
+        said = {r["id"]: r.get("outlook") for r in self.panel.portfolio(self.ctx, {})["rows"] if r["level"] == "epic"}
+        self.assertEqual(set(said), {r["id"] for r in rows})
+        for row in rows:
+            for key in ("situation", "forecast", "forecast_off", "due", "delivered"):
+                self.assertEqual(said[row["id"]][key], row[key], (row["name"], key))
+
+    def test_the_portfolio_asks_the_store_nothing_more_for_the_outlook(self):
+        asked = []
+
+        def verb(root, argv, body=None):
+            asked.append(argv[0])
+            return store_loan.verb(root, argv, body)
+
+        loan = SimpleNamespace(verb=verb, **{k: getattr(store_loan, k) for k in dir(store_loan)
+                                             if not k.startswith("__") and k != "verb"})
+        with mock.patch.object(marcos, "epic_outlook", return_value={}):
+            portfolio.Portfolio(loan=loan).portfolio(self.ctx, {})
+        without, asked[:] = list(asked), []
+        portfolio.Portfolio(loan=loan).portfolio(self.ctx, {})
+        self.assertEqual(sorted(asked), sorted(without))
+
     def test_a_simulation_shows_each_milestone_before_and_after_and_asks_the_po(self):
         answer = self.deliveries.simulate(self.ctx, {"milestone": "segundo", "ahead": "1", "add": "3"})
         said = self.cli("forecast", "--what-if", "order=segundo", "--what-if", "add:segundo=3", "--seed", "1")
