@@ -168,6 +168,13 @@ class Deliveries(MarcosCase):
                 after = {str(r["id"]): r["after"]["p85"] for r in said if r["after"]}
                 self.assertEqual({r["id"]: r["after"]["date"] for r in answer["rows"]}, after)
 
+    def test_marcos_simulates_what_entregas_simulates(self):
+        for query in ({"milestone": "segundo", "ahead": "1"}, {"milestone": "segundo", "add": "3"},
+                      {"milestone": "primeiro", "ahead": "1", "add": "3"}):
+            with self.subTest(query=query):
+                self.assertEqual(self.panel.reads()["simulate"](self.ctx, query),
+                                 self.deliveries.simulate(self.ctx, query))
+
     def test_the_command_of_the_screen_itself_takes_no_seed(self):
         self.assertEqual(self.read()["cli"], "cq specs milestones --json")
 
@@ -511,6 +518,8 @@ class OverTheStore(git_store.GitStoreFixture):
         self.assertEqual([(r["from"], r["to"], r["why"]) for r in found["moved"]],
                          [("2099-01-10", "2099-03-10", "Cliente adiou")])
         self.assertEqual([r["name"] for r in found["opened"]], ["Liberar o acesso"])
+        marcos_read = portfolio.Portfolio(loan=store_loan).reads()["date-changes"](self.ctx, {"since": today()})
+        self.assertEqual(marcos_read, {"since": today(), "moved": found["moved"]})
         self.cli("step-set", "acesso", "--done=Acesso liberado", "--by=human-in-context")
         self.cli("milestone-set", "b", f"--delivered={today()}")
         found = self.panel.entregas(self.ctx, {"since": today()})["changes"]

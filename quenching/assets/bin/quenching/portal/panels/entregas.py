@@ -6,30 +6,18 @@ steps`, the effort of an epic from `cq specs status <epic> --effort`, and the si
 which writes nothing. No row carries the title of a spec: an epic is named by its title, the name of the delivery."""
 from __future__ import annotations
 
-import re
-from datetime import date
 from typing import Any, Mapping
 
-from quenching.common.dates import local_day
 from quenching.common.lent import borrow
-from quenching.common.output import shell_line
 from quenching.portal.panel import Link, Panel, PortalContext, Refused
 from quenching.portal.panels import marcos, portfolio, tarefas
 from quenching.portal.panels.reading import abandoned, checking, level_of
-from quenching.portal.words import noted, tr, trn
+from quenching.portal.words import noted, tr
 from quenching.specs.steps import HOLDING
 
 STORE = "portal.store"
 CQ = "cq specs"
 KINDS = ("milestone", "epic")
-#: The most specs a simulation adds to a milestone, the bound of `forecast --what-if`.
-MAX_ADD = 1000
-_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
-def po_command(request: str) -> str:
-    """The request to copy. It names a delivery by its id alone: a name is free text, and an agent reads the paste."""
-    return f"/quenching-specs po {request}"
 
 
 class Entregas(Panel):
@@ -72,7 +60,7 @@ class Entregas(Panel):
         by = query.get("by") or "milestone"
         if by not in KINDS:
             raise Refused(422, "sp-portal-bad-input", tr("`by` é marco ou épico"))
-        since = self._since(query.get("since") or "")
+        since = marcos.since_day(query.get("since") or "")
         config = self._verb(ctx, "config")
         milestones = marcos.Milestones(self._verb, ctx, config)
         steps = self._steps(ctx)
@@ -97,17 +85,6 @@ class Entregas(Panel):
             "milestones": [{"id": m["id"], "name": m["name"]} for m in milestones.list if not m["delivered"]],
             "cli": self.cli,
         }
-
-    @staticmethod
-    def _since(text: str) -> str:
-        if not text:
-            return ""
-        try:
-            if not _DAY.fullmatch(text):
-                raise ValueError(text)
-            return date.fromisoformat(text).isoformat()
-        except ValueError:
-            raise Refused(422, "sp-portal-bad-input", tr("`since` é uma data AAAA-MM-DD")) from None
 
     def _steps(self, ctx: PortalContext) -> list[dict]:
         """Every human step of the store; a store that keeps none refuses the read and has none."""
@@ -173,7 +150,7 @@ class Entregas(Panel):
                 outside = True
             else:
                 held[first] = milestones.index[first]
-        ask = po_command(tr("ponha o épico #{id} em um marco", id=ident))
+        ask = marcos.po_command(tr("ponha o épico #{id} em um marco", id=ident))
         if not held:
             return {**row, "command": ask,
                     "forecast_off": tr("Sem previsão: o épico não está em marco, e só os marcos têm lugar na fila.")}
@@ -206,12 +183,8 @@ class Entregas(Panel):
     def _changes(self, ctx: PortalContext, milestones: marcos.Milestones, steps: list[dict],
                  since: str) -> dict[str, list[dict]]:
         """What the store records since that day: dates moved, deliveries, impediments opened and closed."""
-        moved, delivered = [], []
+        delivered = []
         for m in milestones.list:
-            moved += [{"id": m["id"], "name": m["name"], "day": day, "from": h.get("from"),
-                       "to": h.get("to"), "why": h.get("why")}
-                      for h in m["history"] if h.get("field") == "due" and h.get("from")
-                      and (day := local_day(str(h.get("at") or ""))) >= since]
             if m["delivered"] and str(m["delivered"])[:10] >= since:
                 delivered.append({"kind": "milestone", "id": m["id"], "name": m["name"],
                                   "day": str(m["delivered"])[:10]})
@@ -226,71 +199,17 @@ class Entregas(Panel):
                    "depends_on": s.get("dependsOn"), "dropped": s["state"] == "dropped"}
                   for s in steps if str((s.get("closed") or {}).get("date") or "") >= since]
         newest = lambda rows: sorted(rows, key=lambda r: (r["day"], r["name"]), reverse=True)  # noqa: E731
-        return {"moved": newest(moved), "delivered": newest(delivered), "opened": newest(opened),
+        return {"moved": marcos.moved_dates(milestones.list, since), "delivered": newest(delivered), "opened": newest(opened),
                 "closed": newest(closed)}
 
     # ── the simulation ───────────────────────────────────────────────────────────────────
     def simulate(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """What putting `milestone` ahead (`ahead=1`), or adding `add` specs to it, does to every milestone's date.
-        Nothing is written; `command` asks the PO flow for the change."""
-        ident = marcos.milestone_id(query.get("milestone"))
-        declared = self._verb(ctx, "milestones").get("milestones") or []
-        open_ones = {str(m["id"]): m for m in declared if not m.get("delivered")}
-        if ident not in open_ones:
-            raise Refused(404, "sp-unknown-milestone", tr("não há marco `{id}`", id=ident))
-        ahead, text = query.get("ahead") == "1", str(query.get("add") or "")
-        add = 0
-        if text:
-            if not (text.isascii() and text.isdigit() and len(text) <= 4 and 1 <= int(text) <= MAX_ADD):
-                raise Refused(422, "sp-portal-bad-input", tr("`add` vai de 1 a {max}", max=MAX_ADD))
-            add = int(text)
-        if not (ahead or add):
-            raise Refused(422, "sp-portal-bad-input", tr("escolha passar o marco à frente ou acrescentar specs"))
-        items, asks = [], []
-        if ahead:
-            ordered = sorted((m for m in open_ones.values() if m.get("order") is not None and str(m["id"]) != ident),
-                             key=lambda m: m["order"])
-            items.append("order=" + ",".join([ident, *(str(m["id"]) for m in ordered)]))
-            asks.append(tr("passe o marco {id} à frente na fila", id=ident))
-        if add:
-            items.append(f"add:{ident}={add}")
-            asks.append(trn("acrescente {n} spec ao marco {id}", "acrescente {n} specs ao marco {id}", add, id=ident))
-        block = marcos.what_if(self._verb, ctx, items)
-        rows = []
-        for row in block.get("milestones") or ():
-            before, after = row.get("before"), row.get("after")
-            if str(row["id"]) not in open_ones or not after:
-                continue
-            due = after.get("due")
-            late = bool(due) and _past(after, due)
-            was_late = bool(due) and bool(before) and _past(before, due)
-            rows.append({"id": str(row["id"]), "name": str(open_ones[str(row["id"])].get("name") or row["id"]),
-                         "due": due, "before": _side(before), "after": _side(after), "worse": bool(row.get("worse")),
-                         "loses": late and not was_late})
-        return {"ok": block.get("status") == "ok", "milestone": ident,
-                "name": str(open_ones[ident].get("name") or ident), "rows": rows,
-                "command": po_command("; ".join(asks)),
-                "cli": shell_line(["cq", "specs", "forecast",
-                                   *(p for i in items for p in ("--what-if", i)), "--seed", marcos.SEED,
-                                   "--json"])}
+        return marcos.simulate(self._verb, ctx, query)
 
 
 def _left(total: Mapping[str, Any]) -> dict[str, Any]:
     """The effort still ahead of one scope, in minutes, agent and person apart; None where nothing has a basis."""
     return {side: (total.get(side) or {}).get("ahead") for side in ("agent", "human")}
-
-
-def _past(side: Mapping[str, Any], due: str) -> bool:
-    """Whether one side of a simulation ends after `due`; no date is past the horizon, later than any."""
-    return side["p85"] is None or side["p85"] > due
-
-
-def _side(side: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    if not side:
-        return None
-    chance = side.get("probabilityByDue")
-    out = {"date": side.get("p85"), "chance": None if chance is None else round(float(chance) * 100)}
-    return out if out["date"] else {**out, "off": tr(marcos.BEYOND)}
 
 
 PANEL = Entregas()

@@ -545,6 +545,8 @@ class Portfolio(Panel):
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos, "projeto": self.projeto,
+                "date-changes": lambda ctx, query: marcos.date_changes(self._verb, ctx, query),
+                "simulate": lambda ctx, query: marcos.simulate(self._verb, ctx, query),
                 "projects": lambda ctx, _query: projetos.index(self._verb, ctx),
                 "project-form": lambda ctx, _query: projetos.options(self._verb, ctx),
                 "effort-milestone": lambda ctx, query: marcos.effort_totals(self._verb, ctx, query.get("id")),
@@ -718,7 +720,7 @@ class Portfolio(Panel):
         current = milestones.current(query.get("id", ""))
         linked = projetos.by_milestone(self._verb, ctx)
         cards = [{**marcos.card(m), "motive": m["motive"], "owner": m["owner"], "forecast": m["forecast"], "forecast_off": m["forecast_off"],
-                  "impediments": marcos.blocked_count(m), "projects": linked.get(m["id"], [])} for m in milestones.list]
+                  "impediments": marcos.blocked_count(m), "open": not m["delivered"], "projects": linked.get(m["id"], [])} for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
                 "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json",
                 "people": [{"id": k, "name": v} for k, v in people.items()]}

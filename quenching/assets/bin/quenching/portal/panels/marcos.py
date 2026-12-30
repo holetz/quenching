@@ -3,7 +3,8 @@
 The scope of a milestone has one computation (`specs/milestone_scope.py`), which `cq specs milestones <id>`
 answers; every screen that counts what is missing (Marcos, Gantt, board, portfolio, spec) reads that verb and counts
 nothing on its own. The forecast is the `before` side of `cq specs forecast --what-if ""`, each milestone at its place
-in the `rank` queue; a store with too little history answers no date and no chance, and no screen then invents one. No panel of its own: the `portfolio`, `tarefas` and `entregas` panels use it.
+in the `rank` queue; a store with too little history answers no date and no chance, and no screen then invents one. The date changes and the priority simulation
+of the Marcos screen live here too. No panel of its own: the `portfolio`, `tarefas` and `entregas` panels use it.
 Every function takes the panel's `verb` (`verb(ctx, *argv)`).
 
 `today` is the local day of the machine that serves the portal (`common/dates.py`), not the browser's and not UTC."""
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date
 from functools import partial
 from typing import Any, Callable, Mapping
 
@@ -36,6 +38,8 @@ UNREAD = noted("Sem previsão: não foi possível ler a previsão.")
 BEYOND = noted("Sem previsão: além do horizonte de dez anos.")
 #: A forecast is asked with one seed, so two screens never disagree.
 SEED = "1"
+#: The most specs a simulation adds to a milestone, the bound of `forecast --what-if`.
+MAX_ADD = 1000
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # The ids the CLI accepts (`specs/elements.py` `ID_RE`).
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,114}$")
@@ -92,6 +96,98 @@ def what_if(verb: Verb, ctx: PortalContext, items: list[str]) -> dict[str, Any]:
     one seed, so what a simulation shows as before is what every screen shows."""
     flags = [part for item in items for part in ("--what-if", item)]
     return verb(ctx, "forecast", *flags, "--seed", SEED).get("forecast") or {}
+
+
+def simulate(verb: Verb, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+    """What putting `milestone` ahead (`ahead=1`), or adding `add` specs to it, does to every milestone's date.
+    Nothing is written; `command` asks the PO flow for the change."""
+    ident = milestone_id(query.get("milestone"))
+    declared = verb(ctx, "milestones").get("milestones") or []
+    open_ones = {str(m["id"]): m for m in declared if not m.get("delivered")}
+    if ident not in open_ones:
+        raise Refused(404, "sp-unknown-milestone", tr("não há marco `{id}`", id=ident))
+    ahead, text = query.get("ahead") == "1", str(query.get("add") or "")
+    add = 0
+    if text:
+        if not (text.isascii() and text.isdigit() and len(text) <= 4 and 1 <= int(text) <= MAX_ADD):
+            raise Refused(422, "sp-portal-bad-input", tr("`add` vai de 1 a {max}", max=MAX_ADD))
+        add = int(text)
+    if not (ahead or add):
+        raise Refused(422, "sp-portal-bad-input", tr("escolha passar o marco à frente ou acrescentar specs"))
+    items, asks = [], []
+    if ahead:
+        ordered = sorted((m for m in open_ones.values() if m.get("order") is not None and str(m["id"]) != ident),
+                         key=lambda m: m["order"])
+        items.append("order=" + ",".join([ident, *(str(m["id"]) for m in ordered)]))
+        asks.append(tr("passe o marco {id} à frente na fila", id=ident))
+    if add:
+        items.append(f"add:{ident}={add}")
+        asks.append(trn("acrescente {n} spec ao marco {id}", "acrescente {n} specs ao marco {id}", add, id=ident))
+    block = what_if(verb, ctx, items)
+    rows = []
+    for row in block.get("milestones") or ():
+        before, after = row.get("before"), row.get("after")
+        if str(row["id"]) not in open_ones or not after:
+            continue
+        due = after.get("due")
+        late = bool(due) and _past(after, due)
+        was_late = bool(due) and bool(before) and _past(before, due)
+        rows.append({"id": str(row["id"]), "name": str(open_ones[str(row["id"])].get("name") or row["id"]),
+                     "due": due, "before": _side(before), "after": _side(after), "worse": bool(row.get("worse")),
+                     "loses": late and not was_late})
+    return {"ok": block.get("status") == "ok", "milestone": ident,
+            "name": str(open_ones[ident].get("name") or ident), "rows": rows,
+            "command": po_command("; ".join(asks)),
+            "cli": shell_line(["cq", "specs", "forecast",
+                               *(p for i in items for p in ("--what-if", i)), "--seed", SEED,
+                               "--json"])}
+
+
+def _past(side: Mapping[str, Any], due: str) -> bool:
+    """Whether one side of a simulation ends after `due`; no date is past the horizon, later than any."""
+    return side["p85"] is None or side["p85"] > due
+
+
+def _side(side: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if not side:
+        return None
+    chance = side.get("probabilityByDue")
+    out = {"date": side.get("p85"), "chance": None if chance is None else round(float(chance) * 100)}
+    return out if out["date"] else {**out, "off": tr(BEYOND)}
+
+
+def po_command(request: str) -> str:
+    """The request to copy. It names a delivery by its id alone: a name is free text, and an agent reads the paste."""
+    return f"/quenching-specs po {request}"
+
+
+def since_day(text: str) -> str:
+    """The `since` of a read: an `AAAA-MM-DD` day, or empty."""
+    if not text:
+        return ""
+    try:
+        if not _DAY.match(text) or len(text) != 10:
+            raise ValueError(text)
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        raise Refused(422, "sp-portal-bad-input", tr("`since` é uma data AAAA-MM-DD")) from None
+
+
+def moved_dates(rows: list[Mapping[str, Any]], since: str) -> list[dict[str, Any]]:
+    """The dates of the milestones `rows` (`{id, name, history}`) moved on or after the local day `since`, newest
+    first. Declaring a milestone with a date moves none."""
+    found = [{"id": str(m["id"]), "name": str(m.get("name") or m["id"]), "day": day, "from": h.get("from"),
+              "to": h.get("to"), "why": h.get("why")}
+             for m in rows for h in m.get("history") or ()
+             if h.get("field") == "due" and h.get("from") and (day := local_day(str(h.get("at") or ""))) >= since]
+    return sorted(found, key=lambda r: (r["day"], r["name"]), reverse=True)
+
+
+def date_changes(verb: Verb, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+    """The milestone dates that changed since the day `since`, from the list alone: no scope and no forecast."""
+    since = since_day(query.get("since") or "")
+    declared = verb(ctx, "milestones").get("milestones") or []
+    return {"since": since, "moved": moved_dates(declared, since) if since else []}
 
 
 def queue_forecasts(verb: Verb, ctx: PortalContext) -> dict[str, dict[str, Any]]:
