@@ -355,7 +355,7 @@ function KpiCard({ label, value, unit, text, bar, barLabel, waits, href, unread,
 }
 
 export const SEGMENT_WORD = {
-  done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("em desenho e triagem"), blocked: tr("bloqueadas"),
+  done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("capturadas e em desenho"), blocked: tr("bloqueadas"),
   unmerged: tr("sem merge"), todo: tr("por concluir"),
 };
 const SEGMENT_ONE = { done: tr("concluída"), blocked: tr("bloqueada") };
@@ -533,7 +533,7 @@ export function SearchField({ label, value, onInput, test }) {
 }
 
 export const STEP_WORD = {
-  triage: tr("Triagem"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"), unmerged: tr("Sem merge"),
+  triage: tr("Capturada"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"), unmerged: tr("Sem merge"),
   dropped: tr("Abandonada"),
 };
 const STEP_TONE = { build: "accent", review: "accent", done: "ok", blocked: "critical", unread: "attention", unmerged: "attention" };

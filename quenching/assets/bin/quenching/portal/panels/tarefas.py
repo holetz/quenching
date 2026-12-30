@@ -452,7 +452,7 @@ class Tarefas(Panel):
                    f"{CQ} rank", "#/tarefas/board",
                    waits=bool(waiting)),
             Metric(tr("Specs abertas"), str(len(specs)), "",
-                   tr("{triage} em triagem · {design} em desenho · {review} em revisão", triage=lanes['triage'],
+                   tr("{triage} capturadas · {design} em desenho · {review} em revisão", triage=lanes['triage'],
                       design=lanes['design'], review=lanes['review']),
                    f"{CQ} list", "#/tarefas/board",
                    (("running", lanes["build"] + lanes["review"]), ("design", lanes["triage"] + lanes["design"]))),
