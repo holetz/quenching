@@ -85,7 +85,7 @@ def _new(project: Path, env: dict, title: str, *flags: str) -> str:
     return str(json.loads(said)["id"])
 
 
-def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> None:
+def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> str:
     """A spec approved `approved` days ago and archived as delivered `done` days ago."""
     ident = _new(project, env, title)
     headings = ("Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design",
@@ -97,6 +97,7 @@ def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> 
     for back, verb in ((approved, ("record", ident, "approved", "--set", "by=session", "--set", f"date={day}")),
                        (done, ("promote", ident, "--outcome", "done"))):
         _run(project, env, sys.executable, "-c", SHIFTED, str(CQ.parent), str(CQ), str(back), "specs", *verb)
+    return ident
 
 
 def seed(base: Path) -> tuple[Path, dict]:
@@ -128,8 +129,9 @@ def seed(base: Path) -> tuple[Path, dict]:
     # Born proposed when an agent runs the seed and open when a person does: both hold the story.
     _run(project, env, *specs, "step-set", STEP, "--name", "grant the access", "--depends-on",
          "the infrastructure area", "--add", stories[-1], "--due", ahead[7])
-    for delivered in DELIVERED:
-        _deliver(project, env, *delivered)
+    shipped = [_deliver(project, env, *delivered) for delivered in DELIVERED]
+    # One of them in production, so the follow-up page draws its release card.
+    _run(project, env, *specs, "record", shipped[0], "released", "--set", f"date={datetime.date.today().isoformat()}")
     for key, value in (("specs.workItemTypes", {"story": {"name": "Story", "description": "A piece of value"},
                                              "defect": {"name": "Bug", "description": "Something broken"}}),
                        ("specs.teams", [{"id": "core", "name": "Core"}])):

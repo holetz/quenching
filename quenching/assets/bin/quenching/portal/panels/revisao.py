@@ -42,7 +42,7 @@ class Revisao(Panel):
     id = "revisao"
     title = noted("Triagem")
     section = "work"
-    order = 14
+    order = 3
     icon = "notes"
     screen = True
     source = noted("os pedidos, as notas e o que falta às specs abertas no store de specs")

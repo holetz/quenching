@@ -133,7 +133,7 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
   const [on, setOn] = useState(null);
   const ask = (what) => { setOn(data); setAsking(what); };
   const close = () => setAsking("");
-  // sobre a Revisão a troca é um pedido: não grava, e não depende de quem pode gravar
+  // sobre a Triagem a troca é um pedido: não grava, e não depende de quem pode gravar
   const picking = requesting();
   const may_ = (name) => picking || (data.writable && may(data, "tarefas/" + name));
   const can = (name) => open && may_(name);

@@ -1447,8 +1447,8 @@
          ["Início", "O que espera por você e o que aconteceu hoje."],
          ["Board", "As specs por etapa e em ordem de prioridade, e o detalhe de cada uma num painel ao lado."],
          ["Portfólio, Projeto, Marcos e Gantt", "Épicos, features, projetos e datas ao longo do tempo."],
+         ["Acompanhamento", "O que está parado agora e o que foi entregue num período."],
          ["Solicitações", "Pedir o que precisa e ver o que aconteceu com cada pedido."],
-         ["Entregas", "Cada marco ou épico com data, previsão, o que falta e onde quem gere pode agir."],
          ["OKRs", "Os objetivos e o que cada spec entregou para eles."],
          ["Triagem", "Os pedidos para aceitar, as perguntas e decisões em aberto e os dados que faltam."],
          ["Configuração", "Todas as chaves, com o valor em cada camada."],
@@ -1474,14 +1474,15 @@
      ]
     },
     {
-     "title": "Entregas",
+     "title": "Acompanhamento",
      "blocks": [
       {
        "ul": [
-        "Só lê. No alto, o que depende de alguém de fora do time, com quem e desde quando, e as datas em risco.",
-        "Uma linha por marco ou épico, sem as specs de dentro; o detalhe abre no painel lateral.",
-        "Um épico só tem previsão quando tudo o que falta está em marcos.",
-        "\"O que mudou desde\" lista entregas e impedimentos abertos e encerrados. As datas que mudaram e a simulação de prioridade ficam em Marcos."
+        "Só lê. Bloqueios lista o que está parado, quem destrava, desde quando, o que segura e o marco afetado, do mais antigo ao mais novo.",
+        "Entregue no período conta as specs concluídas em 7, 14 ou 30 dias, nesta semana ou neste mês, ao lado do período anterior de mesmo tamanho. Abandonadas não entram.",
+        "Os filtros de responsável, time, marco, projeto, tipo e épico valem para os bloqueios e as entregas; as solicitações seguem só time e tipo.",
+        "O cartão e a coluna de produção só aparecem quando há spec com registro de publicação.",
+        "\"Copiar resumo\" leva o período, os números e os bloqueios como texto. As datas que mudaram e a simulação de prioridade ficam em Marcos."
        ]
       }
      ]

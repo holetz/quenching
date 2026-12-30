@@ -31,7 +31,7 @@ class Solicitacoes(Panel):
     id = "solicitacoes"
     title = noted("Solicitações")
     section = "work"
-    order = 13
+    order = 2
     icon = "inbox"
     screen = True
     source = noted("os pedidos do store de specs")

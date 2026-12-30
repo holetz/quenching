@@ -719,7 +719,7 @@ export function CopyCommand({ command }) {
 }
 
 // ---- o pedido ao fluxo do PO ----
-// Sobre a Revisão nada se grava: cada troca escolhida no painel vira uma linha, "#<id> <campo>: <valor>", de um pedido
+// Sobre a Triagem nada se grava: cada troca escolhida no painel vira uma linha, "#<id> <campo>: <valor>", de um pedido
 // que se copia. Uma linha por campo de cada spec; o pedido dura o quanto a página durar.
 export const requesting = () => /^#\/revisao(\/|\?|$)/.test(location.hash);
 let lines = {};
@@ -910,7 +910,7 @@ export function NoteItem({ note, writable, onReply, tick, showTarget = true, rep
   </li>`;
 }
 
-// As notas de uma spec, de um marco ou de um projeto, dentro da tela dele. Sem notas, ou sem o painel Revisão neste
+// As notas de uma spec, de um marco ou de um projeto, dentro da tela dele. Sem notas, ou sem o painel Triagem neste
 // store (404), não há cartão; notas que não se leem têm o cartão com o erro.
 export function NotesCard({ kind, id, tick }) {
   const res = useResource(`${NOTES}/notes?${new URLSearchParams({ [kind]: id })}`, tick);
