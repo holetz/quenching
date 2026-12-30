@@ -32,6 +32,9 @@ export const itemHref = (href) => {
 // Outra tela com os filtros desta.
 export const carried = (path) => address(path, filtersOf());
 
+// Sobre as Solicitações o painel só lê: nenhum botão que grave, nem no item que se abre a partir dele.
+export const consulting = () => /^#\/solicitacoes(\/|\?|$)/.test(current());
+
 // ---- o histórico ------------------------------------------------------------------------------------------------
 
 // O endereço em vigor. Um filtro trocado com o painel aberto só está na entrada do painel: entre duas entradas da mesma

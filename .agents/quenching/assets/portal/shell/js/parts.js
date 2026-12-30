@@ -6,6 +6,7 @@ import {
   waveName, Effort, minutesText, FormDialog, writeNote, useSendKey, UNSURE, may, formatNumber, requesting, askLine,
 } from "/static/js/kit.js";
 import { LANGUAGE, tr, trn } from "/static/js/words.js";
+import { consulting } from "/static/js/address.js";
 import {
   Markdown, inline,
 } from "/static/js/markdown.js";
@@ -669,7 +670,7 @@ export function FeatureDetail({ feature, number, steps, retry }) {
       ? html`<ul class="criteria">${feature.criteria.map((c) => html`<li><input type="checkbox" checked=${c.done} disabled aria-label=${c.done ? tr("feito") : tr("em aberto")} />${inline(c.text)}</li>`)}</ul>`
       : html`<${Markdown} text=${feature.criteria_text} />`}</div>` : null}
     ${BOTH(feature, steps)}
-    ${feature.waiting.map((w) => html`<div class="decision"><div class="decision-text"><strong>${w.kind === "question" ? tr("Responder: {title}", { title: w.title }) : tr("Decidir: {title}", { title: w.title })}</strong><p>#${w.spec} · ${w.reason}</p></div>
+    ${(consulting() ? [] : feature.waiting).map((w) => html`<div class="decision"><div class="decision-text"><strong>${w.kind === "question" ? tr("Responder: {title}", { title: w.title }) : tr("Decidir: {title}", { title: w.title })}</strong><p>#${w.spec} · ${w.reason}</p></div>
       <a class="btn btn-small btn-accent" href=${detailHref("spec", w.spec)}>${tr("Abrir a story")}</a></div>`)}
     <p class="note"><a href=${detailHref("spec", feature.spec)}>${tr("Abrir a feature")}</a> · <a href=${viewHref("board")}>${tr("Ver stories no board")}</a> · <a href="#/portfolio/gantt">${tr("Ver no Gantt")}</a></p></div><//>`;
 }
