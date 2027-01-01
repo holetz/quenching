@@ -568,6 +568,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/backends/pg_rows.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/backends/pg_transport.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/backends/tree.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/cards.py": "source",
