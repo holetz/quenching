@@ -6,8 +6,8 @@ the disk or improvise a path.
 
 ## 1. Find the checkout
 
-```bash
-.agents/quenching/bin/cq config checkout --json  # cli: flag
+```text
+.agents/quenching/bin/cq config checkout
 ```
 
 - Exit 0: `path` is `<checkout>`.
@@ -31,12 +31,12 @@ Every command from here runs the `cq` of the checkout, from the checkout:
 ## 3. Capture and publish
 
 ```bash
-cd "<checkout>" && python3 quenching/assets/bin/cq specs new "<title>" --complexity medium --json <<'EOF'
+cd "<checkout>" && python3 quenching/assets/bin/cq specs new "<title>" --complexity medium --json <<'EOF'  # cli: flag
 ## Problem
 
 <the text the person saw>
 EOF
-cd "<checkout>" && python3 quenching/assets/bin/cq specs push --json
+cd "<checkout>" && python3 quenching/assets/bin/cq specs push --json  # cli: flag
 ```
 
 A refusal of the leak check is fixed in the text, shown again, and never bypassed. Report the spec id.

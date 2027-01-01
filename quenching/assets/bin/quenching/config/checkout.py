@@ -13,6 +13,7 @@ from quenching.common.config import (_load_local_layer, _load_user_layer, find_r
 from quenching.common.git import without_git_location
 from quenching.common.home import REPOSITORY
 from quenching.common.leak import _committable
+from quenching.common.output import shell_line
 from quenching.common.remote import github_slug, without_credentials
 
 KEY = "shared.quenchingCheckout"
@@ -49,7 +50,8 @@ def _declared(root: str) -> tuple[dict | None, list[str]]:
 
 def _git(path: str, *args: str) -> str:
     done = subprocess.run(["git", "-C", path, *args], env=without_git_location(), capture_output=True,
-                          text=True, errors="replace")
+                          text=True, encoding="utf-8",
+                          errors="replace")
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
@@ -75,7 +77,8 @@ def _fault(root: str, value) -> tuple[str, dict | None]:
             real, "config", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.promisor)$"):
         return real, _refused("cq-config-checkout-partial",
                               f"{value} is a shallow or partial clone, not a complete checkout",
-                              f"run `git -C {value} fetch --unshallow`, or declare a full clone: {DECLARE}")
+                              f"run `{shell_line(['git', '-C', real, 'fetch', '--unshallow'])}`, or declare a full "
+                              f"clone: {DECLARE}")
     origin = _git(real, "remote", "get-url", "origin")
     if github_slug(origin).casefold() != REPOSITORY.casefold():
         return real, _refused("cq-config-checkout-remote",
