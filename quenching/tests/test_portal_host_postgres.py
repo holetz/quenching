@@ -11,6 +11,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from _pg_repo import SECRET, PgRepo, forget
+from test_portal_host import checked
 from test_specs_store_loan_write import Hosted
 from quenching.common import lent
 from quenching.portal import host
@@ -77,8 +78,9 @@ class HostedPg(PgRepo):
 
     def ask(self, portal, target, who="ana", body=None, origin=ORIGIN):
         headers = {WHO: who, "Content-Type": "application/json", **({"Origin": origin} if origin else {})}
-        status, _, raw = portal.handle("GET" if body is None else "POST", target, headers,
-                                       b"" if body is None else json.dumps(body).encode())
+        with checked():
+            status, _, raw = portal.handle("GET" if body is None else "POST", target, headers,
+                                           b"" if body is None else json.dumps(body).encode())
         return status, json.loads(raw) if raw[:1] in (b"{", b"[") else raw
 
     def good(self, portal, target, who="ana", body=None):

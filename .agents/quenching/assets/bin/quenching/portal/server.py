@@ -1119,6 +1119,9 @@ class Portal:
         action = None if panel is None else panel.writes().get(name)
         if action is None:
             return _error(404, "sp-portal-not-found", f"no write {name} on panel {panel_id}")
+        # only a host opens writes by name, and a bare LF it never saw may have hidden who is writing
+        if self.opened and not _CHECKED.get():
+            return _error(403, "sp-portal-unchecked-headers", UNCHECKED)
         guest = isinstance(panel, Guest)
         if refused := self._ungranted(action, guest, data):
             return _error(403, *refused)
@@ -1190,11 +1193,14 @@ def respond(request, method: str, handle) -> None:
         status, headers, payload = _error(400, "sp-portal-bad-header", "a line of the headers cannot be read")
     else:
         body = request.rfile.read(min(length, MAX_BODY + 1)) if length else b""
+        checked = _CHECKED.set(getattr(request.headers, "lines_checked", False) is True)
         try:
             status, headers, payload = handle(method, request.path, _joined(request.headers), body)
         except FAILURES as exc:  # noqa: BLE001 — named in the answer and on stderr
             tell(method, exc)
             status, headers, payload = _error(500, "sp-portal-failure", f"the portal failed: {type(exc).__name__}")
+        finally:
+            _CHECKED.reset(checked)
     try:
         request.send_response(status)
         for key, value in headers.items():
@@ -1239,6 +1245,13 @@ class _Lines:
         return line
 
 
+#: Whether `StrictHeaders` read the header lines of the request `handle` is answering, set by `respond`.
+_CHECKED = ContextVar("quenching_portal_checked_headers", default=False)
+UNCHECKED = ("nothing was written: the header lines of this request were not checked. Answer it with `host.respond`, in a "
+             "handler that has `host.StrictHeaders` before `BaseHTTPRequestHandler` in its bases: "
+             "`class Handler(host.StrictHeaders, BaseHTTPRequestHandler)`")
+
+
 class StrictHeaders:
     """For a handler, before `BaseHTTPRequestHandler` in its bases: `respond` then refuses a header line that a bare LF
     or a bare CR ends. It has to be there while the lines are read, for the parser leaves no trace of either."""
@@ -1249,6 +1262,8 @@ class StrictHeaders:
             read = super().parse_request()
         finally:
             self.rfile = lines.rfile
+        if read:
+            self.headers.lines_checked = True      # of this request alone: the next one has headers of its own
         if read and lines.bare:
             self.headers.defects.append(errors.InvalidHeaderDefect("a bare LF or CR ends a line"))
         return read

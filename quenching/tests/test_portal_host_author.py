@@ -85,7 +85,7 @@ class EveryWrite(Writes):
         note = w("revisao/message", {"kind": "spec", "id": self.story, "subject": "question", "text": "which one?"}, "bruno")
         w("revisao/message", {"kind": "spec", "id": self.story, "subject": "question", "text": "that one",
                               "reply": note["note"]})
-        w("revisao/triage", {"spec": asked, "decision": "accept", "type": "story", "team": "core"}, "bruno")
+        w("revisao/triage", {"spec": asked, "decision": "accept", "type": "story", "team": "core"})      # a team takes `scope`
 
         def okr():
             return self.good(portal, "/api/panels/okrs/okrs")["objectives"][0]
@@ -157,7 +157,7 @@ class Guard(Writes):
         before = self.moved()
         with mock.patch.object(type(panel), "writes", lambda self: bare):
             status, said = self.ask(portal, "/api/panels/tarefas/capture", body={"title": "T", "problem": "P"})
-        self.assertEqual((403, "sp-read-only", before), (status, said["code"], self.moved()))
+        self.assertEqual((403, "sp-portal-not-opened", before), (status, said["code"], self.moved()))
 
     def test_who_is_nobody_or_has_no_right_leaves_the_store_as_it_was(self):
         portal = self.open("capture")

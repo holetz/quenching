@@ -310,7 +310,7 @@ def cmd_host(args) -> int:
     login = json.loads(os.environ.pop(SECRET))
     writes = [name for name in args.writes.split(",") if name]
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(host.StrictHeaders, BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def _answer(self) -> None:

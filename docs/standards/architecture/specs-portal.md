@@ -999,8 +999,12 @@ last is never read, and setting it always does not help. With a bare CR, `X-A: 1
 core's own server reads the raw lines and refuses both (`400 sp-portal-bad-header`), and so does a host whose handler
 has `host.StrictHeaders` before `BaseHTTPRequestHandler` in its bases. Without it `host.respond` gets the headers
 already read and cannot see a bare LF. Of a bare CR it sees only one that ends the headers, by what is left after them,
-and not even that one when the closing boundary of a multipart type follows it. A host with a server of another kind
-refuses them there, or stands behind a proxy that does.
+and not even that one when the closing boundary of a multipart type follows it. **So a host with writes open writes
+only where the check ran**: `StrictHeaders` marks the headers it read, `host.respond` hands the mark to `handle`, and a
+write of a panel, an extension's too, is refused without it (`403 sp-portal-unchecked-headers`), which is what a handler
+without the base, with the two bases the other way round, or that calls `handle` itself gets. A host with no write of
+the core open goes on as before: with a server of another kind it refuses those lines there, or stands behind a proxy
+that does.
 
 **A repeated header is the host's to settle.** `Portal.handle` takes one value for each name and refuses a name given in
 two spellings (`400 sp-portal-repeated-header`). `host.respond` joins the values of a repeated header, so a name that a

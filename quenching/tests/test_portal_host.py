@@ -95,6 +95,16 @@ class Lender(base.Lender):
         self.sent.append(root)
 
 
+@contextlib.contextmanager
+def checked():
+    """As `host.respond` leaves a request whose header lines `host.StrictHeaders` read."""
+    token = srv._CHECKED.set(True)
+    try:
+        yield
+    finally:
+        srv._CHECKED.reset(token)
+
+
 class Case(base.Case):
     """The core of `test_portal_server` (`notes`, `broken`) with the extension `acme` beside it."""
 
@@ -127,7 +137,8 @@ class Case(base.Case):
     def ask(self, portal, target, who="ana", body=None, **headers):
         method = "GET" if body is None else "POST"
         given = {WHO: who, **JSON, **headers} if who else {**JSON, **headers}
-        status, head, raw = portal.handle(method, target, given, b"" if body is None else json.dumps(body).encode())
+        with checked():
+            status, head, raw = portal.handle(method, target, given, b"" if body is None else json.dumps(body).encode())
         return status, json.loads(raw) if head["Content-Type"].startswith("application/json") and raw else raw
 
 
@@ -371,6 +382,49 @@ class Wire(Case):
         self.assertEqual([], asked)
         self.assertEqual((200, None, False), self.say(port, b"X-Who: ana", b"X-B: 1"))
         self.assertEqual((401, "sp-portal-no-caller", False), self.say(port, b"X-Who: ana", b"X-Who: bia"))
+
+    def test_a_host_with_writes_open_writes_only_where_the_strict_check_ran(self):
+        """Without `host.StrictHeaders`, or with it after the standard handler, a bare LF is never seen."""
+        class Second(BaseHTTPRequestHandler, host.StrictHeaders):
+            pass
+
+        class Bare(BaseHTTPRequestHandler):
+            pass
+
+        class First(host.StrictHeaders, BaseHTTPRequestHandler):
+            pass
+
+        caller = pm.Caller("ana", {"acme:operate"}, person="ana", writes=("capture",))
+        store = MemoryBackend()
+        store.commits_at_once = True
+        opened = self.make(caller=lambda request: caller, store=store, writes=("capture",), origin="https://p.example")
+        closed = self.make(caller=lambda request: caller)
+        sent = (b"Origin: https://p.example", b"Content-Type: application/json", b"Content-Length: 2")
+
+        def served(base_class, portal):
+            def answer(handler):
+                host.respond(handler, handler.command, portal.handle)
+            return self.listening(type("Handler", (base_class,), {
+                "protocol_version": "HTTP/1.1", "do_GET": answer, "do_POST": answer, "log_message": lambda *a: None}))
+
+        def post(port, *lines):
+            return self.say(port, *sent, *lines, method=b"POST", body=b"{}", target=b"/api/panels/jobs/repair")[:2]
+
+        for base_class in (Bare, Second):
+            with self.subTest(bases=base_class.__name__):
+                port = served(base_class, opened)
+                self.assertEqual((403, "sp-portal-unchecked-headers"), post(port))
+                self.assertEqual((403, "sp-portal-unchecked-headers"), post(port, b"X-A: 1\nX-B: 2"))
+                self.assertEqual((200, None), self.say(port)[:2], "a read stays")
+                self.assertEqual((200, None), post(served(base_class, closed)), "a host with no write open")
+        self.assertEqual(2, len(self.jobs.wrote))
+        self.assertEqual((200, None), post(served(First, opened)))
+        status, head, raw = opened.handle("POST", "/api/panels/jobs/repair",
+                                          {"Origin": "https://p.example", "Content-Type": "application/json"}, b"{}")
+        said = json.loads(raw)
+        self.assertEqual((403, "sp-portal-unchecked-headers"), (status, said["code"]), "handle called by itself")
+        self.assertIn("class Handler(host.StrictHeaders, BaseHTTPRequestHandler)", said["error"] if "error" in said else said["message"])
+        self.assertEqual(3, len(self.jobs.wrote))
 
     def loopback(self):
         """`(port, the headers it takes)` of the core's own server."""

@@ -101,7 +101,10 @@ refused.
   proxy.
 - **Keep `host.StrictHeaders` first in the bases of `Handler`.** It refuses a header line that a bare LF or CR ends
   (`400 sp-portal-bad-header`): such a line hides the name that the proxy adds after it. Without it the
-  program does not see a bare LF. If you serve with something else than `BaseHTTPRequestHandler`, the proxy has to refuse them.
+  program does not see a bare LF, so **with a write open every write is refused** (`403 sp-portal-unchecked-headers`)
+  unless `host.respond` answers the request in such a handler. `class Handler(BaseHTTPRequestHandler,
+  host.StrictHeaders)` is the wrong order, and the check never runs. A server of another kind, or one that calls
+  `portal.handle` itself, reads and does not write. With no write open, refuse such lines in the proxy.
 - **The login maps to one id of `specs.people`**, exactly. Do not pass on a name the person typed.
 - **Each person gets only the names they should have** in `writes`. The role policy only takes away from them.
 
@@ -145,6 +148,7 @@ Leave those logins out of the server, or know what they reach.
 | `sp-portal-writes-store` at the start | the store is the branch: declare Postgres, or leave `writes` out |
 | `sp-portal-origin` at the start | give `origin`, as `https://host` with no path |
 | `sp-portal-bad-origin` | the page is served from another address than `origin` |
+| `sp-portal-unchecked-headers` | answer with `host.respond`, and put `host.StrictHeaders` before `BaseHTTPRequestHandler` |
 | `sp-portal-bad-header` | a header line cannot be read, or a bare LF or CR ends it: look at the proxy or the client |
 | `sp-portal-no-caller` | `caller` answered `None` |
 | `sp-portal-not-opened` | the write needs a name that is not in `embed(writes=…)` |
