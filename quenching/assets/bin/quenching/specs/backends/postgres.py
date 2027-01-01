@@ -25,7 +25,8 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import say, shell_line, stderr
 from quenching.common.version import VERSION
 from quenching.specs import activity, claims, elements
-from quenching.specs.backends.base import STATED, BackendRefusal, require_store_writes, sections_of
+from quenching.specs.backends.base import (STATED, BackendRefusal, require_store_writes, sections_of,
+                                          unread_notice)
 from quenching.specs.backends.pg_rows import (derived_columns, derived_event, derived_file, derived_links,
                                                 merge_documents, split_document)
 from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
@@ -1145,7 +1146,7 @@ for _name in READS:
 
 
 #: `(root, address, password, repository) -> (store, refusal)`: each is opened once, and one that
-#: did not open is not tried again by the same command.
+#: did not open is not tried again by the same command. A root with no address has one of `None`.
 _OPENED: dict[tuple, tuple] = {}
 
 
@@ -1153,8 +1154,11 @@ def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
     """The Postgres store the repository of `root` declares, or why it did not open."""
     from quenching.specs.store import postgres_address     # store imports this package
     address, repository, refusal = postgres_address(root)
-    if refusal:
+    unaddressed = (root, None, None, None)
+    if refusal:                                 # kept as one that did not open, for `opened_notice`
+        _OPENED[unaddressed] = None, refusal
         return None, refusal
+    _OPENED.pop(unaddressed, None)
     key = (root, address.conninfo(), address.password, repository)
     if key not in _OPENED:
         store = PostgresBackend(address, repository, find_repo_root(root))
@@ -1181,9 +1185,7 @@ def opened_notice(root: str) -> dict | None:
             continue
         if store is not None:
             return store.read_notice()
-        return {"code": "sp-store-read-refused", "refusal": refusal.get("code"),
-                "message": "the configuration of the store was not read (milestones, objectives and "
-                           f"roles included): {refusal.get('message')}"}
+        return unread_notice(refusal)
     return None
 
 

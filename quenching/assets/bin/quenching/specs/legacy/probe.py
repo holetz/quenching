@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from quenching.common.config import TRACKER_STORES as TRACKERS
-from quenching.common.config import load_config
+from quenching.common.config import OWN_STORES, load_config
 from quenching.common.git import deadline, unattended
 from quenching.specs.backends import TRACKER_ASK_S, config_refusal, named_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -52,7 +52,7 @@ def tracker_store(root: str) -> dict:
     refusal = config_refusal(root, envelope)
     if refusal:
         raise BackendRefusal(refusal)
-    if named in ("git", "postgres"):
+    if named in OWN_STORES:
         return _answer(False, named, None)
     provider = envelope["provider"] if envelope["provider"] in TRACKERS else None
     if provider is None or provider == "azure-boards" and not _asks_azure(root):
