@@ -706,12 +706,13 @@ def scan_staged(root: str, pats: dict[str, re.Pattern[str]],
     blobs = [(meta.split()[3], path) for meta, path in zip(staged[::2], staged[1::2])
              if meta.split()[1] != "160000"]
     reader = _Reader(pats, unread)
-    for path, blob in _blobs(root, blobs):
+    for path, blob in _blobs(root, blobs, pats):
         findings.extend(reader.scan(path, blob))
     return findings
 
 
-def _blobs(root: str, wanted: list[tuple[str, str]]) -> Iterator[tuple[str, bytes]]:
+def _blobs(root: str, wanted: list[tuple[str, str]],
+           pats: dict[str, re.Pattern[str]]) -> Iterator[tuple[str, bytes]]:
     """`(path, content)` of each `(sha, path)`, one at a time from a single git process."""
     if not wanted:
         return
@@ -724,7 +725,7 @@ def _blobs(root: str, wanted: list[tuple[str, str]]) -> Iterator[tuple[str, byte
             header = reader.stdout.readline().split()
             if len(header) != 3:        # `<sha> missing`, or git ended
                 raise subprocess.CalledProcessError(
-                    128, argv, stderr=f"fatal: cannot read the staged content of {_printable(path)}")
+                    128, argv, stderr=f"fatal: cannot read the staged content of {masked_name(path, pats)}")
             yield path, reader.stdout.read(int(header[2]))
             reader.stdout.read(1)       # the newline that ends each object
 
@@ -818,7 +819,7 @@ def _scan_binary(root: str, commit: str, patch: str, reader: _Reader,
     changes = [change for change in _binary_changes(patch) if change not in judged]
     wanted = [(sha, path) for path, parents, new in changes
               for sha in (new, *parents) if not _is_zero(sha)]
-    read = _blobs(root, wanted)     # one git process for the commit, however many files
+    read = _blobs(root, wanted, reader.pats)     # one git process for the commit, however many files
     for path, parents, new in changes:
         where = f"commit {commit}: {path}"
         try:
@@ -827,7 +828,7 @@ def _scan_binary(root: str, commit: str, patch: str, reader: _Reader,
             reader.skip(where)
             read.close()
             wanted = wanted[_read_past(wanted, new, path):]
-            read = _blobs(root, wanted)
+            read = _blobs(root, wanted, reader.pats)
             continue
         texts = (reader.texts(where, blobs[0]) if _is_binary(blobs[0]) or _wide(blobs[0])
                  else [blobs[0].decode("utf-8", errors="replace")])
