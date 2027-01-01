@@ -26,6 +26,7 @@ from quenching.common.dates import today
 from quenching.common.io import write_text
 from quenching.common.output import FINDINGS, OK, shell_line
 from quenching.specs import claims
+from quenching.specs.activity import is_event_path
 from quenching.specs.backends import config_refusal, lost_store, retired_refusal
 from quenching.specs.backends.base import BackendRefusal, require_store_writes
 from quenching.specs.backends.git import STORE_BRANCH, open_git_to_move
@@ -297,6 +298,7 @@ class Move:
                 continue
             if seen["stage"] == "copy" and not self.cut(held):
                 changed = differing(held.versions, self.source.read_whole(texts=False).versions)
+                changed = [path for path in changed if not is_event_path(path)] or changed
                 continue
             if self.open(back):
                 return seen
