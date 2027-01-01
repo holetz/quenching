@@ -58,9 +58,9 @@ from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact
                                            check_artifact, require_store_writes)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
-                                           RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _is_log,
-                                           _is_named, _path_owner, _refusal, _spec_id, _spec_paths,
-                                           blob_id, index_of)
+                                           RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _as_bytes,
+                                           _is_log, _is_named, _path_owner, _refusal, _spec_id,
+                                           _spec_paths, _specs_namespace, blob_id, index_of)
 from quenching.specs import activity, elements
 from quenching.specs.parse.epics import presentation_level
 from quenching.specs.parse import (PHASES, board_state_of, derive_info, derive_labels,
@@ -112,10 +112,6 @@ _DISPUTED_REASONS = ("cannot lock ref", "failed to update ref", "incorrect old v
                      "reference already exists")
 # The porcelain status line of the ref, never what a hook prints (those lines start with `remote:`).
 _REMOTE_REJECTED = re.compile(r"^!\t[^\t]*\t\[remote rejected\] \((.*)\)\s*$", re.M)
-#: What `surrogateescape` leaves of a byte that is not UTF-8.
-_UNDECODED = re.compile("[\udc80-\udcff]")
-
-
 def _ref_disputed(said: str) -> bool:
     reasons = _REMOTE_REJECTED.findall(said)
     return bool(reasons) and all(r.startswith(_DISPUTED_REASONS) for r in reasons)
@@ -140,26 +136,6 @@ class _Undecodable(BackendRefusal, UnicodeDecodeError):
 
     def __str__(self) -> str:
         return self.err["message"]
-
-
-def _specs_namespace(text: str | None) -> dict:
-    """The `specs` object of a `quenching.json` text, or {}."""
-    try:
-        value = json.loads(text) if text is not None else {}
-    except ValueError:
-        return {}
-    specs = value.get("specs") if isinstance(value, dict) else None
-    return specs if isinstance(specs, dict) else {}
-
-
-def _holds_config(text: str | None) -> bool:
-    """Whether a `quenching.json` text can be read for its `specs` object; a blank one declares nothing."""
-    try:
-        value = json.loads(text) if text and text.strip() else {}
-    except ValueError:
-        return False
-    specs = value.get("specs") if isinstance(value, dict) else False
-    return specs is None or isinstance(specs, dict)
 
 
 def _discards(spec_id: int, before: dict, local: dict, remote: dict) -> list[dict]:
@@ -393,7 +369,6 @@ class GitBackend(TreeBackend):
         self.last_sync: dict | None = None
         self._writer_id: str | None = None
         self._element_conflicts: list[dict] = []
-        self._actor_memo: tuple[tuple, dict] | None = None
 
     # -- the card -------------------------------------------------------------- #
     def card(self):
@@ -697,13 +672,8 @@ class GitBackend(TreeBackend):
         return (out.decode().strip() or None) if code == 0 else None
 
     never_reached = False                # a repository started here whose remote never answered
-    #: The `name` of the host whose request writes through this instance, carried by its events.
-    host_name: str | None = None
     pending_unread: str | None = None    # why the last read could not tell what is pending
     tip_unread: str | None = None        # the same for the tracking tip
-    _config_warned = False
-    #: The text `read_config` or `held_config` last answered from.
-    config_read: str | None = None
 
     def _pending_for_read(self) -> str | None:
         """`_pending` for a read: one that git leaves unanswered goes on from the pushed tip and
@@ -785,14 +755,13 @@ class GitBackend(TreeBackend):
                                f"{err.strip() or code}")
         return None, ""
 
-    def held_config(self) -> dict:
-        """The `specs` namespace of the pushed tip (of the pending commit where nothing was ever
-        pushed), from the local refs. Refuses when git does not answer, or when there is no local
-        ref, the remote was not read either (refused, or fetching is off) and something may have
-        come from it. A repository
-        started here goes on and `read_notice` says the policy was not read.
+    def _held(self) -> "_Tree | None":
+        """The pushed tip (the pending commit where nothing was ever pushed), from the local refs.
+        Refuses when git does not answer, or when there is no local ref, the remote was not read
+        either (refused, or fetching is off) and something may have come from it. A repository
+        started here answers None and `read_notice` says the policy was not read.
 
-        "No policy" comes from a local ref that was read or from a fetch of this process that
+        "No store" comes from a local ref that was read or from a fetch of this process that
         answered there is no store: with neither and no refusal standing, it fetches here."""
         self._lift_refusal()
         ref, sha = self._held_ref()
@@ -832,14 +801,8 @@ class GitBackend(TreeBackend):
                 raise _refusal("sp-git-failed", f"this clone holds no copy of branch "
                                f"'{self.branch}' and no fetch from remote '{self.remote}' has "
                                "answered that there is no store; run it again")
-            return {}
-        blob = self._snapshot(sha).blobs.get(CONFIG_PATH)
-        text = self._texts([blob])[blob] if blob else None
-        if not _holds_config(text):
-            raise _refusal("sp-git-failed", f"quenching.json on branch '{self.branch}' is not a "
-                           "JSON object with an object `specs`; fix it on the branch")
-        self.config_read = text
-        return _specs_namespace(text)
+            return None
+        return self._snapshot(sha)
 
     def _parent(self, commit: str) -> str | None:
         """A commit's first parent, memoized: a commit never changes, so it is asked once."""
@@ -1261,8 +1224,19 @@ class GitBackend(TreeBackend):
         return self._texts(blobs, "surrogateescape", {})
 
     def _put_log(self, text: str, sample: str | None) -> "_Blob":
+        return self._put_raw(_as_bytes(text), sample)
+
+    def _put_raw(self, raw: bytes, sample: str | None) -> "_Blob":
         self._algo(sample)
-        return _Blob(self._put("blob", text.encode("utf-8", "surrogateescape")))
+        return _Blob(self._put("blob", raw))
+
+    def _putting(self, apply):
+        """`apply` with the bytes of a log it changes already in the store."""
+        def put(snapshot):
+            changes, extra = apply(snapshot)
+            return {path: self._put_raw(value, snapshot.version(path)) if isinstance(value, bytes)
+                    else value for path, value in changes.items()}, extra
+        return put
 
     def _texts(self, blobs: list[str], errors: str = "strict",
                cache: dict | None = None) -> dict[str, str]:
@@ -1448,37 +1422,6 @@ class GitBackend(TreeBackend):
         finally:
             self.fetch_on_read = held
 
-    # -- the append-only logs ---------------------------------------------------- #
-    def read_log(self, kind: str) -> list[str]:
-        """The text of every file of one log (`LOG_DIRS`), pending writes included."""
-        snapshot = self._view()
-        prefix = LOG_DIRS[kind] + "/"
-        blobs = [snapshot.blobs[p] for p in sorted(snapshot) if p.startswith(prefix)]
-        texts = self._log_texts(blobs) if blobs else {}
-        return [texts[blob] for blob in blobs]
-
-    def append_log(self, kind: str, at: str, rows) -> list[dict]:
-        """Append to this clone's file of a log, as one local pending write. `rows(writer)`
-        returns the rows; it runs again when the compare-and-swap is lost. Returns them."""
-        day = f"{at[:10]}." if kind == "notes" else ""
-        path = f"{LOG_DIRS[kind]}/{day}{self._writer()}.jsonl"
-        written: list[dict] = []
-
-        def apply(snapshot):
-            written[:] = rows(self._writer())
-            if not written:
-                return {}, None
-            blob = snapshot.blobs.get(path)
-            held = self._log_texts([blob])[blob] if blob else ""
-            held = held if not held or held.endswith("\n") else held + "\n"
-            # Only the new lines are judged and normalized: what the file held stays as it is.
-            new = guard_store_write(activity.render_lines(written), self.repo_root, None,
-                                    BackendRefusal)
-            return {path: self._put_log(held + new, blob)}, None
-
-        self._store(apply, f"{kind} append", sync=False)
-        return written
-
     def _readable(self, blobs: list[str]) -> dict[str, str | None]:
         """`blob -> text` in one batch; None for one that is not in this clone or is no UTF-8,
         which costs a second pass and leaves the others."""
@@ -1527,21 +1470,11 @@ class GitBackend(TreeBackend):
             raise refused
 
     # -- configuration on the branch ------------------------------------------ #
-    def read_config(self) -> dict:
-        """The `specs` namespace of the branch's `quenching.json`, or {} when absent."""
-        try:
-            self.config_read = self._config_at(*self._heads())
-            return _specs_namespace(self.config_read)
-        except BackendRefusal as refused:
-            if not self._config_warned:             # one command asks several times
-                self._config_warned = True
-                print("warning: the store's quenching.json could not be read, so what it sets is "
-                      f"not applied: {refused.err['message']}", file=stderr())
-            raise
-
-    def _config_text(self, _snapshot=None) -> str | None:
+    def _config_text(self, ask: bool = False) -> str | None:
         """The raw `quenching.json` at the current tracking tip, an unsent local edit laid over
-        it, or None."""
+        it, or None. Without `ask` nothing is fetched."""
+        if ask:
+            return self._config_at(*self._heads())
         memo = getattr(self, "_tip_memo", None)
         if memo is not None and time.monotonic() - memo[0] <= TIP_MEMO_S:
             tip, pending = memo[1], memo[2]
@@ -1562,22 +1495,6 @@ class GitBackend(TreeBackend):
         blob = self._snapshot(tip).blobs.get(CONFIG_PATH)
         return self._texts([blob])[blob] if blob else None
 
-    def write_config(self, specs_namespace: dict) -> None:
-        """Replace the branch's `quenching.json` with `{"specs": specs_namespace}`."""
-        text = json.dumps({"specs": specs_namespace}, indent=2, ensure_ascii=False) + "\n"
-        self._store(lambda snapshot: ({CONFIG_PATH: text}, None), "configure")
-
-    def update_config(self, apply) -> None:
-        """Rewrite the `specs` namespace of the branch's `quenching.json` as `apply(specs)`,
-        keeping every other key, and send it at once: a pending config edit is lost to an older
-        `cq` sharing this clone, whose sync drops what it cannot merge."""
-        def change(snapshot):
-            held = snapshot[CONFIG_PATH][1] if CONFIG_PATH in snapshot else ""
-            value = json.loads(held) if held.strip() else {}
-            merged = {**value, "specs": apply(dict(value.get("specs") or {}))}
-            return ({CONFIG_PATH: json.dumps(merged, indent=2, ensure_ascii=False) + "\n"}, None)
-        self._send_at_once(change, "configure", "a config edit")
-
     def _send_at_once(self, apply, message: str, what: str) -> None:
         """`_store` with a sync, saying when the remote could not take it that nothing stays
         behind."""
@@ -1596,6 +1513,8 @@ class GitBackend(TreeBackend):
               collapse: bool = False, alone: bool = False) -> dict[str, str]:
         """`sync=False` moves only the local pending ref, `sync=True` sends the store to the
         remote."""
+        if apply is not None:
+            apply = self._putting(apply)
         heads = getattr(self, "_tip_memo", None)
         if not (sync and self._memo_own):       # a sync starts from the heads our own write left
             self._tip_memo = None
@@ -1621,83 +1540,6 @@ class GitBackend(TreeBackend):
                 self._memo_own = False
 
     # -- the activity feed ------------------------------------------------------ #
-    def _recording(self, apply):
-        """`apply` plus the events of the spec documents it changes, appended to this writer's
-        file of the day. The time and the ids are fixed once per call, outside `apply`, so a
-        compare-and-swap retry re-applies the same events over the new view."""
-        moment = activity.now_utc()
-        at = activity.stamp(moment)
-        prefix = moment.strftime("%Y%m%dT%H%M%S%fZ")
-
-        def recorded(snapshot):
-            changes, extra = apply(snapshot)
-            if not changes:
-                return changes, extra
-            for name in changes:
-                if changes[name] is not None and _is_named(name) and name not in snapshot:
-                    guard_store_name(name, self.repo_root, BackendRefusal)
-            events = self._events_for(snapshot, changes, at, prefix)
-            if not events:
-                return changes, extra
-            path = activity.event_path(at, self._writer())
-            sample = snapshot.blobs.get(path)
-            held = changes.get(path)
-            if held is None:
-                held = _Blob(sample) if sample else ""
-            if isinstance(held, _Blob):
-                held = self._log_texts([held])[held]
-            if held and not held.endswith("\n"):
-                held += "\n"
-            return {**changes, path: self._put_log(held + activity.render_lines(events), sample)}, extra
-        return recorded
-
-    def _events_for(self, snapshot: "_Tree", changes: dict, at: str, prefix: str) -> list[dict]:
-        sample = next(iter(snapshot.blobs.values()), None)
-        wrote: dict[int, dict] = {}     # spec -> what this write leaves in each path it changes
-        for path, value in changes.items():
-            if (owner := _path_owner(path)) is None:
-                continue
-            blob = None if value is None else self._blob_id(value, sample)
-            if blob != snapshot.blobs.get(path):
-                wrote.setdefault(owner, {})[activity.path_key(path)] = blob
-        ids = sorted({sid for p in changes if (sid := _spec_id(p)) is not None} | set(wrote))
-        if not ids:
-            return []
-        index = self._index(snapshot)
-        override = activity.current_override()
-        if override:                            # the reason is a person's text, like a note's
-            override = {**override, "reason": guard_store_write(
-                override["reason"], self.repo_root, None, BackendRefusal)}
-        events: list[dict] = []
-        for spec_id in ids:
-            before_phase, before_path = index.get(spec_id, (None, None))
-            before = snapshot[before_path][1] if before_path else None
-            after_phase = after = None
-            for phase in ("plans", "archive"):          # an open copy wins, as in `_index`
-                path = self._path(phase, spec_id)
-                value = changes[path] if path in changes else \
-                    (snapshot.blobs.get(path) and _Blob(snapshot.blobs[path]))
-                if value:
-                    after_phase = phase
-                    after = self._texts([value])[value] if isinstance(value, _Blob) else value
-                    break
-            first = len(events)
-            for kind, fields, scope in activity.diff_events(before, after, before_phase,
-                                                             after_phase):
-                if "decisions" in scope:
-                    from quenching.specs.roles import is_agent_run
-                    scope = {**scope, "agent": is_agent_run()}
-                events.append(activity.make_event(
-                    event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
-                    spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
-                    override=override, host=self.host_name))
-            if spec_id in wrote:
-                if len(events) == first:
-                    events.append(activity.trace(f"{prefix}-{self._writer()}-{first:02d}", at,
-                                                 spec_id))
-                events[first]["wrote"] = wrote[spec_id]
-        return events
-
     def _writer(self) -> str:
         """This clone's writer token: the host and the object directory, hashed."""
         if self._writer_id is None:
@@ -1715,45 +1557,6 @@ class GitBackend(TreeBackend):
         if code != 0:
             return "", ""
         return ident.partition("<")[0].strip(), identity.ident_email(ident)
-
-    def _event_actor(self) -> dict:
-        """`match_actor` over the directory (the branch's `specs.people`, else the repository
-        file's) with the identity `_guard_identity` already read — once per instance,
-        `QUENCHING_ACTOR` value and person of the request. A request a host answers for is that
-        person, by id (`via: host`), or nobody: never the identity of the process. Only the person
-        id and `via` reach an event."""
-        from quenching.specs.directory import ACTING, ACTOR_ENV, match_actor, read_directory
-        acting = ACTING.get()
-        key = (os.environ.get(ACTOR_ENV), acting)
-        if self._actor_memo is not None and self._actor_memo[0] == key:
-            return self._actor_memo[1]
-        specs = None
-        text = self._config_text()
-        try:
-            loaded = json.loads(text) if text else None
-            specs = loaded.get("specs") if isinstance(loaded, dict) else None
-        except ValueError:
-            specs = None
-        if not (isinstance(specs, dict) and "people" in specs):
-            from quenching.common.config import repository_document
-            obj, _info, _err = repository_document(self.repo_root)
-            specs = obj.get("specs") if isinstance(obj, dict) else None
-        people_raw = specs.get("people") if isinstance(specs, dict) else None
-        people = read_directory({"people": people_raw or []})[0]
-        if acting is not None:
-            person = next((p for p in people if p["id"] == acting), None)
-            found = {"actor": person, "via": "host" if person else None, "ambiguous": []}
-            self._actor_memo = (key, found)
-            return found
-        if "GIT_AUTHOR_IDENT" not in self._idents:
-            code, out, _ = self._git("var", "GIT_AUTHOR_IDENT")
-            self._idents["GIT_AUTHOR_IDENT"] = (code, out.decode("utf-8", "replace"))
-        code, ident = self._idents["GIT_AUTHOR_IDENT"]
-        name = ident.partition("<")[0].strip() if code == 0 else ""
-        email = identity.ident_email(ident) if code == 0 else ""
-        found = match_actor(people, override=key[0], name=name or None, email=email or None)
-        self._actor_memo = (key, found)
-        return found
 
     def _merged_events(self, base: str | None, mine: str, theirs: str | None) -> "_Blob | None":
         """The event file a replay carries: the local blob while the remote did not touch the
@@ -1872,6 +1675,9 @@ class GitBackend(TreeBackend):
         self._blob_text[blob] = text
         return _Blob(blob), [{"path": path, **c} for c in conflicts]
 
+    def _version_of(self, value, snapshot: "_Tree") -> str:
+        return self._blob_id(value, next(iter(snapshot.blobs.values()), None))
+
     def _blob_id(self, value: str, sample: str | None) -> str:
         """The id git gives `value` (a text, or a `_Blob` already in the store), unwritten."""
         if isinstance(value, _Blob):
@@ -1907,39 +1713,6 @@ class GitBackend(TreeBackend):
             elif kept != text:
                 out[path] = self._put_log(kept, held)
         return out
-
-    def events_key(self) -> tuple[str, ...] | None:
-        """The blobs of the feed, in path order: what every event of the store is read from."""
-        snapshot = self._view()
-        return tuple(snapshot.blobs[p] for p in sorted(snapshot)
-                     if activity.path_day(p) is not None)
-
-    def list_events(self, since: str | None = None,
-                    until: str | None = None) -> tuple[list[dict], int]:
-        """`(events, skipped)` of the days `since..until` (`YYYY-MM-DD`, inclusive, None open),
-        read from the remote tip with the pending writes laid over it, ordered by `(at, id)`.
-        Only the blobs of the asked days are loaded, in one batch."""
-        snapshot = self._view()
-        paths = sorted(p for p in snapshot
-                       if (day := activity.path_day(p)) is not None
-                       and (since is None or day >= since) and (until is None or day <= until))
-        blobs = [snapshot.blobs[p] for p in paths]
-        try:
-            texts = self._texts(blobs)
-        except UnicodeDecodeError:          # a hand edit or a damaged copy: read around its lines
-            texts = self._log_texts(blobs)
-        events: list[dict] = []
-        skipped = 0
-        for path in paths:
-            lines = texts[snapshot.blobs[path]].splitlines()
-            whole = [line for line in lines if not _UNDECODED.search(line)]
-            rows, bad = activity.parse_lines("\n".join(whole))
-            skipped += len(lines) - len(whole)
-            events.extend({k: v for k, v in row.items() if k != "wrote"} for row in rows
-                          if row["kind"] != activity.TRACE_KIND)
-            skipped += bad
-        events.sort(key=lambda e: (e["at"], e["id"]))
-        return events, skipped
 
     def _store_local(self, apply, message) -> dict[str, str]:
         """Apply `apply(view) -> (changes, _)` and replace the pending commit by a local

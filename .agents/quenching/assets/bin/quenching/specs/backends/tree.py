@@ -17,8 +17,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 
 from quenching.common.leak import guard_store_name, guard_store_write
+from quenching.common.output import say as print, stderr
 from quenching.specs import activity, elements
 from quenching.specs import requests as request_model
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
@@ -38,6 +41,9 @@ COUNTER_PATH = "specs/.next-id"
 CONFIG_PATH = "quenching.json"
 RECORD_PATH = ".migration.json"
 LOCATOR_PREFIX = "quenching:"
+
+#: What `surrogateescape` leaves of a byte that is not UTF-8.
+_UNDECODED = re.compile("[\udc80-\udcff]")
 
 # Every derived field of a lean row: derived, demanded of a cached row and read from this one table,
 # so a new field is recomputed instead of missing from a row another version cached.
@@ -60,6 +66,35 @@ def blob_id(data: str | bytes, algo: str = "sha1") -> str:
     It names the content and counts nothing, so what is cached under it holds on any store."""
     data = data.encode("utf-8") if isinstance(data, str) else data
     return hashlib.new(algo, f"blob {len(data)}".encode() + b"\0" + data).hexdigest()
+
+
+def _specs_namespace(text: str | None) -> dict:
+    """The `specs` object of a `quenching.json` text, or {}."""
+    try:
+        value = json.loads(text) if text is not None else {}
+    except ValueError:
+        return {}
+    specs = value.get("specs") if isinstance(value, dict) else None
+    return specs if isinstance(specs, dict) else {}
+
+
+def _holds_config(text: str | None) -> bool:
+    """Whether a `quenching.json` text can be read for its `specs` object; a blank one declares nothing."""
+    try:
+        value = json.loads(text) if text and text.strip() else {}
+    except ValueError:
+        return False
+    specs = value.get("specs") if isinstance(value, dict) else False
+    return specs is None or isinstance(specs, dict)
+
+
+def _as_text(raw: bytes) -> str:
+    """The text of a log. A byte that is no UTF-8 comes as a surrogate, and `_as_bytes` puts it back."""
+    return raw.decode("utf-8", "surrogateescape")
+
+
+def _as_bytes(text: str) -> bytes:
+    return text.encode("utf-8", "surrogateescape")
 
 
 def stale_write_refusal(spec_id: int, expected: str, actual: str | None, where: str) -> BackendRefusal:
@@ -230,6 +265,11 @@ class TreeBackend(SpecBackend):
         """The token of who writes, which names its files of the feed and of the logs."""
         raise NotImplementedError
 
+    def _config_text(self, ask: bool = False) -> str | None:
+        """The raw `quenching.json` as a read sees it, or None; with `ask`, as of a read that may
+        ask everybody."""
+        return _text_of(self._view(), CONFIG_PATH)
+
     def _signature(self) -> tuple[str, str]:
         """`(name, e-mail)` this machine signs a write with, "" for what it does not say."""
         return "", ""
@@ -271,6 +311,11 @@ class TreeBackend(SpecBackend):
     keep_derived = False
 
     read_refusal: dict | None = None    # the refused read that still stands, for `read_notice`
+    #: The name of the host whose request writes through this instance, carried by its events.
+    host_name: str | None = None
+    #: The text `read_config` or `held_config` last answered from.
+    config_read: str | None = None
+    _config_warned = False
     # What the elements read could not give. A store that answers again says nothing about it, so it
     # is kept apart and only a new read of the elements clears it.
     element_refusals: dict = {}      # kind -> refusal; replaced, never mutated
@@ -281,6 +326,7 @@ class TreeBackend(SpecBackend):
         self._derived: dict[int, tuple[tuple[str, str], dict]] = {}   # spec id -> ((version, path), info)
         self._kept: dict[str, tuple] = {}       # name -> (key, what was made from it), `kept`
         self._indexed: tuple[object, dict] | None = None    # (state of a snapshot, its `_index`)
+        self._actor_memo: tuple[tuple, dict] | None = None
         self._filed: tuple[object, dict] | None = None      # (state of a snapshot, its findings)
         self.ended_findings: list[dict] = []    # what the last `move_spec` did to the findings
         self.unsettled_findings: list[str] = [] # and the ids of its log it could not read
@@ -1294,3 +1340,209 @@ class TreeBackend(SpecBackend):
             return changes, None
 
         self._send_at_once(apply, label, "a batch write")
+
+    # -- the append-only logs ---------------------------------------------------- #
+    def read_log(self, kind: str) -> list[str]:
+        """The text of every file of one log (`LOG_DIRS`), pending writes included."""
+        snapshot = self._view()
+        paths = sorted(snapshot.paths(LOG_DIRS[kind] + "/"))
+        held = snapshot.raws(paths)
+        return [_as_text(held[path]) for path in paths]
+
+    def append_log(self, kind: str, at: str, rows) -> list[dict]:
+        """Append to this clone's file of a log, as one write that may wait for a sync.
+        `rows(writer)` returns the rows; it runs again when the race is lost. Returns them."""
+        day = f"{at[:10]}." if kind == "notes" else ""
+        path = f"{LOG_DIRS[kind]}/{day}{self._writer()}.jsonl"
+        written: list[dict] = []
+
+        def apply(snapshot):
+            written[:] = rows(self._writer())
+            if not written:
+                return {}, None
+            held = _as_text(snapshot.raw(path)) if path in snapshot else ""
+            held = held if not held or held.endswith("\n") else held + "\n"
+            # Only the new lines are judged and normalized: what the file held stays as it is.
+            new = guard_store_write(activity.render_lines(written), self.repo_root, None,
+                                    BackendRefusal)
+            return {path: _as_bytes(held + new)}, None
+
+        self._store(apply, f"{kind} append", sync=False)
+        return written
+
+    # -- configuration in the store ---------------------------------------------- #
+    def read_config(self) -> dict:
+        """The `specs` namespace of the store's `quenching.json`, or {} when absent."""
+        try:
+            self.config_read = self._config_text(ask=True)
+            return _specs_namespace(self.config_read)
+        except BackendRefusal as refused:
+            if not self._config_warned:             # one command asks several times
+                self._config_warned = True
+                print("warning: the store's quenching.json could not be read, so what it sets is "
+                      f"not applied: {refused.err['message']}", file=stderr())
+            raise
+
+    def held_config(self) -> dict:
+        """The `specs` namespace of what this store has with nobody asked (`_held`). It refuses when
+        nobody can tell, or when what is there is no configuration; {} says that there is none."""
+        snapshot = self._held()
+        if snapshot is None:
+            return {}
+        text = _text_of(snapshot, CONFIG_PATH)
+        if not _holds_config(text):
+            raise _refusal("sp-git-failed", f"quenching.json {self.where} is not a "
+                           f"JSON object with an object `specs`; fix it on {self.called}")
+        self.config_read = text
+        return _specs_namespace(text)
+
+    def write_config(self, specs_namespace: dict) -> None:
+        """Replace the store's `quenching.json` with `{"specs": specs_namespace}`."""
+        text = json.dumps({"specs": specs_namespace}, indent=2, ensure_ascii=False) + "\n"
+        self._store(lambda snapshot: ({CONFIG_PATH: text}, None), "configure")
+
+    def update_config(self, apply) -> None:
+        """Rewrite the `specs` namespace of the store's `quenching.json` as `apply(specs)`,
+        keeping every other key, and send it at once: a pending config edit is lost to an older
+        `cq` sharing this clone, whose sync drops what it cannot merge."""
+        def change(snapshot):
+            value = _config_document(snapshot)
+            merged = {**value, "specs": apply(dict(value.get("specs") or {}))}
+            return ({CONFIG_PATH: json.dumps(merged, indent=2, ensure_ascii=False) + "\n"}, None)
+        self._send_at_once(change, "configure", "a config edit")
+
+    # -- the activity feed ------------------------------------------------------- #
+    def _recording(self, apply):
+        """`apply` plus the events of the spec documents it changes, appended to this writer's
+        file of the day. The time and the ids are fixed once per call, outside `apply`, so a
+        retry of a lost race re-applies the same events over the new view."""
+        moment = activity.now_utc()
+        at = activity.stamp(moment)
+        prefix = moment.strftime("%Y%m%dT%H%M%S%fZ")
+
+        def recorded(snapshot):
+            changes, extra = apply(snapshot)
+            if not changes:
+                return changes, extra
+            for name in changes:
+                if changes[name] is not None and _is_named(name) and name not in snapshot:
+                    guard_store_name(name, self.repo_root, BackendRefusal)
+            events = self._events_for(snapshot, changes, at, prefix)
+            if not events:
+                return changes, extra
+            path = activity.event_path(at, self._writer())
+            held = _as_text(snapshot.raw(path)) if path in snapshot else ""
+            if held and not held.endswith("\n"):
+                held += "\n"
+            return {**changes, path: _as_bytes(held + activity.render_lines(events))}, extra
+        return recorded
+
+    def _events_for(self, snapshot: Snapshot, changes: dict, at: str, prefix: str) -> list[dict]:
+        wrote: dict[int, dict] = {}     # spec -> what this write leaves in each path it changes
+        for path, value in changes.items():
+            if (owner := _path_owner(path)) is None:
+                continue
+            version = None if value is None else self._version_of(value, snapshot)
+            if version != snapshot.version(path):
+                wrote.setdefault(owner, {})[activity.path_key(path)] = version
+        ids = sorted({sid for p in changes if (sid := _spec_id(p)) is not None} | set(wrote))
+        if not ids:
+            return []
+        index = self._index(snapshot)
+        override = activity.current_override()
+        if override:                            # the reason is a person's text, like a note's
+            override = {**override, "reason": guard_store_write(
+                override["reason"], self.repo_root, None, BackendRefusal)}
+        events: list[dict] = []
+        for spec_id in ids:
+            before_phase, before_path = index.get(spec_id, (None, None))
+            before = snapshot.text(before_path) if before_path else None
+            after_phase = after = None
+            for phase in ("plans", "archive"):          # an open copy wins, as in `_index`
+                path = self._path(phase, spec_id)
+                if changes[path] if path in changes else path in snapshot:
+                    after_phase = phase
+                    after = changes[path] if path in changes else snapshot.text(path)
+                    break
+            first = len(events)
+            for kind, fields, scope in activity.diff_events(before, after, before_phase,
+                                                             after_phase):
+                if "decisions" in scope:
+                    from quenching.specs.roles import is_agent_run
+                    scope = {**scope, "agent": is_agent_run()}
+                events.append(activity.make_event(
+                    event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
+                    spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
+                    override=override, host=self.host_name))
+            if spec_id in wrote:
+                if len(events) == first:
+                    events.append(activity.trace(f"{prefix}-{self._writer()}-{first:02d}", at,
+                                                 spec_id))
+                events[first]["wrote"] = wrote[spec_id]
+        return events
+
+    def _event_actor(self) -> dict:
+        """`match_actor` over the directory (the store's `specs.people`, else the repository
+        file's) with what signs a write on this machine (`_signature`) — once per instance,
+        `QUENCHING_ACTOR` value and person of the request. A request a host answers for is that
+        person, by id (`via: host`), or nobody: never the identity of the process. Only the person
+        id and `via` reach an event."""
+        from quenching.specs.directory import ACTING, ACTOR_ENV, match_actor, read_directory
+        acting = ACTING.get()
+        key = (os.environ.get(ACTOR_ENV), acting)
+        if self._actor_memo is not None and self._actor_memo[0] == key:
+            return self._actor_memo[1]
+        specs = None
+        text = self._config_text()
+        try:
+            loaded = json.loads(text) if text else None
+            specs = loaded.get("specs") if isinstance(loaded, dict) else None
+        except ValueError:
+            specs = None
+        if not (isinstance(specs, dict) and "people" in specs):
+            from quenching.common.config import repository_document
+            obj = repository_document(self.repo_root)[0] if self.repo_root else None
+            specs = obj.get("specs") if isinstance(obj, dict) else None
+        people_raw = specs.get("people") if isinstance(specs, dict) else None
+        people = read_directory({"people": people_raw or []})[0]
+        if acting is not None:
+            person = next((p for p in people if p["id"] == acting), None)
+            found = {"actor": person, "via": "host" if person else None, "ambiguous": []}
+            self._actor_memo = (key, found)
+            return found
+        name, email = self._signature()
+        found = match_actor(people, override=key[0], name=name or None, email=email or None)
+        self._actor_memo = (key, found)
+        return found
+
+    def events_key(self) -> tuple[str, ...] | None:
+        """The versions of the feed, in path order: what every event of the store is read from."""
+        snapshot = self._view()
+        return tuple(snapshot.version(p) for p in sorted(snapshot.paths(activity.EVENTS_DIR + "/"))
+                     if activity.path_day(p) is not None)
+
+    def list_events(self, since: str | None = None,
+                    until: str | None = None) -> tuple[list[dict], int]:
+        """`(events, skipped)` of the days `since..until` (`YYYY-MM-DD`, inclusive, None open),
+        this clone's unsent writes included, ordered by `(at, id)`.
+        Only the files of the asked days are loaded, in one batch."""
+        snapshot = self._view()
+        paths = sorted(p for p in snapshot.paths(activity.EVENTS_DIR + "/")
+                       if (day := activity.path_day(p)) is not None
+                       and (since is None or day >= since) and (until is None or day <= until))
+        try:
+            texts = snapshot.texts(paths)
+        except UnicodeDecodeError:          # a hand edit or a damaged copy: read around its lines
+            texts = {path: _as_text(raw) for path, raw in snapshot.raws(paths).items()}
+        events: list[dict] = []
+        skipped = 0
+        for path in paths:
+            lines = texts[path].splitlines()
+            whole = [line for line in lines if not _UNDECODED.search(line)]
+            rows, bad = activity.parse_lines("\n".join(whole))
+            skipped += len(lines) - len(whole)
+            events.extend({k: v for k, v in row.items() if k != "wrote"} for row in rows
+                          if row["kind"] != activity.TRACE_KIND)
+            skipped += bad
+        events.sort(key=lambda e: (e["at"], e["id"]))
+        return events, skipped
