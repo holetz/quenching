@@ -257,6 +257,11 @@ class TreeBackend(SpecBackend):
         `read`, or None to refuse the write."""
         return None
 
+    def _stale(self, spec_id: int, info: dict, mine: str, current: str, version: str | None) -> BackendRefusal:
+        """The refusal of a write over a document that moved since `info` was read, and that `_merge` could not
+        join."""
+        return stale_write_refusal(spec_id, info["_version"], version, self.where)
+
     def _reserve(self) -> tuple[int, str | None]:
         """`(the next id, why it may still collide)`, unique for every clone. An id of 0: this store
         allocates it with the document."""
@@ -584,9 +589,9 @@ class TreeBackend(SpecBackend):
                 current, version = snapshot.text(path), snapshot.version(path)
                 expected = info.get("_version")
                 if expected and version != expected:
-                    text = self._merge(path, info.get("text"), text, current)
+                    mine, text = text, self._merge(path, info.get("text"), text, current)
                     if text is None:
-                        raise stale_write_refusal(spec_id, expected, version, self.where)
+                        raise self._stale(spec_id, info, mine, current, version)
                 if current != text:
                     if not info.get(TRIAGE) and request_model.pending_text(current):
                         raise BackendRefusal(request_model.refusal(spec_id))

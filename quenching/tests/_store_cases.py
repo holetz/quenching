@@ -23,6 +23,8 @@ class Bench:
     other: Callable[[], TreeBackend]
     #: How messages of this store name it, and how its locators start: each becomes `<store>`.
     called: tuple[str, ...] = field(default=())
+    #: The code this store gives a write over a document that moved.
+    stale: str = "sp-git-stale-write"
 
     def said(self, value) -> str:
         """`value` with the words that are the store's own taken out."""
@@ -89,7 +91,9 @@ def refusals_of_a_document(b: Bench):
     s.create_spec("plans", document("One"))
     first, second = b.info(1), b.info(1)
     s.write_spec(first, document("One", "mine"))
-    said = [b.refused("sp-git-stale-write", lambda: s.write_spec(second, document("One", "late")))]
+    stale = b.refused(b.stale, lambda: s.write_spec(second, document("One", "late")))
+    t.assertIn("read the spec", stale)
+    said = [stale] if b.stale == "sp-git-stale-write" else []       # the other stores say it in their own words
     t.assertIn("mine", b.info(1)["text"])
     ghost = {**first, "id": 7}
     said.append(b.refused("sp-unknown-id", lambda: s.write_spec(ghost, document("x"))))
