@@ -160,6 +160,17 @@ await open(data({ read_only: true }));
 assert.equal(one("read-only").text, "só leitura");
 """)
 
+    def test_new_story_is_in_the_menu_on_requests_too_unless_the_role_or_the_portal_forbids(self):
+        for route, more, links in (("#/solicitacoes", "{}", 1), ("#/solicitacoes/1", "{}", 1),
+                                   ("#/solicitacoes", "{ denied: { 'tarefas/capture': 'dev' } }", 0),
+                                   ("#/solicitacoes", "{ read_only: true }", 0)):
+            with self.subTest(route=route, more=more):
+                self.shell(f"""
+location.hash = "{route}";
+await open(data({{ panels: [{{ ...tarefas(), writes: ["capture"] }}], ...{more} }}));
+assert.equal(by("nav-new", root).length, {links});
+""")
+
     def test_no_footer_and_nothing_about_the_project_at_the_foot_of_the_menu(self):
         self.shell("""
 await open(data({ panels: [{ ...tarefas(), source: "o store", cli: "cq specs board" }] }));

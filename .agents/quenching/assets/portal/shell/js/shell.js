@@ -3,7 +3,7 @@
 // "/screens/<id>.js". Nada se atualiza sozinho: quem busca o que há de novo é a pessoa, em "Atualizar".
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useResource, Icon, StateBadge,
-  Loading, Empty, ErrorState, Offline, ago, clock, daysSince, api, refusalText, retryFailed, may,
+  Loading, Empty, ErrorState, Offline, ago, clock, daysSince, api, refusalText, retryFailed, allowed,
   useErrorBoundary, LANGUAGE, tr, trn, unreadPanels, detailHref, itemHref,
 } from "./kit.js";
 import { address, pathOf, filtersOf, openOf, settle } from "/static/js/address.js";
@@ -178,7 +178,7 @@ function Nav({ data, route, active, open, onPick }) {
     setClosed(next);
   };
   const awaited = new Set(data.inbox.filter((i) => !i.unread).map((i) => i.panel));
-  const capture = data.panels.some((p) => p.writes.includes("capture")) && !data.read_only && may(data, "tarefas/capture");
+  const capture = data.panels.some((p) => p.writes.includes("capture")) && !data.read_only && allowed(data, "tarefas/capture");
   const groups = data.sections.map((id) => {
     const items = data.panels.filter((p) => p.section === id).flatMap((p) => p.links.map((l, i) => ({
       ...l, key: `${p.id}/${l.view}`, panel: p.id, waiting: i ? 0 : p.summary.waiting, overlap: i ? 0 : p.summary.overlap || 0, hot: awaited.has(p.id),

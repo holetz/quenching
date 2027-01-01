@@ -1164,7 +1164,7 @@ a.card-epic, .card-marcos a.chip-marco { position: relative; z-index: 1; }
 .ac-filters .more { width: auto; padding: 5px 8px; border: 0; text-decoration: underline; }
 .ac-period { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 8px; }
 .ac-period h2 { font-size: 20px; }
-.ac-blocks th[scope="row"], .ac-list th[scope="row"] { background: transparent; color: var(--text); font-size: 13px; white-space: normal; }
+.ac-blocks th[scope="row"], .ac-list th[scope="row"] { border-top: 1px solid var(--line); background: transparent; color: var(--text); font-size: 13px; white-space: normal; }
 .ac-blocks a, .ac-list a, .ac-marks a, .ac-waiting a { text-decoration: underline; text-underline-offset: 3px; }
 .ac-blocks { min-width: 900px; }
 .ac-list { min-width: 820px; }

@@ -555,7 +555,9 @@ export function StateBadge({ state }) {
 
 // Cada leitura traz em `denied` as escritas que o papel da pessoa não permite, `{"painel/escrita": "quem pode"}`, pelo
 // mesmo guarda da escrita: `may` diz se o botão aparece, e `RoleNote` diz quem pode. Quem recusa é sempre o servidor.
-export const may = (data, write) => !consulting() && !((data && data.denied) || {})[write];
+// `allowed` é só o papel; `may` junta a ele a tela que só lê.
+export const allowed = (data, write) => !((data && data.denied) || {})[write];
+export const may = (data, write) => !consulting() && allowed(data, write);
 
 // `writes` são `[escrita, o que ela faz]` dos botões que esta tela teria; só as recusadas são ditas.
 export function RoleNote({ data, writes }) {
@@ -785,6 +787,7 @@ export function TriageDialog({ action, request, onClose, onDone }) {
     event.preventDefault();
     const text = (values.text || "").trim();
     if (field && !text) { setError(missing); return; }
+    if (action === "accept" && given.teams.length && !held.team) { setError(tr("Escolha o time.")); return; }
     setBusy(true);
     setError("");
     const body = { spec: request.id, decision: action, ...(field ? { [field]: text } : held) };
@@ -801,7 +804,7 @@ export function TriageDialog({ action, request, onClose, onDone }) {
     <p class="note"><strong>${request.title}</strong><br />${lead}</p>
     <form class="form" onSubmit=${submit} novalidate>
       ${action === "accept" ? html`<${ResourceView} resource=${options}>${(o) => html`<div class="triage-fields">
-        ${pick("type", tr("Tipo"), o.types)}${o.teams.length ? pick("team", tr("Time"), o.teams, tr("A definir")) : null}
+        ${pick("type", tr("Tipo"), o.types)}${o.teams.length ? pick("team", tr("Time"), o.teams, tr("Escolha o time")) : null}
         ${pick("owner", tr("Responsável"), o.people, tr("A definir"))}${pick("milestone", tr("Marco (opcional)"), o.milestones, tr("Sem marco"))}</div>`}<//>`
     : html`<label>${label}<textarea rows="4" value=${values.text || ""} data-test="triage-text" onInput=${set("text")}></textarea></label>`}
       ${error ? html`<p class="notice notice-error" role="alert" data-test="triage-error">${error}</p>` : null}
