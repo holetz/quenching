@@ -27,7 +27,7 @@ class Refusals(unittest.TestCase):
     def refused(self, code: str, kind: str, call) -> dict:
         with self.assertRaises(BackendRefusal) as caught:
             call()
-        self.assertEqual((code, kind), (caught.exception.err["code"], caught.exception.err["kind"]),
+        self.assertEqual((code, kind), (caught.exception.err["code"], caught.exception.kind),
                          caught.exception.err["message"])
         return caught.exception.err
 
@@ -82,7 +82,7 @@ class Live(Refusals):
         self.server.run(f"select pg_terminate_backend({self.pid()})")
         with self.assertRaises(Unanswered) as caught:
             self.psql.send("select '1'::jsonb")
-        self.assertEqual("unanswered", caught.exception.err["kind"])
+        self.assertEqual("unanswered", caught.exception.kind)
         self.assertEqual(1, self.psql.send("select '1'::jsonb"))        # and the next one connects again
 
     def test_a_statement_that_takes_too_long(self):

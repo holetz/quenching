@@ -855,7 +855,6 @@ class _Quiet(Emitter):
         self.seen = obj
 
 
-STALE_CODES = ("sp-git-stale-write",)
 STALE_TRIES = 3
 STALE_PAUSE_S = 1
 
@@ -874,7 +873,7 @@ def _record_retrying(ns, quiet: "_Quiet", *, number: int | None = None, key: str
         try:
             code = cmd_record(ns, root, quiet)
         except BackendRefusal as e:
-            if e.err.get("code") not in STALE_CODES or attempt == STALE_TRIES - 1:
+            if e.kind != "stale" or attempt == STALE_TRIES - 1:
                 raise
             time.sleep(STALE_PAUSE_S)
             continue

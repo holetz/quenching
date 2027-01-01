@@ -105,6 +105,18 @@ def refusals_of_a_document(b: Bench):
     return said
 
 
+def an_archive_with_its_outcome(b: Bench):
+    """One write moves the spec and says how it ended, only over what was read."""
+    t, s = b.test, b.store
+    s.create_spec("plans", document("One"))
+    late, read = b.info(1), b.info(1)
+    s.move_spec(read, "archive", read["text"].replace("---\n\n# One", "outcome: done\n---\n\n# One"))
+    t.assertEqual(("archive", "done"), (b.info(1)["phase"], b.info(1)["frontmatter"]["outcome"]))
+    b.refused(b.stale, lambda: s.move_spec(late, "archive", late["text"] + "\nmine\n"))
+    b.refused(b.stale, lambda: s.move_spec(late, "plans", late["text"] + "\nmine\n"))
+    return b.said([b.info(1)["text"], [e["kind"] for e in s.list_events()[0]]])
+
+
 def pending_requests(b: Bench):
     """A request nobody triaged is out of the list, is read by its id, and takes no write."""
     t, s = b.test, b.store
@@ -329,6 +341,7 @@ def the_newest_state(b: Bench):
     return [b.info(1)["text"], b.refused("sp-unknown-id", lambda: s.write_spec_now(5, lambda i: ""))]
 
 
-CASES = (documents, refusals_of_a_document, pending_requests, imports, sections, chosen_sections, artifacts,
+CASES = (documents, refusals_of_a_document, an_archive_with_its_outcome, pending_requests, imports, sections,
+         chosen_sections, artifacts,
          an_artifact_with_its_document, element_writes, a_batch_is_whole_or_nothing, findings,
          a_repair_takes_its_findings, notes, events, configuration, the_newest_state)

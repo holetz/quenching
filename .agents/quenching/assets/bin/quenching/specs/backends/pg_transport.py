@@ -60,8 +60,8 @@ class Address:
         return env
 
 
-def _refusal(code: str, kind: str, message: str, **extra) -> dict:
-    return {"code": code, "exit": 2, "kind": kind, "message": message, **extra}
+def _refusal(code: str, message: str, **extra) -> dict:
+    return {"code": code, "exit": 2, "message": message, **extra}
 
 
 class Unanswered(BackendRefusal):
@@ -101,12 +101,12 @@ class Psql:
                         return self.send(sql, *values)
                     except Unanswered as twice:
                         lost = twice
-                raise BackendRefusal({**lost.err, "code": "sp-pg-unreachable", "kind": "unreachable"}) from None
+                raise BackendRefusal({**lost.err, "code": "sp-pg-unreachable"}) from None
 
     def send(self, sql: str, *values: str):
         """The answer of a statement, sent once. `Unanswered` when it may have run."""
         if any("\0" in value for value in values):
-            raise BackendRefusal(_refusal("sp-pg-nul", "refused", "a text holds a NUL character, which Postgres "
+            raise BackendRefusal(_refusal("sp-pg-nul", "a text holds a NUL character, which Postgres "
                                           "cannot store; take it out and run the command again. Nothing was "
                                           "written"))
         bound = "".join(" " + quoted(value) for value in values)
@@ -123,7 +123,7 @@ class Psql:
         if state != "00000":
             away = state.startswith(_AWAY_STATES)
             raise BackendRefusal(_refusal(
-                "sp-pg-unreachable" if away else "sp-pg-denied", "unreachable" if away else "refused",
+                "sp-pg-unreachable" if away else "sp-pg-denied",
                 f"the database refused the statement: {self._shown(said) or state}", sqlstate=state))
         return json.loads(lines[0]) if lines and lines[0] else None
 
@@ -202,7 +202,7 @@ class Psql:
             while (error := self._next(self._errors, time.monotonic() + 2)) is not None:
                 said.append(error)
         why = f"no answer in {timeout:g} s" if timed_out else self._shown("\n".join(said)) or "the connection ended"
-        return Unanswered(_refusal("sp-pg-unanswered", "unanswered",
+        return Unanswered(_refusal("sp-pg-unanswered",
                                    f"the database at {self.address.host} gave no answer: {why}",
                                    **({"timedOut": True} if timed_out else {})))
 
@@ -211,16 +211,16 @@ class Psql:
         denied = any(word in said for word in _TURNED_AWAY) and not any(word in said for word in _AWAY_WORDS)
         if denied:
             return BackendRefusal(_refusal(
-                "sp-pg-denied", "refused", f"{said}. Check the user, the password, the database and the TLS "
+                "sp-pg-denied", f"{said}. Check the user, the password, the database and the TLS "
                 "options of the store; nothing was read or written"))
         return BackendRefusal(_refusal(
-            "sp-pg-unreachable", "unreachable", f"{said}. Check that the server runs and that this machine "
+            "sp-pg-unreachable", f"{said}. Check that the server runs and that this machine "
             "reaches it, then run the command again; nothing was read or written, and nothing is queued"))
 
     @staticmethod
     def _no_client(found: str) -> BackendRefusal:
         return BackendRefusal(_refusal(
-            "sp-pg-client", "refused", f"the Postgres store needs `psql` {OLDEST_PSQL} or later, and {found}. "
+            "sp-pg-client", f"the Postgres store needs `psql` {OLDEST_PSQL} or later, and {found}. "
             f"Install the client: `sudo apt install postgresql-client-{OLDEST_PSQL}`, `brew install libpq`, or "
             "the PostgreSQL installer on Windows"))
 

@@ -703,23 +703,32 @@ class TreeBackend(SpecBackend):
         written = self._store(apply, f"import {len(items)} specs")
         return sorted(path for path in written if _spec_id(path) is not None)
 
-    def move_spec(self, info: dict, dest_phase: str) -> str:
+    def move_spec(self, info: dict, dest_phase: str, text: str | None = None) -> str:
         spec_id = int(info["id"])
         dest = self._path(dest_phase, spec_id)
+        if text is not None:
+            text = guard_store_write(text, self.repo_root, info.get("text"), BackendRefusal)
 
         def apply(snapshot):
             index = self._index(snapshot)
             if spec_id not in index:
                 raise self._unknown(spec_id)
             path = index[spec_id][1]
-            if path == dest:
+            if path == dest and text is None:
                 return {}, None
-            text = snapshot.text(path)
-            if request_model.pending_text(text):
+            current, version = snapshot.text(path), snapshot.version(path)
+            if path == dest:            # somebody else moved it, with other words
+                raise self._stale(spec_id, info, text, current, version)
+            if request_model.pending_text(current):
                 raise BackendRefusal(request_model.refusal(spec_id))
-            changes = {path: None, dest: text}
+            new = current
+            if text is not None:
+                new = text if version == info["_version"] else self._merge(path, info.get("text"), text, current)
+                if new is None:
+                    raise self._stale(spec_id, info, text, current, version)
+            changes = {path: None, dest: new}
             self.ended_findings = self._end_findings(snapshot, changes, spec_id,
-                                                      (dest_phase, text))
+                                                      (dest_phase, new))
             return changes, None
 
         self.ended_findings, self.unsettled_findings = [], []
@@ -934,7 +943,7 @@ class TreeBackend(SpecBackend):
             self._element_read(kind, None)
             return rows
         except BackendRefusal as refused:
-            if refused.err.get("code") == "sp-git-fetch-failed":
+            if refused.kind == "unreachable":
                 self.read_refusal = refused.err     # only a fetch that answers clears it
         # One element the store cannot give must not empty the list: read them one by one.
         texts, lost = {}, {}
@@ -946,7 +955,7 @@ class TreeBackend(SpecBackend):
                 except BackendRefusal as refused:
                     lost[ident] = refused.err
         except BackendRefusal as refused:
-            if refused.err.get("code") == "sp-git-fetch-failed":
+            if refused.kind == "unreachable":
                 self.read_refusal = refused.err
             else:
                 self._element_read(kind, refused.err)
@@ -1262,7 +1271,7 @@ class TreeBackend(SpecBackend):
         try:
             rows = self._spec_artifacts(self._view(), name)
         except BackendRefusal as refused:
-            if refused.err.get("code") == "sp-git-fetch-failed":
+            if refused.kind == "unreachable":
                 self.read_refusal = refused.err
             else:
                 self._element_read(name, refused.err)

@@ -36,8 +36,8 @@ READS = ("list_specs", "read_spec", "documents", "read_specs", "archive_key", "r
 _LOG_ROOTS = (activity.EVENTS_DIR, *LOG_DIRS.values())
 
 
-def _refusal(code: str, kind: str, message: str, **extra) -> BackendRefusal:
-    return BackendRefusal({"code": code, "exit": 2, "kind": kind, "message": message, **extra})
+def _refusal(code: str, message: str, **extra) -> BackendRefusal:
+    return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
 
 
 class _Moved(Exception):
@@ -369,7 +369,7 @@ class PostgresBackend(TreeBackend):
                 time.sleep(random.uniform(0, min(0.01 * 2 ** attempt, 0.3)))
             yield attempt
             attempt += 1
-        raise _refusal("sp-pg-stale-write", "stale", f"{what}: {attempt} attempts were beaten by other writers; "
+        raise _refusal("sp-pg-stale-write", f"{what}: {attempt} attempts were beaten by other writers; "
                        "nothing was written, so run the command again", attempts=attempt)
 
     def _view(self) -> _State:
@@ -382,12 +382,12 @@ class PostgresBackend(TreeBackend):
         return _Index(snapshot) if isinstance(snapshot, _Judged) else super()._index(snapshot)
 
     def no_repository(self) -> BackendRefusal:
-        return _refusal("sp-pg-denied", "refused", f"the database holds no repository '{self.repository}'; "
+        return _refusal("sp-pg-denied", f"the database holds no repository '{self.repository}'; "
                         "nothing was read or written")
 
     def _stale(self, spec_id: int, info: dict, mine: str, current: str, version: str | None) -> BackendRefusal:
         remedy = "read the spec again and make the change over what it says now"
-        return _refusal("sp-pg-stale-write", "stale", f"spec {spec_id} changed {self.where} after it was read; "
+        return _refusal("sp-pg-stale-write", f"spec {spec_id} changed {self.where} after it was read; "
                         f"nothing was written: {remedy}", id=spec_id, expectedBlob=info["_version"],
                         actualBlob=version, remedy=remedy)
 
@@ -410,7 +410,7 @@ class PostgresBackend(TreeBackend):
             if "state" in said:
                 if said["state"] is None:
                     raise self.no_repository()
-                raise _refusal("sp-pg-denied", "refused", f"the repository '{self.repository}' is marked "
+                raise _refusal("sp-pg-denied", f"the repository '{self.repository}' is marked "
                                f"`{said['state']}` in the database and takes no write; nothing was written")
 
     def _send(self, read: dict, changes: dict) -> dict:
@@ -433,7 +433,7 @@ class PostgresBackend(TreeBackend):
                 return self.psql.send("select quenching.store_asked($1, $2::uuid)", self.repository, ident)
             except BackendRefusal:
                 continue
-        raise _refusal("sp-pg-unanswered", "unanswered", f"{lost.err['message']}; whether the write landed is not "
+        raise _refusal("sp-pg-unanswered", f"{lost.err['message']}; whether the write landed is not "
                        "known. Read the store before you run the command again: it is a new write each time",
                        write=ident)
 
@@ -442,7 +442,7 @@ class PostgresBackend(TreeBackend):
         out: dict = {"specs": [], "gone": [], "files": [], "gone_files": [], "logs": [], "gone_logs": []}
         for path, value in changes.items():
             if "\0" in value if isinstance(value, str) else b"\0" in (value or b""):
-                raise _refusal("sp-pg-nul", "refused", f"{path} holds a NUL character, which Postgres cannot store; "
+                raise _refusal("sp-pg-nul", f"{path} holds a NUL character, which Postgres cannot store; "
                                "take it out and run the command again. Nothing was written", path=path)
             spec_id = _spec_id(path)
             if spec_id is not None:

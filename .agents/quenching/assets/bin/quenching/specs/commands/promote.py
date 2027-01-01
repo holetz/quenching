@@ -680,18 +680,22 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
     # outcome on it.
     step = (_reopened_exit(info, backend, root, remote, unproven)
             if unproven or set(retired) - {"outcome"} else "")  # before any write: it may fail
+    # A store where a write is everybody's at once takes the two in one write, so nobody ever sees the
+    # outcome on an open spec; one where it waits for a sync keeps the outcome when the move is not sent.
     if outcome:
-        backend.write_spec(info, set_frontmatter_key(info["text"], "outcome", outcome))
-    elif retired:
+        text = set_frontmatter_key(info["text"], "outcome", outcome)
+    changed = bool(outcome or retired)
+    together = changed and getattr(backend, "commits_at_once", False)
+    if changed and not together:
         backend.write_spec(info, text)
     try:
-        backend.move_spec(info, dest)
+        backend.move_spec(info, dest, *([text] if together else []))
     except BackendRefusal as refusal:
-        if outcome:
+        if outcome and not together:
             # The first step is already on the spec; saying so keeps the retry honest.
             refusal.err["outcomeWritten"] = True
             moved = "whether the spec moved is not known; re-run promote if it did not" \
-                if refusal.err.get("code") == "sp-git-push-unanswered" \
+                if refusal.kind == "unanswered" \
                 else "the spec did not move; re-run promote"
             refusal.err["message"] = (f"{refusal.err.get('message', 'the move failed')} — the "
                                       f"outcome '{outcome}' was ALREADY written to "

@@ -108,6 +108,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/prose.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/refusal.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/revision.py": "source",
