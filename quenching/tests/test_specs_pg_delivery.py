@@ -2,7 +2,6 @@
 row, every sync point passes with nothing to send, and no claim or pending ref is ever written."""
 from __future__ import annotations
 
-import json
 import os
 import pathlib
 import unittest
