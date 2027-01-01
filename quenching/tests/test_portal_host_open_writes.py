@@ -69,6 +69,17 @@ class Opened(hosts.Case):
         for writes in ((), ("rank",), "rank"):
             self.assertEqual(set(), self.passed(self.hosted(writes)), writes)
 
+    def test_a_declared_origin_is_kept_with_no_write_of_the_core_opened(self):
+        """An extension writes with `writes` left out, and the host declared where its page is served from."""
+        given = {"extensions": [self.extension()], "panels": [self.notes], "actions": ("acme:operate",)}
+        for writes in ((), ("rank",)):
+            portal = self.hosted(writes, **given)
+            for origin, status in (("https://evil.example", 403), (None, 403), (ORIGIN, 200)):
+                with self.subTest(writes=writes, origin=origin):
+                    said = self.ask(portal, "/api/panels/jobs/repair", body={}, **({"Origin": origin} if origin else {}))
+                    self.assertEqual(status, said[0], said)
+        self.assertEqual(2, len(self.jobs.wrote))
+
     def test_each_name_opens_the_writes_it_says_and_no_other(self):
         for name in ACTIONS:
             with self.subTest(name=name):

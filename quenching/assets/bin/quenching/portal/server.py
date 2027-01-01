@@ -333,7 +333,7 @@ class Portal:
         if given.intersection(ACTIONS) and not origin:
             raise HostRefused("sp-portal-origin", "a host that opens a write says where its page is served from, and a "
                                                   "write from any other page is refused", "`origin='https://host'`")
-        if not given or not origin:
+        if not origin:
             return ""
         if not (public := _origin(origin)):
             raise HostRefused("sp-portal-origin", "the origin of a host is its public address",
