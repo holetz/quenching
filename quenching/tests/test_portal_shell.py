@@ -308,6 +308,11 @@ class Page(unittest.TestCase):
         sheet = (SHELL / "portal.css").read_text("utf-8")
         self.assertIn("position: relative", re.search(r"^\.scroll-x \{([^}]*)\}", sheet, re.M).group(1))
 
+    def test_the_row_header_of_acompanhamento_draws_the_same_line_as_its_cells(self):
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        line = re.search(r"^\.table td \{[^}]*(border-top: [^;]+;)", sheet, re.M).group(1)
+        self.assertIn(line, re.search(r'^\.ac-blocks th\[scope="row"\], \.ac-list th\[scope="row"\] \{([^}]*)\}', sheet, re.M).group(1))
+
     def test_a_measure_reaches_the_page_as_a_style_object_never_as_a_style_string(self):
         texts = {p.name: p.read_text("utf-8") for p in OWN_JS}
         for name, text in texts.items():
