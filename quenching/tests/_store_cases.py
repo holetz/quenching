@@ -51,8 +51,9 @@ def document(title: str, problem: str = "x", records: str = "", more: str = "") 
 
 
 def finding(ident: str, **more) -> dict:
-    return {"id": ident, "title": f"Finding {ident}", "severity": "low", "stage": "session",
-            "status": {"state": "open", "at": AT}, **more}
+    return {"id": ident, "title": f"Finding {ident}", "severity": "low", "effect": "e",
+            "recommendation": "r", "source": {"stage": "session"},
+            "status": {"state": "open", "at": AT, "agent": False}, **more}
 
 
 def _rows(store, **asked) -> list[dict]:
@@ -250,14 +251,17 @@ def findings(b: Bench):
 
     def to(state, closed=False, **more):
         return lambda held, left, phases, proof: (
-            seen.append([left, phases, proof]) or {**held, "status": {"state": state, "at": AT, **more}},
+            seen.append([left, phases, proof]) or {**held, "status": {"state": state, "at": AT, "agent": False, **more}},
             closed)
 
     s.update_finding(F1, to("spec", ref=1))
     seen.append(s.list_findings(spec=1))
-    seen.append(s.near_findings(finding(F2)))
+    near = s.near_findings(finding(F2))
+    near.pop("more", None)                          # said only where no local index answers
+    seen.append(near)
     s.write_spec(info := b.info(1), info["text"].replace("---\n\n# One", "outcome: done\n---\n\n# One"))
     s.move_spec(b.info(1), "archive")
+    t.assertEqual([F1], [f["id"] for f in s.ended_findings])
     seen.append([s.ended_findings, s.unsettled_findings])
     s.update_finding(F2, to("dismissed", closed=True, why="no"), proof=1)
     seen.append(s.list_findings(closed=True, log=True, before_log=True))

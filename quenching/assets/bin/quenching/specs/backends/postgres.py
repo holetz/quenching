@@ -17,12 +17,15 @@ import uuid
 from collections.abc import Iterator, Mapping
 
 from quenching.common.cache import cache_path
-from quenching.specs import activity
+from quenching.common.frontmatter import parse_frontmatter
+from quenching.common.output import shell_line
+from quenching.specs import activity, elements
 from quenching.specs.backends.base import BackendRefusal, sections_of
-from quenching.specs.backends.pg_rows import split_document
+from quenching.specs.backends.pg_rows import merge_documents, split_document
 from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered
-from quenching.specs.backends.tree import (ARTIFACTS_DIR, COUNTER_PATH, LOG_DIRS, PHASE_DIRS, SPECS_DIR,
-                                           Snapshot, TreeBackend, _is_log, _spec_id, blob_id, index_of)
+from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
+                                           SPECS_DIR, Snapshot, TreeBackend, _is_log, _spec_id, _text_of, blob_id,
+                                           listed_milestones)
 from quenching.specs.requests import pending_text
 
 MAX_ATTEMPTS = 5
@@ -385,9 +388,15 @@ class PostgresBackend(TreeBackend):
         return _refusal("sp-pg-denied", f"the database holds no repository '{self.repository}'; "
                         "nothing was read or written")
 
+    def _merge(self, path: str, read: str | None, mine: str, current: str) -> str | None:
+        """Two writers of different sections both land."""
+        return None if read is None else merge_documents(read, mine, current)[0]
+
     def _stale(self, spec_id: int, info: dict, mine: str, current: str, version: str | None) -> BackendRefusal:
         remedy = "read the spec again and make the change over what it says now"
-        return _refusal("sp-pg-stale-write", f"spec {spec_id} changed {self.where} after it was read; "
+        _, clash = merge_documents(info["text"], mine, current)
+        where = " and ".join(f"`{name}`" if name.startswith("## ") else name for name in clash) or "another phase"
+        return _refusal("sp-pg-stale-write", f"spec {spec_id} changed {self.where} after it was read, in {where}; "
                         f"nothing was written: {remedy}", id=spec_id, expectedBlob=info["_version"],
                         actualBlob=version, remedy=remedy)
 
@@ -401,6 +410,8 @@ class PostgresBackend(TreeBackend):
                     changes, _extra = apply(judged)
                     if not changes:
                         return {}
+                    if not sync:        # what git checks when a write that waited is sent
+                        self._guard_milestones(judged, changes)
                     said = self._send(judged.expected(), self._encoded(changes))
             except _Moved:
                 said = {}
@@ -426,6 +437,44 @@ class PostgresBackend(TreeBackend):
             if refused.err.get("sqlstate") not in RETRY_STATES:
                 raise
             return {}
+
+    def _guard_milestones(self, judged: _Judged, changes: dict) -> None:
+        """Refuse a document that newly cites a milestone nobody declares. What is read of it here has to be
+        still so when the write lands, so one that is being removed is not cited either."""
+        from quenching.specs.iterations import declared_milestones
+        index = self._index(judged)
+        for path, text in changes.items():
+            spec_id = _spec_id(path)
+            if spec_id is None or text is None:
+                continue
+            was = declared_milestones(parse_frontmatter(judged.text(index[spec_id][1]))) if spec_id in index else []
+            for ident in declared_milestones(parse_frontmatter(text)):
+                if ident in was or elements.valid_id(ident) and \
+                        _text_of(judged, elements.element_path("milestone", ident)) is not None:
+                    continue
+                config = changes.get(CONFIG_PATH) or _text_of(judged, CONFIG_PATH)
+                if ident not in listed_milestones(config, self.repo_root):
+                    remedy = shell_line(["cq", "specs", "milestone-set", ident]) + " --name <name>"
+                    raise _refusal("sp-milestone-gone", f"spec {spec_id} cites milestone `{ident}`, which does not "
+                                   f"exist; nothing was written. Choose another, or create it: `{remedy}`",
+                                   ids=[spec_id], remedy=remedy)
+
+    def _create(self, phase: str, text: str, spec_id: int | str | None, push: bool | str = True) -> str:
+        """Every creation reserves its number first, so two of them never wait for each other."""
+        return super()._create(phase, text, spec_id, "alone" if spec_id is None else push)
+
+    def _reserve(self) -> tuple[int, str | None]:
+        """A number nobody else gets. One whose answer was lost is skipped, like one never used."""
+        for last in (False, True):
+            try:
+                number = self.psql.send("update quenching.repository set next_id = next_id + 1 where name = $1 "
+                                        "and state = 'open' returning to_jsonb(next_id - 1)", self.repository)
+                return number or 0, None        # no row: the write that follows says why
+            except Unanswered as lost:
+                if last:
+                    raise BackendRefusal({**lost.err, "code": "sp-pg-unreachable",
+                                          "message": f"{lost.err['message']}; no spec was created"}) from None
+        raise AssertionError("unreachable")
 
     def _ask_landed(self, ident: str, lost: Unanswered) -> dict:
         for _ in range(2):

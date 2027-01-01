@@ -196,6 +196,16 @@ class Snapshot:
         return self.version(path) is not None
 
 
+def listed_milestones(config: str | None, repo_root: str | None) -> set[str]:
+    """The milestones a configuration lists: the `quenching.json` of the store, else the repository file."""
+    listed = _specs_namespace(config).get("milestones")
+    if listed is None and repo_root:
+        from quenching.common.config import repository_document
+        obj, _info, _err = repository_document(repo_root)
+        listed = (obj.get("specs") or {}).get("milestones") if isinstance(obj, dict) else None
+    return {str(m.get("id")).strip() for m in listed if isinstance(m, dict)} if isinstance(listed, list) else set()
+
+
 def _text_of(snapshot: Snapshot, path: str) -> str | None:
     """The text at `path`, None when nothing is there."""
     return snapshot.text(path) if path in snapshot else None
@@ -578,7 +588,10 @@ class TreeBackend(SpecBackend):
         items = [(info, guard_store_write(text, self.repo_root, info.get("text"), BackendRefusal))
                  for info, text in items]
 
+        joined: dict[int, str] = {}         # what a writer wrote of a document that now says more
+
         def apply(snapshot):
+            joined.clear()
             index = self._index(snapshot)
             changes: dict[str, str | None] = {}
             for info, text in items:
@@ -592,6 +605,7 @@ class TreeBackend(SpecBackend):
                     mine, text = text, self._merge(path, info.get("text"), text, current)
                     if text is None:
                         raise self._stale(spec_id, info, mine, current, version)
+                    joined[spec_id] = mine
                 if current != text:
                     if not info.get(TRIAGE) and request_model.pending_text(current):
                         raise BackendRefusal(request_model.refusal(spec_id))
@@ -604,6 +618,9 @@ class TreeBackend(SpecBackend):
             for path, version in versions.items():
                 if path.endswith(f"/{int(info['id'])}.md"):
                     info["_version"] = version
+            # The writer goes on from its own text: read as the joined one, its next write would undo the other's.
+            if (mine := joined.get(int(info["id"]))) is not None:
+                info.update(text=mine, _version=blob_id(mine))
 
     def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
                     push: bool | str = True) -> str:
@@ -622,12 +639,11 @@ class TreeBackend(SpecBackend):
         number, unreserved = self._reserve() if push == "alone" and spec_id is None else (0, None)
 
         def apply(snapshot):
-            ids = set(self._index(snapshot))
-            highest = max(ids, default=0)
+            ids = self._index(snapshot)
             held = (_text_of(snapshot, COUNTER_PATH) or "").strip()
-            counter = int(held) if held.isdigit() else highest + 1
-            if spec_id is None:
-                new_id = number if number and number not in ids else max(counter, highest + 1)
+            counter = int(held) if held.isdigit() else max(ids, default=0) + 1
+            if spec_id is None:         # a reserved number asks for one id, and not for all of them
+                new_id = number if number and number not in ids else max(counter, max(ids, default=0) + 1)
             else:
                 new_id = int(spec_id)
                 if new_id in ids:
