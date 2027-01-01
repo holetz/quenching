@@ -28,6 +28,7 @@ from quenching.common.remote import github_slug
 from quenching.specs import activity, elements
 from quenching.specs.backends.base import NO_FETCH_ENV, BackendRefusal
 from quenching.specs.backends.git import DEFAULT_REMOTE, GitBackend
+from quenching.specs.backends.tree import TreeBackend
 from quenching.specs.findings import (_CODE, _STEP, ABOUT_FLOWS, DEFECTS, PERSON, RETURN_STAGE,
                                       SEVERITIES, from_of, readable, refuse, sift)
 
@@ -160,14 +161,19 @@ def _left(finding: dict, unsent: set[str]) -> str | None:
     return None
 
 
-def plan_of(origin: GitBackend, root: str, moment: datetime, known_code) -> dict:
+def _waits(origin: TreeBackend) -> dict | None:
+    """What waits in this clone to be sent; nothing in a store where a write is everybody's at once."""
+    return None if origin.commits_at_once else origin.pending_state()
+
+
+def plan_of(origin: TreeBackend, root: str, moment: datetime, known_code) -> dict:
     """`{leaves, left, digest}` of the open findings about quenching in the store `origin`: each one
     that would leave with its `from`, its values and the exact `text` of its file, and each other
     with why it stays. `digest` is None when none leaves."""
     about = [f for f in sift(origin.list_findings())["open"] if f.get("about")]
     leaves, left = [], []
     unsent = {name.rpartition("/")[2].removesuffix(".json")
-              for name in (origin.pending_state() or {}).get("artifacts", ())} if about else set()
+              for name in (_waits(origin) or {}).get("artifacts", ())} if about else set()
     for finding in sorted(about, key=lambda f: f["id"]):
         why = _left(finding, unsent)
         if why is None:
@@ -349,7 +355,7 @@ def mark(finding: dict | None, closed: bool, frm: str, ident: str, *, at: str, b
     return out, True
 
 
-def give(origin: GitBackend, leaves: list[dict], moment: datetime, *, by: str | None,
+def give(origin: TreeBackend, leaves: list[dict], moment: datetime, *, by: str | None,
          agent: bool) -> dict:
     """Send the unsent queue of `origin`, copy `leaves` to quenching in one commit and mark each
     one: `{home, results}`, a result being `{id, copied, marked, why?}`. `Kept`, or the refusal of
@@ -357,7 +363,8 @@ def give(origin: GitBackend, leaves: list[dict], moment: datetime, *, by: str | 
     at = activity.stamp(moment)
     with away(at[:10]) as (repo, env):
         try:
-            origin.push(collapse=False)
+            if not origin.commits_at_once:
+                origin.push(collapse=False)
         except BackendRefusal as refused:
             raise Kept("the unsent writes of this store go before the copy, and they did not: "
                        f"{refused.err['code']}: {refused.err['message']}") from None
