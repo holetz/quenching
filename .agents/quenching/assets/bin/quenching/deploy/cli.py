@@ -25,7 +25,7 @@ from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecod
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report, hooks_call
 from quenching.common import workspace as workspace_settings
-from quenching.common.config import config_name_for, repository_document
+from quenching.common.config import config_name_for, lost_config, repository_document, something_at
 from quenching.common.io import duplicate_keys_message
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable, refuse, shell_line
 from quenching.common.version import VERSION
@@ -767,6 +767,25 @@ def _legacy_refusal(target: Path) -> dict | None:
                 "remedy": _legacy_remedy(target),
             }
     return None
+
+
+def _lost_config_refusal(target: Path) -> dict | None:
+    """The repository's own configuration is gone and `HEAD` tracks it: a deploy would seed an empty
+    one and rewrite `rules.json` with no branch rule, so it refuses."""
+    if any(something_at(str(target / name)) for name in deploy_rules.CONFIGS):
+        return None
+    held = lost_config(str(target))
+    if not held:
+        return None
+    name, _document, restore = held
+    top = next((path for path in (target, *target.parents) if os.path.lexists(path / ".git")), None)
+    # One `HEAD` tracks for a folder above `target` is that folder's.
+    if top is None or (top / name).parent.parent.resolve() != target.resolve():
+        return None
+    return {"code": "ct-deploy-config-lost", "path": name,
+            "message": f"{name} is gone from the working tree and HEAD still tracks it; a deploy would "
+                       "write the rules without what it declares, so nothing was written",
+            "remedy": f"run `{restore}`, or commit the deletion if it was meant"}
 
 
 def _seed_plan(target: Path, seeds: dict[str, str],
@@ -1552,6 +1571,9 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
                 "message": f"{target / name}: {why}; nothing was written and the installed rules "
                            "stand",
                 "remedy": f"fix {name}, or remove it for the defaults, and run the deploy again"}, None
+    lost = _lost_config_refusal(target)
+    if lost:
+        return lost, None
     # An explicit flag, then what the manifest recorded, then every harness.
     harnesses = (_split(args.harness) or recorded(previous, "harnesses")
                  or list(HARNESSES))
