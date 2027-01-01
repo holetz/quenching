@@ -360,6 +360,9 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
                     _record(target, ("overdue",) if late else _sign(target, store))
                 if not (refused_before or no_fetch and not store.has_local_ref()):
                     got = store.read_specs(sorted(set(wanted.values())))
+                    # From a database, a sibling with no store branch may keep its specs anywhere.
+                    if getattr(backend, "name", "") == "postgres" and not store.has_local_ref():
+                        got = None
             except BackendRefusal as refused:
                 _record(target, (refused.err.get("code"),))
                 _say_why(backend, repo, refused.err)

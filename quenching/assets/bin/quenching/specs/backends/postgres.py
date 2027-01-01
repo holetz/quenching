@@ -464,10 +464,11 @@ class PostgresBackend(TreeBackend):
 
     # -- the other repositories of the database ----------------------------------- #
     def registered(self, name: str) -> dict | None:
-        """`{name, open, holds}` of the repository `name` in this database, whatever its case, or
+        """`{name, open, revision, holds}` of the repository `name` in this database, whatever its case, or
         None: none, or two that differ in case alone and neither is `name`."""
         rows = self.psql.ask(
-            "select coalesce(jsonb_agg(jsonb_build_object('name', r.name, 'open', r.state = $2, 'holds', "
+            "select coalesce(jsonb_agg(jsonb_build_object('name', r.name, 'open', r.state = $2, 'revision', "
+            "r.revision, 'holds', "
             "exists (select 1 from quenching.spec s where s.repository = r.name)) order by r.name), '[]') "
             "from quenching.repository r where lower(r.name) = $1", name, OPEN_STATE)
         exact = [row for row in rows if row["name"] == name]
