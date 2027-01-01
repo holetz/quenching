@@ -1,4 +1,7 @@
-"""The `revisao` panel: the notes a person has not read, and what each open spec lacks for the Gantt.
+"""The `revisao` panel, shown as Triagem: what a tech lead or the PO has to settle for work to move.
+
+Three lists (spec 3363): the requests waiting for a triage, the open questions and decisions (notes and the items of
+`## Open Decisions`) and the open specs lacking data. The panel id and its address stay `revisao`, so old links open it.
 
 Every read and write is a verb run in this process through the `portal.store` loan (`notes`, `note`, `note-read`,
 `list`, `schedule`, `projects`). The panel keeps no rule of its own about what is unread, what is open or who
@@ -13,9 +16,10 @@ from typing import Any, Mapping
 
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
-from quenching.portal.panels import marcos, portfolio, projetos, tarefas
-from quenching.portal.panels.reading import LANES, lane, marked, spec_ref
+from quenching.portal.panels import marcos, portfolio, projetos, solicitacoes, tarefas
+from quenching.portal.panels.reading import LANES, lane, marked, person_of, spec_ref
 from quenching.portal.words import noted, shown_day, tr, trn
+from quenching.specs.config import RESERVED_TYPES
 
 STORE = "portal.store"
 CQ = "cq specs"
@@ -23,6 +27,11 @@ SUBJECTS = {"milestone": noted("Marco"), "dependency": noted("Dependência"), "e
             "risk": noted("Risco"), "question": noted("Pergunta"), "decision": noted("Decisão")}
 KINDS = {"spec": noted("Spec"), "milestone": noted("Marco"), "project": noted("Projeto")}
 PERIODS = ("7d", "30d", "90d")
+#: The note subjects that ask a person for something.
+ASKING = ("question", "decision")
+DECISIONS = ("accept", "ask", "abandon")
+#: The situations of a request that still waits for a triage.
+WAITING = ("requested", "waiting-information")
 #: The refusals of `notes` that mean this store keeps none.
 NO_NOTES = ("sp-note-unsupported", "sp-note-no-store")
 #: The levels listed as lacking something: an epic has no bar or effort of its own.
@@ -31,14 +40,14 @@ LISTED_LEVELS = ("story", "feature")
 
 class Revisao(Panel):
     id = "revisao"
-    title = noted("Revisão")
+    title = noted("Triagem")
     section = "work"
-    order = 5
+    order = 3
     icon = "notes"
     screen = True
-    source = noted("as notas e o que falta às specs abertas no store de specs")
+    source = noted("os pedidos, as notas e o que falta às specs abertas no store de specs")
     cli = f"{CQ} notes --unread --json"
-    links = (Link("", noted("Revisão"), "notes"),)
+    links = (Link("", noted("Triagem"), "notes"),)
 
     def __init__(self, loan=None) -> None:
         self._loan = loan
@@ -55,15 +64,6 @@ class Revisao(Panel):
             tarefas.Tarefas._refuse(payload)
         return payload
 
-    def available(self, ctx: PortalContext) -> str | None:
-        if self.loan() is None or not hasattr(self.loan(), "verb"):
-            return tr("o módulo quenching-specs não está ligado aqui: não há store para ler")
-        try:
-            self._unread(ctx)
-        except Refused as error:
-            return error.message
-        return None
-
     def _notes(self, ctx: PortalContext, *flags: str) -> dict | None:
         """The answer of `notes`, or None for a store that keeps none."""
         try:
@@ -73,41 +73,59 @@ class Revisao(Panel):
                 raise
             return None
 
-    def _unread(self, ctx: PortalContext) -> list[dict]:
-        return (self._notes(ctx, "--unread") or {"notes": []})["notes"]
+    def _open_notes(self, ctx: PortalContext) -> list[dict]:
+        """The `question` and `decision` notes no person has answered."""
+        return [n for n in (self._notes(ctx) or {"notes": []})["notes"] if n["open"] and n["subject"] in ASKING]
 
-    def _counted_elsewhere(self, ctx: PortalContext, unread: list[dict]) -> set[str]:
-        """The unread notes Decidir already lists: an open question or decision is one thing to count."""
-        if not unread:
+    def _counted_elsewhere(self, ctx: PortalContext, notes: list[dict]) -> set[str]:
+        """The open notes Decidir already lists: an open question or decision is one thing to count."""
+        if not notes:
             return set()
         listed = {i.get("note") for g in self._verb(ctx, "waiting")["groups"] for i in g["items"]}
-        return {n["id"] for n in unread} & listed
+        return {n["id"] for n in notes} & listed
+
+    def _to_triage(self, ctx: PortalContext) -> tuple[list[dict], int, list[dict]]:
+        """What waits here: the requests, how many items of `## Open Decisions`, and the open notes."""
+        listed = self._verb(ctx, "list", "--full", "--phase=plans")
+        requests = [r for r in listed.get("requests") or () if r.get("situation") in WAITING]
+        choices = sum(len(r.get("openDecisions") or ()) for r in listed.get("specs") or ())
+        return requests, choices, self._open_notes(ctx)
 
     def summary(self, ctx: PortalContext) -> Summary:
-        unread = self._unread(ctx)
-        count = len(unread)
-        text = trn("{n} nota não lida", "{n} notas não lidas", count)
+        requests, choices, notes = self._to_triage(ctx)
+        count = len(requests) + choices + len(notes)
+        text = trn("{n} item para triar", "{n} itens para triar", count)
         return Summary("attention" if count else "ok", waiting=count, text=text, source=self.source,
-                       metrics=(Metric(tr("Notas não lidas"), str(count), href="#/revisao", waits=bool(count),
+                       metrics=(Metric(tr("Para triar"), str(count), href="#/revisao", waits=bool(count),
                                        source=tr(self.source)),),
-                       overlap=len(self._counted_elsewhere(ctx, unread)))
+                       overlap=len(self._counted_elsewhere(ctx, notes)))
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
-        unread = self._unread(ctx)
-        counted = self._counted_elsewhere(ctx, unread)
-        unread = [n for n in unread if n["id"] not in counted]
-        if not unread:
+        requests, choices, notes = self._to_triage(ctx)
+        counted = self._counted_elsewhere(ctx, notes)
+        notes = [n for n in notes if n["id"] not in counted]
+        count = len(requests) + choices + len(notes)
+        if not count:
             return []
-        count = len(unread)
-        title = trn("{n} nota não lida", "{n} notas não lidas", count)
-        return [InboxItem(panel=self.id, id="notas", title=title, href="#/revisao", kind="note",
-                          since=min(n["at"] for n in unread), text=tr("Abrir não marca como lida."))]
+        since = [str(r.get("date") or "") for r in requests] + [n["at"] for n in notes]
+        return [InboxItem(panel=self.id, id="triagem", title=trn("{n} item para triar", "{n} itens para triar", count),
+                          href="#/revisao", kind="note", since=min(since, default=""),
+                          text=tr("Pedidos, perguntas e decisões em aberto."))]
+
+    def available(self, ctx: PortalContext) -> str | None:
+        if self.loan() is None or not hasattr(self.loan(), "verb"):
+            return tr("o módulo quenching-specs não está ligado aqui: não há store para ler")
+        try:
+            self._notes(ctx)
+        except Refused as error:
+            return error.message
+        return None
 
     def reads(self):
-        return {"cards": self.cards, "notes": self.notes, "cited": self.cited}
+        return {"items": self.items, "notes": self.notes, "cited": self.cited, "options": self.options}
 
     def writes(self):
-        return {"message": Action(self.message, "capture")}
+        return {"message": Action(self.message, "capture"), "triage": Action(self.triage, "triage")}
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def _names(self, ctx: PortalContext) -> dict[str, Any]:
@@ -197,59 +215,98 @@ class Revisao(Panel):
             "cli": f"{CQ} notes --json",
         }
 
-    def cards(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
-        """One card per spec with unread notes or lacking what the Gantt needs, with the milestones and projects it
-        is in; the unread notes about a milestone or a project head that group."""
+    def options(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
+        """What the accept of a request offers."""
+        config = self._verb(ctx, "config")
+        milestones = self._verb(ctx, "milestones").get("milestones") or ()
+        return {
+            "types": [[k, v] for k, v in marcos.type_names(config).items() if k not in RESERVED_TYPES],
+            "teams": [[k, v] for k, v in marcos.team_names(config).items()],
+            "people": [[k, v] for k, v in marcos.people_names(config).items()],
+            "milestones": [[str(m["id"]), str(m.get("name") or m["id"])] for m in milestones],
+        }
+
+    def items(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
+        """The three lists of the screen, each row with what every grouping reads."""
         answer = self._notes(ctx)
         names = self._names(ctx)
-        specs = {str(s["id"]): s for s in self._verb(ctx, "list", "--full", "--phase=all").get("specs") or ()}
+        config = self._verb(ctx, "config")
+        teams, kinds = marcos.team_names(config), marcos.type_names(config)
+        listed = self._verb(ctx, "list", "--full", "--phase=all")
+        specs = {str(s["id"]): s for s in listed.get("specs") or ()}
+        asked = {str(r["id"]): r for r in listed.get("requests") or ()}
         # the effective ones, inherited included, as the detail panel reads them: once per milestone, not per spec
-        served = marcos.Milestones(self._verb, ctx, self._verb(ctx, "config")).by_spec
+        served = marcos.Milestones(self._verb, ctx, config).by_spec
         projects = {i: projetos.scope(self._verb, ctx, i) for i in names["project"]}
         dated = {str(n["id"]) for n in self._verb(ctx, "schedule", "--all").get("nodes") or ()
                  if portfolio._span(n) is not None}
+        named = {i: str(m.get("name") or i) for i, m in names["milestone"].items()}
 
-        def missing(row: Mapping[str, Any]) -> list[str]:
-            if row.get("phase", "plans") != "plans" or row.get("level") not in LISTED_LEVELS:
+        def person(ident: object) -> str | None:
+            return names["people"].get(ident, ident) if ident else None
+
+        def row(ident: str) -> dict[str, Any]:
+            """One spec or pending request, as a card and its groups read it."""
+            found = asked.get(ident) or specs.get(ident) or {}
+            kind = found.get("type") or found.get("workItemType")
+            team = found.get("team")
+            open_work = ident not in asked and found.get("phase") == "plans"
+            return {
+                "id": ident, "title": str(found.get("title") or ""), "type": marcos.type_label(kinds, kind),
+                "type_id": kind or "", "team": teams.get(team, team) if team else None,
+                "person": person(person_of(found)),
+                "step": lane(found.get("stage"), marked(found.get("records"))) if open_work else None,
+                "milestones": [named.get(m, m) for m in served.get(ident, [])],
+                "projects": [str(names["project"][i].get("name") or i)
+                             for i, held in projects.items() if ident in held],
+            }
+
+        def missing(found: Mapping[str, Any]) -> list[str]:
+            if found.get("phase", "plans") != "plans" or found.get("level") not in LISTED_LEVELS:
                 return []
-            records = row.get("records") or {}
-            lacks = (("dates", str(row["id"]) not in dated),
-                     ("place", not (served.get(str(row["id"])) or row.get("due"))),
-                     ("effort", not (records.get("agentEffort") or records.get("humanEffort"))))
+            records = found.get("records") or {}
+            ident = str(found["id"])
+            lacks = (("dates", ident not in dated),
+                     ("place", not (served.get(ident) or found.get("due"))),
+                     ("effort", not (records.get("agentEffort") or records.get("humanEffort"))),
+                     ("owner", not person_of(found)))
             return [word for word, lacking in lacks if lacking]
 
-        def card(ident: str, notes: list[dict]) -> dict[str, Any]:
-            row = specs.get(ident) or {"id": ident}
-            return {"id": ident, "title": str(row.get("title") or ""), "notes": notes, "missing": missing(row),
-                    "milestones": served.get(ident, []),
-                    "projects": [i for i, held in projects.items() if ident in held]}
+        requests = [{**row(i), "by": person(r.get("by")) or "", "by_team": self._team_of(config, r.get("by")),
+                     "date": str(r.get("date") or ""), "desired": r.get("desired"), "situation": r["situation"],
+                     "need": r.get("need") or ""}
+                    for i, r in asked.items() if r.get("situation") in WAITING]
+        requests.sort(key=lambda r: (r["date"], int(r["id"]) if r["id"].isdigit() else 0), reverse=True)
 
-        notes = answer["notes"] if answer else []
-        texts = {n["id"]: n["text"] for n in notes}
-        about: dict[tuple[str, str], list[dict]] = {}
-        for note in sorted((n for n in notes if n["unread"]), key=lambda n: (n["at"], n["id"]), reverse=True):
-            row = {**self._row(names, note), "parent": texts.get(note.get("replyTo"))}
-            about.setdefault((row["target"]["kind"], row["target"]["id"]), []).append(row)
-        noted_specs = [card(ident, found) for (kind, ident), found in about.items() if kind == "spec"]
-        held = {c["id"] for c in noted_specs}
-        # an effort alone lists no spec: almost none records it
-        lacking = [c for c in (card(i, []) for i in specs if i not in held) if {"dates", "place"} & set(c["missing"])]
-        reader = answer["reader"] if answer else {"id": None, "single": False}
-        who = reader["id"]
-        milestones = sorted(names["milestone"].items(), key=lambda kv: (kv[1].get("due") or "9999-12-31", kv[0]))
-        return {
-            "cards": noted_specs + lacking,
-            "heads": [{"kind": kind, "id": ident, "label": found[0]["target"]["label"], "notes": found}
-                      for (kind, ident), found in about.items() if kind != "spec"],
-            "milestones": [[i, str(m.get("name") or i)] for i, m in milestones],
-            "projects": sorted(([i, str(p.get("name") or i)] for i, p in names["project"].items()),
-                               key=lambda p: p[1].lower()),
-            "kept": answer is not None,
-            "reader": {"known": who is not None, "single": reader["single"],
-                       "name": names["people"].get(who, who) if who and not reader["single"] else None},
-            "writable": not ctx.read_only, "agent": bool(self.loan().agent_run()),
-            "skipped": (answer or {}).get("skipped") or 0, "cli": f"{CQ} notes --unread --json",
-        }
+        questions = []
+        for note in (answer or {}).get("notes") or ():
+            if not (note["open"] and note["subject"] in ASKING):
+                continue
+            about = self._row(names, note)
+            target = about["target"]
+            base = row(target["id"]) if target["kind"] == "spec" else {
+                "id": target["id"], "title": target["label"], "type": target["word"], "type_id": "", "team": None,
+                "person": None, "step": None,
+                "milestones": [target["label"]] if target["kind"] == "milestone" else [],
+                "projects": [target["label"]] if target["kind"] == "project" else []}
+            questions.append({**base, "key": note["id"], "note": note["id"], "kind": target["kind"],
+                              "subject": note["subject"], "text": note["text"], "author": about["author"],
+                              "agent": about["agent"], "at": note["at"]})
+        questions.sort(key=lambda q: (q["at"], q["key"]), reverse=True)
+        for ident, found in specs.items():
+            for n, text in enumerate(found.get("openDecisions") or ()):
+                questions.append({**row(ident), "key": f"{ident}:{n}", "note": None, "kind": "spec",
+                                  "subject": "open-decision", "text": text, "author": None, "agent": False, "at": ""})
+
+        lacking = [{**row(i), "missing": found} for i, s in specs.items()
+                   for found in [missing(s)] if {"dates", "place", "owner"} & set(found)]
+        return {"requests": requests, "questions": questions, "missing": lacking, "kept": answer is not None,
+                "writable": not ctx.read_only, "agent": bool(self.loan().agent_run()),
+                "skipped": (answer or {}).get("skipped") or 0, "cli": f"{CQ} list --full --json"}
+
+    @staticmethod
+    def _team_of(config: Mapping[str, Any], member: object) -> str:
+        return solicitacoes.team_of_member(config, str(member or ""))
 
     def cited(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """One item a note cites, to show beside it."""
@@ -291,6 +348,25 @@ class Revisao(Panel):
     def _writable(self, ctx: PortalContext) -> None:
         if ctx.read_only:
             raise Refused(403, "sp-read-only", tr("o portal está em modo só leitura"))
+
+    def triage(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """The decision on one request. The verb refuses one another person already decided."""
+        self._writable(ctx)
+        tarefas.text_fields(body, "decision", "type", "team", "owner", "milestone", "question", "why")
+        decision = body.get("decision")
+        if decision not in DECISIONS:
+            raise Refused(422, "sp-portal-bad-input", tr("decisão desconhecida"))
+        ident = spec_ref(body.get("spec"), "spec")
+        names = {"accept": ("type", "team", "owner", "milestone"), "ask": ("question",), "abandon": ("why",)}[decision]
+        flags = [f"--{name}={value}" for name in names if (value := body.get(name))]
+        try:
+            with tarefas.Tarefas._naming_leak(ctx, body, (("question", tr("Pergunta")), ("why", tr("Motivo")))):
+                done = self._verb(ctx, "triage", ident, decision, *flags)
+        except Refused as error:
+            if error.code in ("sp-request-decided", "sp-request-not-requested"):
+                raise Refused(409, error.code, error.message) from None
+            raise
+        return {"spec": ident, "action": done["action"]}
 
     def message(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """One note or reply. It is a person's note unless the server itself runs inside an agent: the verb reads

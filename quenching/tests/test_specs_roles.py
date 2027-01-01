@@ -645,7 +645,7 @@ class TheReadVerb(unittest.TestCase):
                           obj["directory"]))
         allowed = {r["action"]: r["allowed"] for r in obj["actions"]}
         self.assertEqual({"capture": True, "prioritize": False, "approve": False,
-                          "plan": False, "scope": False, "assign": True}, allowed)
+                          "plan": False, "scope": False, "assign": True, "triage": True}, allowed)
 
     def test_one_action_and_the_text(self):
         code, raw = self.run_cli({"people": PEOPLE}, "roles", "approve", "--json")

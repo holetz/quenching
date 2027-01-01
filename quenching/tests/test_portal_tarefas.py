@@ -494,7 +494,7 @@ class Reads(StoreCase):
         data = self.board()
         cards = self.cards(data)
         self.assertEqual([(step["title"], step["cards"]) for step in data["lanes"]],
-                         [("Triagem", [self.alfa]), ("Desenho", [self.beta]), ("Execução", [self.gama]),
+                         [("Capturada", [self.alfa]), ("Desenho", [self.beta]), ("Execução", [self.gama]),
                           ("Revisão", [])])  # a blocked spec keeps its step
         self.assertEqual(cards[self.gama]["epic"], {"id": self.epic, "title": "Programa", "wave": 2})
         self.assertEqual(cards[self.gama]["tasks"], {"done": 1, "total": 2})
@@ -568,7 +568,7 @@ class Reads(StoreCase):
         self.cli("depends", "--spec", self.beta, "--add", self.alfa)
         data = self.panel.spec(self.ctx, {"id": self.beta})
         self.assertEqual([(s["title"], s["state"]) for s in data["trail"]],
-                         [("Captura", "done"), ("Triagem", "done"), ("Desenho", "current"), ("Execução", "todo"),
+                         [("Captura", "done"), ("Capturada", "done"), ("Desenho", "current"), ("Execução", "todo"),
                           ("Revisão", "todo"), ("Concluída", "todo")])
         self.assertEqual((data["trail"][0]["note"], data["trail"][3]["note"]), ("2026-01-01", ""))
         self.assertEqual((data["lane"], data["epic"]["id"], data["open"]), ("design", self.epic, 3))

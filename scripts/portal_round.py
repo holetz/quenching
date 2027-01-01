@@ -33,6 +33,11 @@ SPECS = ("a story to look at on the board", "a second story with a longer title 
 MILESTONE, STEP, EPIC = "round-release", "round-access", "an epic of the two stories"
 # The specs archived as delivered: how many days ago each was approved and then delivered.
 DELIVERED = (("a delivery of last week", 12, 8), ("a delivery of a few days ago", 7, 4), ("a delivery of yesterday", 3, 1))
+# The requests of the Solicitações screen, oldest first: each title and the triage it got, none for one that waits.
+REQUESTS = (("a request the team accepted", ("accept", "--type", "story", "--team", "core")),
+            ("a request that was abandoned", ("abandon", "--why", "the daily report already says it")),
+            ("a request with a question", ("ask", "--question", "which month did you see it in?")),
+            ("a request that waits for a triage", ()))
 # `cq` with its event clock that many days back: a forecast reads the day of each past delivery.
 SHIFTED = ("import datetime, runpy, sys; sys.path.insert(0, sys.argv[1]); from quenching.specs import activity; "
            "now, back = activity.now_utc, datetime.timedelta(days=int(sys.argv[3])); "
@@ -80,7 +85,7 @@ def _new(project: Path, env: dict, title: str, *flags: str) -> str:
     return str(json.loads(said)["id"])
 
 
-def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> None:
+def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> str:
     """A spec approved `approved` days ago and archived as delivered `done` days ago."""
     ident = _new(project, env, title)
     headings = ("Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design",
@@ -92,11 +97,12 @@ def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> 
     for back, verb in ((approved, ("record", ident, "approved", "--set", "by=session", "--set", f"date={day}")),
                        (done, ("promote", ident, "--outcome", "done"))):
         _run(project, env, sys.executable, "-c", SHIFTED, str(CQ.parent), str(CQ), str(back), "specs", *verb)
+    return ident
 
 
 def seed(base: Path) -> tuple[Path, dict]:
     """A project whose specs store holds two open stories under one epic, a dated milestone, a step
-    and a few delivered specs, and the environment that keeps the machine out of it."""
+    a few delivered specs, a request in each situation, a question, a decision and an open choice, and the environment that keeps the machine out of it."""
     (base / "gitconfig").write_text("[user]\n\tname = portal round\n\temail = round@example.invalid\n"
                                     "[init]\n\tdefaultBranch = main\n", encoding="utf-8")
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
@@ -123,8 +129,24 @@ def seed(base: Path) -> tuple[Path, dict]:
     # Born proposed when an agent runs the seed and open when a person does: both hold the story.
     _run(project, env, *specs, "step-set", STEP, "--name", "grant the access", "--depends-on",
          "the infrastructure area", "--add", stories[-1], "--due", ahead[7])
-    for delivered in DELIVERED:
-        _deliver(project, env, *delivered)
+    shipped = [_deliver(project, env, *delivered) for delivered in DELIVERED]
+    # One of them in production, so the follow-up page draws its release card.
+    _run(project, env, *specs, "record", shipped[0], "released", "--set", f"date={datetime.date.today().isoformat()}")
+    for key, value in (("specs.workItemTypes", {"story": {"name": "Story", "description": "A piece of value"},
+                                             "defect": {"name": "Bug", "description": "Something broken"}}),
+                       ("specs.teams", [{"id": "core", "name": "Core"}])):
+        _run(project, env, sys.executable, str(CQ), "config", "set", key, json.dumps(value), "--layer", "branch")
+    for title, triage in REQUESTS:
+        said = _run(project, env, *specs, "request", "--today", "I copy the numbers by hand.", "--need",
+                    "One button that exports them.", "--desired", ahead[30], "--json", "--", title)
+        if triage:
+            _run(project, env, *specs, "triage", str(json.loads(said)["id"]), *triage)
+    # What Triagem lists beside the requests: a question, a decision and a choice a spec leaves open.
+    _run(project, env, *specs, "note", stories[0], "--subject", "question", "--", "which format does the export take?")
+    _run(project, env, *specs, "note", f"milestone:{MILESTONE}", "--subject", "decision", "--",
+         "choose whether the release waits for the export")
+    _run(project, env, *specs, "section", stories[1], "Open Decisions", "--write",
+         stdin="## Open Decisions\n\n- One file for the year, or one for each month?\n")
     _run(project, env, sys.executable, str(CQ), "specs", "push")
     return project, env
 

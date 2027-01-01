@@ -104,6 +104,23 @@ def _clean(root: str, value: str) -> str:
     return guard_store_write(value, root, None, BackendRefusal)
 
 
+def append_note(root: str, cfg: dict, backend, target: dict, subject: str, text: str,
+                refs: list[str] = (), reply: str | None = None, by: str | None = None) -> dict:
+    """One note of this run's actor, appended to the store's log and answered back."""
+    person = resolve_actor(root, cfg)["actor"] if cfg["people"] else None
+    moment = now_utc()
+    at = stamp(moment)
+    prefix = moment.strftime("%Y%m%dT%H%M%S%fZ")
+
+    def rows(writer: str) -> list[dict]:
+        return [{"id": f"{prefix}-{writer}", "at": at,
+                 "author": person["id"] if person else None, "agent": is_agent_run(),
+                 "subject": subject, "target": target, "refs": list(refs), "text": text,
+                 "replyTo": reply, **({"by": by} if by else {})}]
+
+    return backend.append_log("notes", at, rows)[0]
+
+
 def cmd_note(args, root: str, out: Emitter) -> int:
     text = _clean(root, args.text.strip())
     if not text or len(text) > model.MAX_TEXT:
@@ -146,18 +163,7 @@ def cmd_note(args, root: str, out: Emitter) -> int:
             held = parent["target"]
             return out.emit_err(args.json, _refusal("sp-note-bad-target", "a reply goes to the "
                                 f"target of its note: {held['kind']}:{held['id']}"))
-    person = resolve_actor(root, cfg)["actor"] if cfg["people"] else None
-    moment = now_utc()
-    at = stamp(moment)
-    prefix = moment.strftime("%Y%m%dT%H%M%S%fZ")
-
-    def rows(writer: str) -> list[dict]:
-        return [{"id": f"{prefix}-{writer}", "at": at,
-                 "author": person["id"] if person else None, "agent": is_agent_run(),
-                 "subject": args.subject, "target": target, "refs": refs, "text": text,
-                 "replyTo": reply, **({"by": args.by} if args.by else {})}]
-
-    note = backend.append_log("notes", at, rows)[0]
+    note = append_note(root, cfg, backend, target, args.subject, text, refs, reply, args.by)
     out.emit(args.json, out.announced({"ok": True, "note": note}),
              f"noted on {target['kind']} {target['id']}: {model.line_of(note)}")
     return 0

@@ -230,6 +230,36 @@ def parse_impact_standards(text: str, schema: dict | None = None) -> list[str]:
     return out
 
 
+_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+")
+#: A line of `## Open Decisions` that leaves nothing open: the explicit none, or one already decided.
+_SETTLED = re.compile(r"^(?:\[[xX]\]|none\b|nenhum|decision:|~~)", re.IGNORECASE)
+
+
+def open_decisions(sections: dict) -> list[str]:
+    """The items of `## Open Decisions` still waiting for an answer, each on one line: a list item
+    or a paragraph of its own, outside fences and sub-headings."""
+    if "Open Decisions" not in sections:
+        return []
+    items: list[list[str]] = []
+    fence, broken = None, True
+    for line in strip_comments("\n".join(sections["Open Decisions"]["lines"])).split("\n"):
+        mark = FENCE_RE.match(line)
+        if mark:
+            fence = None if fence and mark.group(1).startswith(fence) else fence or mark.group(1)
+        if mark or fence or not line.strip() or line.startswith("#"):
+            broken = True
+            continue
+        item = _ITEM.match(line)
+        if item or broken:
+            items.append([line[item.end():] if item else line])
+        else:
+            items[-1].append(line)
+        broken = False
+    texts = (" ".join(" ".join(part.split()) for part in item).strip() for item in items)
+    return [t for t in texts
+            if PLACEHOLDER_RE.sub("", t).strip() and not _SETTLED.match(t.lstrip("*_ "))]
+
+
 def _gate_over(sections: dict, name: str, entry: list, warn_when_empty: list) -> dict:
     """Which of `entry` is absent or present-but-empty. `- none — <reason>` counts as
     filled and never appears here."""

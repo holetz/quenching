@@ -205,7 +205,7 @@ def cmd_place(args, root: str, out: Emitter) -> int:
     if not hasattr(backend, "write_batch"):
         return _refuse(args, out, "sp-place-unsupported", "only the git store writes a batch in "
                        f"one commit; `{backend.name}` cannot, and nothing was written")
-    held = {int(s["id"]): s["phase"] for s in backend.list_specs(None)}
+    held = {int(s["id"]): s["phase"] for s in backend.list_specs(None, requests=True)}
     known = {m["id"] for m in cfg["milestones"]}
     projects: dict[str, list[str]] = {}
     for row in rows:

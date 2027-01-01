@@ -82,7 +82,7 @@ def _records(cwd: str, branch: str) -> tuple[set[str], dict[str, dict]]:
             kind = _NoStore if err.get("code") in _NO_STORE else _Unread
             raise kind("store-unreadable", ("specs", "read"), 1,
                        err.get("message", "the store does not open"))
-        rows = backend.list_specs()
+        rows = backend.list_specs(requests=True)
         unread = getattr(backend, "tip_unread", None) or getattr(backend, "pending_unread", None)
         if unread:
             raise ValueError(unread)

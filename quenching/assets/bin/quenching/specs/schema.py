@@ -67,7 +67,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "revoked", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "repair", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort", "humanTime"],
+                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "repair", "outcome", "requested", "requestLog", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort", "humanTime"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -210,6 +210,7 @@ DEFAULT_SCHEMA: dict = {
             {"id": "executing", "phase": "plans",
              "when": {"taskState": ["x", "!"]},
              "label": "spec:built"},
+            {"id": "requested", "phase": "plans", "when": {"pendingRequest": True}},
         ],
     },
 }

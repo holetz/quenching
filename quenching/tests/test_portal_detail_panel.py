@@ -247,6 +247,49 @@ assert.match(by("assumes")[0].text, /na ordem do ranking/);
 """, DATA=data)
 
 
+    def test_below_the_table_come_the_moved_dates_of_a_day_and_the_priority_simulation(self):
+        card = {"id": "m1", "name": "Marco m1", "due": "2099-01-01", "situation": None, "owner": None,
+                "forecast": None, "forecast_off": None, "impediments": 0, "projects": [], "open": True,
+                "totals": {"total": 2, "done": 2, "remaining": 0, "blocked": 0}}
+        data = {"milestones": [card], "writable": False, "checking": 0, "today": "2099-05-05"}
+        moved = {"since": "2099-01-01", "moved": [{"id": "m1", "name": "Marco m1", "day": "2099-01-02",
+                                                  "from": "2099-01-01", "to": "2099-02-01", "why": "motivo"}]}
+        effect = {"ok": True, "milestone": "m1", "name": "Marco m1", "rows": [],
+                  "command": "/quenching-specs po passe o marco m1 à frente na fila"}
+        self.node("""
+routes["/api/panels/portfolio/marcos"] = [DATA];
+routes["/api/panels/portfolio/date-changes"] = [MOVED];
+routes["/api/panels/portfolio/simulate"] = [EFFECT];
+const { MarcosView } = await import(ROOT + "/screens/portfolio/marcos.mjs");
+await show(html`<${MarcosView} tick=${0} />`);
+assert.match(words(), /1 de 1 marco/);
+assert.match(words(), /2 de 2 concluídas/);
+assert.match(words(), /nada/);
+assert.match(words(), /Escolha um dia/);
+const send = async (node, name) => {
+  const [type, run] = node.on[name];
+  await run.call(node, { type, preventDefault() {}, target: node, currentTarget: node });
+  await rest();
+};
+const day = by("since")[0];
+day.value = "2099-01-01";
+await send(day, "change");
+assert.match(words(), /motivo/);
+assert.equal(by("what-if-see")[0].attrs.disabled !== undefined, true);
+const select = by("what-if-milestone")[0];
+select.value = "m1";
+await send(select, "change");
+await send(page.all((n) => n.localName === "form")[0], "submit");
+assert.equal(by("request-about").at(-1).text, "O pedido é sobre o marco: Marco m1");
+assert.equal(by("next").at(-1).text, EFFECT.command);
+const copied = [];
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async (text) => { copied.push(text); } } } });
+await by("copy").at(-1).click();
+await rest();
+assert.equal(copied.at(-1), EFFECT.command);
+""", DATA=data, MOVED=moved, EFFECT=effect)
+
+
 class Changes(Payloads):
     """"Trocar" and "Definir": each write carries what the dialog showed, and only for whom may write."""
 

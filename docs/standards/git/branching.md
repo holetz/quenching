@@ -4,7 +4,7 @@ title: Branch flow — trunk or integration, PR onto the base, deliberate releas
 description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with a declared cadence only as a reminder, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
 resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/skills/quenching-git/references/release.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-12-28
+timestamp: 2026-12-29
 audience: both
 authority: current
 source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); specs 2696, 2698, 2699, 2700, 2701 and 2739 (the staged release of epic 2702); lineage in ADR 0004
@@ -409,7 +409,9 @@ refuses and the branch is cut again from the primary.
    permissions; `cq` only lists them;
 3. once merged, the spec is stamped `released` with the merge day together with `done`: for a hotfix
    the two are the same event. A date already there is kept, and the back-merge runs either way, so a
-   conclude of the archived hotfix tries again one that failed.
+   conclude of the archived hotfix tries again one that failed. Then the steps of
+   `specs.release.afterDeploy` run, where the target declares them
+   ([release-flow.md](../workflows/release-flow.md) §The steps after a deploy).
 
 `/quenching-git pr-create` opens a PR into the primary only when `branch.base` names it. It opens it
 through `cq git pr create`: under `promotion: merge` the `guard-shell` hook and the OpenCode guard
@@ -468,6 +470,7 @@ habit: one question only, at the single moment where it fits.
 | The promotion mode | `shared.git.promotion`, `shared.git.generated`, `shared.git.regenerate` | `cq git base`, `cq git inventory`, `cq git promotion-branch`, `/quenching-git promote`, the `guard-shell` hook |
 | The hotfix preflight | `shared.git.hotfix.preflight` | `cq git hotfix-checks`, read by the conclude of a hotfix |
 | The commands around the window, and the files it ignores | `specs.release.window` | `cq git window show`, announced by `/quenching-git release`; `ignore` by `window open`, `window check` and `cq git pr merge` |
+| What runs after the deploy of a release or a hotfix | `specs.release.afterDeploy` | `cq git release status`, `steps`, `confirm` and `step` |
 | The CI exigence per base | `shared.ci.enforce`, `shared.ci.integrationEnforce` | `cq git pr merge`, which reads the PR's base from the provider |
 | The policy in prose | this document | `/quenching-specs execute` and `/quenching-specs conclude`, as read-if-present |
 | The version bump | [versioning-release.md](../ci-cd/versioning-release.md) | the release verb |

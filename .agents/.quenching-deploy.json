@@ -1,6 +1,6 @@
 {
   "generator": "cq deploy",
-  "version": "14.3.0",
+  "version": "14.4.0",
   "source": "quenching",
   "modules": [
     "quenching-specs",
@@ -264,6 +264,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/__init__.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/after_deploy.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/audit.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/azure_pull.py": "source",
@@ -454,6 +456,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/solicitacoes.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/tarefas.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
@@ -638,6 +642,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/repair.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/requests.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/roles.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/runset.py": "source",
@@ -749,6 +755,8 @@
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/repair.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/requests.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/roles.py": "source",
 
@@ -1030,6 +1038,8 @@
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/solicitacoes.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/tarefas.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/detail.js": "source",
@@ -1141,6 +1151,8 @@
     ".agents/quenching/references/flows-align/status.md": "source",
 
     ".agents/quenching/references/front-align/mold.md": "source",
+
+    ".agents/quenching/references/git/after-deploy.md": "source",
 
     ".agents/quenching/references/git/commit.md": "source",
 
@@ -1271,6 +1283,8 @@
     ".agents/skills/quenching-git/references/release-stages/step-4-promote.md": "source",
 
     ".agents/skills/quenching-git/references/release-stages/step-5-publish.md": "source",
+
+    ".agents/skills/quenching-git/references/release-stages/step-5b-after-deploy.md": "source",
 
     ".agents/skills/quenching-git/references/release-stages/step-6-return.md": "source",
 
@@ -1499,6 +1513,8 @@
     ".claude/skills/quenching-git/references/release-stages/step-4-promote.md": "source",
 
     ".claude/skills/quenching-git/references/release-stages/step-5-publish.md": "source",
+
+    ".claude/skills/quenching-git/references/release-stages/step-5b-after-deploy.md": "source",
 
     ".claude/skills/quenching-git/references/release-stages/step-6-return.md": "source",
 

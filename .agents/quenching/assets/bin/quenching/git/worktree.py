@@ -154,10 +154,23 @@ def _stamp_branch(spec: str, base: str, work: str) -> dict:
     return {"ok": True, "value": quiet.seen.get("value")}
 
 
-def _record_refusal(cwd: str, work: str) -> dict | None:
+def _pending_refusal(cwd: str, spec) -> dict | None:
+    """The refusal of a spec that is still a request: no worktree is cut for one."""
+    from quenching.specs import requests
+    from quenching.specs.backends import open_backend
+    try:
+        backend, err = open_backend(find_repo_root(cwd))
+        info = None if err else backend.read_specs([spec]).get(str(spec))
+    except Exception:  # noqa: BLE001 — a store that cannot answer is the stamp's own refusal
+        return None
+    return requests.refusal(spec) if info and requests.pending(info["frontmatter"]) else None
+
+
+def _record_refusal(cwd: str, work: str, spec=None) -> dict | None:
     """What stamping `branch` for `work` would refuse once the worktree existed, asked before it
     is cut: a flow that cannot be read, or `work` naming the release branch."""
-    refusal = _release_work_refusal(find_repo_root(cwd), work)
+    refusal = (spec and _pending_refusal(cwd, spec)) \
+        or _release_work_refusal(find_repo_root(cwd), work)
     if refusal is None:
         return None
     return {**refusal, "message": f"{refusal['message']}; the `branch` record would be refused, "
@@ -393,7 +406,7 @@ def _add(args) -> int:
     if sha is None:
         return refuse({"code": "git-worktree-ref-invalid",
                        "message": f"the base does not resolve to a commit: {start_ref}"}, args.json)
-    if args.spec and (unstampable := _record_refusal(cwd, args.branch)):
+    if args.spec and (unstampable := _record_refusal(cwd, args.branch, args.spec)):
         return refuse(unstampable, args.json)
     code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--no-track", "-b", args.branch,
                                "--", path, sha)

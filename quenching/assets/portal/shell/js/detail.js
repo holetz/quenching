@@ -8,10 +8,11 @@ import {
   unreadOf, unreadNotes, Sections, Tasks, Links, OpenFindings, Findings, Steps, Okrs, SpecProjects, EffortCard,
   History, noteWrite, specWrites, Revoked, Decision, Trail, TabBar, stepOf, parts, Member, Feature, Teams,
   withSteps, EpicGraph, NewChild, api, LevelTag, FeatureDetail, floor, doneOf, linesTold, unreadCount, storiesTold,
-  releasesTold, range, daysLeft, shortDate, ago, safeHref, longDate, unwrittenLine,
-  requesting, askLine, wanted, askList, RequestCard,
+  releasesTold, range, daysLeft, shortDate, ago, daysSince, safeHref, longDate, unwrittenLine,
+  requesting, askLine, wanted, askList, RequestCard, TriageButtons, TriageDialog,
 } from "/static/js/kit.js";
 import { tr, trn } from "/static/js/words.js";
+import { consulting } from "/static/js/address.js";
 
 const PORTFOLIO = "/api/panels/portfolio";
 const GANTT = "#/portfolio/gantt";
@@ -68,7 +69,7 @@ function Frame({ kind, crumbs, tags, title, titleTest = "detail-title", lead, ac
     <div class="badges" data-test="detail-tags">${tags}</div>
     <h2 class="detail-title" data-test=${titleTest}>${title}</h2>
     ${lead || null}
-    <div class="page-actions detail-actions">${actions}</div>
+    ${consulting() ? null : html`<div class="page-actions detail-actions">${actions}</div>`}
     <div class="stack" data-test="progress">${chart}
       <div class="detail-cards" data-test="detail-cards">${cards}</div></div>
     <${TabBar} tabs=${tabs} current=${tab} onPick=${onTab} />
@@ -78,8 +79,8 @@ function Frame({ kind, crumbs, tags, title, titleTest = "detail-title", lead, ac
 // O próximo marco em aberto pela data, e o que espera uma pessoa: os dois cartões que todo nível tem.
 const nextOf = (milestones) => milestones.filter((m) => m.due).sort((a, b) => a.due.localeCompare(b.due))[0];
 const milestoneCard = (m) => html`<${Kpi} label=${tr("Próximo marco")} value=${m ? dayMonth(m.due) : "—"} text=${m ? m.name : tr("nenhum marco")} />`;
-const waitingCard = (waits) => html`<${Kpi} label=${tr("Esperando você")} value=${waits.length} waits=${waits.length > 0}
-  text=${waits.length ? waits.slice(0, 2).join(", ") : tr("nada espera por você")} />`;
+const waitingCard = (waits) => (consulting() ? null : html`<${Kpi} label=${tr("Esperando você")} value=${waits.length} waits=${waits.length > 0}
+  text=${waits.length ? waits.slice(0, 2).join(", ") : tr("nada espera por você")} />`);
 
 const trailOf = (projects, ...rest) => [...(projects.length ? [{ kind: "project", id: projects[0].id, text: projects[0].name }] : []), ...rest];
 
@@ -132,7 +133,7 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
   const [on, setOn] = useState(null);
   const ask = (what) => { setOn(data); setAsking(what); };
   const close = () => setAsking("");
-  // sobre a Revisão a troca é um pedido: não grava, e não depende de quem pode gravar
+  // sobre a Triagem a troca é um pedido: não grava, e não depende de quem pode gravar
   const picking = requesting();
   const may_ = (name) => picking || (data.writable && may(data, "tarefas/" + name));
   const can = (name) => open && may_(name);
@@ -214,7 +215,8 @@ function useDecision(s, reload, onDone) {
         : html`<p class="note" data-test="note-moved">${tr("O que esta spec espera mudou enquanto você escrevia: confira antes de registrar.")}</p>`}
       <${NoteForm} spec=${s.id} wait=${wait} action=${tr("Registrar")} onDone=${done} onStale=${reload} label=${wait.kind === "approval" ? tr("O que precisa mudar antes de aprovar") : tr("O que foi decidido")}
         prefix=${wait.kind === "approval" ? tr("mudança pedida: ") : "decision: "} /><//>` : null}`;
-  return { approval, approvable: approval && s.writable && may(s, "tarefas/approve"), card, dialogs };
+  return { approval, approvable: approval && s.writable && may(s, "tarefas/approve"),
+    card: consulting() ? null : card, dialogs };
 }
 
 const readAndApprove = (onClick) => html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${onClick}>${tr("Ler e aprovar")}</button>`;
@@ -265,6 +267,54 @@ function DocumentTab({ s, retry }) {
     ${s.revoke_command ? html`<div data-test="revoke-how"><p class="muted">${tr("Para revogar a aprovação antes da construção:")}</p><code class="command">${s.revoke_command}</code></div>` : null}`;
 }
 
+// ---- um pedido -------------------------------------------------------------------------------------------------
+
+const SITUATION = {
+  requested: [tr("Solicitada"), "accent"], "waiting-information": [tr("Aguardando informação"), "attention"],
+  accepted: [tr("Aceita"), "ok"], abandoned: [tr("Abandonada@@request"), "neutral"],
+};
+const ACTION = { asked: tr("Informação pedida"), accepted: tr("Aceita@@log"), abandoned: tr("Abandonada@@request") };
+
+// O que aconteceu com o pedido, do mais novo para o mais velho; a abertura é sempre a última linha.
+function RequestProgress({ request }) {
+  const rows = [...request.log.map((e) => [ACTION[e.action] || e.action, e.date, e.by]).reverse(),
+    [tr("Solicitação aberta"), request.date, request.by]];
+  return html`<${Card} title=${tr("Andamento do pedido")} data-test="request-progress"><ul class="rows">${rows.map(([what, day, by]) => html`<li>
+    <span class="grow">${what}<span class="sub">${date(day)}${by ? tr(" · por {who}", { who: by }) : ""}</span></span></li>`)}</ul><//>`;
+}
+
+// O pedido que ninguém aceitou: o que a pessoa escreveu, como anda e, abandonado, o motivo. Não há o que gravar.
+function Requested({ spec: s, reload }) {
+  const r = s.request;
+  const [deciding, setDeciding] = useState("");
+  const [notice, setNotice] = useState(null);
+  // só o painel aberto da Triagem decide, e só o pedido que ainda espera
+  const request = { id: s.id, title: s.title, type_id: s.type_id, team: s.team };
+  const waits = requesting() && (r.situation === "requested" || r.situation === "waiting-information");
+  const [word, tone] = SITUATION[r.situation] || SITUATION.requested;
+  const texts = [[tr("Motivo do abandono"), r.reason], [tr("Pergunta em aberto"), r.situation === "waiting-information" ? r.question : ""],
+    [tr("O que acontece hoje"), r.today], [tr("O que a pessoa precisa"), r.need]].filter(([, text]) => text);
+  return html`<div class="detail-body" data-test="detail" data-level="request">
+    <div class="badges" data-test="detail-tags"><${Tag} tone="dark" data-test="detail-level">${tr("SOLICITAÇÃO")} · ${s.id}<//>
+      <${Pill} tone=${tone}>${word}<//><${TypeTag} id=${s.type_id} name=${s.type} />${s.team ? html`<${Tag} tone="dark">${s.team}<//>` : null}</div>
+    <h2 class="detail-title" data-test="spec-title">${s.title}</h2>
+    <p class="note">${tr("Pedida por {who} em {date}", { who: r.by, date: date(r.date) })}</p>
+    <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
+    ${waits && s.writable ? html`<${RoleNote} data=${s} writes=${[["revisao/triage", tr("triar pedidos")]]} />` : null}
+    ${waits && s.writable && may(s, "revisao/triage") ? html`<${TriageButtons} request=${request} onPick=${setDeciding} />` : null}
+    ${deciding ? html`<${TriageDialog} action=${deciding} request=${request} onClose=${() => setDeciding("")}
+      onDone=${(text) => { setDeciding(""); setNotice({ kind: "ok", text }); reload(); }} />` : null}
+    <div class="detail-cards" data-test="detail-cards">
+      <${Kpi} label=${tr("Pedida em")} value=${dayMonth(r.date)} text=${ago(daysSince(r.date))} />
+      <${Kpi} label=${tr("Prazo desejado")} value=${r.desired ? dayMonth(r.desired) : tr("Sem prazo")} text=${r.desired ? "" : tr("quem pediu não informou")} /></div>
+    ${texts.map(([title, text]) => html`<${Card} title=${title}><p class="request-text">${text}</p><//>`)}
+    <${Card} data-test="detail-facts"><dl class="facts">
+      <${Fact} name="requester" label=${tr("Solicitante")} value=${r.by} />
+      <${Fact} name="subject" label=${tr("Assunto")} value=${s.subject || tr("Não sei")} />
+      <${Fact} name="team" label=${tr("Time")} value=${s.team ? (r.situation === "abandoned" ? s.team : tr("{name} (sugerido)", { name: s.team })) : tr("A definir")} /></dl><//>
+    <${RequestProgress} request=${r} /></div>`;
+}
+
 // ---- uma story -------------------------------------------------------------------------------------------------
 
 function Story({ spec: s, resource, tick, wrote }) {
@@ -299,6 +349,7 @@ function Story({ spec: s, resource, tick, wrote }) {
     ${s.writable ? html`<${RoleNote} data=${s} writes=${specWrites(s)} />` : null}
     ${decision.approval ? null : decision.card}
     ${tab === "overview" ? html`
+      ${s.request ? html`<${RequestProgress} request=${s.request} />` : null}
       <${SpecFacts} data=${s} open=${open} reload=${() => { resource.reload(); wrote(); }} onNotice=${setNotice}>
         <${Fact} name="assignee" label=${tr("Responsável")} value=${s.assignee || tr("ninguém")} /><//>
       <${EffortCard} spec=${s} tick=${tick} />
@@ -390,14 +441,15 @@ function Composite({ data, resource, own, tick, wrote }) {
         text=${!epic ? "" : doneFeatures === features.length ? tr("todas concluídas") : ["build", "review", "design", "triage", "blocked", "unmerged"].map((step) => [step, features.filter((f) => !f.done && f.lane === step).length])
           .filter(([, n]) => n).map(([step, n]) => tr("{n} em {step}", { n, step: STEP_WORD[step].toLowerCase() })).join(" · ")} />
       <${Kpi} label=${tr("Próximo marco")} value=${byDue ? dayMonth(byDue.due) : "—"} text=${byDue ? `${byDue.name}${daysLeft(byDue.due)}${partial ? tr(" · entre as stories lidas") : ""}` : tr("nenhum marco")} />
-      <${Kpi} label=${tr("Esperando você")} value=${unsure && !e.waiting.length ? "?" : trn("{n} decisão", "{n} decisões", e.waiting.length, { n: floor(e.waiting.length, unsure) })}
-        waits=${e.waiting.length > 0} text=${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.label}`).join(", ") : unsure ? tr("não se sabe se algo espera") : tr("nada espera por você")} />`}>
+      ${consulting() ? null : html`<${Kpi} label=${tr("Esperando você")} value=${unsure && !e.waiting.length ? "?" : trn("{n} decisão", "{n} decisões", e.waiting.length, { n: floor(e.waiting.length, unsure) })}
+        waits=${e.waiting.length > 0} text=${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.label}`).join(", ") : unsure ? tr("não se sabe se algo espera") : tr("nada espera por você")} />`}`}>
     ${s ? html`<${Checking} n=${s.checking} />` : null}
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     ${s ? html`<${Revoked} spec=${s} />` : null}
     ${e.writable ? html`<${RoleNote} data=${e} writes=${[["tarefas/child-new", tr("criar feature ou story")], ...(s ? specWrites(s) : [])]} />` : null}
     ${decision.approval ? null : decision.card}
     ${tab === "overview" ? html`
+      ${s && s.request ? html`<${RequestProgress} request=${s.request} />` : null}
       <${SpecFacts} data=${e} open=${Boolean(s) && s.phase === "plans"} reload=${done} onNotice=${setNotice}>
         <${Fact} name="assignee" label=${tr("Responsável")} value=${e.assignee || tr("ninguém")} /><//>
       ${goal || e.objective || unread.Validation || e.done_when ? html`<${Card}><div class="split">
@@ -406,7 +458,7 @@ function Composite({ data, resource, own, tick, wrote }) {
         ${e.done_when ? html`<div><h3>${tr("Pronto quando")}</h3>${e.criteria.length
           ? html`<ul class="ready-when">${e.criteria.map((c) => html`<li><span aria-label=${c.done ? tr("feito") : tr("em aberto")}>${c.done ? "✓" : "○"}</span>${inline(c.text)}</li>`)}</ul>`
           : html`<${Markdown} text=${e.done_when} level=${4} />`}</div>` : null}</div><//>` : null}
-      ${e.waiting.length ? html`<${Card} title=${tr("Esperando você")}><ul class="rows">${e.waiting.map((w) => html`<li>${item("spec", w.spec, `#${w.spec} ${w.title}`)}<span class="note">${w.reason}</span></li>`)}</ul><//>` : null}
+      ${e.waiting.length && !consulting() ? html`<${Card} title=${tr("Esperando você")}><ul class="rows">${e.waiting.map((w) => html`<li>${item("spec", w.spec, `#${w.spec} ${w.title}`)}<span class="note">${w.reason}</span></li>`)}</ul><//>` : null}
       ${e.steps.length ? html`<${Card}><${Steps} items=${e.steps} /><//>` : null}
       <${Malformed} lines=${e.malformedTasks} />
       ${e.features.filter((f) => f.malformedTasks).map((f) => html`<div data-test="feature-lines" key=${f.spec}><p class="note">${tr("Na feature #{id}:", { id: f.spec })}</p><${Malformed} lines=${f.malformedTasks} /></div>`)}
@@ -452,8 +504,9 @@ export function CompositeDetail({ id, tick, wrote = () => {} }) {
 
 export function SpecDetail({ id, tick, wrote = () => {} }) {
   const res = useResource(read("spec", { id }), tick);
-  return html`<${ResourceView} resource=${res}>${(s) => (s.level === "epic" || s.level === "feature"
-    ? html`<${CompositeDetail} id=${id} tick=${tick} wrote=${wrote} />`
+  return html`<${ResourceView} resource=${res}>${(s) => (s.request && s.request.situation !== "accepted"
+    ? html`<${Requested} spec=${s} reload=${() => { res.reload(); wrote(); }} />`
+    : s.level === "epic" || s.level === "feature" ? html`<${CompositeDetail} id=${id} tick=${tick} wrote=${wrote} />`
     : html`<${Story} spec=${s} resource=${res} tick=${tick} wrote=${wrote} />`)}<//>`;
 }
 

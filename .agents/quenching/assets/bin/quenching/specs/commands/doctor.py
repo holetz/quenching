@@ -255,7 +255,7 @@ def _step_findings(root: str, cfg: dict) -> list[dict]:
         return []
     from quenching.specs import steps
     try:
-        specs = {str(s["id"]) for s in backend.list_specs(None)}
+        specs = {str(s["id"]) for s in backend.list_specs(None, requests=True)}
     except BackendRefusal:
         specs = None
     known, lost = backend.read_elements("project")

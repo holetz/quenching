@@ -115,10 +115,11 @@ class Page(unittest.TestCase):
         screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
         kit = (SHELL / "js" / "kit.js").read_text("utf-8")
         self.assertIn('const BASE = "/api/panels/revisao"', screen)
-        self.assertEqual({"revisao"}, set(re.findall(r'"/api/panels/([a-z0-9-]+)', screen + kit.split("// ---- notas")[1])))
-        self.assertNotRegex(screen, r"writeNote|write\(")
-        # the one write of the notes left is the reply: nothing marks
-        self.assertEqual(["message"], re.findall(r'writeNote\("([a-z-]+)"', screen + kit))
+        self.assertEqual({"revisao"}, set(re.findall(r'"/api/panels/([a-z0-9-]+)', screen + kit.split("// ---- a triagem")[1])))
+        self.assertNotIn("note-read", screen + kit)
+        # the writes of the page are the triage and the reply: nothing marks
+        self.assertEqual({"message"}, set(re.findall(r'writeNote\("([a-z-]+)"', screen + kit)))
+        self.assertEqual(["triage"], re.findall(r"\$\{TRIAGE\}/([a-z]+)`, \{ method", kit))
         for owner in ("../js/detail.js", "portfolio/projeto.js"):    # a milestone is the panel's
             self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
         self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))

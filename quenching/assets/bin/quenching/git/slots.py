@@ -496,15 +496,18 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
     merged, whose tree is clean, which holds no ignored content `release` would refuse on, and
     where no process runs (released first; without `/proc` the process check is skipped). A reused slot's handoff and work area are moved to the primary checkout
     (`slot["handoff"]`, `slot["workarea"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
-    failed for a reason other than the cap (`git worktree add` itself, or the creation lock), kept
-    only when no merged holder could be reused either."""
+    failed for a reason other than the cap (`git worktree add` itself, or the creation lock), else
+    of a free slot whose files could not be moved, kept only when no merged holder could be reused
+    either."""
     inside = location(view["primary"]) == "inside"
     free = [s for s in view["slots"] if s["state"] == "free"]
     # Under `inside` a free sibling is taken only when nothing else can be: it is waiting for
     # `migrate`, and taking it beats telling the human the pool is full.
     later = [s for s in free if inside and not is_inside(view["primary"], s["path"])]
+    stuck = None
 
     def reuse(candidates: list) -> dict | None:
+        nonlocal stuck
         for slot in candidates:
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: _unreferenced_head(slot["path"])):
@@ -516,8 +519,9 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                         slot["workarea"] = _move_workarea(slot["path"], view["primary"], None,
                                                           leave=_left_in_slot(cwd, incoming))
                         return slot
-                    except OSError:
-                        pass  # nothing to take: a switch would overwrite what stayed
+                    except OSError as exc:
+                        # Nothing to take: a switch would overwrite what stayed.
+                        stuck = stuck or _move_refusal(slot, view["primary"], cap, exc)
                 # Not taken: give it back to the pool still locked, so no cleanup can remove it.
                 _claim(cwd, slot["path"], reason, FREE_REASON)
         return None
@@ -584,7 +588,21 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                                                   slot["holder"].get("spec"))
                 slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
-    return None, False, failure
+    return None, False, failure or stuck
+
+
+def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError) -> dict:
+    """The refusal of a free slot whose files could not be moved out of it: the folder the system
+    would not let us write (the nearest one that exists) and its reason."""
+    folder = os.path.dirname(exc.filename) if isinstance(exc.filename, str) else ""
+    while folder and not os.path.lexists(folder):
+        folder = os.path.dirname(folder)
+    folder = folder or primary
+    return {"code": "git-worktree-slot-move-failed", "path": slot["path"], "slot": slot["n"],
+            "max": cap, "folder": folder, "needsHuman": True,
+            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: its files could not "
+                       f"be moved, {folder} cannot be written ({exc}) — nothing was deleted; make "
+                       "that folder writable and acquire again"}
 
 
 def holder_state(holder: dict | None) -> str | None:
@@ -816,7 +834,7 @@ def acquire(args) -> int:
         return refuse(refusal or {"code": "git-worktree-ref-invalid",
                                   "message": f"the base does not resolve: {args.base}"}, args.json)
     # after the fetch, so a clone that had not seen the integration branch yet is not refused
-    if stamping and (unstampable := _record_refusal(cwd, args.branch)):
+    if stamping and (unstampable := _record_refusal(cwd, args.branch, args.spec)):
         return refuse(unstampable, args.json)
     cap = limits(view["primary"])
     reason = lock_reason(str(args.spec or args.branch), getattr(args, "session", None))

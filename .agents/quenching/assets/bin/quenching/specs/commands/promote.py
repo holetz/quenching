@@ -6,6 +6,7 @@ import subprocess
 
 from quenching.common.output import root_arg, shell_line
 from quenching.common.remote import without_credentials
+from quenching.specs import requests
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import epic
@@ -494,6 +495,8 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
+    if requests.pending(info["frontmatter"]):
+        return out.emit_err(args.json, requests.refusal(info["id"]))
     if info["phase"] == "archive" and args.outcome and args.to in (None, "archive"):
         return _complete_outcome(args, backend, info, root, out)
     dest = args.to or _next_phase(info["phase"])

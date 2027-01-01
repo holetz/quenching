@@ -154,6 +154,9 @@ it is still relevant against the current code and the `shared.guidance.autopilot
   expired or terminal lease leaves it in;
 - otherwise it joins this round's queue.
 
+The `requests` of that list are not work: none enters the queue or is developed, and the report names
+how many wait for triage.
+
 **The registry.** Read `specs_read(verb="findings")` (`sp-element-unsupported`: this store keeps no
 findings; say it once and go on). A finding given to a spec is no row here: the archive of that spec
 resolves it, or reopens it when the spec was abandoned. Settle each row with `settle: true`, a repair

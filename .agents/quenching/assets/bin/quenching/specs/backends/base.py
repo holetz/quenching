@@ -46,7 +46,8 @@ class SpecBackend:
             return "the specs store is read-only"
         return None
 
-    def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
+    def list_specs(self, phase: str | None = None, lean: bool = False,
+                   requests: bool = False) -> list[dict]:
         """Every spec descriptor, or a lean native index row, oldest first within each phase."""
         raise NotImplementedError
 

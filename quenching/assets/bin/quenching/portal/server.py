@@ -988,6 +988,12 @@ class Portal:
     def _replay(self, key: tuple, sent: bytes, before: bytes, status: int, made: list) -> dict:
         """The answer of a form that was already written: the first one, or that it is no longer kept."""
         ids = "#" + ", #".join(map(str, made))
+        milestone = made and key[1][1] == "milestone-new"      # its id is a word: `#` would read as a spec's number
+        if sent != before and milestone:
+            raise Refused(409, "sp-portal-key-reused",
+                          tr("este formulário já criou o marco `{id}` com outro texto, e nada mais foi gravado: abra-o "
+                             "para editar, ou feche o formulário e abra de novo para criar outro", id=made[0]),
+                          {"created": made})
         if sent != before:
             raise Refused(409, "sp-portal-key-reused",
                           tr("este formulário já criou a {ids} com outro texto, e nada mais foi gravado: abra-a para "
@@ -997,6 +1003,8 @@ class Portal:
         held = self._answered.get(key)
         if held is None or isinstance(held[1], Refused) and held[3] != spoken():     # kept in the words of another page
             code, message = "sp-portal-answer-dropped", tr(
+                "este formulário já criou o marco `{id}`, e nada mais foi gravado agora: a resposta do primeiro envio "
+                "não está mais guardada", id=made[0]) if milestone else tr(
                 "este formulário já criou a {ids}, e nada mais foi gravado agora: a resposta do primeiro envio não está "
                 "mais guardada", ids=ids) if made else tr(
                 "este formulário já foi gravado, e nada mais foi gravado agora: a resposta do primeiro envio não está "

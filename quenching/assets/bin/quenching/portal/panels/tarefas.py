@@ -24,6 +24,7 @@ from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metr
                                     shown_reason, said_by)
 from quenching.portal.panels import achados, marcos, offers, projetos
 from quenching.specs.parse import execution
+from quenching.specs import requests as requests_model
 from quenching.specs.directory import WEEKLY_HOURS
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
@@ -215,6 +216,21 @@ def text_fields(body: Mapping[str, Any], *names: str) -> None:
     for name in names:
         if body.get(name) is not None and not isinstance(body[name], str):
             raise Refused(400, "sp-portal-bad-type", tr("`{name}` é texto", name=name))
+
+
+def _request(status: Mapping[str, Any], bodies: Mapping[str, str], people: Mapping[str, str]) -> dict[str, Any]:
+    """`{request: …}` of a spec somebody asked for, else `{}`: who asked and when, what they wrote and how it went."""
+    held = status.get("request")
+    if not held:
+        return {}
+    problem = bodies.get("Problem", "")
+    by = str(held.get("by") or "")
+    return {"request": {
+        "by": people.get(by, by), "date": str(held.get("date") or ""), "desired": held.get("desired"),
+        "situation": held.get("situation"), "question": held.get("question"), "reason": held.get("reason"),
+        "today": requests_model.asked_text(problem, requests_model.TODAY), "need": requests_model.asked_text(problem, requests_model.NEED),
+        "log": [{"date": e["date"], "action": e["action"], "by": people.get(e["by"], e["by"]) if e["by"] else None}
+                for e in held.get("log") or ()]}}
 
 
 def _slug(title: str) -> str:
@@ -436,7 +452,7 @@ class Tarefas(Panel):
                    f"{CQ} rank", "#/tarefas/board",
                    waits=bool(waiting)),
             Metric(tr("Specs abertas"), str(len(specs)), "",
-                   tr("{triage} em triagem · {design} em desenho · {review} em revisão", triage=lanes['triage'],
+                   tr("{triage} capturadas · {design} em desenho · {review} em revisão", triage=lanes['triage'],
                       design=lanes['design'], review=lanes['review']),
                    f"{CQ} list", "#/tarefas/board",
                    (("running", lanes["build"] + lanes["review"]), ("design", lanes["triage"] + lanes["design"]))),
@@ -497,7 +513,9 @@ class Tarefas(Panel):
         shown: list[tuple[dict, str, str]] = []
         for event in reversed(events):
             spec_id = str(event.get("spec") or "")
-            row = rows.get(spec_id) or {}
+            if spec_id not in rows:   # a pending request is not in the store's listing
+                continue
+            row = rows[spec_id]
             kinds = [event.get("kind"), *(event.get("fields") or ())]
             if row.get("phase") != "archive":   # reopened since: it is not concluded now
                 kinds = [k for k in kinds if k != "archive"]
@@ -537,17 +555,8 @@ class Tarefas(Panel):
         ]
 
     def _project_ids(self, ctx: PortalContext, waits: list[dict]) -> set[str] | None:
-        """The ids of the store's projects, unreadable ones included, when a wait names one; else, or where the store
-        cannot say, None."""
-        if not any(w.get("project") or w.get("projects") for w in waits):
-            return None
-        try:
-            found = self._verb(ctx, "projects")
-        except Refused:
-            return None
-        if found.get("storeRead"):
-            return None
-        return {str(p["id"]) for p in found.get("projects") or ()} | {str(i) for i in found.get("unreadable") or ()}
+        """`projetos.known_ids` over what waits."""
+        return projetos.known_ids(self._verb, ctx, waits)
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
@@ -794,13 +803,16 @@ class Tarefas(Panel):
             "waiting": waiting, **links,
             **self._held(ctx, status, people),
             **({"schedule_unread": unscheduled} if unscheduled else {}),
-            "steps": projetos.step_rows(status.get("steps"), people),
+            "steps": projetos.step_rows(status.get("steps"), people,
+                                        projetos.gone_projects(self._verb, ctx, status.get("steps"))),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
             "type": marcos.type_label(labels, kind), "type_id": kind,
             "assignee": people.get(who, who) if who else None, "claimed": _claimed(status.get("claim")),
+            **_request(status, bodies, people),
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": tags_of(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
+            "untasked": list(ready.get("untasked") or ()),
             "approved": bool(records.get("approved")),
             **self._revocation(status, records, tasks, people),
             # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
@@ -981,7 +993,8 @@ class Tarefas(Panel):
         parent = {"id": above[0], "title": str((rows.get(above[0]) or {}).get("title") or f"#{above[0]}")} if above else None
         return {
             **self._held(ctx, status, marcos.people_names(config)),
-            "parent": parent, "steps": projetos.step_rows(status.get("steps"), marcos.people_names(config)),
+            "parent": parent, "steps": projetos.step_rows(status.get("steps"), marcos.people_names(config),
+                                                          projetos.gone_projects(self._verb, ctx, status.get("steps"))),
             "milestones": milestones.serving(epic_id), "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed], status.get("service"), lambda: {"milestones": milestones.list}),
             "position": order.index(epic_id) + 1 if epic_id in order else None,

@@ -9,6 +9,8 @@ around the release window: the flow announces both commands and nothing here run
 globs (spec 2739) are the shared files `git/window.py` leaves out of the comparison.
 `executorRoot`, `run`, `publish` and `workItemType` (`load_release_stages`) feed
 `cq git release status`, which turns the stages of `/quenching-git release` on.
+`afterDeploy` (`load_after_deploy`, spec 3306) declares what runs once a release or a hotfix is
+deployed; `git/after_deploy.py` reads it from the commit on the primary.
 `blockVulnerabilityFrom` (spec 3063) is the severity from which `cq toolchain outdated` stops a
 release, and `uncheckedExceptions` (spec 3160) names the dependencies that could not be checked
 and are let through, each with its reason. All are
@@ -40,6 +42,11 @@ CADENCE_KEYS = ("days", "anchor")
 WINDOW_COMMANDS = ("open", "close")
 WINDOW_KEYS = (*WINDOW_COMMANDS, "ignore")
 DEFAULT_TIMEOUT_SECONDS = 600
+AFTER_DEPLOY_KEYS = ("confirm", "steps", "specSteps", "runner", "results", "timeoutSeconds")
+STEP_COMMANDS = ("preview", "apply")
+DELIVERIES = ("release", "hotfix")
+RUNNERS = ("flow", "pipeline")
+STEP_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 # From the least to the most serious, in the words of the GitHub advisories.
 SEVERITIES = ("low", "moderate", "high", "critical")
 _POLICY = "blockVulnerabilityFrom"
@@ -164,14 +171,84 @@ def release_commands(declared: dict[str, str | None],
     return ready, templates
 
 
+def resolve_steps(raw: Any, where: str, *, commands: bool,
+                  scoped: bool = False) -> tuple[list[dict] | None, dict]:
+    """The steps of a list, `{name, preview, apply}` each, or a refusal naming `where`. With
+    `commands` off (a pipeline runs them) the two commands may be absent; `scoped` accepts `on`, the
+    deliveries a step of the target covers."""
+    if not isinstance(raw, list):
+        return _refusal(f"{where} must be a list of steps")
+    allowed = ("name", *STEP_COMMANDS, *(("on",) if scoped else ()))
+    steps: list[dict] = []
+    for index, entry in enumerate(raw):
+        at = f"{where}[{index}]"
+        if not isinstance(entry, dict) or set(entry) - set(allowed):
+            return _refusal(f"{at} must be an object with {', '.join(allowed)} alone")
+        name = entry.get("name")
+        if not isinstance(name, str) or not STEP_NAME.fullmatch(name):
+            return _refusal(f"{at} needs a `name` of lower-case letters, digits and hyphens")
+        if any(step["name"] == name for step in steps):
+            return _refusal(f"{at} repeats the name `{name}`")
+        for key in STEP_COMMANDS:
+            if (commands or key in entry) and not _command(entry.get(key)):
+                return _refusal(f"{at} needs a non-empty `{key}` command")
+        step = {"name": name, **{key: entry[key].strip() if key in entry else None
+                                 for key in STEP_COMMANDS}}
+        if scoped:
+            on = entry.get("on", list(DELIVERIES))
+            if not isinstance(on, list) or not on or any(one not in DELIVERIES for one in on):
+                return _refusal(f"{at} takes in `on` a list of {' and '.join(DELIVERIES)}")
+            step["on"] = on
+        steps.append(step)
+    return steps, {}
+
+
+def resolve_after_deploy(raw: Any) -> tuple[dict | None, dict]:
+    """`specs.release.afterDeploy` with its defaults, `(None, {})` when undeclared, else a refusal."""
+    where = "specs.release.afterDeploy"
+    if raw is None:
+        return None, {}
+    if not isinstance(raw, dict):
+        return _refusal(f"`{where}` must be an object when declared")
+    unknown = sorted(set(raw) - set(AFTER_DEPLOY_KEYS))
+    if unknown:
+        return _refusal(f"`{where}.{unknown[0]}` is not a key of the steps after a deploy "
+                        f"({', '.join(AFTER_DEPLOY_KEYS)})")
+    if not _command(raw.get("confirm")):
+        return _refusal(f"`{where}.confirm` must be a non-empty command: nothing runs before it says "
+                        "the deploy is there")
+    runner = raw.get("runner", RUNNERS[0])
+    if runner not in RUNNERS:
+        return _refusal(f"`{where}.runner` must be one of {', '.join(RUNNERS)}")
+    results = raw.get("results")
+    if (runner == "pipeline") != _command(results) or (results is not None and not _command(results)):
+        return _refusal(f"`{where}.results` is the command that reads what the pipeline ran: "
+                        "declare it with `runner: pipeline`, and only then")
+    steps, error = resolve_steps(raw.get("steps", []), f"`{where}.steps`", commands=runner == "flow",
+                                 scoped=True)
+    if error:
+        return None, error
+    pattern, error = _path_with_id(raw.get("specSteps"), f"{where}.specSteps")
+    if error:
+        return None, error
+    timeout = raw.get("timeoutSeconds", DEFAULT_TIMEOUT_SECONDS)
+    if not _days(timeout):
+        return _refusal(f"`{where}.timeoutSeconds` must be an integer ≥ 1")
+    return {"confirm": raw["confirm"].strip(), "steps": steps, "specSteps": pattern, "runner": runner,
+            "results": results.strip() if results else None, "timeoutSeconds": timeout}, {}
+
+
 def resolve_executor_root(raw: Any) -> tuple[str | None, dict]:
+    return _path_with_id(raw, "specs.release.executorRoot")
+
+
+def _path_with_id(raw: Any, key: str) -> tuple[str | None, dict]:
     """`(path, {})` for a path inside the repository carrying `{id}`, else None or a refusal."""
     if raw is None:
         return None, {}
     path = raw.strip().replace("\\", "/") if isinstance(raw, str) else ""
     if "{id}" not in path or re.match(r"/|[A-Za-z]:", path) or ".." in path.split("/"):
-        return _refusal("`specs.release.executorRoot` must be a repository-relative path carrying "
-                        "`{id}`")
+        return _refusal(f"`{key}` must be a repository-relative path carrying `{{id}}`")
     return path, {}
 
 
@@ -203,6 +280,12 @@ def load_release_window(root: str) -> tuple[dict | None, dict]:
     """The resolved `specs.release.window` of the repository document, or a refusal."""
     block, error = _release_block(root)
     return (None, error) if block is None else resolve_window(block.get("window"))
+
+
+def load_after_deploy(root: str) -> tuple[dict | None, dict]:
+    """The resolved `specs.release.afterDeploy` of the repository document, or a refusal."""
+    block, error = _release_block(root)
+    return (None, error) if block is None else resolve_after_deploy(block.get("afterDeploy"))
 
 
 def load_release_test_config(root: str) -> tuple[dict | None, dict]:

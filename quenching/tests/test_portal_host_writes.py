@@ -22,7 +22,7 @@ WRITES = ("tarefas/rank", "portfolio/rank", "portfolio/milestone-order", "tarefa
           "tarefas/approve", "tarefas/note", "tarefas/effort", "tarefas/milestone-link", "tarefas/child-new",
           "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-owner",
           "portfolio/milestone-link", "okrs/objective",
-          "revisao/message")
+          "revisao/message", "revisao/triage")
 
 
 class AHostThatAsksToRank(Hosted):

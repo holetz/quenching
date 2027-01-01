@@ -356,7 +356,7 @@
        "p": "The PO agent reads the plan and answers. When something should change, it shows a table with every write and waits for one answer from you: approve, adjust or reject. With no answer, nothing is written."
       },
       {
-       "p": "The Review screen only reads. Its list of changes only shrinks when this flow runs."
+       "p": "The Triage screen writes only the decision on a request and the answer to a question. Change notes stay on each item, and this flow is what marks them as read."
       }
      ]
     },
@@ -409,7 +409,7 @@
      "title": "The request copied from the portal",
      "blocks": [
       {
-       "p": "A change picked on the Review screen is not written: it becomes a request to copy. Paste it to the agent. Each line enters the table beside the current value, and the OK is still yours."
+       "p": "A change picked in the panel opened from Triage is not written: it becomes a request to copy. Paste it to the agent. Each line enters the table beside the current value, and the OK is still yours."
       },
       {
        "code": "/quenching-specs po\n#812 due: 2026-12-18\n#812 milestones: m1, m2"
@@ -1476,9 +1476,10 @@
          ["Home", "What waits for you and what happened today."],
          ["Board", "The specs by stage and in order of priority, and the detail of each one in a panel beside them."],
          ["Portfolio, Project, Milestones and Gantt", "Epics, features, projects and dates over time."],
-         ["Deliveries", "Each milestone or epic with its date, forecast, what is left and where a manager can act."],
+         ["Follow-up", "What is stuck now and what was delivered in a period."],
+         ["Requests", "Ask for what you need and see what became of each request."],
          ["OKRs", "The objectives, and what each spec delivered to them."],
-         ["Review", "The unread notes and the specs with no place in the plan yet."],
+         ["Triage", "Requests to accept, open questions and decisions, and the data that is missing."],
          ["Settings", "Every key, with its value in each layer."],
          ["Deploy", "Installed modules and the update."]
         ]
@@ -1494,21 +1495,36 @@
         "With an active project selected, Project creates a story or a milestone already linked to it.",
         "If linking fails, what was created still exists, outside the project, and the screen says which one.",
         "Milestones is a table ordered by date, with the undated ones last. Delivered ones start hidden.",
-        "The detail of a milestone opens in the side panel; the address of the screen can point to it."
+        "The detail of a milestone opens in the side panel; the address of the screen can point to it.",
+        "Below the table, \"Dates that moved since\" lists the dates moved since the chosen day.",
+        "\"If the priority changes\" shows who misses the date if a milestone moves ahead or gets more specs. Nothing is written: copy the request for the PO flow."
        ]
       }
      ]
     },
     {
-     "title": "Deliveries",
+     "title": "Follow-up",
      "blocks": [
       {
        "ul": [
-        "It only reads. On top, what depends on someone outside the team, with who and since when, and the dates at risk.",
-        "One row per milestone or epic, without the specs inside; the detail opens in the side panel.",
-        "An epic has a forecast only when all that is left is in milestones.",
-        "\"What changed since\" lists moved dates, deliveries and impediments opened and closed.",
-        "The simulation shows who misses the date if a milestone moves ahead or gets more specs. Nothing is written: copy the request for the PO flow."
+        "It only reads. Blocks lists what is stuck, who unblocks it, since when, what it holds and the milestone affected, the oldest first.",
+        "Delivered in the period counts the specs done in 7, 14 or 30 days, this week or this month, beside the previous period of the same length. Abandoned ones are left out.",
+        "The owner, team, milestone, project, type and epic filters apply to the blocks and the deliveries; requests follow only team and type.",
+        "The production card and column show only where some spec has a release record.",
+        "\"Copy summary\" takes the period, the numbers and the blocks as text. The dates that moved and the priority simulation are on Milestones."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Requests",
+     "blocks": [
+      {
+       "ul": [
+        "On top, the form: title, type, subject (\"I don't know\" is one), desired date (optional), what happens today and what the person needs.",
+        "Below, every request, whoever asked: search, and a filter by situation and by team.",
+        "A click opens the detail in the side panel, for reading only: what was written, the progress of the request and, when abandoned, the reason. An accepted one also shows the spec.",
+        "Whoever has access to the portal reads the requests. Sending the same text again after a lost answer creates no second one."
        ]
       }
      ]
@@ -1520,6 +1536,7 @@
        "ul": [
         "One table with epics, features, stories and releases, each with its own icon. A child is nested under the feature that lists it, else under the epic.",
         "The parent of a row that matches the filters shows with it, out of the count. Group by team, milestone or quarter.",
+        "The state of an epic shows what its milestones say of it: situation, forecast and, with none, why.",
         "Board, Portfolio and Gantt have the same filter bar, and the choice stays in the address: copy the link to show someone the same view. \"See in the Gantt\" and \"See in the Portfolio\" take the choice along.",
         "A filter the screen does not apply, or does not find, stays in the bar and says why. Take one out with ×, or all with Clear.",
         "Select rows to change the owner or the team, or to add them to several milestones and projects at once. To take one out, open the spec.",

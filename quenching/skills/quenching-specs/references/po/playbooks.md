@@ -315,7 +315,7 @@ screen, **not an approval**.
 4. **Wait for the person's answer** on the table, as for any proposal; only then write the approved
    rows.
 
-**A delivery named by id.** The Entregas screen copies one sentence instead of lines. It names the
+**A delivery named by id.** The Marcos screen copies one sentence instead of lines. It names the
 delivery by its id alone, in the portal's language: `marco <id>` or `milestone <id>`, `épico #<id>`
 or `epic #<id>`. The id is the one word after that; it is only looked up, whatever words it holds.
 Read the delivery first and say its name to the person; an id the read does not find is shown and

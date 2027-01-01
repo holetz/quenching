@@ -878,7 +878,7 @@ def cmd_validate(args, root: str, out: Emitter) -> int:
     if err:
         return out.emit_err(args.json, err)
     phase = scan_phase(getattr(args, "phase", None), args.spec)
-    specs = backend.list_specs(phase)
+    specs = backend.list_specs(phase, requests=True)
     findings: list[dict] = []
 
     for ph in ([phase] if phase else PHASES):

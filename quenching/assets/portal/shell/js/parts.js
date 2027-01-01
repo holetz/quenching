@@ -6,6 +6,7 @@ import {
   waveName, Effort, minutesText, FormDialog, writeNote, useSendKey, UNSURE, may, formatNumber, requesting, askLine,
 } from "/static/js/kit.js";
 import { LANGUAGE, tr, trn } from "/static/js/words.js";
+import { consulting } from "/static/js/address.js";
 import {
   Markdown, inline,
 } from "/static/js/markdown.js";
@@ -144,12 +145,15 @@ export function Sections({ spec, sections, empty, retry }) {
 
 // O que falta escrever: primeiro o que falta para a spec ficar pronta, depois o resto. Numa concluída nada mais se escreve.
 export function unwrittenLine(s) {
+  // Num reparo, `Tasks` falta também quando um achado não tem a sua: a contagem ao lado não o diz.
+  const owed = (s.untasked || []).length
+    ? ". " + tr("Tasks precisa de uma task para cada achado do reparo, com o id no título; nenhuma cita {ids}", { ids: s.untasked.join(", ") }) : "";
   const names = (list) => list.map((m) => HEADING[m] || m).join(", ");
   const rest = s.phase === "plans" ? s.sections.filter((x) => (x.state === "absent" || x.state === "empty") && !s.missing.includes(x.heading))
     .map((x) => x.heading) : [];
   if (!s.missing.length) return rest.length ? tr("Por escrever: {rest}", { rest: names(rest) }) : "";
-  return rest.length ? tr("Faltam {missing}. Também por escrever: {rest}", { missing: names(s.missing), rest: names(rest) })
-    : tr("Faltam {missing}", { missing: names(s.missing) });
+  return (rest.length ? tr("Faltam {missing}. Também por escrever: {rest}", { missing: names(s.missing), rest: names(rest) })
+    : tr("Faltam {missing}", { missing: names(s.missing) })) + owed;
 }
 
 export const taskWord = (task, running) => (task.checked ? [tr("Feito"), "ok"] : task.blocked ? [tr("Bloqueada"), "critical"] : running ? [tr("Em curso"), "accent"] : [tr("A fazer"), "neutral"]);
@@ -226,7 +230,7 @@ export function Steps({ items }) {
   if (!items.length) return null;
   return html`<div data-test="spec-steps"><h3>${tr("Etapas humanas")}</h3><ul class="rows">${items.map((s) => html`<li key=${s.id}><${Tag} tone=${STEP[s.state][1]}>${STEP[s.state][0]}<//>
     <span class="grow">${s.name}<span class="note"> · ${s.result ? `${s.by || tr("sem autor")}, ${shortDate(s.day)}: ${s.result}`
-      : `${s.owner || tr("sem responsável")}, ${s.due ? shortDate(s.due) : tr("sem data")}`}${s.dependsOn ? ` · ${tr("depende de {who}", { who: s.dependsOn })}` : ""}</span></span></li>`)}</ul></div>`;
+      : `${s.owner || tr("sem responsável")}, ${s.due ? shortDate(s.due) : tr("sem data")}`}${s.dependsOn ? ` · ${tr("depende de {who}", { who: s.dependsOn })}` : ""}${(s.gone || []).map((id) => ` · ${tr("o projeto {id} não existe mais", { id })}`)}</span></span></li>`)}</ul></div>`;
 }
 
 export const OKR_WORD = { planned: tr("prevista"), linked: tr("participa"), pending: tr("medição pendente"), valued: tr("com valor") };
@@ -415,7 +419,7 @@ export function Trail({ steps }) {
 // ---- uma spec --------------------------------------------------------------------------------------------------
 
 // As abas pelo padrão do WAI-ARIA: setas, Home e End escolhem e levam o foco; só a escolhida fica na ordem do Tab.
-export function TabBar({ tabs, current, onPick }) {
+export function TabBar({ tabs, current, onPick, label = tr("Seções da spec"), name = "tab", panel = "tab-panel" }) {
   const keys = (event) => {
     const buttons = event.currentTarget.children;
     const at = Array.prototype.indexOf.call(buttons, event.target);
@@ -425,8 +429,8 @@ export function TabBar({ tabs, current, onPick }) {
     onPick(tabs[to][0]);
     buttons[to].focus();
   };
-  return html`<div class="tabs" role="tablist" aria-label=${tr("Seções da spec")} onKeyDown=${keys}>${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
-    aria-selected=${current === key} aria-controls="tab-panel" data-tab=${key} tabindex=${current === key ? 0 : -1} onClick=${() => onPick(key)}>${label}</button>`)}</div>`;
+  return html`<div class="tabs" role="tablist" aria-label=${label} onKeyDown=${keys}>${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${name + "-" + key}
+    aria-selected=${current === key} aria-controls=${panel} data-tab=${key} tabindex=${current === key ? 0 : -1} onClick=${() => onPick(key)}>${label}</button>`)}</div>`;
 }
 
 export const clip = (text, n) => (text.length > n ? text.slice(0, n - 1) + "…" : text);
@@ -666,7 +670,7 @@ export function FeatureDetail({ feature, number, steps, retry }) {
       ? html`<ul class="criteria">${feature.criteria.map((c) => html`<li><input type="checkbox" checked=${c.done} disabled aria-label=${c.done ? tr("feito") : tr("em aberto")} />${inline(c.text)}</li>`)}</ul>`
       : html`<${Markdown} text=${feature.criteria_text} />`}</div>` : null}
     ${BOTH(feature, steps)}
-    ${feature.waiting.map((w) => html`<div class="decision"><div class="decision-text"><strong>${w.kind === "question" ? tr("Responder: {title}", { title: w.title }) : tr("Decidir: {title}", { title: w.title })}</strong><p>#${w.spec} · ${w.reason}</p></div>
+    ${(consulting() ? [] : feature.waiting).map((w) => html`<div class="decision"><div class="decision-text"><strong>${w.kind === "question" ? tr("Responder: {title}", { title: w.title }) : tr("Decidir: {title}", { title: w.title })}</strong><p>#${w.spec} · ${w.reason}</p></div>
       <a class="btn btn-small btn-accent" href=${detailHref("spec", w.spec)}>${tr("Abrir a story")}</a></div>`)}
     <p class="note"><a href=${detailHref("spec", feature.spec)}>${tr("Abrir a feature")}</a> · <a href=${viewHref("board")}>${tr("Ver stories no board")}</a> · <a href="#/portfolio/gantt">${tr("Ver no Gantt")}</a></p></div><//>`;
 }

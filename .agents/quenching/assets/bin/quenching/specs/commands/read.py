@@ -11,6 +11,7 @@ import os
 from quenching.common.output import answer_json, say as print
 from quenching.common.config import keeps_git_store, repository_document
 from quenching.common.io import write_text
+from quenching.specs import requests as request_model
 from quenching.specs import claims
 from quenching.specs.areas import resolve_person, scope_matches, spec_scope
 from quenching.specs.backends import open_backend
@@ -30,10 +31,11 @@ from quenching.specs.parse import PHASES, derive_info, execution, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
                                          block_of, hold_blocked, open_block, parse_items, presentation_level,
                                          unblock_command)
+from quenching.specs.parse.fields import redact_email
 from quenching.specs.parse.records import (is_revoked, revoked_line, spec_item, spec_records,
                                            spec_tags, sweep_owed, unreadable_evidence, unreadable_reason)
-from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
-                                            stray_headings)
+from quenching.specs.parse.sections import (gate_report, open_decisions, ready_report,
+                                            section_state, stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS, scan_phase
 from quenching.specs.parse.tasks import (malformed_field, malformed_lines, malformed_tasks,
                                          spec_progress)
@@ -243,6 +245,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
                        "ready", "sections", "tasks", "unreadable"]
         obj = {"ok": True, **front_fields(root), "lean": True, "count": total,
                "specs": rows, "unavailable": unavailable, **page}
+        requests = _requests(backend, cfg, root, phase)
+        obj["requests"] = requests
         if args.json:
             print(answer_json(_contracted(obj, "specList", args)))
             return 0
@@ -252,6 +256,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             kind = f"  type: {row['workItemType']}" if row["workItemType"] else ""
             print(f"  {row['id']}  {row['title']}  [{row['phase']} · {row['state']}]  "
                   f"records: {records}{kind}\n    {row['path']}")
+        for row in requests:
+            print(_request_line(row))
         print(f"  unavailable: {', '.join(unavailable)}")
         return 0
     specs = backend.list_specs(phase)
@@ -315,14 +321,21 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **plan_row(info, cfg, reach),
             **service_row(info, cfg, reach, history),
             "load": load_of(info),
+            **_undecided(info, s["phase"]),
+            **({"request": request_model.view(info)}
+               if request_model.is_request(info["frontmatter"]) else {}),
         })
         if s["phase"] == "plans":
             seen[str(s["id"])] = info
     mark_waits(backend, rows, seen)
+    requests = _requests(backend, cfg, root, phase)
     if args.json:
-        obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
+        obj = {"ok": True, **front_fields(root), "count": total, "specs": rows,
+               "requests": requests, **page}
         print(answer_json(_contracted(obj, "specList", args)))
         return 0
+    for row in requests:
+        print(_request_line(row))
     if not rows:
         print(f"no specs on the {backend.name} front")
         return 0
@@ -402,7 +415,7 @@ STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "dat
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
                  "pendingReason", "claim", "composition", "objectives", "notes", "openBlock", "repair", "afterApproval",
-                 "revoked", "steps", "stepsUnread")
+                 "revoked", "steps", "stepsUnread", "request")
 
 
 def _effort(info: dict, history=None) -> dict:
@@ -718,6 +731,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         **_steps(backend, info["id"]),
         **_open_block(info, inherited),
         **_repair(backend, info),
+        **_request(backend, info),
         **_after_approval(backend, info, records.get("approved")),
         **_objectives(backend, specs_cfg),
         **once["pending"],
@@ -728,6 +742,32 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         obj["level"] = comp.pop("level")
         obj["composition"] = comp
     return obj
+
+
+def _request(backend, info: dict) -> dict:
+    """`{request: …}` of a spec somebody asked for, or `{}`; only those read the notes."""
+    if not request_model.is_request(info["frontmatter"]):
+        return {}
+    from quenching.specs.commands.requests import request_of
+    return {"request": request_of(backend, info)}
+
+
+def _undecided(info: dict, phase: str) -> dict:
+    """`{openDecisions: […]}` of an open spec whose document leaves a choice, else `{}`."""
+    found = open_decisions(info["sections"]) if phase == "plans" else []
+    return {"openDecisions": [redact_email(t) for t in found]} if found else {}
+
+
+def _requests(backend, cfg: dict, root: str, phase: str | None) -> list[dict]:
+    """The `requests` of one `list`: every pending one, whatever the filters and the page."""
+    if phase == "archive":
+        return []
+    from quenching.specs.commands.requests import pending_rows
+    return pending_rows(backend, cfg, root)
+
+
+def _request_line(row: dict) -> str:
+    return f"  {row['id']}  {row['title'][:44]:<44} [requested · {row['situation']}]"
 
 
 def _once(backend, root: str) -> dict:
@@ -929,7 +969,7 @@ def cmd_export(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    ids = [s["id"] for s in backend.list_specs()] if args.all else [args.spec]
+    ids = [s["id"] for s in backend.list_specs(requests=True)] if args.all else [args.spec]
     written = []
     for spec_id in ids:
         info, rerr = backend.read_spec(spec_id)

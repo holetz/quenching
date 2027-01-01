@@ -374,7 +374,7 @@ def declared_card(values: dict) -> str | None:
 
 def carded(backend) -> int:
     """How many specs of the store have a card."""
-    specs = backend.read_specs([row["id"] for row in backend.list_specs()])
+    specs = backend.read_specs([row["id"] for row in backend.list_specs(requests=True)])
     return sum(1 for info in specs.values() if info and (info.get("frontmatter") or {}).get("card"))
 
 

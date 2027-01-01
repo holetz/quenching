@@ -545,6 +545,8 @@ class Portfolio(Panel):
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos, "projeto": self.projeto,
+                "date-changes": lambda ctx, query: marcos.date_changes(self._verb, ctx, query),
+                "simulate": lambda ctx, query: marcos.simulate(self._verb, ctx, query),
                 "projects": lambda ctx, _query: projetos.index(self._verb, ctx),
                 "project-form": lambda ctx, _query: projetos.options(self._verb, ctx),
                 "effort-milestone": lambda ctx, query: marcos.effort_totals(self._verb, ctx, query.get("id")),
@@ -575,7 +577,9 @@ class Portfolio(Panel):
         stories_of = self._stories_of(composites, everything)
         releases = self._releases(composites)
         found = {r["id"]: r for r in epics}
+        open_stories = self._stories_of(composites, specs)
         for row in epics:
+            row["outlook"] = marcos.epic_outlook(row, specs, open_stories, milestones)
             listed = [m["spec"] for m in row["members"] if m["spec"]]
             own = [s for s in listed if s not in gone]
             below = [s for f in listed for s in stories_of.get(f, ()) if s not in gone]
@@ -718,7 +722,7 @@ class Portfolio(Panel):
         current = milestones.current(query.get("id", ""))
         linked = projetos.by_milestone(self._verb, ctx)
         cards = [{**marcos.card(m), "motive": m["motive"], "owner": m["owner"], "forecast": m["forecast"], "forecast_off": m["forecast_off"],
-                  "impediments": marcos.blocked_count(m), "projects": linked.get(m["id"], [])} for m in milestones.list]
+                  "impediments": marcos.blocked_count(m), "open": not m["delivered"], "projects": linked.get(m["id"], [])} for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
                 "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json",
                 "people": [{"id": k, "name": v} for k, v in people.items()]}
@@ -1171,7 +1175,8 @@ class Portfolio(Panel):
             "steps": [{**row, "critical": bool(node.get("critical")),
                        "specs": [str(n["id"]) for n in nodes if str(node["id"]) in (n.get("afterSteps") or ())]}
                       for node, row in zip(step_nodes, projetos.step_rows(
-                          [n["step"] for n in step_nodes], marcos.people_names(config)))],
+                          [n["step"] for n in step_nodes], marcos.people_names(config),
+                          projetos.gone_projects(self._verb, ctx, [n["step"] for n in step_nodes])))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
             "today": marcos.today(), "checking": self._checking(), "done": {"shown": shown_done},
