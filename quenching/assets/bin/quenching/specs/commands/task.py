@@ -13,6 +13,7 @@ import re
 
 from quenching.specs import activity, iterations
 from quenching.specs.backends import open_backend
+from quenching.specs.backends.base import STATED
 from quenching.specs.commands.fields import revoked_refusal
 from quenching.specs.commands.output import Emitter, read_one, refuse_omitted
 from quenching.specs.config import load_config
@@ -124,6 +125,7 @@ def _add_files(args, out: Emitter, backend, info: dict, t: dict, ident: str, roo
         who = None      # git's name is free text: one that breaks the line or mimics a stamp is left out
     entry = (f"files-added: task {ident} + {', '.join(entries)} — {args.reason.strip()} "
              f"({', '.join(filter(None, (activity.stamp(activity.now_utc()), who)))})")
+    info[STATED] = ("Tasks",)
     backend.write_spec(info, "".join(_record_execution(info, lines, entry)))
     hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"])
     out.emit(args.json,
@@ -269,12 +271,12 @@ def _record_descope(info: dict, lines: list[str], ident: str, reason: str) -> li
     # A descoped task is closed in the checklist, but its reason belongs to the close-out
     # narrative too. Replace an empty guidance block; otherwise append without losing prior
     # outcome facts or a reason recorded for another descoped task.
-    info["text"] = "".join(lines)
-    outcome = info["sections"].get("Outcome")
+    edited_info = derive_info(info, "".join(lines))
+    outcome = edited_info["sections"].get("Outcome")
     prior = section_text("Outcome", outcome["body"]) if outcome and outcome["filled"] else ""
     entry = f"- task {ident} descoped: {reason}"
     outcome_body = f"{prior}\n\n{entry}" if prior else entry
-    edited, _ = upsert_section(info, "Outcome", f"## Outcome\n\n{outcome_body}\n")
+    edited, _ = upsert_section(edited_info, "Outcome", f"## Outcome\n\n{outcome_body}\n")
     return edited.splitlines(keepends=True)
 
 
@@ -395,6 +397,7 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     # raises `BackendRefusal`. `main()` is
     # the one place that exception becomes an exit code and an `ok: false` JSON body; nothing
     # here catches it and nothing here prints a success message before this line returns.
+    info[STATED] = ("Tasks",)
     backend.write_spec(info, "".join(lines))
 
     verb = ("checked" if args.check else "unchecked" if args.uncheck else

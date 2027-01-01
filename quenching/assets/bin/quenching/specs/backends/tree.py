@@ -24,7 +24,7 @@ from quenching.common.leak import guard_store_name, guard_store_write
 from quenching.common.output import say as print, stderr
 from quenching.specs import activity, elements
 from quenching.specs import requests as request_model
-from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
+from quenching.specs.backends.base import (STATED, BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact, require_store_writes, sections_of)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
@@ -54,6 +54,9 @@ def closed_store(state: str | None, where: str) -> BackendRefusal:
                    "store, or update `cq` when it does not know the mark; writes this clone has not sent are kept"})
 RECORD_PATH = ".migration.json"
 LOCATOR_PREFIX = "quenching:"
+#: `info[BASE]`: the text the store gave with `info["_version"]`, which a merge starts from. No command changes it;
+#: `info["text"]` is the command's to edit.
+BASE = "_base"
 
 #: What `surrogateescape` leaves of a byte that is not UTF-8.
 _UNDECODED = re.compile("[\udc80-\udcff]")
@@ -275,9 +278,9 @@ class TreeBackend(SpecBackend):
         for a removal, or the bytes of a log."""
         raise NotImplementedError
 
-    def _merge(self, path: str, read: str | None, mine: str, current: str) -> str | None:
+    def _merge(self, path: str, read: str | None, mine: str, current: str, stated: tuple = ()) -> str | None:
         """The text to write at `path` when the document there moved since `mine` was made from
-        `read`, or None to refuse the write."""
+        `read`, or None to refuse the write. `stated`: the sections the write says, changed or not."""
         return None
 
     def _lean_rows(self, snapshot: Snapshot) -> LeanCache:
@@ -418,7 +421,7 @@ class TreeBackend(SpecBackend):
         held = self._derived.get(spec_id) if self.keep_derived else None
         if held is None or held[0] != seen:
             info = derive_info(self._descriptor(spec_id, phase, path), snapshot.text(path))
-            info["_version"] = seen[0]
+            info["_version"], info[BASE] = seen[0], info["text"]
             if not self.keep_derived:
                 return info
             held = self._derived[spec_id] = (seen, info)
@@ -492,7 +495,7 @@ class TreeBackend(SpecBackend):
             return None, err
         path = self._read_index(snapshot)[spec["id"]][1]
         info = derive_info(spec, snapshot.text(path))
-        info["_version"] = snapshot.version(path)
+        info["_version"], info[BASE] = snapshot.version(path), info["text"]
         return info, {}
 
     def documents(self) -> list[str]:
@@ -601,7 +604,7 @@ class TreeBackend(SpecBackend):
 
         Each item is checked against the version its `info` was read at, on every attempt: a
         document that changed under the caller refuses the whole batch, unless `_merge` joins it."""
-        items = [(info, guard_store_write(text, self.repo_root, info.get("text"), BackendRefusal))
+        items = [(info, guard_store_write(text, self.repo_root, info.get(BASE), BackendRefusal))
                  for info, text in items]
 
         joined: dict[int, str] = {}         # what a writer wrote of a document that now says more
@@ -618,7 +621,7 @@ class TreeBackend(SpecBackend):
                 current, version = snapshot.text(path), snapshot.version(path)
                 expected = info.get("_version")
                 if expected and version != expected:
-                    mine, text = text, self._merge(path, info.get("text"), text, current)
+                    mine, text = text, self._merge(path, info.get(BASE), text, current, info.get(STATED, ()))
                     if text is None:
                         raise self._stale(spec_id, info, mine, current, version)
                     joined[spec_id] = mine
@@ -630,13 +633,16 @@ class TreeBackend(SpecBackend):
 
         ids = " ".join(str(int(info["id"])) for info, _ in items)
         versions = self._store(apply, f"write {ids}", sync=False)
-        for info, _ in items:
-            for path, version in versions.items():
-                if path.endswith(f"/{int(info['id'])}.md"):
-                    info["_version"] = version
+        for info, text in items:
+            info.pop(STATED, None)          # of this write alone
+            spec_id = int(info["id"])
             # The writer goes on from its own text: read as the joined one, its next write would undo the other's.
-            if (mine := joined.get(int(info["id"]))) is not None:
-                info.update(text=mine, _version=blob_id(mine))
+            mine = joined.get(spec_id)
+            version = blob_id(mine) if mine is not None else next(
+                (v for path, v in versions.items() if path.endswith(f"/{spec_id}.md")), None)
+            if version is not None:
+                info.update({"text": text if mine is None else mine, "_version": version,
+                             BASE: text if mine is None else mine})
 
     def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
                     push: bool | str = True) -> str:
@@ -739,7 +745,7 @@ class TreeBackend(SpecBackend):
         spec_id = int(info["id"])
         dest = self._path(dest_phase, spec_id)
         if text is not None:
-            text = guard_store_write(text, self.repo_root, info.get("text"), BackendRefusal)
+            text = guard_store_write(text, self.repo_root, info.get(BASE), BackendRefusal)
 
         def apply(snapshot):
             index = self._index(snapshot)
@@ -755,7 +761,7 @@ class TreeBackend(SpecBackend):
                 raise BackendRefusal(request_model.refusal(spec_id))
             new = current
             if text is not None:
-                new = text if version == info["_version"] else self._merge(path, info.get("text"), text, current)
+                new = text if version == info["_version"] else self._merge(path, info.get(BASE), text, current)
                 if new is None:
                     raise self._stale(spec_id, info, text, current, version)
             changes = {path: None, dest: new}

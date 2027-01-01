@@ -12,6 +12,11 @@ from _contextvars import ContextVar  # not `contextvars`: the import budget of `
 from quenching.common.refusal import refusal_kind
 
 
+#: `info[STATED]`: the sections a write says, changed or not, named before `write_spec`. A store that joins two
+#: writers refuses when one of them changed meanwhile, since the words of this write would not be what is stored.
+STATED = "_stated"
+
+
 class SpecBackend:
     """Where a repo's specs actually live. One implementation per target; every command
     above talks to this and never to a path.
