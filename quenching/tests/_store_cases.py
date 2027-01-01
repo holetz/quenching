@@ -9,7 +9,7 @@ from typing import Callable
 from unittest import TestCase
 
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.tree import TreeBackend
+from quenching.specs.backends.tree import TreeBackend, blob_id
 
 AT = "2027-01-01T12:00:00Z"
 F1, F2 = "20270101-00000001", "20270101-00000002"
@@ -360,7 +360,36 @@ def the_newest_state(b: Bench):
     return [b.info(1)["text"], b.refused("sp-unknown-id", lambda: s.write_spec_now(5, lambda i: ""))]
 
 
+def a_store_taken_whole(b: Bench):
+    """Read whole, replaced whole and marked, each in one attempt over what was read."""
+    t, s = b.test, b.store
+    s.create_spec("plans", document("One", "ação"))
+    s.create_spec("plans", document("Two"))
+    s.move_spec(b.info(2), "archive")
+    s.write_artifact(1, "a.md", "a\n")
+    s.append_log("notes", AT, lambda writer: [{"id": f"{writer}-1", "at": AT, "text": "n"}])
+    s.update_element("milestone", "m1", lambda held, specs: ({"id": "m1", "name": "First"}, {"card": "none"}))
+    mover = b.other()
+    mover.heeds_mark = False            # as the instance that moves a store is opened
+    first = mover.read_whole()
+    t.assertEqual(("open", {}), (first.state, first.mark))
+    t.assertEqual({path: blob_id(raw) for path, raw in first.files.items()}, first.versions)
+    t.assertEqual(first.versions, mover.read_whole(texts=False).versions)
+    filling = {"state": "receiving", "from": "git", "move": "m"}
+    fewer = {path: raw for path, raw in first.files.items() if path != "specs/1.md"}
+    fewer["specs/archive/1.md"] = first.files["specs/1.md"] + b"\nmore\n"
+    t.assertTrue(mover.put_once(first, filling, fewer))
+    t.assertFalse(mover.put_once(first, filling, first.files), "written over a newer state")
+    second = mover.read_whole()
+    t.assertEqual(("receiving", filling, fewer), (second.state, second.mark, second.files))
+    t.assertTrue(mover.put_once(second, None))
+    third = mover.read_whole()
+    t.assertEqual(("open", {}, fewer), (third.state, third.mark, third.files))
+    return [first.versions, second.versions]
+
+
 CASES = (documents, refusals_of_a_document, a_refused_write_leaves_nothing, an_archive_with_its_outcome,
          pending_requests, imports, sections, chosen_sections, artifacts,
          an_artifact_with_its_document, element_writes, a_batch_is_whole_or_nothing, findings,
-         a_repair_takes_its_findings, notes, events, configuration, the_newest_state)
+         a_repair_takes_its_findings, notes, events, configuration, the_newest_state,
+         a_store_taken_whole)

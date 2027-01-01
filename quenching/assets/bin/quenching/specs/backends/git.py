@@ -51,7 +51,7 @@ from quenching.common.leak import (DenylistRefused, declared_denylist, guard_sto
 from quenching.common.remote import without_credentials
 from quenching.common.turn import turn
 from quenching.specs.backends.base import (NO_FETCH_ENV, BackendRefusal, SpecBackend)
-from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, closed_store,
+from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, closed_store, read_mark,
                                            ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
                                            RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _as_bytes,
                                            _is_log, _is_named, _path_owner, _refusal, _spec_id,
@@ -991,20 +991,17 @@ class GitBackend(TreeBackend):
                     blobs[path] = meta[12:]
             self._snapshots[tip] = blobs
         tree = _Tree(self, self._snapshots[tip])
-        if MOVED_PATH in tree:
+        if MOVED_PATH in tree and self.heeds_mark:
             self._judge_mark(tree)
         return tree
 
     def _judge_mark(self, tree: "_Tree") -> None:
         """Refuse a tip that `moved.json` closes. Every read and every sync passes here, so a write never
         goes over the mark, and what waits in this clone stays."""
-        try:
-            held = json.loads(tree.texts([MOVED_PATH])[MOVED_PATH])
-        except ValueError:
-            held = None
-        state = held.get("state") if isinstance(held, dict) else None
+        held = read_mark(tree.texts([MOVED_PATH])[MOVED_PATH])
+        state = held.get("state")
         if state != OPEN_STATE:
-            raise closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch")
+            raise closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch", held)
 
     def _view(self) -> "_Tree":
         """What a read sees: the remote tip with the clone's pending writes laid over it. The
@@ -1501,6 +1498,72 @@ class GitBackend(TreeBackend):
             else:
                 self._tip_memo = None
                 self._memo_own = False
+
+    # -- the store whole --------------------------------------------------------- #
+    #: False in the one instance that moves a store, which reads and writes a branch that is closed.
+    heeds_mark = True
+
+    def _standing(self) -> tuple[str | None, dict, str | None, "_Tree"]:
+        tip = self._fetch()
+        if self.tip_unread:
+            raise _refusal("sp-git-failed", self.tip_unread)
+        tree = self._snapshot(tip)
+        mark = read_mark(tree.text(MOVED_PATH)) if MOVED_PATH in tree else {}
+        state = mark.get("state") if MOVED_PATH in tree else OPEN_STATE if tip else None
+        return state if isinstance(state, str) or tip is None else "unreadable", mark, tip, tree
+
+    def _put_once(self, at: str | None, changes: dict, said: str) -> bool:
+        """One push with a lease on `at`, and where the remote takes no rewrite one fast-forward child of
+        it, which holds the same lease. Nothing waits in this clone."""
+        self._guard_identity()
+        tree = self._snapshot(at)
+        self._guard_sent(tree, changes)
+        sample = next(iter(tree.blobs.values()), None)
+        commit, _ = self._commit(at, {path: None if raw is None else self._put_raw(raw, sample)
+                                      for path, raw in changes.items()}, f"{COMMIT_PREFIX} {said}", [])
+        code, out = self._push(f"--force-with-lease=refs/heads/{self.branch}:{at or ''}", commit)
+        if code and at and "[remote rejected]" in out and not _ref_disputed(out):
+            commit = self._git_ok("creating the commit", "commit-tree", self._tree(commit), "-p", at,
+                                  "-m", f"{COMMIT_PREFIX} {said}").decode().strip()
+            code, out = self._push(None, commit)
+        self._tip_memo = None
+        if code == 0:
+            self._close(None, commit, at)
+            return True
+        if _no_answer(out):
+            landed, _ = self._ask_landed(at, commit)
+            if landed is None:
+                raise _refusal("sp-git-push-unanswered", f"pushing branch '{self.branch}' to '{self.remote}' got "
+                               f"no answer: {out.strip() or code}; whether it was written is not known",
+                               remote=self.remote)
+            return landed
+        if "[remote rejected]" in out and not _ref_disputed(out):
+            raise _refusal("sp-git-push-failed", f"pushing branch '{self.branch}' to '{self.remote}' failed: "
+                           f"{out.strip() or code}; nothing was written", remote=self.remote)
+        return False
+
+    def _guard_sent(self, tree: "_Tree", changes: dict) -> None:
+        """Judge by the denylist this repository declares what the branch does not hold yet, as a sync
+        does: the texts come from a store that others may have written without the list."""
+        try:
+            pats = declared_denylist(self.repo_root)
+        except DenylistRefused as refused:
+            raise BackendRefusal(unwritten(refused)) from None
+        findings = []
+        for path, raw in sorted(changes.items()) if pats else ():
+            if raw is None or path == MOVED_PATH:
+                continue
+            old = [p for p in (_spec_paths(_spec_id(path)) if _spec_id(path) is not None else (path,)) if p in tree]
+            held = {line for text in tree.raws(old).values() for line in text.decode("utf-8", "replace").splitlines()}
+            if _is_named(path) and path not in tree:
+                findings += name_findings(path, pats)
+            findings += pending_findings(path, raw.decode("utf-8", "replace"), held, pats)
+        if findings:
+            first = findings[0]
+            raise BackendRefusal({**store_refusal(findings), "message": (
+                f"{len(findings)} line(s) match the denylist this repository declares, the first [{first.label}] in "
+                f"{first.where}" + (f" at line {first.line}" if first.line else "") + "; nothing was sent to the "
+                f"`{self.branch}` branch: take them out in the store they are in, and run the move again")})
 
     # -- the activity feed ------------------------------------------------------ #
     def _writer(self) -> str:
@@ -2672,7 +2735,7 @@ class GitBackend(TreeBackend):
         # here are known, so the next read of this commit spawns no `ls-tree` nor `cat-file`.
         self._snapshots[commit] = {path: entry[1] for path, entry in listing.items()
                                    if (path.startswith(SPECS_DIR + "/")
-                                       or path in (CONFIG_PATH, RECORD_PATH))
+                                       or path in (CONFIG_PATH, RECORD_PATH, MOVED_PATH))
                                    and entry[0] != "160000"}
         for path, sha in blobs.items():
             self._blob_text[sha] = changes[path]
@@ -2801,6 +2864,16 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
     backend = GitBackend(repo, mirror_dir=mirror_dir, remote_url=url)
     _STORES[key] = backend
     return backend, {}
+
+
+def open_git_to_move(root: str) -> tuple[GitBackend | None, dict]:
+    """The store branch for who moves a store: an instance of its own, which reads a closed branch too."""
+    opened, refusal = open_git_backend(root)
+    if refusal:
+        return None, refusal
+    store = GitBackend(opened.repo_root, remote_url=opened.remote_url, card=None)
+    store.heeds_mark = False
+    return store, {}
 
 
 #: How long the answer of `has_store_branch` is reused, and how long the remote may take to give it.

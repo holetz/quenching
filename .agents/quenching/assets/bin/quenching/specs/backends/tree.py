@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import re
+from dataclasses import dataclass
 
 from quenching.common.leak import guard_store_name, guard_store_write
 from quenching.common.output import say as print, stderr
@@ -45,14 +46,46 @@ MOVED_PATH = "moved.json"
 OPEN_STATE = "open"
 
 
-def closed_store(state: str | None, where: str) -> BackendRefusal:
-    """The refusal of a store whose `state` is not the open one, one this `cq` does not know included."""
+#: Of a store that is being filled, and of one whose specs are in the other store by now.
+RECEIVING_STATE, MOVED_STATE = "receiving", "moved"
+#: The stores specs move between, by the word the repository's file names them with.
+STORE_KINDS = ("git", "postgres")
+
+
+def read_mark(text: str | None) -> dict:
+    """The object of a `moved.json`, {} for none or for one nobody can read."""
+    try:
+        held = json.loads(text) if text is not None else {}
+    except (ValueError, RecursionError):
+        return {}
+    return held if isinstance(held, dict) else {}
+
+
+def closed_store(state: str | None, where: str, mark: dict | None = None) -> BackendRefusal:
+    """The refusal of a store whose `state` is not the open one, one this `cq` does not know included.
+    `mark` is its `moved.json`, of which only the name of a store and a date are ever repeated."""
     said = f"marked `{state}`" if state else "marked closed by a mark this `cq` cannot read"
-    return BackendRefusal({
-        "code": "sp-store-moved", "exit": 2, "state": state,
-        "message": f"the store {where} is {said}: its specs moved, or are being moved, to another store, so "
-                   "no spec was read or written here. Take the project configuration that names the new "
-                   "store, or update `cq` when it does not know the mark; writes this clone has not sent are kept"})
+    other = (mark or {}).get("to" if state == MOVED_STATE else "from")
+    other = other if other in STORE_KINDS and state in (MOVED_STATE, RECEIVING_STATE) else None
+    message = (f"the store {where} is {said}: its specs moved, or are being moved, to another store, so "
+               "no spec was read or written here. Take the project configuration that names the new "
+               "store, or update `cq` when it does not know the mark; writes this clone has not sent are kept")
+    if other:
+        day = str(mark.get("at"))
+        day = f" on {day}" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else ""
+        here = next(kind for kind in STORE_KINDS if kind != other)
+        to = other if state == MOVED_STATE else here
+        finish = f"`cq specs move-store --to {to} --write`"
+        message = (f"the store {where} is {said}: its specs moved to the `{other}` store{day}, so no spec was "
+                   f"read or written here. Take the project configuration that names `{other}`, or, when the "
+                   f"move stopped halfway, run {finish}; writes this clone has not sent are kept, and "
+                   "`cq specs move-store --carry` takes them there" if state == MOVED_STATE else
+                   f"the store {where} is {said}: it is being filled from the `{other}` store, so no spec was "
+                   f"read or written here. If that move stopped halfway, run {finish}")
+    return BackendRefusal({"code": "sp-store-moved", "exit": 2, "state": state, "message": message,
+                           **({"other": other} if other else {})})
+
+
 RECORD_PATH = ".migration.json"
 LOCATOR_PREFIX = "quenching:"
 #: `info[BASE]`: the text the store gave with `info["_version"]`, which a merge starts from. No command changes it;
@@ -112,6 +145,14 @@ def _as_text(raw: bytes) -> str:
 
 def _as_bytes(text: str) -> bytes:
     return text.encode("utf-8", "surrogateescape")
+
+
+def unheld_refusal(unheld: list[tuple[str, str]], place: str) -> BackendRefusal:
+    shown = "; ".join(f"{path}: {why}" for path, why in unheld[:20])
+    more = f"; and {len(unheld) - 20} more" if len(unheld) > 20 else ""
+    return _refusal("sp-move-unheld", f"{place} cannot hold, byte for byte, {len(unheld)} file(s) — {shown}{more}; "
+                    "nothing was written: repair them in the store they are in",
+                    paths=[path for path, _ in unheld])
 
 
 def stale_write_refusal(spec_id: int, expected: str, actual: str | None, where: str) -> BackendRefusal:
@@ -221,6 +262,20 @@ def listed_milestones(config: str | None, repo_root: str | None) -> set[str]:
         obj, _info, _err = repository_document(repo_root)
         listed = (obj.get("specs") or {}).get("milestones") if isinstance(obj, dict) else None
     return {str(m.get("id")).strip() for m in listed if isinstance(m, dict)} if isinstance(listed, list) else set()
+
+
+@dataclass(frozen=True)
+class Whole:
+    """Everything one store holds, as it was at one version of it."""
+    state: str | None           # None: there is no such store yet
+    mark: dict                  # its `moved.json`
+    at: object                  # what `put_once` takes to say which version this was
+    files: dict[str, bytes]     # the paths of the contract, `moved.json` apart
+    versions: dict[str, str]    # `path -> version`, as the store itself names it
+
+
+#: How many texts of a whole store are asked for at once: no answer of a server gets too large.
+READ_AT_ONCE = 100
 
 
 def _text_of(snapshot: Snapshot, path: str) -> str | None:
@@ -337,6 +392,21 @@ class TreeBackend(SpecBackend):
         for good refuses. Answers `path -> version` of each text written. A change is a text, None
         for a removal, or the bytes of a log."""
         raise NotImplementedError
+
+    def _standing(self) -> tuple[str | None, dict, object, Snapshot]:
+        """`(state, mark, at, snapshot)` of what everybody sees now, a store that is not open included,
+        and with no unsent write over it."""
+        return OPEN_STATE, {}, None, self._view()
+
+    def _put_once(self, at: object, changes: dict[str, bytes | None], said: str) -> bool:
+        """Make `changes` the store's in ONE attempt, only while it is still at `at`: never again over a
+        newer state. False when it was no longer there; a refusal when nobody knows, or when the store
+        would not take it. A file of lines is replaced, and `moved.json` decides the state."""
+        raise NotImplementedError
+
+    def _unheld(self, files: dict[str, bytes]) -> list[tuple[str, str]]:
+        """`(path, why)` of each file this store cannot give back with the same bytes."""
+        return []
 
     def _merge(self, path: str, read: str | None, mine: str, current: str, stated: tuple = ()) -> str | None:
         """The text to write at `path` when the document there moved since `mine` was made from
@@ -862,6 +932,40 @@ class TreeBackend(SpecBackend):
             held = {}
         held = held if isinstance(held, dict) else {}
         return {**held, "specs": held["specs"] if isinstance(held.get("specs"), dict) else {}}
+
+    # -- the store whole --------------------------------------------------------- #
+    def read_whole(self, texts: bool = True) -> Whole:
+        """Everything the store holds, whatever its state; without `texts`, only the versions."""
+        state, mark, at, snapshot = self._standing()
+        paths = sorted(path for path in snapshot.paths() if path != MOVED_PATH)
+        files: dict[str, bytes] = {}
+        for start in range(0, len(paths) if texts else 0, READ_AT_ONCE):
+            files.update(snapshot.raws(paths[start:start + READ_AT_ONCE]))
+        return Whole(state, mark, at, files, {path: snapshot.version(path) for path in paths})
+
+    def unheld(self, files: dict[str, bytes]) -> list[tuple[str, str]]:
+        """`(path, why)` of each of `files` this store could not give back byte for byte."""
+        return self._unheld(files)
+
+    def put_once(self, held: Whole, mark: dict | None, files: dict[str, bytes] | None = None) -> bool:
+        """Put `mark` on the store that was read as `held`, or take its mark off with None, and with
+        `files` make them all it holds, in ONE attempt: False when the store is no longer as it was
+        read, and then nothing of it changed. No event is recorded and no text is changed: a move
+        gives back the bytes it took."""
+        require_store_writes()
+        if self.undecided:
+            raise BackendRefusal(self.undecided)
+        changes: dict[str, bytes | None] = {}
+        if files is not None:
+            if unheld := self._unheld(files):
+                raise unheld_refusal(unheld, self.place)
+            changes = {path: files.get(path) for path in held.files.keys() | files.keys()
+                       if held.files.get(path) != files.get(path)}
+        if mark is not None or held.mark or held.state not in (OPEN_STATE, None):
+            changes[MOVED_PATH] = None if mark is None else \
+                (json.dumps(mark, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        said = "open the store" if mark is None else f"mark the store {mark['state']}"
+        return self._put_once(held.at, changes, said)
 
     # -- the artifact capability ----------------------------------------------- #
     @staticmethod
