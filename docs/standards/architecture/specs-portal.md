@@ -509,7 +509,9 @@ stories outside one) and load (§The load view of the Gantt). "Mostrar concluíd
 lines (§Concluded specs). The filter that names what the groups of a mode are (milestone, epic or team) picks the group;
 every other one picks lines, and a group stays while it holds a chosen line, a hidden concluded one of a milestone or an
 epic included. A feature is chosen when it or one of its stories is, and a human step by the specs it holds. The bar, the
-counts and the date of a group are of the whole group, whatever is chosen. The health is not applied here: the read has
+counts and the date of a group are of the whole group, whatever is chosen. By epic, a line that only
+concluded epics hold is drawn under the nearest open epic above them (`under`), where the walk stops at an abandoned one, and
+enters no bar, count or date of that epic (spec 3401). The health is not applied here: the read has
 none (spec 3326). A
 milestone's date is a diamond. Bars are not dragged. The same bars are repeated as a table, which writes the
 dependencies, the critical path and the slip. With no milestone declared it opens by epic.

@@ -20,6 +20,7 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from _portal_serve import light_seed  # noqa: E402
 from scripts import portal_round  # noqa: E402
 
 
@@ -34,22 +35,8 @@ def _get(url: str, path: str, cookie: str = "") -> tuple[int, str, bytes]:
         connection.close()
 
 
-def light_seed(base: pathlib.Path) -> tuple[pathlib.Path, dict]:
-    """A store `serve` starts over, with no spec in it, for the tests that only signal the run: the full seed
-    takes dozens of `cq` processes."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    env |= {"XDG_CACHE_HOME": str(base / "cache"), "LOCALAPPDATA": str(base / "cache"),
-            "QUENCHING_USER_CONFIG": str(base / "user.json")}
-    project, origin = base / "project", base / "origin.git"
-    portal_round._run(base, env, "git", "init", "--quiet", "--bare", str(origin))
-    portal_round._run(base, env, "git", "clone", "--quiet", str(origin), str(project))
-    (project / ".agents").mkdir()
-    portal_round._configure(project, "en")
-    return project, env
-
-
-# `serve` over the light store, in a process of its own: this file run with the argument `serve`.
-SERVE = [sys.executable, __file__, "serve"]
+# `serve` over the light store, in a process that cannot remove what it leaves behind.
+SERVE = [sys.executable, str(pathlib.Path(__file__).with_name("_portal_serve.py")), "serve"]
 
 
 class PortalRound(unittest.TestCase):
@@ -268,7 +255,4 @@ class PortalRound(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["serve"]:
-        portal_round.seed = light_seed
-        sys.exit(portal_round.main())
     unittest.main()

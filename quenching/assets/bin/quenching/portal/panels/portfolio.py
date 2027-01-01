@@ -1163,7 +1163,9 @@ class Portfolio(Panel):
         listed = milestones.list
         if within is not None:
             listed = [m for m in listed if within.intersection(m["rows"])]
-            epics = [e for e in epics if e["id"] in within or any(e["id"] in i["epics"] for i in items.values())]
+            kept = [e for e in epics if e["id"] in within or any(e["id"] in i["epics"] for i in items.values())]
+            # Last, so an epic that only has the lines of a closed one below it moves no number of the others.
+            epics = kept + [e for e in epics if e not in kept and any(e["id"] in i.get("under", ()) for i in items.values())]
         return {
             "offers": offered,
             "groups": groups,
@@ -1268,6 +1270,9 @@ class Portfolio(Panel):
             listed = composites.get(spec) or []
             kind, who = row.get("workItemType"), person_of(row)
             span = dated.get(spec, (None, None))[1]
+            direct = [str(c["epic"]) for c in listed if c["level"] == "epic"]
+            # The open epics above the closed ones that list it: where its line goes when no open one does.
+            under = set().union(*(self._open_above(e, composites, specs, gone) for e in direct)).difference(direct)
             found[spec] = {
                 "id": spec, "title": str(row.get("title") or node.get("title") or ""),
                 "level": row.get("level") or "story", "type": marcos.type_label(labels, kind),
@@ -1278,10 +1283,29 @@ class Portfolio(Panel):
                 "state": self._bar_state(node, states, specs, gone), "tasks": progress(row.get("tasks")),
                 "features": [str(c["epic"]) for c in listed
                              if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows)],
-                "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
+                "epics": direct, **({"under": sorted(under)} if under else {}),
                 "start": span["start"] if span else None, "end": span["end"] if span else None,
                 "recorded": _recorded(row, node.get("phase") == "archive", closed.get(spec), today),
             }
+        return found
+
+    @staticmethod
+    def _open_above(epic: str, composites: Mapping[str, list[dict]], specs: Mapping[str, dict],
+                    gone: set[str]) -> set[str]:
+        """`epic` when it is open, else the nearest open epics above it; none when no parent leads to one. An
+        abandoned epic neither brings nor holds a spec, so the walk ends there."""
+        found: set[str] = set()
+        seen: set[str] = set()
+        ahead = [epic]
+        while ahead:
+            at = ahead.pop()
+            if at in seen or at in gone:
+                continue
+            seen.add(at)
+            if level_of(specs.get(at) or {}) == "epic":
+                found.add(at)
+            else:
+                ahead.extend(str(c["epic"]) for c in composites.get(at) or () if c["level"] == "epic")
         return found
 
     @staticmethod
