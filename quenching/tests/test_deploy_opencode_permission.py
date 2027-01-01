@@ -256,14 +256,21 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
         self.assertEqual(["edit", "bash"], list(target.doc["permission"]))
         self.assertEqual([*OURS, *ASKS, "mine *"], list(target.doc["permission"]["bash"]))
 
-    def test_a_rule_of_the_users_for_the_verb_stays_alone(self):
+    def test_only_an_allow_of_the_write_settles_the_send(self):
         own = f"{CQ} specs finding-return*"
-        for effect in ("allow", "ask", "deny"):
-            target = Target(self, json.dumps({"permission": {"bash": {own: effect}}}))
+        rest = [pattern for pattern in ASKS if pattern not in access.RETURN_PATTERNS]
+        target = Target(self, json.dumps({"permission": {"bash": {own: "allow"}}}))
+        target.deploy()
+        self.assertEqual([*OURS, *rest, own], list(target.doc["permission"]["bash"]))
+        self.assertEqual(rest, target.recorded["ask"])
+        for rule, effect in ((own, "ask"), (own, "deny"), (f"{CQ} specs finding-return --json", "allow"),
+                             (f"{CQ} specs finding-return --write?", "allow")):
+            target = Target(self, json.dumps({"permission": {"bash": {rule: effect}}}))
             target.deploy()
-            rest = [pattern for pattern in ASKS if pattern not in access.RETURN_PATTERNS]
-            self.assertEqual([*OURS, *rest, own], list(target.doc["permission"]["bash"]), effect)
-            self.assertEqual(rest, target.recorded["ask"])
+            # Their rule comes after ours, so what it refused stays refused.
+            self.assertEqual([*OURS, *ASKS, rule], list(target.doc["permission"]["bash"]), (rule, effect))
+            if effect == "deny":
+                self.assertEqual("deny", decide(target.doc, f"{CQ} specs finding-return --write"))
 
     def test_the_per_user_setup_asks_under_every_spelling_and_the_check_stays_free(self):
         target = Target(self)
