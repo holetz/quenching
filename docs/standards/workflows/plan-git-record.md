@@ -288,7 +288,7 @@ whose build-only scope is still never inferred from a prompt.
 
 **The read is scoped and has a time limit.** Of the OpenCode store, only the session trees that hold
 a session of this repository are read: attribution goes up and down a tree, never across trees.
-Reading the sessions of both runtimes stops after `--time-limit` seconds (90 by default, 0 for none).
+Reading the sessions of both runtimes stops after `--time-limit` seconds (300 by default, 0 for none).
 Then nothing is measured or written, and `unavailable` says `time-limit`: a partial sum is never
 stored as the whole.
 
