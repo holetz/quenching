@@ -168,6 +168,11 @@ def _resolved(value: str, key: str) -> tuple[str, dict]:
     if not found:
         return "", _refusal("sp-store-env-missing", f"`{key}` is read from ${variable}, which is not "
                             "set. No spec was read or written", key=key, variable=variable)
+    try:
+        found.encode("utf-8")       # later an encoding error would quote a character of it
+    except UnicodeEncodeError:
+        return "", _refusal("sp-store-invalid", f"`{key}` is read from ${variable}, which does not hold "
+                            "UTF-8 text. No spec was read or written", key=key, variable=variable)
     return found, {}
 
 
@@ -187,18 +192,19 @@ def _named_host(host: str) -> str:
     return host if host.startswith("/") else host.removesuffix(".").lower()
 
 
-def _foreign_host(host: str, login: dict) -> dict:
+def _foreign_host(host: str, login: dict, declared: str) -> dict:
     """The refusal of a `host` the person did not write beside the credential, or {}. Without a
-    `host` there the credential serves this machine alone."""
+    `host` there the credential serves this machine alone. `declared` is the host as the repository
+    wrote it: what its variable holds is never shown."""
     written = login["hosts"]
     if written is None:
         if is_this_machine(host):
             return {}
     elif _named_host(host) in {_named_host(h) for h, _ in written}:
         return {}
-    shown = host.replace(login["password"], "***")
+    shown = declared if declared.startswith(_ENV) else host.replace(login["password"], "***")
     served = "this machine alone" if written is None else \
-        ", ".join(f"`{h}`" for h, _ in written) or "no host"
+        ", ".join(f"`{raw}`" for _, raw in written) or "no host"       # a name added from a refusal is the repository's
     command = shell_line(["cq", "config", "set", "--layer", "user", "specs.credential.postgres.host",
                           json.dumps([*(raw for _, raw in written or ()), shown])])
     return _refusal(
@@ -233,8 +239,8 @@ def _is_connection_text(value: str) -> bool:
 
 
 def _postgres_login() -> tuple[dict, dict]:
-    """`({user, password, rootCert, hosts}, refusal)` of `specs.credential.postgres` in the user
-    layer."""
+    """`({user, userWritten, password, rootCert, hosts}, refusal)` of `specs.credential.postgres` in
+    the user layer."""
     layer = _load_user_layer()["namespaces"].get("specs")
     block = (layer or {}).get("credential") if isinstance(layer, dict) else None
     entry = block.get("postgres") if isinstance(block, dict) else None
@@ -256,7 +262,8 @@ def _postgres_login() -> tuple[dict, dict]:
         return bad("user layer `specs.credential.postgres.user` must name a role")
     if root_cert is not None and (not isinstance(root_cert, str) or not root_cert.strip()):
         return bad("user layer `specs.credential.postgres.rootCert` must be the path of a certificate")
-    user, refusal = _resolved(user.strip(), "specs.credential.postgres.user")
+    written = user.strip()
+    user, refusal = _resolved(written, "specs.credential.postgres.user")
     if refusal:
         return {}, refusal
     if _is_connection_text(user):
@@ -270,7 +277,7 @@ def _postgres_login() -> tuple[dict, dict]:
             "sp-credential-env-missing",
             f"user layer `specs.credential.postgres` takes the password from ${variable}, which is "
             "not set. No spec was read or written", variable=variable)
-    return {"user": user, "password": password, "hosts": hosts,
+    return {"user": user, "userWritten": written, "password": password, "hosts": hosts,
             "rootCert": os.path.expanduser(root_cert.strip()) if root_cert else None}, {}
 
 
@@ -314,7 +321,7 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
             return None, "", _refusal(
                 "sp-store-invalid", f"`specs.store.postgres.{key}` reads the variable that holds your "
                 "password. No spec was read or written", key=f"specs.store.postgres.{key}")
-    if refusal := _foreign_host(host, login):
+    if refusal := _foreign_host(host, login, block["host"]):
         return None, "", refusal
     if login["rootCert"]:
         options = {"sslmode": "verify-full", "sslrootcert": login["rootCert"]}
@@ -322,7 +329,10 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
         options = {"sslmode": "prefer"}
     else:
         options = {"sslmode": "verify-full", "sslrootcert": "system"}
-    return (Address(host, values["database"], login["user"], int(port), login["password"], options),
+    named = {key: block[key] for key in ("host", "port", "database") if block[key].startswith(_ENV)}
+    if login["userWritten"].startswith(_ENV):
+        named["user"] = login["userWritten"]
+    return (Address(host, values["database"], login["user"], int(port), login["password"], options, named=named),
             block["repository"], {})
 
 
