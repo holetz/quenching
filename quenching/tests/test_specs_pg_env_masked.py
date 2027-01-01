@@ -13,7 +13,7 @@ from quenching.specs.backends.pg_transport import Address
 
 HELD = "QUENCHING_TEST_HELD"
 #: Longer than the 63 bytes Postgres keeps of a name, so the server repeats a part of it.
-LONG = "sk-live-" + "9f3ac1d7b2e4" * 8
+LONG = "held-value-" + "9f3ac1d7b2e4" * 8
 
 
 class EnvMasked(PgRepo):
