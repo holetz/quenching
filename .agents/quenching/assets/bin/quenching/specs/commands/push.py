@@ -34,7 +34,7 @@ def _git_store(root: str):
 
 
 #: What a sync says of a store where a write is everybody's when it answers.
-NOTHING_WAITS = "the Postgres store holds every write as it lands"
+NOTHING_WAITS = "every write is already saved"
 
 
 def _commits_at_once(root: str) -> bool:
@@ -44,7 +44,7 @@ def _commits_at_once(root: str) -> bool:
 def sync_store(root: str) -> dict:
     """The code-side sync: send what is pending, never raise. `{ok, ...}` for the payload."""
     if _commits_at_once(root):
-        return {"ok": True, "skipped": NOTHING_WAITS}
+        return {"ok": True, "skipped": NOTHING_WAITS, "saved": True}
     try:
         backend, err = _git_store(root)
         if err:

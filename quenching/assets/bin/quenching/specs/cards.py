@@ -19,11 +19,12 @@ from __future__ import annotations
 import json
 import re
 
+from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse import board_state_of, derive_labels, reconcile_label_set
-from quenching.specs.parse.epics import presentation_level
+from quenching.specs.parse.epics import derive_composition, is_remote, parse_items, presentation_level
 from quenching.specs.parse.records import spec_item, spec_tags  # noqa: F401  (the card tests and callers read it here)
 from quenching.specs.parse.tasks import spec_progress
 from quenching.specs.parse.text import strip_comments
@@ -36,14 +37,54 @@ STORE_BRANCH = "quenching"
 SUMMARY_MAX = 400
 
 
-def card_refusal(spec_id, verb: str, cause: dict) -> BackendRefusal:
+def card_refusal(spec_id, verb: str, cause: dict, where: str | None = None) -> BackendRefusal:
     """A card write that failed AFTER the spec was written: loud, and never a rollback."""
+    held = f"in {where}" if where and where != "the store" else f"on branch '{STORE_BRANCH}'"
     return BackendRefusal({
         "code": "sp-card-failed", "exit": 2, "id": spec_id, "cause": cause.get("code"),
         "message": f"spec {spec_id} is written, but its card could not be {verb}: "
-                   f"{cause.get('message', 'the tracker refused')} — the spec on branch "
-                   f"'{STORE_BRANCH}' is the source of truth and was not rolled back; fix the "
+                   f"{cause.get('message', 'the tracker refused')} — the spec {held} is the "
+                   "source of truth and was not rolled back; fix the "
                    "tracker access and make any lifecycle change again to refresh the card"})
+
+
+#: The failures of the cards written after a transaction, until the command that wrote says them.
+_FAILED: list[dict] = []
+
+
+def report(failures: list[dict]) -> None:
+    """A warning for each card that did not follow a write that landed, said at once: the verb
+    that wrote may keep no payload for it."""
+    for failure in failures:
+        print(f"warning: {failure.get('message', '')}", file=stderr())
+    _FAILED.extend(failures)
+
+
+def take_failures() -> list[dict]:
+    taken, _FAILED[:] = list(_FAILED), []
+    return taken
+
+
+def member_rows(infos: list[dict], index, docs: dict) -> dict[str, list[dict]]:
+    """`{composite id: member rows}` of those of `infos` that list specs, each member as `docs`
+    (`{id: info}`) holds it; `index` names every spec of that state."""
+    out: dict[str, list[dict]] = {}
+    ids = {str(sid): sid for sid in index}
+    for info in infos:
+        keys = [str(i["spec"]) for i in parse_items(info) if i["spec"]]
+        if not keys:
+            continue
+        derived = derive_composition(info, {k: docs.get(ids.get(k)) for k in keys},
+                                     unreadable={k for k in keys if is_remote(k) or k not in ids})
+        out[str(info["id"])] = [{"id": i["spec"], "label": i["label"], "title": i["title"],
+                                 "status": i["status"]} for i in derived["items"]]
+    return out
+
+
+def database_place(spec_id) -> str:
+    """Where a spec held in a database is: there is no branch to link to."""
+    ref = str(spec_id or "<this number>")
+    return f"spec {ref} — `{shell_line(['cq', 'specs', 'show', ref])}`"
 
 
 # -- what a card says ----------------------------------------------------------------- #
@@ -104,7 +145,8 @@ def spec_path(phase: str, spec_id) -> str:
         if spec_id else f"specs/{'archive/' if phase == 'archive' else ''}<id>.md"
 
 
-def render_card_body(state: dict, link: str | None, link_text: str, fmt: str = "markdown") -> str:
+def render_card_body(state: dict, link: str | None, link_text: str, fmt: str = "markdown",
+                     in_database: bool = False) -> str:
     """The thin body: marker, title, summary, progress, phase/stage and where the spec lives.
 
     A composite adds its presentation level and one line per member: the board reads the
@@ -130,19 +172,22 @@ def render_card_body(state: dict, link: str | None, link_text: str, fmt: str = "
         paras = [html.escape(p) for p in "\n".join(lines).split("\n\n")]
         where = html.escape(link_text)
         paras.append(f"File: {where}")
+        held = "in the Postgres store" if in_database else "on the git branch"
         paras.append("This card is a thin projection written at lifecycle transitions; the "
-                     "spec on the git branch is the source of truth.")
+                     f"spec {held} is the source of truth.")
         return f"<div style=\"display:none;\">quenching-card </div>\n" + \
             "".join(f"<p>{p.replace(chr(10), '<br>')}</p>" for p in paras)
     where = f"[{link_text}]({link})" if link else link_text
+    held = "in the Postgres store" if in_database else f"on branch `{STORE_BRANCH}`"
     return (CARD_MARKER + "\n" + "\n".join(lines) + f"\n\nFile: {where}\n\n"
-            f"_A thin card written by quenching at lifecycle transitions. The spec on branch "
-            f"`{STORE_BRANCH}` is the source of truth; discuss here, edit the spec there._\n")
+            f"_A thin card written by quenching at lifecycle transitions. The spec {held} "
+            "is the source of truth; discuss here, edit the spec there._\n")
 
 
 # -- clients ----------------------------------------------------------------------------- #
 class CardClient:
     provider = "none"
+    in_database = False     # the specs are in a database, so a card has no file to link to
 
     def create(self, state: dict) -> int:                    # pragma: no cover - interface
         raise NotImplementedError
@@ -167,6 +212,8 @@ class GitHubCard(CardClient):
         self.cwd = cwd
 
     def _link(self, state: dict, number: int | None) -> tuple[str, str]:
+        if self.in_database:
+            return None, database_place(state.get("id"))
         base = f"https://github.com/{self.repo}"
         if number:
             path = spec_path(state["phase"], state.get("id") or number)
@@ -187,7 +234,8 @@ class GitHubCard(CardClient):
 
     def create(self, state: dict) -> int:
         link, text = self._link(state, None)
-        payload = {"title": state["title"], "body": render_card_body(state, link, text)}
+        payload = {"title": state["title"],
+                   "body": render_card_body(state, link, text, in_database=self.in_database)}
         if state["labels"]:
             payload["labels"] = state["labels"]
         issue = self._api("creating the card", "-X", "POST", f"repos/{self.repo}/issues",
@@ -209,7 +257,8 @@ class GitHubCard(CardClient):
 
     def update(self, number: int, state: dict) -> None:
         link, text = self._link(state, number)
-        payload = {"title": state["title"], "body": render_card_body(state, link, text),
+        payload = {"title": state["title"],
+                   "body": render_card_body(state, link, text, in_database=self.in_database),
                    "labels": state["labels"], "state": "closed" if state["closed"] else "open"}
         self._api(f"updating card #{number}", "-X", "PATCH",
                   f"repos/{self.repo}/issues/{number}", "--input", "-", stdin=json.dumps(payload))
@@ -286,9 +335,13 @@ class AzureCard(CardClient):
         return argv
 
     def _body(self, state: dict, number: int | None) -> str:
-        path = (spec_path(state["phase"], state.get("id") or number) if number
-                else "specs/<this item's id>.md")
-        return render_card_body(state, None, f"branch {STORE_BRANCH}, {path}", fmt="html")
+        if self.in_database:
+            where = database_place(state.get("id"))
+        else:
+            path = (spec_path(state["phase"], state.get("id") or number) if number
+                    else "specs/<this item's id>.md")
+            where = f"branch {STORE_BRANCH}, {path}"
+        return render_card_body(state, None, where, fmt="html", in_database=self.in_database)
 
     def _relations(self, number: int) -> list[dict]:
         """The work item's relations, read only when the state carries members."""

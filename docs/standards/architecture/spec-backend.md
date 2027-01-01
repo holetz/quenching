@@ -151,6 +151,7 @@ A refused read never turns into an empty configuration, which would switch off a
 | `store_file` | any other file the rules know by a path | truth |
 | `store_log` | a line of the feed, the notes or the read marks | truth |
 | `store_write` | a write by its id, and what became of it, for seven days | bookkeeping |
+| `claim` | the reservation of one spec (§Claims on a Postgres store) | truth |
 | `spec`: the other columns; `spec_task` | what the document declares, and its tasks and items | derived |
 
 - **The parts are the document.** `head` and the sections in order are its bytes, and there is no second copy.
@@ -207,6 +208,38 @@ need a server: [how to give them one](../../how-to/set-up-a-machine-for-the-test
 <!-- rules -->
 
 <!-- rules -->
+
+## Claims on a Postgres store
+
+A claim lives in the store that holds the spec. `claims.open_store` is the one door: the claim refs of
+git, or a row of `quenching.claim` per repository and spec. It answers `read`, `read_all`, `swap`,
+`drop_others` and `now` (and `heads`), a lease being a value; who holds, who may take and what is expired
+are written once, over both. A repository file that is gone or unreadable while `HEAD` names Postgres
+gives no claim on git.
+
+- **`swap` is the compare-and-swap** on the row's `version`, new at every write, so a row deleted and made
+  again never matches an older read. It refuses under the read-only lock, on a shape older than this
+  `cq` and on a repository whose `state` is not `open`. An answer that was lost is believed only when the
+  row says the write is there; otherwise the refusal is `sp-pg-unanswered`.
+- **The database's clock writes and judges the times**, with none of the two minutes of tolerance git
+  keeps between machines. A lease read before goes back with its own moments.
+- **`scope` is `store`**, beside `remote` and `local`. A revocation of an approval takes `remote` or `store`.
+- **The daily role needs the table.** A database at an older shape takes `prepare --write`, and `--grant`
+  again for that role. Shape step 2 names `14.4.1` as the oldest writer, so a `cq` that would claim on git
+  refs writes nothing there.
+
+**A sync point has nothing to send.** `cq specs push` and the sync at the end of `cq git push`, `pr create`
+and `pr merge` answer that every write is already saved, and the handoff says `saved`. No `refs/quenching/claims/`
+or `refs/quenching/pending/` ref is written. A verb that acts on the code and then stamps a spec opens the
+store first, and refuses before acting when it does not answer.
+
+**A card follows the write.** There is no push, so the process that wrote writes the card once the
+transaction landed, by the same facts as on git (`cards.lifecycle_key`); the composites that list a member
+come from the task rows, and what the card says is read again, so the later of two writers leaves the
+newest. A new spec gets its card after it is written, and records its number. **Only the card a spec's
+`card` record names, of the declared provider, is written**: a number of this database says nothing of the
+tracker's. A failure is a warning and `cardFailures` beside the success, and never undoes the write. The
+card points at `cq specs show <id>`.
 
 ## A store that moved, and a file that is gone
 

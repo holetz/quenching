@@ -54,7 +54,8 @@ context to resume the work, and points to existing artifacts rather than copying
 ```
 
 `specs_write(verb="handoff_write")` publishes no `push`, and the push is what makes the handoff reach the next
-session, so this one call stays on the CLI.
+session, so this one call stays on the CLI. On a Postgres store the text is saved as it is written:
+the JSON carries `saved: true` with `sent: false`, and there is nothing to push.
 
 Add `--spec <id>` when step 2's id came from the conversation. The verb names the handoff
 `handoff-<YYYY-MM-DD>-<focus-slug>.md`, stores it, reads it back and pushes it. Branch on the exit
@@ -65,7 +66,7 @@ code, never on prose:
   repository has no store, and the handoff stayed in the work area's handoff folder, at the
   `locator` the JSON names (`<workArea>/handoffs/<handoff name>`, or the legacy
   `.quenching/handoff/<handoff name>`).
-  `sent: false` means the push failed (offline, lease taken) and the handoff is pending.
+  `sent: false` without `saved` means the push failed (offline, lease taken) and the handoff is pending.
 - `sp-handoff-incomplete` → the draft lacks a required section (`missing`): add it, run again.
 - any other refusal → reported as the failure it is; it never silently becomes the fallback.
 
@@ -90,10 +91,11 @@ Cole numa sessão nova:
     Ele pertence à spec 2138; siga com `/quenching-specs execute 2138`.
 ```
 
-The verb makes three substitutions, and nothing else changes:
+The verb makes four substitutions, and nothing else changes:
 
 - **No spec** → the last sentence becomes `nenhuma spec está atrelada; pergunte o que fazer`, and
   the read command loses `--spec`.
+- **Saved** (Postgres store) → one line under the block says `salvo no store — não há o que enviar`.
 - **Not sent** → one line under the block says `não enviado — .agents/quenching/bin/cq specs push` <!-- cli: fallback -->.
 - **Fallback** → the locator becomes the work area's `handoffs/<name>` (the legacy
   `.quenching/handoff/<name>` when undeclared), the prompt asks for a plain file

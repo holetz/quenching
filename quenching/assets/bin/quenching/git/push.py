@@ -228,6 +228,8 @@ def _specs_note(specs: dict) -> str:
     """The human tail a sync point adds: what the store sync sent, or why it did not."""
     if not specs.get("ok"):
         return f"; spec store not synced: {specs.get('message', '')}"
+    if specs.get("saved"):
+        return f"; {specs['skipped']}"
     note = (f"; spec store synced ({len(specs.get('sent', []))} spec(s) sent)"
             if specs.get("commit") else "")
     return note + "".join(f"; warning: {failure.get('message', '')}"

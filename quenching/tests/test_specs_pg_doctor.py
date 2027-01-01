@@ -7,6 +7,7 @@ import _postgres
 from _pg_repo import SECRET, PgRepo, forget
 
 from quenching.git.preflight import _store, _types
+from quenching.specs.backends import postgres
 
 
 class Doctor(PgRepo):
@@ -16,7 +17,7 @@ class Doctor(PgRepo):
 
     def test_it_says_who_answers_and_with_which_shape(self):
         found = self.findings()
-        self.assertEqual((self.server.user, 1), (found["sp-pg-status"]["user"], found["sp-pg-status"]["shape"]))
+        self.assertEqual((self.server.user, max(postgres.shape_steps())), (found["sp-pg-status"]["user"], found["sp-pg-status"]["shape"]))
         self.assertNotIn("sp-pg-missing", found)
         self.assertNotIn("sp-store-branch-unmarked", found)
         self.assertNotIn(self.server.password, str(found))

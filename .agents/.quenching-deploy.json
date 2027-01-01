@@ -1072,6 +1072,8 @@
 
     ".agents/quenching/assets/specs/postgres/0001-store.sql": "source",
 
+    ".agents/quenching/assets/specs/postgres/0002-claims.sql": "source",
+
     ".agents/quenching/assets/specs/schema.json": "source",
 
     ".agents/quenching/assets/specs/templates/spec.md": "source",

@@ -88,7 +88,7 @@ def _line(v: dict) -> str:
 def cmd_claim(args, root: str, out: Emitter) -> int:
     action = args.claim_action
     try:
-        store = claims.Store(root, args.remote)
+        store = claims.open_store(root, args.remote)
         if action == "list":
             machine = claims.existing_machine(root)    # a read never generates the id
             me = claims.holder_of(machine, claims.session_id(args.session)) if machine else None
@@ -105,16 +105,16 @@ def cmd_claim(args, root: str, out: Emitter) -> int:
                 return out.emit_err(args.json, refused.args[0])
         return _change(args, root, store, me, claims.canonical(spec_id), out)
     except claims.ClaimError as e:
-        return out.emit_err(args.json, {"code": "sp-claim-git", "exit": 2, "message": str(e),
+        return out.emit_err(args.json, {"code": e.code or "sp-claim-git", "exit": 2, "message": str(e),
                                         **({"hook": e.hook} if e.hook else {})})
 
 
 def _list(args, root, store, me, out) -> int:
     found = store.read_all()
-    at = claims.now()
+    at = store.now()
     terminal = _terminal(root, sorted(found))
     unreadable = _unreadable(root, sorted(found))
-    rows = [{**claims.view({**lease, "spec": claims.canonical(i)}, me, at, terminal.get(i, False)),
+    rows = [{**claims.view(lease, me, at, terminal.get(i, False)), "spec": claims.canonical(i),
              **({"unreadable": unreadable[i]} if i in unreadable else {})}
             for i, (_, lease) in sorted(found.items())]
     payload = {"ok": True, "action": "list", "scope": store.scope, "holder": me, "claims": rows}
@@ -128,7 +128,7 @@ def _change(args, root, store, me, spec_id, out) -> int:
         info = _infos(root, [spec_id]).get(str(spec_id))
         if info and requests.pending(info["frontmatter"]):
             return out.emit_err(args.json, requests.refusal(spec_id))
-    at = claims.now()
+    at = store.now()
     own = action in ("renew", "release")
     sha, lease = store.read(spec_id, me, own)
     terminal = _terminal(root, [spec_id]).get(spec_id, False) if sha else False
@@ -180,13 +180,12 @@ def _change(args, root, store, me, spec_id, out) -> int:
         return 1
 
     def write(mine: dict | None, expected: str | None) -> dict | None:
-        lease = claims.new_lease(spec_id, me, args.label, claims.claim_minutes(root), at,
-                                 acquired=mine["acquired"] if mine and mine["mine"] else None)
-        made = store.make(lease)
+        made = claims.new_lease(spec_id, me, args.label, claims.claim_minutes(root), at,
+                                acquired=mine["acquired"] if mine and mine["mine"] else None)
         if not store.swap(spec_id, made, expected):
             return None
-        written.append(made)
-        return lease
+        written.append(made.held)
+        return made
 
     written: list[str] = []
 
@@ -206,7 +205,7 @@ def _change(args, root, store, me, spec_id, out) -> int:
             revoked = _revoked(root, spec_id)
         except claims.ClaimError:
             if current and current["live"]:
-                _give_back(store, spec_id, sha, written[-1])
+                _give_back(store, spec_id, lease, written[-1])
             else:
                 store.swap(spec_id, None, written[-1])
             raise
@@ -229,7 +228,7 @@ def _change(args, root, store, me, spec_id, out) -> int:
     return 0
 
 
-def _give_back(store, spec_id: str, before: str, written: str) -> None:
+def _give_back(store, spec_id: str, before: claims.Lease, written: str) -> None:
     """Put the live lease the write replaced back. A remote that refuses it too keeps the new one:
     the spec is never left with none."""
     try:
@@ -242,4 +241,4 @@ def _reread(store, spec_id, me, root) -> dict | None:
     sha, lease = store.read(spec_id, me)
     if sha is None:
         return None
-    return claims.view(lease, me, claims.now(), _terminal(root, [spec_id]).get(spec_id, False))
+    return claims.view(lease, me, store.now(), _terminal(root, [spec_id]).get(spec_id, False))

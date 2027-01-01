@@ -6,6 +6,7 @@ database, which compares what was read with what is there and lands everything o
 from __future__ import annotations
 
 import contextlib
+import datetime
 import functools
 import hashlib
 import json
@@ -23,14 +24,18 @@ from quenching.common.config import find_repo_root
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import shell_line
 from quenching.common.version import VERSION
-from quenching.specs import activity, elements
-from quenching.specs.backends.base import STATED, BackendRefusal, sections_of
+from quenching.specs import activity, claims, elements
+from quenching.specs.backends.base import STATED, BackendRefusal, require_store_writes, sections_of
 from quenching.specs.backends.pg_rows import derived_columns, merge_documents, split_document
 from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
 from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, BASE, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
                                            OPEN_STATE, PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log,
                                            _spec_id, _text_of, blob_id, closed_store, listed_milestones)
+from quenching.specs.parse import derive_info
+from quenching.specs.parse.epics import member_state, own_status, parse_items
+from quenching.specs.parse.fields import set_frontmatter_record
+from quenching.specs.parse.records import spec_item
 from quenching.specs.requests import pending_text
 
 MAX_ATTEMPTS = 5
@@ -482,6 +487,132 @@ class PostgresBackend(TreeBackend):
                         actualBlob=version, remedy=remedy)
 
     # -- what a write is ---------------------------------------------------------- #
+    # -- the card ------------------------------------------------------------------- #
+    def _open_card(self):
+        if not self.repo_root:      # a host with no repository declares no card
+            return None
+        from quenching.specs import cards          # deferred: cards imports the trackers
+        client = cards.resolve_card_client(self.repo_root)
+        if client is not None:
+            client.in_database = True
+        return client
+
+    def _card_of(self, client, info: dict) -> int | None:
+        """Only a card the spec records as its own, by this provider. A number of this database says
+        nothing of a tracker: an issue that happens to have it is somebody else's."""
+        item = spec_item(info, self.name)
+        if not item or (client is not None and item["provider"] != client.provider):
+            return None
+        return item["number"]
+
+    def _with_card(self, text: str, card: int | None) -> str:
+        if card is None:
+            return text
+        client = self.card()
+        if client is None:
+            return super()._with_card(text, card)
+        return set_frontmatter_record(text, "card", {"number": int(card), "provider": client.provider})
+
+    def _card_new_spec(self, locator: str, card: int | None, spec_id: int | str | None) -> None:
+        """A card is created after the spec is written, and recorded on it in a second write; an
+        adopted item is rewritten as the card. A spec brought in with its own id gets none."""
+        if card is not None or spec_id is None:
+            new_id = int(locator.rsplit("/", 1)[1][:-3])
+            (self._adopt_card if card is not None else self._create_card)(new_id)
+
+    def _create_card(self, spec_id: int) -> None:
+        from quenching.specs import cards
+        client = number = None
+        try:
+            client = self.card()
+            if client is None:
+                return
+            number = client.create(cards.card_state(self._newest([spec_id])[0][spec_id]))
+            self.write_spec_now(spec_id, lambda info: set_frontmatter_record(
+                info["text"], "card", {"number": number, "provider": client.provider}))
+        except Exception as exc:    # the spec is written: nothing about its card undoes that
+            cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
+            if number is not None and cause.get("code") != "sp-pg-unanswered":  # it may be recorded
+                closed = client.close_orphan(number)
+                cause = {**cause, "message": f"{cause.get('message')}; the card #{number} "
+                         + ("was closed as not planned" if closed else "is an orphan to close by hand")}
+            cards.report([cards.card_refusal(spec_id, "created", cause, self.place).err])
+
+    def _adopt_card(self, spec_id: int) -> None:
+        from quenching.specs import cards
+        try:
+            info = self._newest([spec_id])[0][spec_id]
+            client = self.card()
+            client.update(cards.card_number(info), cards.card_state(info))
+        except Exception as exc:
+            cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
+            cards.report([cards.card_refusal(spec_id, "rewritten as a thin card", cause, self.place).err])
+
+    def _newest(self, ids: list[int], holding: list[int] = ()) -> tuple[dict[int, dict], dict, list[int]]:
+        """`(info of each, the index, the composites)` as everybody sees them now, read for a card:
+        `ids`, the open specs whose task rows list one of `holding`, and the members of all of them."""
+        self._last = None
+        state = self._current()
+        with self._working_on(state):
+            def derive(wanted) -> dict[int, dict]:
+                held = [(i, state.specs()[i][0]) for i in sorted(wanted) if i in state.specs()]
+                state.texts([f"{PHASE_DIRS[phase]}/{i}.md" for i, phase in held])
+                return {i: self._derive(state, i, phase, f"{PHASE_DIRS[phase]}/{i}.md") for i, phase in held}
+
+            holders = state._ask(
+                "select jsonb_agg(distinct t.spec) from quenching.spec_task t join quenching.spec s on "
+                "s.repository = t.repository and s.id = t.spec where t.repository = r.name and s.phase = "
+                "'plans' and t.member in (select jsonb_array_elements_text($2::jsonb))",
+                json.dumps([str(i) for i in holding])) if holding else []
+            docs = derive(set(ids) | set(holders))
+            members = {int(k) for info in docs.values() for i in parse_items(info)
+                       if (k := str(i["spec"])).isdigit() and str(int(k)) == k}
+            docs.update(derive(members - docs.keys()))
+            return docs, state.specs(), holders
+
+    def _follow_cards(self, written: list[tuple[int, str, str, str]]) -> None:
+        """The cards of one write that landed: `written` is `(id, its path before, its text before,
+        its text after)` of each document it changed. The same facts decide as on git. What the
+        card says is read again, so that of two processes the later one leaves the newest."""
+        from quenching.specs import cards
+
+        def facts(info: dict) -> tuple[bool, bool]:
+            status = own_status(info, member_state(info))
+            return status in ("in-progress", "ready", "unmerged"), status == "done"
+
+        def derive(spec_id: int, path: str, text: str) -> dict:
+            phase = "archive" if path.startswith(PHASE_DIRS["archive"] + "/") else "plans"
+            return derive_info(self._descriptor(spec_id, phase, path), text)
+
+        changed: dict[int, dict] = {}
+        moved: list[int] = []
+        for spec_id, path, before, after in written:
+            old, new = derive(spec_id, path, before), derive(spec_id, path, after)
+            turned = facts(old) != facts(new) or old["phase"] != new["phase"]
+            if turned:
+                moved.append(spec_id)
+            if turned or cards.lifecycle_key(old) != cards.lifecycle_key(new) or \
+                    parse_items(old) != parse_items(new):
+                changed[spec_id] = old
+        if not changed:
+            return
+        unresolved = client = None
+        try:
+            client = self.card()
+            if client is None:
+                return
+        except BackendRefusal as exc:
+            unresolved = exc.err
+        docs, index, holders = self._newest(list(changed), moved)
+        pairs = [(old, docs[i]) for i, old in changed.items() if i in docs]
+        # A reviewed or executing composite keeps its lane whatever its members do.
+        pairs += [(docs[i], docs[i]) for i in holders if i not in changed and i in docs
+                  and not docs[i]["frontmatter"].get("reviewed") and docs[i]["stage"] != "executing"]
+        pairs.sort(key=lambda pair: int(pair[1]["id"]))
+        cards.report(self._card_transitions(
+            pairs, unresolved, cards.member_rows([new for _, new in pairs], index, docs),
+            cards.member_rows([old for old, _ in pairs], index, {**docs, **changed})))
+
     def _land(self, apply, message, sync: bool = True, **how) -> dict[str, str]:
         """Every write is everybody's when it answers, so `sync` says nothing here."""
         for _ in self._laps("this write kept losing to others"):
@@ -493,17 +624,40 @@ class PostgresBackend(TreeBackend):
                         return {}
                     if not sync:        # what git checks when a write that waited is sent
                         self._guard_milestones(judged, changes)
+                    before = self._documents_before(judged, changes)
                     said = self._send(judged.expected(), self._encoded(changes))
             except _Moved:
                 said = {}
             self._last = None
             if "revision" in said:
+                try:
+                    self._follow_cards(before)
+                except Exception as exc:    # the write landed, whatever becomes of its cards
+                    from quenching.specs import cards
+                    cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
+                    cards.report([cards.card_refusal(spec_id, "updated", cause, self.place).err
+                                  for spec_id, *_ in before])
                 return {path: blob_id(value) for path, value in changes.items() if value is not None}
             if "state" in said:
                 if said["state"] is None:
                     raise self.no_repository()
                 raise _refusal("sp-pg-denied", f"the repository '{self.repository}' is marked "
                                f"`{said['state']}` in the database and takes no write; nothing was written")
+
+    def _documents_before(self, judged: _Judged, changes: dict) -> list[tuple[int, str, str, str]]:
+        """`(id, path, text before, text after)` of each document the write changes that was there,
+        as the snapshot of the write read it. A store with no repository writes no card."""
+        if not self.repo_root:
+            return []
+        out = []
+        held = judged.base.specs()
+        for path, text in changes.items():
+            spec_id = _spec_id(path)
+            if spec_id is None or text is None or spec_id not in held:
+                continue
+            old = f"{PHASE_DIRS[held[spec_id][0]]}/{spec_id}.md"
+            out.append((spec_id, path, judged.base.text(old), text))
+        return out
 
     def _send(self, read: dict, changes: dict) -> dict:
         """One call of `store_write`: `{"revision": n}` when it landed, and anything else when it did
@@ -669,6 +823,154 @@ class PostgresBackend(TreeBackend):
         return err and {"code": "sp-store-read-refused", "refusal": err.get("code"),
                         "message": "the store read was refused, so what the store holds (configuration, "
                                    f"milestones, objectives) may be missing: {err.get('message')}"}
+
+
+def _utc(column: str) -> str:
+    """SQL for `column` written as a lease writes a moment."""
+    return f"to_char({column} at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')"
+
+
+#: The database's clock, to the second, as every claim statement reads it.
+_CLOCK = "date_trunc('second', clock_timestamp())"
+#: One claim row as the `jsonb` a lease is read from.
+_CLAIM = ("jsonb_build_object('spec', c.spec, 'holder', c.holder, 'label', c.label, 'stage', c.stage, "
+          f"'acquired', {_utc('c.acquired')}, 'renewed', {_utc('c.renewed')}, 'expires', {_utc('c.expires')}, "
+          "'version', c.version)")
+
+
+class _Lease(claims.Lease):
+    """A lease one clock writes and judges: no tolerance."""
+    skew = datetime.timedelta(0)
+
+
+def _lease(row: dict) -> _Lease:
+    held = row.pop("version")
+    lease = _Lease({key: value for key, value in row.items() if key != "label" or value})
+    lease.held = held
+    return lease
+
+
+class PostgresClaims:
+    """The claims of one repository, a row each (`claims.open_store`). What `read` answers beside a
+    lease is the version of its row."""
+
+    scope = "store"
+
+    def __init__(self, store: PostgresBackend) -> None:
+        self.store = store
+
+    def _ask(self, sql: str, *values: str):
+        try:
+            return self.store.psql.ask(sql, self.store.repository, *values)
+        except BackendRefusal as refused:
+            raise claims.ClaimError(refused.err["message"], code=refused.err.get("code")) from None
+
+    def now(self) -> datetime.datetime:
+        said = self._ask(f"select to_jsonb({_utc(_CLOCK)}) from (select $1::text) as unused")
+        return claims._parse(said)
+
+    def _rows(self, spec_id: str | None = None) -> dict[str, _Lease]:
+        where = "" if spec_id is None else " and c.spec = $2"
+        rows = self._ask(f"select coalesce(jsonb_agg({_CLAIM} order by c.spec), '[]') from quenching.claim c "
+                         f"where c.repository = $1{where}",
+                         *(() if spec_id is None else (claims.canonical(spec_id),)))
+        return {row["spec"]: _lease(row) for row in rows}
+
+    def heads(self, spec_id: str | None = None) -> dict[str, str]:
+        return {name: lease.held for name, lease in self._rows(spec_id).items()}
+
+    def read(self, spec_id: str, me: str = "", own: bool = False) -> tuple[str | None, dict]:
+        lease = self._rows(spec_id).get(claims.canonical(spec_id))
+        return (None, {}) if lease is None else (lease.held, lease)
+
+    def read_all(self) -> dict[str, tuple[str, dict]]:
+        return {name: (lease.held, lease) for name, lease in self._rows().items()}
+
+    def drop_others(self, spec_id: str) -> None:
+        """A spec has one row, so there is no other."""
+
+    def swap(self, spec_id: str, new: claims.Lease | None, expected: str | None) -> bool:
+        """Compare-and-swap the row: True when it was written, False when another writer got there
+        first. `new=None` deletes; `expected=None` demands there be no row. A lease read before
+        goes back with its own moments; one just made gets them from the database's clock."""
+        require_store_writes()
+        if self.store.undecided:
+            raise claims.ClaimError(self.store.undecided["message"], code=self.store.undecided["code"])
+        spec = claims.canonical(spec_id)
+        version = uuid.uuid4().hex
+        try:
+            written = self._send(spec, new, expected, version)
+        finally:
+            claims.invalidate()
+        if written is None:
+            self._refuse_closed()
+            return False
+        if new is not None:
+            new.update(written)
+            new.pop("version", None)
+            new.held = version
+            new.skew = _Lease.skew
+        return True
+
+    def _send(self, spec: str, new: claims.Lease | None, expected: str | None, version: str) -> dict | None:
+        """The row as written, `{}` once deleted, None when nothing matched."""
+        where = "c.repository = $1 and c.spec = $2"
+        if new is None:
+            sql = (f"delete from quenching.claim c where {where} and c.version = $3 "
+                   "returning jsonb_build_object()")
+            values = (spec, expected or "")
+        else:
+            whole = new.held is not None        # one read before keeps its moments
+            minutes = round((claims._parse(new["expires"]) - claims._parse(new["renewed"])).total_seconds() / 60)
+            values = (spec, new["holder"], new.get("label") or "", new["stage"], str(minutes), new["acquired"],
+                      new["renewed"] if whole else "", new["expires"] if whole else "", version)
+            renewed = "coalesce(nullif($8, '')::timestamptz, t.at)"
+            expires = "coalesce(nullif($9, '')::timestamptz, t.at + make_interval(mins => $6::integer))"
+            columns = "holder, label, stage, minutes, acquired, renewed, expires, version"
+            given = f"$3, nullif($4, ''), $5, $6::integer, $7::timestamptz, {renewed}, {expires}, $10"
+            open_ = f"r.name = $1 and r.state = '{OPEN_STATE}'"
+            clock = f"(select {_CLOCK} as at) t"
+            returning = f"returning {_CLAIM}"
+            if expected is None:
+                sql = (f"insert into quenching.claim as c (repository, spec, {columns}) select r.name, $2, "
+                       f"{given} from quenching.repository r, {clock} where {open_} on conflict do nothing "
+                       f"{returning}")
+            else:
+                sql = (f"update quenching.claim c set ({columns}) = row({given}) from quenching.repository r, "
+                       f"{clock} where {where} and c.version = $11 and {open_} {returning}")
+                values += (expected,)
+        try:
+            return self.store.psql.send(sql, self.store.repository, *values)
+        except Unanswered as lost:
+            held = self._rows(spec).get(spec)
+            if new is None and held is None:
+                return {}
+            if new is not None and held is not None and held.held == version:
+                return {**held, "version": version}
+            raise claims.ClaimError(f"{lost.err['message']}; whether the claim was written is not known",
+                                    code="sp-pg-unanswered") from None
+        except BackendRefusal as refused:
+            if refused.err.get("sqlstate") in RETRY_STATES:
+                return None
+            raise claims.ClaimError(refused.err["message"], code=refused.err.get("code")) from None
+
+    def _refuse_closed(self) -> None:
+        """A swap that matched nothing on a repository that takes no write did not lose a race."""
+        state = self._ask("select to_jsonb(r.state) from quenching.repository r where r.name = $1")
+        if state is None:
+            refused = self.store.no_repository().err
+        elif state != OPEN_STATE:
+            refused = closed_store(state, self.store.where).err
+        else:
+            return
+        raise claims.ClaimError(refused["message"], code=refused.get("code"))
+
+
+def open_claims(root: str) -> PostgresClaims:
+    store, refusal = open_postgres_backend(root)
+    if refusal:
+        raise claims.ClaimError(refusal["message"], code=refusal.get("code"))
+    return PostgresClaims(store)
 
 
 def _long_heading(err: dict, changes: dict) -> BackendRefusal:
