@@ -429,6 +429,10 @@ class PostgresBackend(TreeBackend):
         return self.psql.ask("select to_jsonb(r.revision) from quenching.repository r where r.name = $1",
                              self.repository)
 
+    def index_signature(self) -> tuple:
+        """What changes with every write to the store, whoever makes it: an answer built on it serves until then."""
+        return (self.name, self.repository, self._revision())
+
     @contextlib.contextmanager
     def _working_on(self, state: _State):
         before, self._here.state = getattr(self._here, "state", None), state

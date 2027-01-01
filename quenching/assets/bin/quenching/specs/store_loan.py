@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -301,6 +302,17 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
 def commit_pages(root: str) -> str:
     """The address of a commit page of the repository at `root`, from its `origin` (`remote.commit_base`), or ""."""
     return commit_base(origin_url(find_repo_root(root)) or "")
+
+
+def has_code(root: str) -> bool:
+    """Whether the project at `root` is a clone that git can read here: a host over a Postgres store may run in a
+    folder with only `.agents/`, or on a machine with no git."""
+    at = os.path.abspath(find_repo_root(root))
+    while not os.path.exists(os.path.join(at, ".git")):
+        at, below = os.path.dirname(at), at
+        if at == below:
+            return False
+    return shutil.which("git") is not None
 
 
 def agent_run() -> bool:

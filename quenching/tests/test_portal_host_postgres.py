@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from _pg_repo import PgRepo, forget
+from _pg_repo import SECRET, PgRepo, forget
 from test_specs_store_loan_write import Hosted
 from quenching.common import lent
 from quenching.portal import host
@@ -48,7 +48,8 @@ class HostedPg(PgRepo):
         env = mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": str(self.top / "nobody.json")})
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("QUENCHING_TEST_PG_SECRET")
+        self.clone = {"QUENCHING_USER_CONFIG": str(self.top / "user.json"), SECRET: os.environ.pop(SECRET),
+                      "PATH": os.environ["PATH"]}
         for held in (mock.patch.dict(lent._LENT, {"portal.store": "quenching.specs.store_loan"}),
                      mock.patch.dict(store._HOST_LOGINS), contextlib.redirect_stderr(io.StringIO())):
             self.said = held.__enter__()
@@ -56,6 +57,11 @@ class HostedPg(PgRepo):
         forget()
         store_loan._ANSWERS.clear()
         self.addCleanup(store_loan._ANSWERS.clear)
+
+    def ok_as_clone(self, *argv, stdin=None):
+        """What a person writes from a clone, with the credential of their own machine."""
+        with mock.patch.dict(os.environ, self.clone):
+            return self.ok(*argv, stdin=stdin)
 
     def database(self):
         self.asked.append(1)

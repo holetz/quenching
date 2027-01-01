@@ -2048,5 +2048,6 @@
  "{action}: {title}": "{action}: {title}",
  "{n} solicitação": "{n} request",
  "{n} solicitações": "{n} requests",
- "{who} (agente)": "{who} (agent)"
+ "{who} (agente)": "{who} (agent)",
+ "Este portal não tem o código do projeto. Não estão disponíveis aqui: as páginas dos commits, as diferenças, os ramos e as worktrees. O estado de um PR fica como não lido quando o provedor não responde.": "This portal does not have the code of the project. Not available here: the pages of the commits, the diffs, the branches and the worktrees. The state of a PR reads as not read when the provider does not answer."
 }

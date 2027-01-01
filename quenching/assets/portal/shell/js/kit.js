@@ -621,6 +621,11 @@ export function NotRead({ reason, retry }) {
     <button type="button" class="btn btn-small" onClick=${retry}>${tr("Ler de novo")}</button></div>`;
 }
 
+// O que esta tela não mostra porque o portal não tem o código do projeto, dito uma vez; "" não diz nada.
+export function NoCode({ text }) {
+  return text ? html`<p class="note" data-test="no-code">${text}</p>` : null;
+}
+
 // PRs que o provedor ainda não respondeu: enquanto isso as specs deles aparecem como não lidas.
 // Avisa o shell de que a tela mostra PRs sem resposta: ele espera as respostas e relê.
 export function useAwaited(n) {

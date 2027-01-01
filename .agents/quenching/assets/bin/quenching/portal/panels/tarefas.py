@@ -841,12 +841,19 @@ class Tarefas(Panel):
             "commit_base": self._commit_base(ctx, str(status["id"])),
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
                       "pr": _http(pr.get("url")), "pr_number": str(pr.get("number") or "")},
-            "cli": f"{CQ} show {status['id']} --json",
+            "cli": f"{CQ} show {status['id']} --json", "no_code": self._no_code(ctx),
             **({"malformedTasks": lines} if (lines := _malformed((status.get("promote") or {}).get("malformedTasks")))
                else {}),
             **({"unread": unread} if unread else {}),
             **rights,
         }
+
+    def _no_code(self, ctx: PortalContext) -> str:
+        """What this portal cannot show because it has no clone of the project, or "" when it has one."""
+        held = getattr(self.loan(), "has_code", None)
+        return "" if held is None or held(ctx.root) else tr(
+            "Este portal não tem o código do projeto. Não estão disponíveis aqui: as páginas dos commits, as diferenças, "
+            "os ramos e as worktrees. O estado de um PR fica como não lido quando o provedor não responde.")
 
     def _commit_base(self, ctx: PortalContext, spec_id: str) -> str:
         """Where a task's sha links to, or "": a spec of another repository has its commits elsewhere than this
