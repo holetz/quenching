@@ -60,14 +60,14 @@ class Checkout(unittest.TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps({"shared": {"quenchingCheckout": str(value)}}), encoding="utf-8")
 
-    def ask(self):
+    def ask(self, root=None):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            code = main(["--root", str(self.repo), "checkout", "--json"])
+            code = main(["--root", str(root or self.repo), "checkout", "--json"])
         return code, json.loads(out.getvalue())
 
-    def refused(self, code):
-        exit_code, body = self.ask()
+    def refused(self, code, root=None):
+        exit_code, body = self.ask(root)
         self.assertEqual((exit_code, body["code"]), (2, code), body)
         self.assertIn("remedy", body)
         return body
@@ -100,6 +100,45 @@ class Checkout(unittest.TestCase):
         git(self.repo, "rm", "-q", "--cached", ".agents/quenching.local.json")
         self.ignore("unrelated")
         self.refused("cq-config-checkout-undeclared")
+
+    def test_a_tracked_symlink_to_a_file_outside_is_passed_over(self):
+        theirs = self.base / "outside.json"
+        self.declare(theirs, self.checkout("theirs"))
+        self.local.parent.mkdir(parents=True)
+        self.local.symlink_to(theirs)
+        git(self.repo, "add", "-f", ".agents/quenching.local.json")
+        self.assertIn("passed over", self.refused("cq-config-checkout-undeclared")["message"])
+        git(self.repo, "rm", "-q", "--cached", ".agents/quenching.local.json")
+        self.assertEqual(self.ask()[0], 0, "a link of the person's own, which git ignores")
+
+    def test_a_tracked_symlinked_folder_is_passed_over(self):
+        self.declare(self.base / "elsewhere" / "quenching.local.json", self.checkout("theirs"))
+        self.local.parent.symlink_to(os.path.join("..", "elsewhere"), target_is_directory=True)
+        git(self.repo, "add", "-f", ".agents")
+        self.refused("cq-config-checkout-undeclared")
+
+    def test_a_configuration_in_a_folder_does_not_narrow_the_repository(self):
+        app = self.repo / "app"
+        (app / ".agents").mkdir(parents=True)
+        (app / ".agents" / "quenching.json").write_text("{}", encoding="utf-8")
+        self.ignore("app/.agents/quenching.local.json")
+        self.declare(app / ".agents" / "quenching.local.json", self.checkout("target/vendor"))
+        self.refused("cq-config-checkout-inside", app)
+
+    def test_the_store_branch_is_never_read(self):
+        self.declare(self.repo / "quenching.json", self.checkout("theirs"))
+        git(self.repo, "checkout", "-q", "--orphan", "quenching")
+        git(self.repo, "add", "quenching.json")
+        git(self.repo, "commit", "-qm", "store")
+        git(self.repo, "checkout", "-q", "--orphan", "work")
+        git(self.repo, "rm", "-qrf", ".")
+        self.refused("cq-config-checkout-undeclared")
+
+    def test_a_link_from_outside_into_the_repository_is_inside_it(self):
+        link = self.base / "link"
+        link.symlink_to(self.checkout("target/vendor"), target_is_directory=True)
+        self.declare(self.local, link)
+        self.refused("cq-config-checkout-inside")
 
     def test_a_path_that_is_no_complete_checkout_of_quenching_is_refused(self):
         full = self.checkout("full")

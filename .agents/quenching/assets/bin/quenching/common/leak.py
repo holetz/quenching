@@ -199,11 +199,16 @@ def _declared_path(root: str, declared: dict) -> Path:
 
 
 def _committable(root: str, path: str) -> bool:
-    """Whether `path` is in a checkout of the repository and git does not ignore it. Only a path
-    inside one costs a process."""
+    """Whether the file `path` ends at is in a checkout of the repository and git does not ignore it.
+    Only a path inside one costs a process."""
+    return _unignored(root, os.path.realpath(path))
+
+
+def _unignored(root: str, real: str) -> bool:
+    """`_committable` of a path whose folder is already resolved: a symlink named here is asked
+    about as itself."""
     # Deferred: only a declared list needs it.
     from quenching.common.checkouts import _checkout_root, belongs_to, primary_twin
-    real = os.path.realpath(path)
     inner = _checkout_root(os.path.dirname(real))
     linked = inner and os.path.isfile(os.path.join(inner, ".git")) and belongs_to(inner, root)
     # The innermost checkout first: the primary ignores the folder its linked worktrees live in.

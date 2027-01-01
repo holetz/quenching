@@ -121,9 +121,10 @@ Where a local value lands depends on the key's **scope**, declared once in the k
   layers, and a block in the versioned file is ignored ([machine-guard.md](machine-guard.md)).
 
 `shared.quenchingCheckout` names what a report about quenching runs, so its one reader,
-`cq config checkout`, is stricter: it takes a layer file only when git ignores it, never reads the versioned
-file or the store branch, and refuses a folder inside the repository, a shallow or partial clone, and an
-`origin` other than quenching's.
+`cq config checkout`, is stricter: it takes a layer file only when git ignores it and every symlink of the
+repository on the way to it, never reads the versioned file or the store branch, and refuses a folder anywhere
+inside the git repository (not only under the configured folder), a shallow or partial clone, and an `origin`
+other than quenching's.
 
 The local layer merges **leaf by leaf** at the registry's granularity — a local
 `shared.worktreeSlots.max` changes that leaf and keeps the repository's `min` — unlike the user
