@@ -37,6 +37,28 @@ const environment = (probe: Probe = disk) => ({ probe, rules: new RulesReader(pr
 const evaluation = (action: string, extra: Partial<PermissionEvaluation> = {}): PermissionEvaluation =>
   ({ sessionID: "ses_1", action, resources: [], effect: "allow", ...extra })
 
+describe("o worker de uma spec", () => {
+  const call = (agent: string | undefined, command: string): ToolCall =>
+    ({ tool: "shell", sessionID: "ses_w", agent, input: { command } })
+
+  it("não roda reset, clean nem um stash que escreve", () => {
+    const wired = guard(environment(), repo("worker"))
+    for (const command of ["git add x; git reset -q", "sh -c 'git clean -fd'", "git stash", "git stash pop"]) {
+      expect(() => wired.tool(call("quenching-spec-runner", command)), command).toThrow(/spec worker/)
+    }
+    for (const command of ["git stash list", "git status"]) {
+      expect(() => wired.tool(call("quenching-spec-runner", command)), command).not.toThrow()
+    }
+  })
+
+  it("não recusa a sessão que não se diz worker", () => {
+    const wired = guard(environment(), repo("not-worker"))
+    for (const agent of [undefined, "build", "quenching-spec-verifier"]) {
+      expect(() => wired.tool(call(agent, "git reset -q")), String(agent)).not.toThrow()
+    }
+  })
+})
+
 describe("a negação via permissão", () => {
   it("nega um push forçado com a mensagem da regra", () => {
     const root = repo("deny-push")

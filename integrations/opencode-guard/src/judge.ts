@@ -874,6 +874,17 @@ function indirectScripts(command: string, split: boolean, ansi: boolean, mode: M
   return found.concat(fedScripts(command))
 }
 
+/** The worker's agent name, and what its session is refused (`WORKER_REASONS` of `guard-shell.py`). */
+export const WORKER_AGENT = /(?:^|[:_-])spec-runner$/
+const WORKER_REASONS = new Map([
+  ["reset", "a spec worker never runs `git reset`, which drops a merge in progress: leave the index as it " +
+    "is and commit your own paths with `git_write(verb=\"commit\")`; fix a mistake with a new commit."],
+  ["clean", "a spec worker never runs `git clean`: list what is there with `git status --porcelain " +
+    "--untracked-files=all` and remove your own files by name."],
+  ["stash", "a spec worker never writes the stash, which every worktree shares: set work aside with a WIP " +
+    "commit under the task's own subject (`git stash list` and `show` pass)."],
+])
+
 function judgeConsent(input: string[], found: Found, depth = 0): void {
   let words = commandWords(input, true, false)
   if (words.length && (words[0].startsWith("-") || RUNNERS.includes(program(words[0])))) {
@@ -899,6 +910,8 @@ function judgeConsent(input: string[], found: Found, depth = 0): void {
   const call = gitCall(["git", ...words.slice(1)], null)
   if (!call) return
   const { subcommand, args } = call
+  const refused = scope.worker ? WORKER_REASONS.get(subcommand) : undefined
+  if (refused && !(subcommand === "stash" && (args[0] === "list" || args[0] === "show"))) found.deny.push(refused)
   if (subcommand === "update-ref") {
     if (args.some((a) => a === "-d" || a === "--delete") && args.some((a) => a.startsWith("refs/heads/"))) found.ask.push(DELETE_ASK)
   } else if (subcommand === "push" || subcommand === "send-pack") {
@@ -1123,7 +1136,9 @@ const scope: {
   padded: boolean
   /** O comando inteiro em julgamento. */
   command: string
-} = { tidy: true, inherited: [], depth: 0, project: null, reached: null, optioned: false, home: false, trimmed: false, padded: false, command: "" }
+  /** Se quem roda o comando é o worker de uma spec. */
+  worker: boolean
+} = { tidy: true, inherited: [], depth: 0, project: null, reached: null, optioned: false, home: false, trimmed: false, padded: false, command: "", worker: false }
 
 const HOME_PREFIX = /^\$(?:HOME|\{HOME\})(?=\/|$)/
 const CD_OPTIONS = ["-P", "-L", "-e"]
@@ -1741,14 +1756,16 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
  * leitura do delimitador que lê algum `<<` de outro jeito (`otherDelimiters`); param na primeira negação e quando `EXTRAS_BUDGET` acaba, então estourar só descarta leituras
  * extras e o veredito nunca é mais frouxo que o da leitura da base.
  */
-export function judgeShell(env: Env, command: string, directory: string | null, project: string | null = null): Found {
+export function judgeShell(
+  env: Env, command: string, directory: string | null, project: string | null = null, worker = false,
+): Found {
   const found: Found = { deny: [], ask: [], warn: [] }
   if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
   const splits = command.includes("\r") ? [false, true] : [false]
   const began = Date.now()
   budget.deadline = null
   readings.clear()
-  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), trimmed: false, padded: false, command })
+  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), trimmed: false, padded: false, command, worker })
   try {
     scope.reached = reached(env, command, directory)
   } catch {
