@@ -132,6 +132,17 @@ ABBREVIATED = {"gnugrep": set(GREP_OPTIONS), "diff": set(DIFF_OPTIONS)}
 NAMES_ONLY = {"--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"}
 ENV_REASON = ("this prints a `.env` file, and what it shows stays in the session history: list the keys only "
               "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`.")
+# The one process substitution read as a neutral word: `cut -s -d= -f1 <path>`, its four words in any
+# order, and `| sort [-u]`. A quoted path holds no blank, so the text is one word in any quoting around it.
+KEY_OPTIONS = ("-s|--only-delimited", r"""(?:-d[ \t]*|--delimiter=)(?:=|'='|"=")""", r"(?:-f[ \t]*|--fields=)1")
+KEY_PATH = (r"""(?!-)[\w./@%+,:-]+|'(?!-)[\w./@%+,:-]+'"""
+            r"""|"(?!-)(?:[\w./@%+,:-]|\$(?=[A-Za-z_])|\$\{[A-Za-z_]\w*\})+\"""")
+KEY_LISTING = re.compile(rf"(?<![<>&\\])<\([ \t]*cut((?:[ \t]+(?:{'|'.join((*KEY_OPTIONS, KEY_PATH))})){{4}})"
+                         r"[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)", re.ASCII)
+KEY_WORD = "__keys__"
+# What may print a `.env` that the rule does not read: a search of a folder, and a name beside a parenthesis.
+FOLDER_SEARCH = re.compile(r"\b(?:rg|ag|ack)\b|grep\b[\s\S]*(?:\s-\w*[rR]|\s--(?:rec|der)|recurse)", re.ASCII)
+ENV_NAMED = re.compile(r"\.env(?!\.(?:example|defaults|sample|template|dist)(?![\w.-]))", re.ASCII)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # the fallback of heredoc_at
 METACHARACTERS = " \t\n;&|<>()"  # what ends bash's here-document delimiter word
@@ -2869,7 +2880,28 @@ def judge_az(args: list[str], directory, found: dict, settled: bool = True) -> N
             judge_release_pr(targets, directory, found)
 
 
+def without_key_listings(command: str) -> str | None:
+    """The command with each key listing as a neutral word; None where there is none, or where what is
+    left may print a `.env` that the rule does not read, so today's refusal stands."""
+    def word(found: re.Match) -> str:
+        once = all(len(re.findall(rf"[ \t](?:{option})(?![^ \t])", found[1])) == 1 for option in KEY_OPTIONS)
+        return KEY_WORD if once else found[0]
+
+    left = KEY_LISTING.sub(word, command)
+    if left == command or FOLDER_SEARCH.search(left) or re.search(r"[()`]", left) and ENV_NAMED.search(left):
+        return None
+    return left
+
+
 def judge(command: str, directory) -> dict:
+    """`judge_text`, and once more with the key listings out when printing a `.env` is all it refuses."""
+    began = time.monotonic()
+    found = judge_text(command, directory, began)
+    left = without_key_listings(command) if set(found["deny"]) == {ENV_REASON} else None
+    return judge_text(left, directory, began) if left else found
+
+
+def judge_text(command: str, directory, began: float) -> dict:
     """`{"deny": [...], "warn": [...]}` for one shell command run from `directory`.
 
     A CR has two readings and the guard judges both: removed (`igncr`) and a literal character of
@@ -2893,7 +2925,6 @@ def judge(command: str, directory) -> dict:
     found: dict = {"deny": [], "warn": []}
     splits = (False, True) if "\r" in command else (False,)
     _answers, _command, _deadline, _readings = {}, command, None, {}
-    began = time.monotonic()
     _home = not re.search(r"\bHOME=", command)
     try:
         _reached = reached(command, directory)

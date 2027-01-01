@@ -575,6 +575,29 @@ const NAMES_ONLY = ["--quiet", "--silent", "--count", "--files-with-matches", "-
 const ENV_REASON = "this prints a `.env` file, and what it shows stays in the session history: list the keys only " +
   "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`."
 
+// A única substituição de processo lida como uma palavra neutra: `cut -s -d= -f1 <caminho>`, as quatro palavras
+// em qualquer ordem, e `| sort [-u]`. Um caminho entre aspas não tem espaço, então o texto é uma palavra só
+// sejam quais forem as aspas em volta.
+const KEY_OPTIONS = ["-s|--only-delimited", `(?:-d[ \\t]*|--delimiter=)(?:=|'='|"=")`, "(?:-f[ \\t]*|--fields=)1"]
+const KEY_PATH = String.raw`(?!-)[\w./@%+,:-]+|'(?!-)[\w./@%+,:-]+'` +
+  String.raw`|"(?!-)(?:[\w./@%+,:-]|\$(?=[A-Za-z_])|\$\{[A-Za-z_]\w*\})+"`
+const KEY_LISTING = new RegExp(
+  String.raw`(?<![<>&\\])<\([ \t]*cut((?:[ \t]+(?:${[...KEY_OPTIONS, KEY_PATH].join("|")})){4})` +
+  String.raw`[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)`, "g")
+const KEY_WORD = "__keys__"
+// O que pode imprimir um `.env` que a regra não lê: a busca numa pasta, e um nome ao lado de um parêntese.
+const FOLDER_SEARCH = /\b(?:rg|ag|ack)\b|grep\b[\s\S]*(?:\s-\w*[rR]|\s--(?:rec|der)|recurse)/
+const ENV_NAMED = /\.env(?!\.(?:example|defaults|sample|template|dist)(?![\w.-]))/
+
+/** O comando com cada lista de chaves como uma palavra neutra; null onde não há nenhuma, ou onde o que sobra
+ *  pode imprimir um `.env` que a regra não lê, e a recusa de hoje fica. */
+function withoutKeyListings(command: string): string | null {
+  const left = command.replace(KEY_LISTING, (text: string, words: string) =>
+    KEY_OPTIONS.every((option) => words.match(new RegExp(`[ \\t](?:${option})(?![^ \\t])`, "g"))?.length === 1) ? KEY_WORD : text)
+  if (left === command || FOLDER_SEARCH.test(left) || (/[()`]/.test(left) && ENV_NAMED.test(left))) return null
+  return left
+}
+
 /** Um `.env` ou `.env.<x>` que não é modelo versionado; um glob no fim conta. */
 function envFile(path: string): boolean {
   if (path.endsWith("/")) return false // uma pasta, que o `basename` do Node chama de `.env`
@@ -1898,10 +1921,19 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
 export function judgeShell(
   env: Env, command: string, directory: string | null, project: string | null = null, worker = false,
 ): Found {
+  const began = Date.now()
+  const found = judgeText(env, command, directory, project, worker, began)
+  // com as listas de chaves fora, mais uma vez, quando imprimir um `.env` é tudo o que ele recusa
+  const left = found.deny.length && found.deny.every((reason) => reason === ENV_REASON) ? withoutKeyListings(command) : null
+  return left ? judgeText(env, left, directory, project, worker, began) : found
+}
+
+function judgeText(
+  env: Env, command: string, directory: string | null, project: string | null, worker: boolean, began: number,
+): Found {
   const found: Found = { deny: [], ask: [], warn: [] }
   if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
   const splits = command.includes("\r") ? [false, true] : [false]
-  const began = Date.now()
   budget.deadline = null
   readings.clear()
   Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), trimmed: false, padded: false, command, worker })
