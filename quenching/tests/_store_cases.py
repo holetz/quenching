@@ -141,6 +141,21 @@ def sections(b: Bench):
     return b.said([info["sections"], info["tasks"], info["stage"], info["frontmatter"]])
 
 
+def chosen_sections(b: Bench):
+    """A few sections of every spec, with no document handed over."""
+    t, s = b.test, b.store
+    s.create_spec("plans", document("One", "first", more="\n## Risks\n\n\n## Design\n\n    code\n\n### S\n"))
+    s.create_spec("plans", document("Two", "second"))
+    s.create_spec("plans", document("Asked", records="requested: {by: ana, date: 2027-01-01}\n"))
+    s.move_spec(b.info(2), "archive")
+    everything = s.read_sections(["Problem", "Design", "Risks"])
+    t.assertEqual({1: {"Problem": "first", "Design": "    code\n\n### S", "Risks": ""},
+                   2: {"Problem": "second"}}, everything)
+    t.assertEqual({2: {"Problem": "second"}}, s.read_sections(["Problem"], "archive"))
+    t.assertEqual({1: {}}, s.read_sections(["Nowhere"], "plans"))
+    return b.said(everything)
+
+
 def artifacts(b: Bench):
     t, s = b.test, b.store
     s.create_spec("plans", document("One"))
@@ -310,6 +325,6 @@ def the_newest_state(b: Bench):
     return [b.info(1)["text"], b.refused("sp-unknown-id", lambda: s.write_spec_now(5, lambda i: ""))]
 
 
-CASES = (documents, refusals_of_a_document, pending_requests, imports, sections, artifacts,
+CASES = (documents, refusals_of_a_document, pending_requests, imports, sections, chosen_sections, artifacts,
          an_artifact_with_its_document, element_writes, a_batch_is_whole_or_nothing, findings,
          a_repair_takes_its_findings, notes, events, configuration, the_newest_state)

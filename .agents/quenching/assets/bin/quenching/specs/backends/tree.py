@@ -25,7 +25,7 @@ from quenching.common.output import say as print, stderr
 from quenching.specs import activity, elements
 from quenching.specs import requests as request_model
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
-                                           check_artifact, require_store_writes)
+                                           check_artifact, require_store_writes, sections_of)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
 from quenching.specs.parse.epics import presentation_level
@@ -472,6 +472,15 @@ class TreeBackend(SpecBackend):
         snapshot.texts([hit[1] for hit in wanted.values() if hit])
         return {key: None if hit is None else self._derive(snapshot, int(key), *hit)
                 for key, hit in wanted.items()}
+
+    def read_sections(self, headings: list[str], phase: str | None = None) -> dict[int, dict[str, str]]:
+        """One snapshot and one batch of texts, and no document is derived."""
+        snapshot = self._view()
+        paths = {i: path for i, (held, path) in self._read_index(snapshot).items()
+                 if phase in (None, held)}
+        texts = snapshot.texts(list(paths.values()))
+        return {i: sections_of(texts[path], headings) for i, path in sorted(paths.items())
+                if path.startswith(PHASE_DIRS["archive"]) or not request_model.pending_text(texts[path])}
 
     def archive_key(self) -> tuple[tuple[int, str], ...]:
         """`(id, version)` of every archived document."""

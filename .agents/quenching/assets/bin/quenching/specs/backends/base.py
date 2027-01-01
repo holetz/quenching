@@ -71,6 +71,13 @@ class SpecBackend:
             out[str(spec_id)] = info
         return out
 
+    def read_sections(self, headings: list[str], phase: str | None = None) -> dict[int, dict[str, str]]:
+        """`id -> {heading: text}` of the specs `list_specs(phase)` answers. A heading a spec does not
+        have is left out of its row, and an empty section is "". The default reads the documents; a
+        store that holds sections apart overrides it."""
+        held = self.read_specs([row["id"] for row in self.list_specs(phase)])
+        return {int(i): sections_of(info["text"], headings) for i, info in held.items() if info}
+
     def relist(self) -> None:
         """Drop the listing held in memory and read it once more, so the reads that follow see
         what another process wrote and cost no request of their own."""
@@ -195,6 +202,15 @@ class SpecBackend:
     # calls beyond the write already being made" condition. A hook that
     # every implementer must fold into `write_spec` anyway is a sixth primitive that does
     # nothing, and this interface stays five.
+
+
+def sections_of(text: str, headings: list[str]) -> dict[str, str]:
+    """`heading -> text` of the sections of one document, those of `headings` it has, as `section`
+    prints them."""
+    from quenching.specs.parse.sections import parse_sections   # this module is imported by `parse`'s users
+    from quenching.specs.parse.text import body_after_frontmatter, section_text
+    held = parse_sections(body_after_frontmatter(text), compute_filled=False)
+    return {h: section_text(h, held[h]["body"]) for h in headings if h in held}
 
 
 class BackendRefusal(Exception):
