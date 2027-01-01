@@ -529,6 +529,13 @@ _k("shared.denylistFile", "string", None, "git", "private",
                                "linha, que nunca podem chegar ao store de specs, a um commit ou a um "
                                "push."),
    pattern=r"(?:~|/|[A-Za-z]:[\\/]).*", example="~/.config/quenching/denylist-<project>.txt")
+_k("shared.quenchingCheckout", "string", None, "ops", "private",
+   "cq config checkout",
+   ("Quenching checkout", "The folder of your clone of quenching: a report about quenching made in this "
+                          "repository is written to its store."),
+   ("Checkout do quenching", "A pasta do seu clone do quenching: um relato sobre o quenching feito neste "
+                             "repositório é gravado no store dele."),
+   pattern=r"(?:~|/|[A-Za-z]:[\\/]).*", example="~/Projects/quenching")
 _k("delivery.provider", "string", None, "git", "project", "the delivery front",
    ("Delivery provider", "The CI provider, declared explicitly."),
    ("Provedor de entrega", "O provedor de CI, declarado explicitamente."))

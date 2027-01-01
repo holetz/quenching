@@ -112,12 +112,18 @@ Where a local value lands depends on the key's **scope**, declared once in the k
 - `either` — a preference the team may fix: `shared.autonomy`,
   the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`. The repository wins; the local value fills a leaf the
   repository leaves out, and beats the user layer.
-- `private` — one person's, on one machine, and a leak or wrong for others if committed: `shared.denylistFile`. The local
-  layer wins, then the primary checkout's local layer, then the user layer. In the versioned file it
-  is refused: `cq config check` exits 2, `show` leaves the value out and names the key in `warnings`,
+- `private` — one person's, on one machine, and a leak or wrong for others if committed: `shared.denylistFile` and
+  `shared.quenchingCheckout`. The local
+  layer wins, then the primary checkout's local layer, then the user layer. In the versioned file `set`
+  refuses both; for the denylist `cq config check` also exits 2, `show` leaves the value out and names the key in `warnings`,
   and every store write stops ([security-pillar.md](../architecture/security-pillar.md) §The leak
   gate). `shared.machineGuard` is `private` too, because it describes a machine: the same three
   layers, and a block in the versioned file is ignored ([machine-guard.md](machine-guard.md)).
+
+`shared.quenchingCheckout` names what a report about quenching runs, so its one reader,
+`cq config checkout`, is stricter: it takes a layer file only when git ignores it, never reads the versioned
+file or the store branch, and refuses a folder inside the repository, a shallow or partial clone, and an
+`origin` other than quenching's.
 
 The local layer merges **leaf by leaf** at the registry's granularity — a local
 `shared.worktreeSlots.max` changes that leaf and keeps the repository's `min` — unlike the user
@@ -653,6 +659,7 @@ explicit flag wins over the key.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
+| `shared.quenchingCheckout` | an absolute path or one starting with `~`; `private` | absent | `cq config checkout` (§The local layer and the key scopes) |
 | `shared.workArea` | one repo-relative path (`.tmp`) | absent — the legacy `.quenching/` of the current checkout | `cq git workarea` resolves it in the primary checkout and creates one subject folder (`specs/<id>/`, `handoffs/`, `improve/<date>/`, `etc/<YYYYMMDD_HHMMSS>_<slug>/`); `cq git worktree link` links it beside `sharedPaths`; `cq specs handoff write` falls back to its `handoffs/`; `cq components doctor` warns (`sk-harness-workarea-line`) when the root `AGENTS.md` does not name it — see [ephemeral-writes.md](../agents/ephemeral-writes.md#the-work-area) |
 | `shared.okfValidate` | `{warnAsError: boolean, ignoreGlobs: list of strings}` | `false`, `[]` | `cq knowledge validate`; wins key by key over `.claude/hooks/hooks-config.local.json` and `hooks-config.json` |
 | `shared.contextBudgets` | `{main, worker, conductor}`, positive integers | `200000` / `200000` / `150000` | `cq components session context` per role: the worker number is a **size estimate**, measured and never a stop, the conductor's is a stop checked between waves, and the main number is an offer; `cq specs estimate --worker-budget` uses `worker` |
