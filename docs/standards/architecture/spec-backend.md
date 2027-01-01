@@ -349,6 +349,12 @@ and a person's verb: no MCP tool serves it. It goes through three methods every 
   before the cut. So does a text the destination cannot give back (`sp-move-unheld`): on Postgres a NUL
   character, a document that is not UTF-8, or a log whose last line has no end.
 
+**A process that was open during the move** (an MCP server, the portal) writes nothing on the store that was
+left, and reads nothing of it. Its next command is refused (`sp-store-moved`), and the one after opens the
+store its repository's file names by then, without a restart. In another clone that read the branch in the
+last seconds, a write may still be accepted: it waits in that clone, the branch never takes it, and
+`--carry` does.
+
 **`--carry` takes to the database what another clone had not sent.** The rules are those of a sync
 (`waiting_over`, over `_replay`): a write over an unchanged document lands, log lines are added once, and one
 over a changed document stays in the clone with the command that prints its text (exit 1).

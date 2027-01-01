@@ -140,6 +140,8 @@ The last one sets `"backend": "postgres"` in `.agents/quenching.json`. **Commit 
 clone or code branch that still names git is refused (`sp-store-moved`) until the file reaches it.
 
 - **If it stops halfway, run the same command again.** It finishes, or copies again.
+- **An agent session that was open during the move needs no restart.** Its first command is refused, and the
+  next ones use the new store, once the new file is in that clone.
 - **If another clone had writes it had not sent**, run `cq specs move-store --carry --write` there, once it has
   the new file. A write over a spec that changed since stays in that clone, and the command that prints
   its text is shown.
