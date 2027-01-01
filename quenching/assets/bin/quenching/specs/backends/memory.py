@@ -8,6 +8,7 @@ from quenching.specs import requests as request_model
 from quenching.specs.requests import TRIAGE
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact)
+from quenching.specs.backends.tree import blob_id
 from quenching.specs.parse.epics import presentation_level
 from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
 
@@ -67,7 +68,8 @@ class MemoryBackend(SpecBackend):
         spec, err = resolve_one(self.list_specs(requests=True), spec_id)
         if err:
             return None, err
-        return derive_info(spec, self.docs[spec["id"]][1]), {}
+        text = self.docs[spec["id"]][1]
+        return {**derive_info(spec, text), "_version": blob_id(text)}, {}
 
     def write_spec(self, info: dict, text: str) -> None:
         phase, held = self.docs[info["id"]]

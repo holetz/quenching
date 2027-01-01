@@ -79,6 +79,11 @@ class SpecBackend:
             invalidate()
         self.list_specs()
 
+    def restore_command(self, version: str | None) -> str | None:
+        """The command that prints the text a document had at `version`, where the store still has it
+        after a write; None where it does not."""
+        return None
+
     def write_spec(self, info: dict, text: str) -> None:
         """Replace one spec's whole document with `text`."""
         raise NotImplementedError

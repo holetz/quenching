@@ -57,6 +57,10 @@ from quenching.specs.requests import TRIAGE
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact, require_store_writes)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
+from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
+                                           RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _is_log,
+                                           _is_named, _path_owner, _refusal, _spec_id, _spec_paths,
+                                           blob_id, index_of)
 from quenching.specs import activity, elements
 from quenching.specs.parse.epics import presentation_level
 from quenching.specs.parse import (PHASES, board_state_of, derive_info, derive_labels,
@@ -66,15 +70,6 @@ from quenching.specs.parse.fields import set_frontmatter_record
 
 STORE_BRANCH = "quenching"
 DEFAULT_REMOTE = "origin"
-SPECS_DIR = "specs"
-PHASE_DIRS = {"plans": "specs", "archive": "specs/archive"}
-ARTIFACTS_DIR = "specs/artifacts"
-# The append-only logs (`quenching.specs.notes`): notes per day and clone, read marks per clone.
-# Every point of the sync unites them by line id, so no side's line is ever dropped.
-LOG_DIRS = {kind: f"{ARTIFACTS_DIR}/_{kind}" for kind in ("notes", "reads")}
-COUNTER_PATH = "specs/.next-id"
-CONFIG_PATH = "quenching.json"
-RECORD_PATH = ".migration.json"
 # In a pending commit only, never on the branch: what the last push of it sent, `+/<path>` with the
 # blob or `-/<path>` for a removal, kept until a sync learns whether that push landed.
 SENT_DIR = "specs/.sent"
@@ -132,10 +127,6 @@ def _no_answer(said: str) -> bool:
     the second try, which the first may have made stale."""
     return "[remote rejected]" not in said and (
         _RETRIED_LINE in said or not any(marker in said for marker in _REJECTED_MARKERS))
-
-
-def _refusal(code: str, message: str, **extra) -> BackendRefusal:
-    return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
 
 
 class _Undecodable(BackendRefusal, UnicodeDecodeError):
@@ -244,16 +235,6 @@ def blocked_write_refusal(ids: list[int], conflicts: list[dict]) -> BackendRefus
         remedy="resolve the conflicting specs with `cq specs push --drop <id>`, then reapply")
 
 
-def _is_log(path: str) -> bool:
-    return path.startswith(tuple(d + "/" for d in LOG_DIRS.values()))
-
-
-def _is_named(path: str) -> bool:
-    """Whether a person chose the last segment of `path`: an artifact's name or an element's id.
-    Every other path of the store is made of numbers, dates and the writer's token."""
-    return path.startswith(ARTIFACTS_DIR + "/") and not _is_log(path)
-
-
 def _line_id(line: str) -> str | None:
     """The `id` of a log line, or None for a line that carries none: such a line is kept as is."""
     try:
@@ -278,30 +259,6 @@ def _line_spec(line: str) -> int | None:
         found = row.get("spec")
     found = str(found)
     return int(found) if found.isascii() and found.isdigit() else None
-
-
-def _spec_id(path: str) -> int | None:
-    """The spec a store path belongs to: `specs/<id>.md` and `specs/archive/<id>.md` are one."""
-    for phase_dir in PHASE_DIRS.values():
-        rest = path[len(phase_dir) + 1:] if path.startswith(phase_dir + "/") else ""
-        if rest.endswith(".md") and rest[:-3].isdigit() and "/" not in rest:
-            return int(rest[:-3])
-    return None
-
-
-def _spec_paths(spec_id: int) -> tuple[str, ...]:
-    return tuple(f"{phase_dir}/{spec_id}.md" for phase_dir in PHASE_DIRS.values())
-
-
-def _path_owner(path: str) -> int | None:
-    """The spec a store path belongs to: one of its two documents, or anything under its
-    artifact subtree. `_handoffs` and every other path belong to no spec."""
-    spec_id = _spec_id(path)
-    if spec_id is not None:
-        return spec_id
-    rest = path[len(ARTIFACTS_DIR) + 1:] if path.startswith(ARTIFACTS_DIR + "/") else ""
-    owner = rest.split("/", 1)[0]
-    return int(owner) if owner.isdigit() else None
 
 
 def _marks(tree: dict) -> dict[str, str]:
@@ -412,7 +369,7 @@ _LEAN_FIELDS = {
 }
 
 
-class GitBackend(SpecBackend):
+class GitBackend(TreeBackend):
     """Specs on a git branch, written by plumbing and read from the remote-tracking ref.
 
     `mirror_dir` selects the read-only mode: objects and refs live in a bare repository there,
@@ -1386,18 +1343,7 @@ class GitBackend(SpecBackend):
 
     @staticmethod
     def _index(snapshot: "_Tree") -> dict[int, tuple[str, str]]:
-        """`id -> (phase, path)`; an open copy wins over an archived one of the same ID."""
-        found: dict[int, tuple[str, str]] = {}
-        for phase in ("archive", "plans"):
-            prefix = PHASE_DIRS[phase] + "/"
-            for path in snapshot:
-                if not path.startswith(prefix):
-                    continue
-                rest = path[len(prefix):]
-                if "/" in rest or not rest.endswith(".md") or not rest[:-3].isdigit():
-                    continue
-                found[int(rest[:-3])] = (phase, path)
-        return found
+        return index_of(snapshot)
 
     @staticmethod
     def _descriptor(spec_id: int, phase: str, path: str) -> dict:
@@ -1475,7 +1421,7 @@ class GitBackend(SpecBackend):
             return None, err
         blob, text = snapshot[spec["path"][len(LOCATOR_PREFIX):]]
         info = derive_info(spec, text)
-        info["_git_blob"] = blob
+        info["_version"] = blob
         return info, {}
 
     def documents(self) -> list[str]:
@@ -1506,7 +1452,7 @@ class GitBackend(SpecBackend):
         held = self._derived.get(spec_id) if self.keep_derived else None
         if held is None or held[0] != seen:
             info = derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
-            info["_git_blob"] = seen[0]
+            info["_version"] = seen[0]
             if not self.keep_derived:
                 return info
             held = self._derived[spec_id] = (seen, info)
@@ -1615,6 +1561,10 @@ class GitBackend(SpecBackend):
         self._judged_again(apply, "rewrite", "a move", written,
                            ("sp-link-", "sp-epic-", "sp-unknown-", "sp-task", "sp-place-"))
 
+    def restore_command(self, version: str | None) -> str | None:
+        """The blob outlives the write until git prunes it."""
+        return shell_line(["git", "cat-file", "-p", version]) if version else None
+
     def write_spec(self, info: dict, text: str) -> None:
         self.write_specs([(info, text)])
 
@@ -1637,7 +1587,7 @@ class GitBackend(SpecBackend):
                                    f"'{self.branch}'", id=spec_id)
                 path = index[spec_id][1]
                 blob, current = snapshot[path]
-                expected = info.get("_git_blob")
+                expected = info.get("_version")
                 if expected and blob != expected:
                     raise stale_write_refusal(spec_id, expected, blob)
                 if current != text:
@@ -1651,7 +1601,7 @@ class GitBackend(SpecBackend):
         for info, _ in items:
             for path, blob in blobs.items():
                 if path.endswith(f"/{int(info['id'])}.md"):
-                    info["_git_blob"] = blob
+                    info["_version"] = blob
 
     def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
                     card: int | None = None, push: bool | str = True) -> str:
@@ -2942,9 +2892,7 @@ class GitBackend(SpecBackend):
         """The id git gives `value` (a text, or a `_Blob` already in the store), unwritten."""
         if isinstance(value, _Blob):
             return str(value)
-        data = value.encode("utf-8")
-        return hashlib.new(self._algo(sample), f"blob {len(data)}".encode() + b"\0" + data
-                           ).hexdigest()
+        return blob_id(value, self._algo(sample))
 
     def _prune_events(self, changes: dict, base: dict[str, str], drop: tuple = (),
                       keep: set = frozenset()) -> dict:
@@ -4048,13 +3996,33 @@ def said_element_conflict(conflict: dict) -> str:
             f"{conflict['kept']!r}, replaced {conflict['replaced']!r}")
 
 
-class _Tree:
-    """`path -> (blob, text)` at one tip. Texts load lazily, or in one batch on `preload`, so
-    a write re-applied on a new tip reads only the documents it touches."""
+class _Tree(Snapshot):
+    """The store at one tip, `path -> blob`. Texts load lazily, or in one batch, so a write
+    re-applied on a new tip reads only the documents it touches."""
 
     def __init__(self, backend: GitBackend, blobs: dict[str, str]) -> None:
         self._backend = backend
-        self.blobs = blobs
+        self.blobs = self.state = blobs
+
+    def paths(self, prefix: str = "", deep: bool = True) -> list[str]:
+        start = len(prefix)
+        return [path for path in self.blobs
+                if path.startswith(prefix) and (deep or "/" not in path[start:])]
+
+    def version(self, path: str) -> str | None:
+        return self.blobs.get(path)
+
+    def texts(self, paths: list[str]) -> dict[str, str]:
+        held = self._backend._texts([self.blobs[path] for path in paths])
+        return {path: held[self.blobs[path]] for path in paths}
+
+    def raws(self, paths: list[str]) -> dict[str, bytes]:
+        held = self._backend._log_texts([self.blobs[path] for path in paths]) if paths else {}
+        return {path: held[self.blobs[path]].encode("utf-8", "surrogateescape") for path in paths}
+
+    def readable(self, paths: list[str]) -> dict[str, str | None]:
+        held = self._backend._readable([self.blobs[path] for path in paths])
+        return {path: held[self.blobs[path]] for path in paths}
 
     def __iter__(self):
         return iter(self.blobs)
@@ -4085,7 +4053,7 @@ def store_delta(before: dict, after: dict, conflicted: tuple = ()) -> dict:
     `{"specs": [{"id", "change"}], "files": [path]}`; `conflicted` are spec ids changed on the
     remote that the view hides behind the unsent local text. The id counter and the activity
     feed are left out."""
-    old, new = GitBackend._index(before), GitBackend._index(after)
+    old, new = index_of(before), index_of(after)
     specs = []
     for spec_id in sorted(set(old) | set(new)):
         if spec_id not in old:
