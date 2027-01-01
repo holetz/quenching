@@ -14040,6 +14040,36 @@
    }
   },
   {
+   "name": "shell: the refusal of a push says how to fill a throwaway remote",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push origin x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "git clone --bare <work> <remote>` makes it and `git --git-dir=<remote> fetch <work>"
+   }
+  },
+  {
    "name": "wrapper by path, read: /usr/bin/env git push origin x",
    "body": "guard-shell",
    "branch": "plan/7-x",
