@@ -1319,6 +1319,24 @@ class DeployedDispatcher(unittest.TestCase):
                     out = json.loads(done.stdout)
                     self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"], done.stdout[:200])
 
+    def test_a_wrapped_git_verb_reaches_the_guard_through_the_deployed_handler(self):
+        root = PLUGIN_ROOT.parent
+        settings = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        hook = next(hook for group in settings["hooks"]["PreToolUse"]
+                    for hook in group["hooks"] if "guard-shell" in hook.get("command", ""))
+        self.assertNotIn("if", hook)  # a rule such as `Bash(git *)` never starts on `bash -c`
+        with tempfile.TemporaryDirectory() as holder:
+            for verb in ("clean -fd", "reset -q", "stash"):
+                payload = json.dumps({"tool_name": "Bash", "agent_type": "quenching-spec-runner",
+                                      "agent_id": "a", "cwd": holder,
+                                      "tool_input": {"command": f"bash -c 'git {verb}'"}})
+                done = subprocess.run(["sh", "-c", hook["command"]], input=payload, capture_output=True,
+                                      text=True, cwd=root, timeout=60,
+                                      env={**os.environ, "CLAUDE_PROJECT_DIR": str(root)})
+                with self.subTest(verb=verb):
+                    out = json.loads(done.stdout)
+                    self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"], done.stdout[:200])
+
 
 def load_body(name):
     spec = importlib.util.spec_from_file_location(name, HANDLER)
