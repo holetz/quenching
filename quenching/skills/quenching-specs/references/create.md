@@ -28,6 +28,11 @@ what you were given.**
 
 ## Workflow
 
+**A report or improvement of quenching itself, in a repository that is not quenching's checkout,**
+goes to quenching's store: follow
+[specs-create/quenching-checkout.md](.agents/skills/quenching-specs/references/specs-create/quenching-checkout.md)
+instead of the steps below.
+
 ### 1. Classify the input
 
 Run it from [step 1](.agents/skills/quenching-specs/references/specs-create/step-1-classify.md), read whole.
