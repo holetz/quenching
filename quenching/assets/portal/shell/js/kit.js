@@ -565,10 +565,14 @@ export function RoleNote({ data, writes }) {
   if (consulting()) return null;      // nesta tela ninguém grava, e não é o papel que o impede
   const held = (data && data.denied) || {};
   const who = new Map();
-  writes.forEach(([write, word]) => { if (held[write]) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });
-  if (!who.size) return null;
+  const host = tr("quem o anfitrião do portal autorizar");      // as palavras do servidor: não é o papel que o impede
+  const shut = [...new Set(writes.filter(([write]) => held[write] === host).map(([, word]) => word))].join(", ");
+  writes.forEach(([write, word]) => { if (held[write] && held[write] !== host) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });
+  if (!who.size && !shut) return null;
   const what = [...who].map(([roles, said]) => tr("{what} (quem pode: {who})", { what: said.join(", "), who: roles })).join("; ");
-  return html`<p class="note role-note" data-test="role-note">${tr("O seu papel não permite {what}.", { what })}</p>`;
+  return html`<p class="note role-note" data-test="role-note">${[
+    who.size ? tr("O seu papel não permite {what}.", { what }) : "",
+    shut ? tr("Quem serve este portal não abriu para você: {what}.", { what: shut }) : ""].filter(Boolean).join(" ")}</p>`;
 }
 
 // ---- estados -------------------------------------------------------------------------------------------------

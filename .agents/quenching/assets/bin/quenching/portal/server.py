@@ -79,7 +79,8 @@ from quenching.portal.panel import (ACTIONS, HOST_WRITES, Action, Caller, Panel,
                                     _log, check, kept_reason, said_by, shown_reason,
                                     weight)
 from quenching.portal.panels import all_panels
-from quenching.portal.words import Written, language as spoken, noted, speaking, tr
+from quenching.portal.panels.reading import spec_ref
+from quenching.portal.words import Written, language as spoken, noted, shown_day, speaking, tr
 
 CHECKED_WAIT = 25.0   # how long `GET /api/checked` holds the page
 STORE = "portal.store"  # the capability name `cq` lends under
@@ -136,6 +137,10 @@ def assets_dir() -> Path | None:
 
 
 _MAIL_DOMAIN = re.compile(r"(?<=[^\s@<(])@[^\s@<>()]+")
+
+
+#: The code of a refusal that says somebody else wrote first.
+_MOVED = re.compile(r"-changed$|stale|conflict|write-once|expected")
 
 
 def _without_mail(name: str) -> str:
@@ -1087,6 +1092,26 @@ class Portal:
         opens = None if guest or self.caller_of is None else getattr(self.lender, "writing", None)
         return contextlib.nullcontext() if opens is None else opens(write.runs)
 
+    def _with_who(self, refused: Refused, data: dict) -> Refused:
+        """A conflict under a host, with who wrote last to the spec it is about and when, as the feed says: there the
+        other person is not at this machine to be asked."""
+        if self.caller_of is None or refused.status != 409 or not _MOVED.search(refused.code):
+            return refused
+        try:
+            several = data.get("specs")
+            spec = spec_ref(data.get("spec") or (several[0] if isinstance(several, list) and several else ""), "spec")
+            code, feed = self.lender.verb(self.root, ["activity", "--spec", spec, "--since", "30d", "--limit", "1"])
+            last = feed["events"][-1] if code == 0 and feed.get("events") else None
+            if not last or not last.get("actor"):
+                return refused
+            who = _without_mail(self.lender.person_name(self.root, "", "", last["actor"]) or last["actor"])
+            at = f"{shown_day(last['at'][:10])} {last['at'][11:16]} UTC"      # the day of whoever reads is not known here
+        except Exception:  # noqa: BLE001 — the refusal stands without it
+            return refused
+        return refused if not who else Refused(
+            refused.status, refused.code, tr("{said} (quem gravou por último na #{id}: {who}, {at})", said=refused.message,
+                                             id=spec, who=who, at=at), refused.extra)
+
     def _write(self, panel_id: str, name: str, data: dict):
         panel = self.panel(panel_id)
         action = None if panel is None else panel.writes().get(name)
@@ -1112,11 +1137,12 @@ class Portal:
             with panel.writing if guest else self.lock, self._opening(action, guest):
                 payload = self._once((panel_id, name), lambda: action.run(self.context(guest), data), data, guest)
         except Refused as refused:
-            return _refusal(refused, guest)
+            return _refusal(refused if guest else self._with_who(refused, data), guest)
         except FAILURES as exc:  # noqa: BLE001 — see `_broke`
             if guest or not (err := getattr(exc, "err", None)):
                 return self._broke(panel, name, exc)
-            return _refusal(Refused(409, str(err.get("code")), str(err.get("message")), said_by(err)))  # of the store
+            return _refusal(self._with_who(Refused(409, str(err.get("code")), str(err.get("message")),
+                                                   said_by(err)), data))  # of the store
         finally:
             if self.caller_of is None:
                 self._send()        # a refused write may have written part of it

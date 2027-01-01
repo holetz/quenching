@@ -67,12 +67,14 @@ class EveryWrite(Writes):
         m("tarefas/milestone-unlink", {"milestone": "m-one", "spec": self.story})
         m("tarefas/milestone-link", {"milestone": "m-one", "spec": self.story})
         m("portfolio/place", {"specs": [made], "milestones": ["m-one"], "projects": []})
+        if read:
+            w("portfolio/milestone-new", {"name": "M two", "due": "2027-03-01", "project": "alpha"})
         w("portfolio/epic-team", {"specs": [epic], "team": "core", "shown": {epic: ""}})
         w("portfolio/owner", {"specs": [epic], "owner": "bruno", "shown": {epic: ""}})
         w("tarefas/owner", {"spec": self.story, "owner": "bruno", "was": ""})
         w("tarefas/due", {"spec": self.story, "due": "2027-05-01", "was": ""})
         w("tarefas/project-link", {"project": "alpha", "remove": [self.story]})
-        w("portfolio/project-link", {"project": "alpha", "remove": [made], **({"remove_milestones": ["m-one"]} if read else {})})
+        w("portfolio/project-link", {"project": "alpha", "remove": [made], **({"remove_milestones": ["m-two"]} if read else {})})
         was = {"name": "Alpha", "goal": "Go", "owner": None, "state": "active"}
         w("portfolio/project-edit", {"project": "alpha", "name": "Beta", "goal": "Go", "owner": "", "state": "active", "was": was})
         w("portfolio/project-remove", {"project": "alpha", "was": {**was, "name": "Beta"}})
