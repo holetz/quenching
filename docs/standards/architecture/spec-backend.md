@@ -273,14 +273,17 @@ path is read from the clone.
 | --- | --- | --- |
 | the same identity, or the database kept none | go on | go on |
 | none | go on, with a warning | go on |
-| the same path on another host, or below a prefix on one side | go on, with a warning | go on |
+| the same path on another host, or below a prefix between http(s) and ssh | go on, with a warning | go on |
 | any other | go on, with a warning | refused `sp-pg-repository-origin`, claims and `rebuild` included |
 
 **Only the path tells two repositories apart.** A server answers by more than one address
 (`ssh.github.com` on 443, `www`, an ssh alias), and no list of host names is kept. A path that ends in the
-other by whole parts, with two or more in common, is the same path: a server serves https below a prefix
-(`/scm/acme/hh`) and ssh without it. A fork on the same host has another path. The forms of Azure Repos
-keep their own identity, and a local path is compared whole. Two different repositories with one path on two
+other by whole parts, with two or more in common, is the same path when one address is http or https and
+the other is ssh: a server serves https below a prefix (`/scm/acme/hh`) and ssh without it. With one
+transport on both sides a longer path is another repository, as a nested group is. A fork on the same host
+has another path. An address of Azure Repos, told by its host alone (`dev.azure.com`, `ssh.dev.azure.com`,
+any `visualstudio.com`), is compared whole, and so are a local path and a `file:` address, with a host in it
+or not. Two different repositories with one path on two
 hosts, in one database, therefore get the warning and not a refusal: give one of them another name.
 
 Two ways out of the refusal: register this clone under its own name (`prepare --share`), or accept the new address.

@@ -211,25 +211,34 @@ def origin_identity(url: str | None, base: str | None = None) -> str:
 
 
 def origin_address(url: str | None, base: str | None = None) -> str:
-    """The identity of `url` as `prepare` keeps it, with whether the transport was ssh."""
+    """The identity of `url` as `prepare` keeps it, with its transport: http is kept as https."""
     identity = origin_identity(url, base)
     if not identity:
         return ""
     transport, host, _ = _origin_parts(url, base)
-    return f"{'ssh' if transport == 'ssh' else 'https'}://{identity}" if host else identity
+    return f"{'https' if transport == 'http' else transport}://{identity}" if host else identity
 
 
-def _same_path(kept: str, seen: str) -> bool:
-    """One path, or one that ends in the other by whole parts, two or more of them: what a server serves
-    below a prefix over one transport and without it over another."""
+def _is_azure(host: str) -> bool:
+    """A host of Azure Repos, whether the path of the address can be read or not."""
+    host = host.rstrip(".")
+    return host in _AZURE_HOSTS or host == "visualstudio.com" or host.endswith(".visualstudio.com")
+
+
+def _same_path(kept: str, seen: str, transports: set[str]) -> bool:
+    """One path; or, between http(s) and ssh, one that ends in the other by whole parts, two or more of
+    them: what a server serves below a prefix over one of the two and without it over the other."""
     short, long = sorted((kept.split("/"), seen.split("/")), key=len)
-    return short == long or (len(short) >= 2 and long[-len(short):] == short)
+    if short == long:
+        return True
+    prefixed = "ssh" in transports and bool(transports & {"http", "https"})
+    return prefixed and len(short) >= 2 and long[-len(short):] == short
 
 
 def compare_origins(held: str | None, here: str | None, base: str | None = None) -> str:
     """`same` (or nothing was kept to compare with), `unknown` (this clone has none), `alias` (the path
     is the same and the host or a prefix of it is not: another address of the server, or another server)
-    or `other`. A local path and an address of Azure Repos are compared whole."""
+    or `other`. A local path, a `file:` address and an address of Azure Repos are compared whole."""
     kept, seen = origin_identity(held), origin_identity(here, base)
     if not kept:
         return "same"
@@ -237,11 +246,10 @@ def compare_origins(held: str | None, here: str | None, base: str | None = None)
         return "unknown"
     if kept == seen:
         return "same"
-    (_, kept_host, kept_path), (_, host, path) = _origin_parts(held), _origin_parts(here, base)
-    if kept_host and host and "dev.azure.com" not in (kept.split("/")[0], seen.split("/")[0]) and \
-            _same_path(kept_path.lstrip("/"), path.lstrip("/")):
-        return "alias"
-    return "other"
+    (kept_by, kept_host, kept_path), (by, host, path) = _origin_parts(held), _origin_parts(here, base)
+    whole = "file" in (kept_by, by) or not (kept_host and host) or _is_azure(kept_host) or _is_azure(host)
+    return "alias" if not whole and _same_path(kept_path.lstrip("/"), path.lstrip("/"), {kept_by, by}) \
+        else "other"
 
 
 def own_name(backend, root: str | None = None) -> str | None:

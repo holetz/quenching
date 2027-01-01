@@ -67,6 +67,7 @@ class Identity(unittest.TestCase):
         self.verdicts("alias", kept, "https://git.acme.io/scm/acme/widgets.git",
                       "https://git.acme.io/gitlab/acme/widgets", "https://ana@web.acme.io/a/b/acme/widgets")
         self.verdicts("alias", "https://git.acme.io/scm/acme/widgets", "ssh://git@git.acme.io:7999/acme/widgets.git")
+        self.verdicts("alias", "http://git.acme.io/scm/acme/widgets", "ssh://git.acme.io/acme/widgets")
 
     def test_an_ssh_alias_of_the_same_path_cannot_be_compared(self):
         kept = "https://github.com/acme/widgets"
@@ -95,6 +96,32 @@ class Identity(unittest.TestCase):
         self.verdicts("other", azure, "https://dev.azure.com/org/two/_git/widgets",
                       "git@myazure:v3/org/one/widgets", "https://gh/org/one/widgets")
         self.verdicts("same", azure, "git@ssh.dev.azure.com:v3/org/one/widgets")
+
+    def registered(self, verdict, *pairs):
+        """Each `(registered, here)`, the first one kept as `prepare` keeps it."""
+        for kept, url in pairs:
+            with self.subTest(kept=kept, here=url):
+                self.assertEqual(verdict, compare_origins(origin_address(kept), url))
+
+    def test_a_longer_path_over_one_transport_is_another_repository(self):
+        at = "@"
+        self.registered("other", ("https://gitlab.com/acme/widgets", "https://gitlab.com/group/acme/widgets.git"),
+                        (f"ssh://git{at}gitlab.com/group/acme/widgets.git", f"git{at}gitlab.com:acme/widgets.git"),
+                        ("http://gitlab.com/acme/widgets", "https://gitlab.com/group/acme/widgets"),
+                        ("git://git.acme.io/scm/acme/widgets", "ssh://git.acme.io/acme/widgets"),
+                        ("ssh://git.acme.io/acme/widgets", "git://git.acme.io/scm/acme/widgets"))
+    def test_an_address_of_azure_that_cannot_be_read_is_compared_whole(self):
+        at = "@"
+        self.registered("other", (f"ssh://one{at}one.visualstudio.com:22/proj/_ssh/widgets",
+                                  f"ssh://two{at}two.visualstudio.com:22/proj/_ssh/widgets"),
+                        ("https://dev.azure.com/org/widgets", "https://gh/org/widgets"),
+                        ("https://gh/org/widgets", "git://ssh.dev.azure.com/org/widgets"))
+
+    def test_a_file_address_with_a_host_is_a_local_path(self):
+        self.registered("other", ("file://localhost/srv/git/acme/widgets.git", "https://github.com/acme/widgets"),
+                        ("https://github.com/acme/widgets", "file://localhost/acme/widgets"),
+                        ("file://server/acme/widgets", "file://other/acme/widgets"))
+        self.registered("same", ("file://localhost/srv/git/acme/widgets", "file://localhost/srv/git/acme/widgets"))
 
 
 class Repositories(PgRepo):

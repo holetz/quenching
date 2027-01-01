@@ -154,9 +154,10 @@ another owner or name) reads and does not write (`sp-pg-repository-origin`). Giv
 its own and register it as above.
 
 A clone whose `origin` has the same path on another host (`ssh.github.com` on 443, `www`, an ssh alias),
-or the same path with a prefix on one side (`/scm/acme/hh`), writes and gets one warning. Two different
+or whose https address puts a prefix before the path that the ssh one does not (`/scm/acme/hh`), or the
+other way round, writes and gets one warning. Two different
 repositories with one path on two hosts get the warning too: give one of them another `repository`. An
-Azure Repos address and a local path are compared whole.
+Azure Repos address, a local path and a `file:` address are compared whole.
 
 To accept a new address, which also ends the warning, or to give a new name, the person who prepares the
 database runs:
