@@ -946,6 +946,10 @@ class TreeBackend(SpecBackend):
     def _judge_sent(self, at: object, changes: dict[str, bytes | None]) -> None:
         """Refuse what the repository's own list keeps out of a store that anyone may read."""
 
+    def standing(self) -> Snapshot:
+        """What everybody sees now, with no unsent write over it."""
+        return self._standing()[3]
+
     def judge(self, held: Whole, files: dict[str, bytes]) -> dict[str, bytes | None]:
         """What changes when `files` become all the store holds, or the refusal of what it cannot take."""
         if self.undecided:
@@ -971,6 +975,27 @@ class TreeBackend(SpecBackend):
                 (json.dumps(mark, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         said = "open the store" if mark is None else f"mark the store {mark['state']}"
         return self._put_once(held.at, changes, said)
+
+    def land_waiting(self, changes: dict[str, bytes | None], seen: dict[str, str | None]) -> bool:
+        """Land the writes another store kept waiting, while each document is at the version `seen` says;
+        False when one is not. They bring their own events, so none is recorded."""
+        require_store_writes()
+        if self.undecided:
+            raise BackendRefusal(self.undecided)
+        if unheld := self._unheld({path: raw for path, raw in changes.items() if raw}):
+            raise unheld_refusal(unheld, self.place)
+        lines = {path for path in changes if _is_log(path) or activity.is_event_path(path)}
+        ready = {path: raw if raw is None or path in lines else raw.decode("utf-8")
+                 for path, raw in changes.items() if raw is None or raw or path not in lines}
+        moved = []
+
+        def apply(snapshot):
+            moved[:] = [path for path in ready if path not in lines and path != COUNTER_PATH
+                        and snapshot.version(path) != seen[path]]
+            return ({} if moved else ready), None
+
+        self._land(apply, "carry", sync=False)
+        return not moved
 
     # -- the artifact capability ----------------------------------------------- #
     @staticmethod

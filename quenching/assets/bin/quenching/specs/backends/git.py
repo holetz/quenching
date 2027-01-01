@@ -241,6 +241,10 @@ def _owned_paths(spec_id: int, *sources) -> set[str]:
             if path in documents or path.startswith(prefix)}
 
 
+#: The key `waiting_over` lists another store under, which no commit has.
+_OTHER_STORE = "another store"
+
+
 class _Blob(str):
     """A change value that is already an object in the store: written by sha, never re-hashed."""
 
@@ -1564,6 +1568,50 @@ class GitBackend(TreeBackend):
                 f"{len(findings)} line(s) match the denylist this repository declares, the first [{first.label}] in "
                 f"{first.where}" + (f" at line {first.line}" if first.line else "") + "; nothing was sent to the "
                 f"`{self.branch}` branch: take them out in the store they are in, and run the move again")})
+
+    # -- what waits, for another store -------------------------------------------- #
+    def waiting_over(self, other: Snapshot) -> dict | None:
+        """The unsent writes of this clone judged over `other`, the store its specs went to, by the rules a
+        sync judges them with; None when nothing waits. `changes` is what may land there, a file of lines
+        being the lines alone that it lacks; `seen`, the version each was judged on; `conflicts`, the specs
+        both sides changed, whose writes stay here; `rest`, what `settle` leaves waiting."""
+        pending = self._pending()
+        if pending is None or self._empty(pending):
+            return None
+        base = self._parent(pending)
+        before, local = self._snapshot(base).blobs, self._snapshot(pending).blobs
+        touched = {path for path, _ in before.items() ^ local.items()} | set(_sent_blobs(_marks(local)))
+        owners = {_path_owner(path) for path in touched} - {None}
+        held = {path: other.version(path) for path in other.paths() if path != MOVED_PATH}
+        raws = other.raws([path for path in held if path in touched or _path_owner(path) in owners])
+        sample = next(iter({**before, **local}.values()), None)
+        # As objects of this repository, so that one hash names both sides.
+        listing = {**held, **{path: str(self._put_raw(raw, sample)) for path, raw in raws.items()}}
+        self._snapshots[_OTHER_STORE] = listing
+        found = self._replay(pending, _OTHER_STORE)["conflicts"]
+        kept = tuple(conflict["id"] for conflict in found)
+        replay = self._replay(pending, _OTHER_STORE, drop=kept)
+        blobs = self._prune_events(replay["changes"], listing, kept)
+        texts = _Tree(self, {path: str(blob) for path, blob in blobs.items() if blob is not None})
+        changes: dict[str, bytes | None] = {path: None for path, blob in blobs.items() if blob is None}
+        for path, raw in texts.raws(list(texts.blobs)).items():
+            if _is_log(path) or activity.is_event_path(path):
+                had = raws.get(path, b"")
+                raw = raw[len(had):].lstrip(b"\n") if raw.startswith(had) else raw
+                raw = raw if raw.endswith(b"\n") or not raw else raw + b"\n"
+            changes[path] = raw
+        rest = {path: _Blob(local[path]) if path in local else None for path in touched if kept and (
+            _path_owner(path) in kept or _is_log(path) or activity.is_event_path(path))}
+        return {"pending": pending, "base": base, "changes": changes, "conflicts": found, "rest": rest,
+                "seen": {path: held.get(path) for path in changes}, "replaced": replay["elements"]}
+
+    def settle(self, waiting: dict) -> bool:
+        """Leave waiting in this clone only what `waiting_over` could not send. False when somebody wrote here
+        meanwhile, and then nothing changed: what landed is not sent twice."""
+        if waiting["rest"]:
+            base = waiting["base"]
+            return self._rewrite(waiting["pending"], base, [base] if base else [], waiting["rest"]) is not None
+        return self._git("update-ref", "-d", self.pending_ref, waiting["pending"])[0] == 0
 
     # -- the activity feed ------------------------------------------------------ #
     def _writer(self) -> str:

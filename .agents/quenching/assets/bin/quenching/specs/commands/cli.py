@@ -1198,7 +1198,10 @@ def _add_migrate_export_serve(sub) -> None:
 
     sp = add_json(sub.add_parser("move-store", help="move every spec between the `quenching` branch and the "
                                                     "Postgres database; dry run unless --write"))
-    sp.add_argument("--to", choices=["git", "postgres"], required=True, help="the store the specs go to")
+    what = sp.add_mutually_exclusive_group(required=True)
+    what.add_argument("--to", choices=["git", "postgres"], help="the store the specs go to")
+    what.add_argument("--carry", action="store_true",
+                      help="take to the database the writes this clone had not sent when the branch was left")
     sp.add_argument("--write", action="store_true",
                     help="copy, compare every byte, close the store that is left, open the new one and name it in "
                          "the configuration; run again, it finishes one that stopped (default: report only)")

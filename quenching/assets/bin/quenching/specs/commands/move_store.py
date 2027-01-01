@@ -29,7 +29,7 @@ from quenching.specs import claims
 from quenching.specs.activity import is_event_path
 from quenching.specs.backends import config_refusal, lost_store, retired_refusal
 from quenching.specs.backends.base import BackendRefusal, require_store_writes
-from quenching.specs.backends.git import STORE_BRANCH, open_git_to_move
+from quenching.specs.backends.git import STORE_BRANCH, discard_lines, open_git_to_move
 from quenching.specs.backends.tree import (COUNTER_PATH, MOVED_STATE, OPEN_STATE, RECEIVING_STATE, STORE_KINDS,
                                            TreeBackend, Whole, _spec_id, blob_id, closed_store)
 from quenching.specs.commands.migrate import _with_backend
@@ -308,6 +308,60 @@ class Move:
                      "nobody writes", paths=changed)
 
 
+# -- what waited in another clone ------------------------------------------------------- #
+def carry(root: str, write: bool) -> dict:
+    """Apply to the database what this clone had not sent to the branch. Each write lands over the document
+    it was made from, and one over a document that changed stays here, beside the other text."""
+    _judge_repository(root)
+    with both_stores(root) as stores:
+        branch, database = stores["git"], stores["postgres"]
+        left, there = branch.read_whole(texts=False), database.read_whole(texts=False)
+        if left.state != MOVED_STATE or left.mark.get("to") != "postgres" or there.state != OPEN_STATE:
+            raise refuse("sp-move-carry-nowhere", f"{BRANCH} is not one that was left for an open Postgres "
+                         "database, so nothing is carried: what waits for a branch in force goes with "
+                         "`cq specs push`")
+        for _ in range(3):
+            waits = unsent(branch)
+            waiting = database.over_one_revision(
+                lambda: branch.waiting_over(database.standing())) if waits else None
+            report = {"ok": True, "dryRun": not write, "waiting": waits["what"] if waits else [], "carried": [],
+                      "conflicts": waiting["conflicts"] if waiting else [], "remedy": None}
+            if waiting is None:
+                return report
+            kept = {f"spec {conflict['id']}" for conflict in report["conflicts"]}
+            report["carried"] = [what for what in waits["what"] if what not in kept]
+            if kept:
+                report.update(ok=False, code="sp-move-carry-conflict")
+            if not write:
+                return report
+            if not database.land_waiting(waiting["changes"], waiting["seen"]):
+                continue
+            if not branch.settle(waiting):
+                raise refuse("sp-move-busy", "what waited is in the database, and this clone wrote something more "
+                             "meanwhile: run it again")
+            if kept:
+                report["remedy"] = shell_line(["git", "update-ref", "-d", branch.pending_ref])
+            return report
+    raise refuse("sp-move-busy", "the specs went on changing while the writes were carried; nothing was lost, and "
+                 "they still wait in this clone: run it again")
+
+
+def _carry_lines(said: dict) -> str:
+    if not said["waiting"]:
+        return "nothing waits in this clone"
+    lines = [("would carry" if said["dryRun"] else "carried") + " to the Postgres database: "
+             + (", ".join(said["carried"]) or "nothing")]
+    for conflict in said["conflicts"]:
+        lines.append(f"spec {conflict['id']} changed there too, so its write stays in this clone:"
+                     + discard_lines((conflict["id"], entry) for entry in conflict["discards"]))
+    if said["remedy"]:
+        lines.append("read both texts, apply what is missing by the ordinary verbs, and then drop what stayed "
+                     f"with `{said['remedy']}`")
+    if said["dryRun"]:
+        lines.append("nothing was written — pass --write to carry them")
+    return "\n".join(lines)
+
+
 # -- the command ----------------------------------------------------------------------- #
 OLD_CLONES = ("a clone whose `cq` is 14.4.0 or older does not know the mark and can still write to the branch: "
               f"upgrade those clones, or protect `{STORE_BRANCH}` on the host against every push. `cq specs doctor` "
@@ -391,8 +445,8 @@ def _lines(said: dict) -> str:
 
 def cmd_move_store(args, root: str, out: Emitter) -> int:
     try:
-        said = move_store(root, args.to, args.write)
+        said = carry(root, args.write) if args.carry else move_store(root, args.to, args.write)
     except BackendRefusal as refused:
         return out.emit_err(args.json, refused.err)
-    out.emit(args.json, said, _lines(said))
+    out.emit(args.json, said, (_carry_lines if args.carry else _lines)(said))
     return OK if said["ok"] else FINDINGS
