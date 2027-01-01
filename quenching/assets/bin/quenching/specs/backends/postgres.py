@@ -601,6 +601,10 @@ class PostgresBackend(TreeBackend):
         return self.psql.ask("select to_jsonb(r.revision) from quenching.repository r where r.name = $1",
                              self.repository)
 
+    def index_signature(self) -> tuple:
+        """What changes with every write to the store, whoever makes it: an answer built on it serves until then."""
+        return (self.name, self.repository, self._revision())
+
     @contextlib.contextmanager
     def _working_on(self, state: _State):
         before, self._here.state = getattr(self._here, "state", None), state
@@ -880,6 +884,7 @@ class PostgresBackend(TreeBackend):
 
     def _reserve(self) -> tuple[int, str | None]:
         """A number nobody else gets. One whose answer was lost is skipped, like one never used."""
+        require_store_writes()
         if self.undecided:
             raise BackendRefusal(self.undecided)
         unanswered = 0
@@ -1264,7 +1269,7 @@ for _name in READS:
     setattr(PostgresBackend, _name, _over_one_revision(_name))
 
 
-#: `(root, address, password, repository) -> (store, refusal)`: each is opened once, and one that
+#: `(root, address, password or the login of a host, repository) -> (store, refusal)`: each is opened once, and one that
 #: did not open is not tried again by the same command. A root with no address has one of `None`.
 _OPENED: dict[tuple, tuple] = {}
 
@@ -1278,7 +1283,7 @@ def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
         _OPENED[unaddressed] = None, refusal
         return None, refusal
     _OPENED.pop(unaddressed, None)
-    key = (root, address.conninfo(), address.password, repository)
+    key = (root, address.conninfo(), address.login or address.password, repository)
     if key not in _OPENED:
         store = PostgresBackend(address, repository, find_repo_root(root))
         try:

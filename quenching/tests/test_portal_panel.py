@@ -41,7 +41,7 @@ class Contract(unittest.TestCase):
             pm.Action(lambda ctx, body: None, action="operator")
         from quenching.specs import roles
         self.assertEqual(pm.ACTIONS, roles.ACTIONS)
-        self.assertEqual(pm.HOST_WRITES, ("rank",))       # accepted, with no effect
+        self.assertEqual(pm.HOST_WRITES, (*roles.ACTIONS, "rank"))       # `rank` has no effect
 
     def test_an_empty_action_is_a_write_the_role_policy_does_not_cover(self):
         self.assertEqual(pm.Action(lambda ctx, body: None, action="").action, "")

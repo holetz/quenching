@@ -499,7 +499,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     if cfg.get("hostWrites"):
         findings.append(_finding(
             "sp-host-writes-no-effect", "warn",
-            "`specs.hostWrites` has no effect: the portal no longer ranks, and no write is left for a host",
+            "`specs.hostWrites` has no effect: the portal no longer ranks, and a host opens writes in its own code",
             path=CONFIG_FILE, remedy="remove `specs.hostWrites`; give the direction to "
                                      "`/quenching-specs autopilot` instead"))
     for key in RESERVED_TYPES:

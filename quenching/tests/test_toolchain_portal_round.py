@@ -6,6 +6,7 @@ import _paths  # noqa: F401
 import contextlib
 import http.client
 import io
+import json
 import os
 import pathlib
 import select
@@ -21,6 +22,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from _portal_serve import light_seed  # noqa: E402
+from quenching.specs import roles  # noqa: E402
 from scripts import portal_round  # noqa: E402
 
 
@@ -33,6 +35,12 @@ def _get(url: str, path: str, cookie: str = "") -> tuple[int, str, bytes]:
         return reply.status, (reply.getheader("Set-Cookie") or "").split(";")[0], reply.read()
     finally:
         connection.close()
+
+
+def _bytes(path: pathlib.Path) -> bytes:
+    with contextlib.suppress(OSError):
+        return path.read_bytes()
+    return b""
 
 
 # `serve` over the light store, in a process that cannot remove what it leaves behind.
@@ -54,6 +62,38 @@ class PortalRound(unittest.TestCase):
             portal_round._configure(project, "en")
             self.assertIn(b'<html lang="en">', _get(url, "/", cookie)[2])
         self.assertFalse(project.exists())
+
+    def test_a_hosted_store_is_served_over_postgres_with_the_writes_it_opens(self):
+        if not (os.environ.get("QUENCHING_TEST_PG_BIN") or shutil.which("initdb")):
+            self.skipTest("no Postgres: set QUENCHING_TEST_PG_BIN")
+        for writes, opens in (("", False), ("capture", True)):
+            with self.subTest(writes=writes), portal_round.served(writes) as (project, payload):
+                self.assertFalse((project / ".git").exists())
+                self.assertEqual("postgres", json.loads((project / ".agents/quenching.json").read_text())["backend"])
+                status, _, body = _get(payload["url"], "/api/panels/tarefas/board")
+                self.assertEqual(200, status, body)
+                self.assertIn(portal_round.SPECS[0].encode(), body)
+                frame = json.loads(_get(payload["url"], "/api/frame")[2])
+                self.assertEqual(opens, not frame["read_only"])
+                self.assertEqual(opens, "tarefas/approve" in frame.get("denied", {}))
+                portal_round._configure(project, "en")
+                self.assertIn(b'<html lang="en">', _get(payload["url"], "/")[2])
+                data = str(project.parent / "data")
+            self.assertFalse(project.exists())
+            if os.path.isdir("/proc"):
+                left = [e.name for e in pathlib.Path("/proc").glob("[0-9]*/cmdline") if data.encode() in _bytes(e)]
+                self.assertEqual([], left, "the database ends with the run")
+
+    def test_a_hosted_round_says_what_it_needs(self):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.assertEqual(2, portal_round.main(["serve", "--writes", "capture"]))
+            with mock.patch.dict(os.environ, {"QUENCHING_TEST_PG_BIN": ""}), \
+                    mock.patch.object(portal_round.shutil, "which", return_value=None):
+                self.assertEqual(2, portal_round.main(["serve", "--hosted"]))
+        self.assertIn("add `--hosted`", said.getvalue())
+        self.assertIn("QUENCHING_TEST_PG_BIN", said.getvalue())
+        self.assertEqual(",".join(roles.ACTIONS), portal_round.ACTIONS)
 
     def signalled(self, signum: int, ignored: bool = False, group: bool = False,
                   again: int | None = None) -> tuple[int | None, bool]:

@@ -56,6 +56,11 @@ def reset_listing_cache() -> None:
         postgres.forget_failures()
 
 
+def forget_backend(root: str) -> None:
+    """Open the store of `root` again at the next question: its login changed."""
+    _BACKEND_CACHE.pop(root, None)
+
+
 def named_backend(document: dict | None) -> str | None:
     """The backend a repository file names, or None."""
     name = (document or {}).get("backend")
