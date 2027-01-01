@@ -4,6 +4,8 @@ import unittest
 
 from _pg_derived import Filled
 
+from quenching.specs.roles import is_agent_run
+
 
 class Derived(Filled):
     def setUp(self):
@@ -24,7 +26,7 @@ class Derived(Filled):
                           [self.closed, "dismissed", "high", None, None]],
                          self.of("finding", "id, state, severity, theme, spec", "severity desc"))
         self.assertEqual([["milestone", "m1", "First release", None], ["objective", "o1", "Answer in SQL", "active"],
-                          ["project", "p1", "The views", "active"], ["step", "s1", "Create the role", "proposed"]],
+                          ["project", "p1", "The views", "active"], ["step", "s1", "Create the role", "proposed" if is_agent_run() else "open"]],
                          self.of("element", "kind, id, name, state", "kind"))
         shown = self.ok("specs", "activity", "--since", "2000-01-01")["events"]
         self.assertEqual([[e["id"], e["kind"], e["spec"], e["fields"]] for e in shown],
