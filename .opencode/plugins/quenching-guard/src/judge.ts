@@ -536,74 +536,29 @@ const VALUE_LETTERS: Record<string, string> = { grep: "efmABCdD", rg: "efgmABCtT
 const PATTERN_OPTIONS = ["--regexp", "--file", "--expression"]
 const VALUE_OPTIONS = [...PATTERN_OPTIONS, "--include", "--exclude", "--exclude-dir", "--glob", "--max-count",
   "--after-context", "--before-context", "--context"]
-// As letras e as opções longas que recebem valor, lidas do GNU grep, do ripgrep e do GNU diff: uma opção
-// listada aqui que não receba nada esconderia um operando de arquivo. Os outros ficam com as listas acima.
-const GNU_GREPS = ["grep", "egrep", "fgrep"]
-const TABLE_LETTERS: Record<string, string> = { gnugrep: "defmABCDX", rg: "defgjmrtABCEMT", diff: "xCDFILSUWX" }
-const GREP_VALUE_OPTIONS = ["--regexp", "--file", "--after-context", "--before-context", "--binary-files", "--context",
-  "--devices", "--directories", "--exclude", "--exclude-dir", "--exclude-from", "--group-separator", "--include",
-  "--label", "--max-count"]
-const LONG_VALUES: Record<string, string[]> = { gnugrep: GREP_VALUE_OPTIONS, rg: [
-  "--after-context", "--before-context", "--color", "--colors", "--context", "--context-separator",
-  "--dfa-size-limit", "--encoding", "--engine", "--field-context-separator", "--field-match-separator",
-  "--file", "--generate", "--glob", "--hostname-bin", "--hyperlink-format", "--iglob", "--ignore-file",
-  "--max-columns", "--max-count", "--max-depth", "--max-filesize", "--maxdepth", "--path-separator", "--pre",
-  "--pre-glob", "--regex-size-limit", "--regexp", "--replace", "--sort", "--sortr", "--threads", "--type",
-  "--type-add", "--type-clear", "--type-not"] }
-// Toda opção longa do GNU grep, que também aceita o prefixo que nomeie uma só delas.
-const GREP_OPTIONS = [...GREP_VALUE_OPTIONS, "--basic-regexp", "--binary", "--byte-offset", "--color", "--colour", "--count",
-  "--dereference-recursive", "--extended-regexp", "--files-with-matches", "--files-without-match",
-  "--fixed-regexp", "--fixed-strings", "--help", "--ignore-case", "--initial-tab", "--invert-match",
-  "--line-buffered", "--line-number", "--line-regexp", "--no-filename", "--no-group-separator",
-  "--no-ignore-case", "--no-messages", "--null", "--null-data", "--only-matching", "--perl-regexp",
-  "--quiet", "--recursive", "--silent", "--text", "--version", "--with-filename", "--word-regexp"]
-// `--from-file` e `--to-file` ficam fora dos valores: o arquivo que cada um nomeia é comparado, como um operando.
-LONG_VALUES.diff = ["--changed-group-format", "--exclude", "--exclude-from", "--horizon-lines", "--ifdef",
-  "--ignore-matching-lines", "--label", "--line-format", "--new-group-format", "--new-line-format",
-  "--old-group-format", "--old-line-format", "--palette", "--show-function-line", "--starting-file", "--tabsize",
-  "--unchanged-group-format", "--unchanged-line-format", "--width"]
-const DIFF_OPTIONS = [...LONG_VALUES.diff, "--binary", "--brief", "--color", "--context", "--ed", "--expand-tabs",
-  "--from-file", "--help", "--ignore-all-space", "--ignore-blank-lines", "--ignore-case", "--ignore-file-name-case",
-  "--ignore-space-change", "--ignore-tab-expansion", "--ignore-trailing-space", "--initial-tab", "--left-column",
-  "--minimal", "--new-file", "--no-dereference", "--no-ignore-file-name-case", "--normal", "--paginate", "--rcs",
-  "--recursive", "--report-identical-files", "--show-c-function", "--side-by-side", "--speed-large-files",
-  "--strip-trailing-cr", "--suppress-blank-empty", "--suppress-common-lines", "--text", "--to-file",
-  "--unidirectional-new-file", "--unified", "--version"]
-// Os programas que aceitam o prefixo que nomeie uma só das opções longas, cada um com todas as dele.
-const ABBREVIATED: Record<string, string[]> = { gnugrep: [...new Set(GREP_OPTIONS)], diff: DIFF_OPTIONS }
 const NAMES_ONLY = ["--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"]
 const ENV_REASON = "this prints a `.env` file, and what it shows stays in the session history: list the keys only " +
   "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`."
 
-// A única substituição de processo lida como uma palavra neutra: `cut -s -d= -f1 <caminho>`, as quatro palavras
-// em qualquer ordem, e `| sort [-u]`. Um caminho entre aspas não tem espaço, então o texto é uma palavra só
-// sejam quais forem as aspas em volta.
-const KEY_OPTIONS = ["-s|--only-delimited", `(?:-d[ \\t]*|--delimiter=)(?:=|'='|"=")`, "(?:-f[ \\t]*|--fields=)1"]
-const KEY_PATH = String.raw`(?!-)[\w./@%+,:-]+|'(?!-)[\w./@%+,:-]+'` +
-  String.raw`|"(?!-)(?:[\w./@%+,:-]|\$(?=[A-Za-z_])|\$\{[A-Za-z_]\w*\})+"`
-const KEY_LISTING = new RegExp(
-  String.raw`(?<![<>&\\])<\([ \t]*cut((?:[ \t]+(?:${[...KEY_OPTIONS, KEY_PATH].join("|")})){4})` +
-  String.raw`[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)`, "g")
-const KEY_WORD = "__keys__"
-// O que pode imprimir um `.env` que a regra não lê: a busca numa pasta, e um nome ao lado de um caractere que
-// esconde operandos dela (um parêntese, uma crase, `$`, `#` ou `\`).
-const FOLDER_SEARCH = /\b(?:rg|ag|ack)\b/
-const RECURSIVE = /\s-\w*[rR]|\s--(?:rec|der)|recurse/ // no que vem depois de um `grep`
-const ENV_NAMED = /\.env(?!\.(?:example|defaults|sample|template|dist)(?![\w.-]))/
-
-/** O comando com cada lista de chaves como uma palavra neutra; null onde não há nenhuma, ou onde o que sobra
- *  pode imprimir um `.env` que a regra não lê, e a recusa de hoje fica. */
-function withoutKeyListings(command: string): string | null {
-  const left = command.replace(KEY_LISTING, (text: string, words: string) =>
-    KEY_OPTIONS.every((option) => words.match(new RegExp(`[ \\t](?:${option})(?![^ \\t])`, "g"))?.length === 1) ? KEY_WORD : text)
-  const searches = FOLDER_SEARCH.test(left) || (left.includes("grep") && RECURSIVE.test(left.slice(left.indexOf("grep"))))
-  const beside = /[()`$#\\]/.test(left) && ENV_NAMED.test(left)
-  return left === command || searches || beside ? null : left
-}
+// Os comandos inteiros que nomeiam um `.env` e não imprimem valor, que `printsEnv` recusa. Cada um é um programa
+// conhecido com opções conhecidas e operandos literais, do primeiro caractere ao último: aspas partidas, um glob,
+// uma variável ou um segundo comando ao lado deixam a recusa. Uma opção que escolhe arquivos nunca entra.
+const LITERAL = String.raw`(?!-)[\w./@%+,:-]+`
+const WORD = `(?:${LITERAL}|'${LITERAL}'|"${LITERAL}")`
+const NOT_ENV = String.raw`(?![^ \t]*\.[eE][nN][vV])${WORD}`
+const KEYS = String.raw`<\([ \t]*cut[ \t]+-s[ \t]+-d[ \t]*(?:=|'='|"=")[ \t]+-f[ \t]*1[ \t]+${WORD}[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)`
+const RG_OPTIONS = String.raw`(?:[ \t]+(?:-[niwFSosHIlc]+|-[jmdMABC][ \t]*\d+|--(?:threads|max-count|max-depth|max-columns` +
+  String.raw`|after-context|before-context|context)(?:=|[ \t]+)\d+))*`
+const ENV_FOLDER = String.raw`(?!-)(?:[\w.@%+,:-]*/)*\.env(?:\.[\w.-]+)?/`
+const HARMLESS = new RegExp("^[ \\t]*(?:" + [
+  String.raw`diff(?:[ \t]+-[abBiuwy]+)*[ \t]+${KEYS}[ \t]+${KEYS}`, // as chaves de dois arquivos
+  String.raw`diff(?:[ \t]+-[abBiNrsw]+)*[ \t]+(?:-[abBiNrsw]*q[abBiNrsw]*|--brief)[ \t]+${WORD}[ \t]+${WORD}`, // só nomes
+  String.raw`rg${RG_OPTIONS}[ \t]+${WORD}(?:[ \t]+${NOT_ENV})+`, // um texto em lugares nomeados; o `rg` pula os ocultos
+  String.raw`(?:[ef]?grep(?:[ \t]+-[rnilwFEoHhcs]+)*|rg${RG_OPTIONS})[ \t]+${WORD}[ \t]+${ENV_FOLDER}`, // uma pasta
+].join("|") + ")[ \\t]*$")
 
 /** Um `.env` ou `.env.<x>` que não é modelo versionado; um glob no fim conta. */
 function envFile(path: string): boolean {
-  if (path.endsWith("/")) return false // uma pasta, que o `basename` do Node chama de `.env`
   const name = basename(path).replace(/\*+$/, "")
   return SECRET.test(name) && !SECRET_TEMPLATES.some((end) => name.endsWith(end))
 }
@@ -623,8 +578,6 @@ function showsNoValue(name: string, args: string[], short: Set<string>, long: Se
 
 /** Se o segmento, redirecionamentos incluídos, mostra os valores de um arquivo `.env`. */
 function printsEnv(input: string[]): boolean {
-  // um programa dentro de `<(` imprime por si, faça o de fora o que fizer com as opções dele
-  const readings = input.some((word) => word.includes("<(") || word.includes(">(")) ? [false] : [false, true]
   const kept: string[] = []
   const inputs: string[] = []
   let hidden = false
@@ -643,17 +596,8 @@ function printsEnv(input: string[]): boolean {
   const words = commandWords(kept)
   const name = words.length ? program(words[0]) : ""
   if (hidden || !PRINTERS.includes(name)) return false
-  // recusado só onde as listas curtas e as tabelas leem um arquivo: uma tabela nunca soma uma recusa
-  return readings.every((tables) => showsEnv(name, words.slice(1), inputs, tables))
-}
-
-/** Se um destes programas mostra um `.env` dos operandos ou de `inputs`, com as opções lidas pelas listas
- *  curtas ou pelas tabelas do próprio programa. */
-function showsEnv(name: string, args: string[], inputs: string[], tables: boolean): boolean {
+  const args = words.slice(1)
   const family = PATTERN_FIRST.get(name)
-  const table = !tables ? "" : GNU_GREPS.includes(name) ? "gnugrep" : name
-  const letters = TABLE_LETTERS[table] ?? VALUE_LETTERS[family ?? ""] ?? ""
-  const longs = LONG_VALUES[table] ?? VALUE_OPTIONS
   let files: string[] = []
   const short = new Set<string>()
   const long = new Set<string>()
@@ -664,17 +608,15 @@ function showsEnv(name: string, args: string[], inputs: string[], tables: boolea
     if (skip) skip = false
     else if (options && arg === "--") options = false
     else if (options && arg.startsWith("--")) {
-      let option = arg.split("=")[0]
-      const named = (ABBREVIATED[table] ?? []).filter((full) => full.startsWith(option))
-      if (named.length === 1) option = named[0]
+      const option = arg.split("=")[0]
       long.add(option)
       given ||= PATTERN_OPTIONS.includes(option)
-      skip = !arg.includes("=") && longs.includes(option)
+      skip = !arg.includes("=") && VALUE_OPTIONS.includes(option)
     } else if (options && arg.length > 1 && arg.startsWith("-")) {
       for (let position = 1; position < arg.length; position++) {
         const letter = arg[position]
         short.add(letter)
-        if (letters.includes(letter)) {
+        if ((VALUE_LETTERS[family ?? ""] ?? "").includes(letter)) {
           given ||= letter === "e" || letter === "f"
           skip = position === arg.length - 1
           break
@@ -682,7 +624,7 @@ function showsEnv(name: string, args: string[], inputs: string[], tables: boolea
       }
     } else files.push(arg)
   }
-  if (showsNoValue(name, args, short, long) || (table === "diff" && (short.has("q") || long.has("--brief")))) return false
+  if (showsNoValue(name, args, short, long)) return false
   if (family && !given) files = files.slice(1)
   if (name === "tee") files = [] // os operandos dele são escritos
   return [...files, ...inputs].some(envFile)
@@ -1050,7 +992,7 @@ const WORKER_REASONS = new Map([
 ])
 
 function judgeConsent(input: string[], found: Found, depth = 0): void {
-  if (printsEnv(input)) found.deny.push(ENV_REASON)
+  if (printsEnv(input) && !HARMLESS.test(scope.command)) found.deny.push(ENV_REASON)
   let words = commandWords(withoutRedirects(input), true, false)
   if (words.length && (words[0].startsWith("-") || RUNNERS.includes(program(words[0])))) {
     const runs = ["git", "eval", "cmd", ...SHELLS, ...POWERSHELLS]
@@ -1924,19 +1866,10 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
 export function judgeShell(
   env: Env, command: string, directory: string | null, project: string | null = null, worker = false,
 ): Found {
-  const began = Date.now()
-  const found = judgeText(env, command, directory, project, worker, began)
-  // com as listas de chaves fora, mais uma vez, quando imprimir um `.env` é tudo o que ele recusa
-  const left = found.deny.length && found.deny.every((reason) => reason === ENV_REASON) ? withoutKeyListings(command) : null
-  return left ? judgeText(env, left, directory, project, worker, began) : found
-}
-
-function judgeText(
-  env: Env, command: string, directory: string | null, project: string | null, worker: boolean, began: number,
-): Found {
   const found: Found = { deny: [], ask: [], warn: [] }
   if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
   const splits = command.includes("\r") ? [false, true] : [false]
+  const began = Date.now()
   budget.deadline = null
   readings.clear()
   Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), trimmed: false, padded: false, command, worker })

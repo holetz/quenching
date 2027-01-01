@@ -92,59 +92,25 @@ VALUE_LETTERS = {"grep": "efmABCdD", "rg": "efgmABCtT", "sed": "ef", "awk": "Ffv
 PATTERN_OPTIONS = ("--regexp", "--file", "--expression")
 VALUE_OPTIONS = (*PATTERN_OPTIONS, "--include", "--exclude", "--exclude-dir", "--glob", "--max-count",
                  "--after-context", "--before-context", "--context")
-# The letters and long options that take a value, read from GNU grep, ripgrep and GNU diff: an option
-# listed here and taking none would hide a file operand. `ag`, `ack` and the others keep the lists above.
-GNU_GREPS = ("grep", "egrep", "fgrep")
-TABLE_LETTERS = {"gnugrep": "defmABCDX", "rg": "defgjmrtABCEMT", "diff": "xCDFILSUWX"}
-GREP_VALUE_OPTIONS = (*VALUE_OPTIONS[:2], "--after-context", "--before-context", "--binary-files", "--context",
-                      "--devices", "--directories", "--exclude", "--exclude-dir", "--exclude-from",
-                      "--group-separator", "--include", "--label", "--max-count")
-LONG_VALUES = {"gnugrep": GREP_VALUE_OPTIONS, "rg": (
-    "--after-context", "--before-context", "--color", "--colors", "--context", "--context-separator",
-    "--dfa-size-limit", "--encoding", "--engine", "--field-context-separator", "--field-match-separator",
-    "--file", "--generate", "--glob", "--hostname-bin", "--hyperlink-format", "--iglob", "--ignore-file",
-    "--max-columns", "--max-count", "--max-depth", "--max-filesize", "--maxdepth", "--path-separator", "--pre",
-    "--pre-glob", "--regex-size-limit", "--regexp", "--replace", "--sort", "--sortr", "--threads", "--type",
-    "--type-add", "--type-clear", "--type-not")}
-# Every long option of GNU grep, which also takes any prefix that names only one of them.
-GREP_OPTIONS = (*GREP_VALUE_OPTIONS, "--basic-regexp", "--binary", "--byte-offset", "--color", "--colour", "--count",
-                "--dereference-recursive", "--extended-regexp", "--files-with-matches", "--files-without-match",
-                "--fixed-regexp", "--fixed-strings", "--help", "--ignore-case", "--initial-tab", "--invert-match",
-                "--line-buffered", "--line-number", "--line-regexp", "--no-filename", "--no-group-separator",
-                "--no-ignore-case", "--no-messages", "--null", "--null-data", "--only-matching", "--perl-regexp",
-                "--quiet", "--recursive", "--silent", "--text", "--version", "--with-filename", "--word-regexp")
-# `--from-file` and `--to-file` stay out of the values: the file each names is compared, as an operand is.
-LONG_VALUES["diff"] = ("--changed-group-format", "--exclude", "--exclude-from", "--horizon-lines", "--ifdef",
-                       "--ignore-matching-lines", "--label", "--line-format", "--new-group-format",
-                       "--new-line-format", "--old-group-format", "--old-line-format", "--palette",
-                       "--show-function-line", "--starting-file", "--tabsize", "--unchanged-group-format",
-                       "--unchanged-line-format", "--width")
-DIFF_OPTIONS = (*LONG_VALUES["diff"], "--binary", "--brief", "--color", "--context", "--ed", "--expand-tabs",
-                "--from-file", "--help", "--ignore-all-space", "--ignore-blank-lines", "--ignore-case",
-                "--ignore-file-name-case", "--ignore-space-change", "--ignore-tab-expansion",
-                "--ignore-trailing-space", "--initial-tab", "--left-column", "--minimal", "--new-file",
-                "--no-dereference", "--no-ignore-file-name-case", "--normal", "--paginate", "--rcs", "--recursive",
-                "--report-identical-files", "--show-c-function", "--side-by-side", "--speed-large-files",
-                "--strip-trailing-cr", "--suppress-blank-empty", "--suppress-common-lines", "--text", "--to-file",
-                "--unidirectional-new-file", "--unified", "--version")
-# The programs that take any prefix naming only one of their long options, each with all of them.
-ABBREVIATED = {"gnugrep": set(GREP_OPTIONS), "diff": set(DIFF_OPTIONS)}
 NAMES_ONLY = {"--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"}
 ENV_REASON = ("this prints a `.env` file, and what it shows stays in the session history: list the keys only "
               "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`.")
-# The one process substitution read as a neutral word: `cut -s -d= -f1 <path>`, its four words in any
-# order, and `| sort [-u]`. A quoted path holds no blank, so the text is one word in any quoting around it.
-KEY_OPTIONS = ("-s|--only-delimited", r"""(?:-d[ \t]*|--delimiter=)(?:=|'='|"=")""", r"(?:-f[ \t]*|--fields=)1")
-KEY_PATH = (r"""(?!-)[\w./@%+,:-]+|'(?!-)[\w./@%+,:-]+'"""
-            r"""|"(?!-)(?:[\w./@%+,:-]|\$(?=[A-Za-z_])|\$\{[A-Za-z_]\w*\})+\"""")
-KEY_LISTING = re.compile(rf"(?<![<>&\\])<\([ \t]*cut((?:[ \t]+(?:{'|'.join((*KEY_OPTIONS, KEY_PATH))})){{4}})"
-                         r"[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)", re.ASCII)
-KEY_WORD = "__keys__"
-# What may print a `.env` that the rule does not read: a search of a folder, and a name beside a character
-# that hides operands from it (a parenthesis, a backtick, `$`, `#` or `\`).
-FOLDER_SEARCH = re.compile(r"\b(?:rg|ag|ack)\b", re.ASCII)
-RECURSIVE = re.compile(r"\s-\w*[rR]|\s--(?:rec|der)|recurse", re.ASCII)  # in what follows a `grep`
-ENV_NAMED = re.compile(r"\.env(?!\.(?:example|defaults|sample|template|dist)(?![\w.-]))", re.ASCII)
+# The whole commands that name a `.env` and print no value, which `prints_env` refuses. Each is one known
+# program with known options and literal operands, from the first character to the last: a quote, a glob, a
+# variable or a second command beside it leaves the refusal. An option that selects files is never listed.
+LITERAL = r"(?!-)[\w./@%+,:-]+"
+WORD = rf"""(?:{LITERAL}|'{LITERAL}'|"{LITERAL}")"""
+NOT_ENV = rf"(?![^ \t]*\.[eE][nN][vV]){WORD}"
+KEYS = rf"""<\([ \t]*cut[ \t]+-s[ \t]+-d[ \t]*(?:=|'='|"=")[ \t]+-f[ \t]*1[ \t]+{WORD}[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)"""
+RG_OPTIONS = (r"(?:[ \t]+(?:-[niwFSosHIlc]+|-[jmdMABC][ \t]*\d+|--(?:threads|max-count|max-depth|max-columns"
+              r"|after-context|before-context|context)(?:=|[ \t]+)\d+))*")
+ENV_FOLDER = r"(?!-)(?:[\w.@%+,:-]*/)*\.env(?:\.[\w.-]+)?/"
+HARMLESS = re.compile("[ \t]*(?:" + "|".join((
+    rf"diff(?:[ \t]+-[abBiuwy]+)*[ \t]+{KEYS}[ \t]+{KEYS}",  # the keys of two files
+    rf"diff(?:[ \t]+-[abBiNrsw]+)*[ \t]+(?:-[abBiNrsw]*q[abBiNrsw]*|--brief)[ \t]+{WORD}[ \t]+{WORD}",  # names only
+    rf"rg{RG_OPTIONS}[ \t]+{WORD}(?:[ \t]+{NOT_ENV})+",  # a text searched in named places; `rg` skips hidden files
+    rf"(?:[ef]?grep(?:[ \t]+-[rnilwFEoHhcs]+)*|rg{RG_OPTIONS})[ \t]+{WORD}[ \t]+{ENV_FOLDER}",  # one folder
+)) + ")[ \t]*", re.ASCII)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # the fallback of heredoc_at
 METACHARACTERS = " \t\n;&|<>()"  # what ends bash's here-document delimiter word
@@ -1765,8 +1731,6 @@ def shows_no_value(name: str, args: list[str], short: set, long: set) -> bool:
 
 def prints_env(words: list[str]) -> bool:
     """Whether the segment, redirections included, shows the values of a `.env` file."""
-    # a program inside `<(` prints on its own, whatever the one around does with its options
-    readings = (False,) if any("<(" in word or ">(" in word for word in words) else (False, True)
     kept, inputs, hidden, index = [], [], False, 0
     while index < len(words):
         word = words[index]
@@ -1786,17 +1750,7 @@ def prints_env(words: list[str]) -> bool:
     name = program(words[0]) if words else ""
     if hidden or name not in PRINTERS:
         return False
-    # refused only where the short lists and the tables both read a file: a table never adds a refusal
-    return all(shows_env(name, words[1:], inputs, tables) for tables in readings)
-
-
-def shows_env(name: str, args: list[str], inputs: list[str], tables: bool) -> bool:
-    """Whether a printer shows a `.env` among its operands or `inputs`, its options read by the short
-    lists or by the tables of its own program."""
-    family = PATTERN_FIRST.get(name)
-    table = ("gnugrep" if name in GNU_GREPS else name) if tables else ""
-    letters = TABLE_LETTERS.get(table, VALUE_LETTERS.get(family, ""))
-    longs, known = LONG_VALUES.get(table, VALUE_OPTIONS), ABBREVIATED.get(table, ())
+    args, family = words[1:], PATTERN_FIRST.get(name)
     files, short, long, given, skip, options = [], set(), set(), False, False, True
     for arg in args:
         if skip:
@@ -1805,21 +1759,19 @@ def shows_env(name: str, args: list[str], inputs: list[str], tables: bool) -> bo
             options = False
         elif options and arg.startswith("--"):
             option, equals, _ = arg.partition("=")
-            named = [full for full in known if full.startswith(option)]
-            option = named[0] if len(named) == 1 else option
             long.add(option)
             given = given or option in PATTERN_OPTIONS
-            skip = not equals and option in longs
+            skip = not equals and option in VALUE_OPTIONS
         elif options and len(arg) > 1 and arg.startswith("-"):
             for position, letter in enumerate(arg[1:], 1):
                 short.add(letter)
-                if letter in letters:
+                if letter in VALUE_LETTERS.get(family, ""):
                     given = given or letter in "ef"
                     skip = position == len(arg) - 1
                     break
         else:
             files.append(arg)
-    if shows_no_value(name, args, short, long) or table == "diff" and ("q" in short or "--brief" in long):
+    if shows_no_value(name, args, short, long):
         return False
     if family and not given:
         files = files[1:]
@@ -1830,7 +1782,7 @@ def shows_env(name: str, args: list[str], inputs: list[str], tables: bool) -> bo
 
 def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
     """What one segment publishes, deletes or prints of a `.env`, through the wrappers that run it."""
-    if prints_env(words):
+    if prints_env(words) and not HARMLESS.fullmatch(_command or ""):
         found["deny"].append(ENV_REASON)
     words = command_words(without_redirects(words), launch=False)
     if words and (words[0].startswith("-") or program(words[0]) in RUNNERS):
@@ -2882,28 +2834,7 @@ def judge_az(args: list[str], directory, found: dict, settled: bool = True) -> N
             judge_release_pr(targets, directory, found)
 
 
-def without_key_listings(command: str) -> str | None:
-    """The command with each key listing as a neutral word; None where there is none, or where what is
-    left may print a `.env` that the rule does not read, so today's refusal stands."""
-    def word(found: re.Match) -> str:
-        once = all(len(re.findall(rf"[ \t](?:{option})(?![^ \t])", found[1])) == 1 for option in KEY_OPTIONS)
-        return KEY_WORD if once else found[0]
-
-    left = KEY_LISTING.sub(word, command)
-    searches = FOLDER_SEARCH.search(left) or RECURSIVE.search(left.partition("grep")[2])
-    beside = re.search(r"[()`$#\\]", left) and ENV_NAMED.search(left)
-    return None if left == command or searches or beside else left
-
-
 def judge(command: str, directory) -> dict:
-    """`judge_text`, and once more with the key listings out when printing a `.env` is all it refuses."""
-    began = time.monotonic()
-    found = judge_text(command, directory, began)
-    left = without_key_listings(command) if set(found["deny"]) == {ENV_REASON} else None
-    return judge_text(left, directory, began) if left else found
-
-
-def judge_text(command: str, directory, began: float) -> dict:
     """`{"deny": [...], "warn": [...]}` for one shell command run from `directory`.
 
     A CR has two readings and the guard judges both: removed (`igncr`) and a literal character of
@@ -2927,6 +2858,7 @@ def judge_text(command: str, directory, began: float) -> dict:
     found: dict = {"deny": [], "warn": []}
     splits = (False, True) if "\r" in command else (False,)
     _answers, _command, _deadline, _readings = {}, command, None, {}
+    began = time.monotonic()
     _home = not re.search(r"\bHOME=", command)
     try:
         _reached = reached(command, directory)

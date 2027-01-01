@@ -24485,7 +24485,7 @@
    }
   },
   {
-   "name": "shell: printing a .env, rg type: allow",
+   "name": "shell: printing a .env, rg type: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -24505,11 +24505,12 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
-   "name": "shell: printing a .env, grep exclude-from: allow",
+   "name": "shell: printing a .env, grep exclude-from: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -24529,131 +24530,12 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
-   "name": "shell: printing a .env, rg every option apart: allow",
-   "body": "guard-shell",
-   "branch": "plan/7-x",
-   "git": {
-    "integrationBranch": "develop",
-    "releaseBranch": "main",
-    "subjectPatterns": [
-     "^plan/\\d+-[a-z0-9-]+: .+"
-    ],
-    "branchPattern": "^plan/\\d+-",
-    "protectBranches": true
-   },
-   "event": {
-    "tool_name": "Bash",
-    "tool_input": {
-     "command": "rg --after-context 1 '.env' src; rg --before-context 1 '.env' src; rg --color never '.env' src; rg --colors match:none '.env' src; rg --context 1 '.env' src; rg --context-separator x '.env' src; rg --dfa-size-limit 10M '.env' src; rg --encoding utf8 '.env' src; rg --engine default '.env' src; rg --field-context-separator x '.env' src; rg --field-match-separator x '.env' src; rg --glob '*.py' '.env' src; rg --hostname-bin true '.env' src; rg --hyperlink-format none '.env' src; rg --iglob '*.py' '.env' src; rg --ignore-file .gitignore '.env' src; rg --max-columns 80 '.env' src; rg --max-count 2 '.env' src; rg --max-depth 2 '.env' src; rg --max-filesize 1M '.env' src; rg --maxdepth 2 '.env' src; rg --path-separator / '.env' src; rg --pre-glob '*.gz' '.env' src; rg --regex-size-limit 10M '.env' src; rg --replace x '.env' src; rg --sort path '.env' src; rg --sortr path '.env' src; rg --threads 2 '.env' src; rg --type py '.env' src; rg --type-add 'z:*.z' '.env' src; rg --type-clear js '.env' src; rg --type-not js '.env' src; rg -d 2 '.env' src; rg -g '*.py' '.env' src; rg -j 4 '.env' src; rg -m 2 '.env' src; rg -r x '.env' src; rg -t py '.env' src; rg -A 1 '.env' src; rg -B 1 '.env' src; rg -C 1 '.env' src; rg -E utf8 '.env' src; rg -M 80 '.env' src; rg -T js '.env' src"
-    },
-    "cwd": "$ROOT"
-   },
-   "expect": {
-    "decision": "allow"
-   }
-  },
-  {
-   "name": "shell: printing a .env, rg every option joined: allow",
-   "body": "guard-shell",
-   "branch": "plan/7-x",
-   "git": {
-    "integrationBranch": "develop",
-    "releaseBranch": "main",
-    "subjectPatterns": [
-     "^plan/\\d+-[a-z0-9-]+: .+"
-    ],
-    "branchPattern": "^plan/\\d+-",
-    "protectBranches": true
-   },
-   "event": {
-    "tool_name": "Bash",
-    "tool_input": {
-     "command": "rg --after-context=1 '.env' src; rg --before-context=1 '.env' src; rg --color=never '.env' src; rg --colors=match:none '.env' src; rg --context=1 '.env' src; rg --context-separator=x '.env' src; rg --dfa-size-limit=10M '.env' src; rg --encoding=utf8 '.env' src; rg --engine=default '.env' src; rg --field-context-separator=x '.env' src; rg --field-match-separator=x '.env' src; rg --glob='*.py' '.env' src; rg --hostname-bin=true '.env' src; rg --hyperlink-format=none '.env' src; rg --iglob='*.py' '.env' src; rg --ignore-file=.gitignore '.env' src; rg --max-columns=80 '.env' src; rg --max-count=2 '.env' src; rg --max-depth=2 '.env' src; rg --max-filesize=1M '.env' src; rg --maxdepth=2 '.env' src; rg --path-separator=/ '.env' src; rg --pre-glob='*.gz' '.env' src; rg --regex-size-limit=10M '.env' src; rg --replace=x '.env' src; rg --sort=path '.env' src; rg --sortr=path '.env' src; rg --threads=2 '.env' src; rg --type=py '.env' src; rg --type-add='z:*.z' '.env' src; rg --type-clear=js '.env' src; rg --type-not=js '.env' src; rg -d2 '.env' src; rg -g'*.py' '.env' src; rg -j4 '.env' src; rg -m2 '.env' src; rg -rx '.env' src; rg -tpy '.env' src; rg -A1 '.env' src; rg -B1 '.env' src; rg -C1 '.env' src; rg -Eutf8 '.env' src; rg -M80 '.env' src; rg -Tjs '.env' src"
-    },
-    "cwd": "$ROOT"
-   },
-   "expect": {
-    "decision": "allow"
-   }
-  },
-  {
-   "name": "shell: printing a .env, grep every option: allow",
-   "body": "guard-shell",
-   "branch": "plan/7-x",
-   "git": {
-    "integrationBranch": "develop",
-    "releaseBranch": "main",
-    "subjectPatterns": [
-     "^plan/\\d+-[a-z0-9-]+: .+"
-    ],
-    "branchPattern": "^plan/\\d+-",
-    "protectBranches": true
-   },
-   "event": {
-    "tool_name": "Bash",
-    "tool_input": {
-     "command": "grep --after-context 1 .env src/a.py; grep --before-context 1 .env src/a.py; grep --binary-files text .env src/a.py; grep --context 1 .env src/a.py; grep --devices skip .env src/a.py; grep --directories skip .env src/a.py; grep --exclude x .env src/a.py; grep --exclude-dir x .env src/a.py; grep --exclude-from .gitignore .env src/a.py; grep --group-separator x .env src/a.py; grep --include '*.py' .env src/a.py; grep --label x .env src/a.py; grep --max-count 2 .env src/a.py; grep -d skip .env src/a.py; grep -m 2 .env src/a.py; grep -A 1 .env src/a.py; grep -B 1 .env src/a.py; grep -C 1 .env src/a.py; grep -D skip .env src/a.py; grep --after-context=1 .env src/a.py; grep --before-context=1 .env src/a.py; grep --binary-files=text .env src/a.py; grep --context=1 .env src/a.py; grep --devices=skip .env src/a.py; grep --directories=skip .env src/a.py; grep --exclude=x .env src/a.py; grep --exclude-dir=x .env src/a.py; grep --exclude-from=.gitignore .env src/a.py; grep --group-separator=x .env src/a.py; grep --include='*.py' .env src/a.py; grep --label=x .env src/a.py; grep --max-count=2 .env src/a.py; grep -dskip .env src/a.py; grep -m2 .env src/a.py; grep -A1 .env src/a.py; grep -B1 .env src/a.py; grep -C1 .env src/a.py; grep -Dskip .env src/a.py"
-    },
-    "cwd": "$ROOT"
-   },
-   "expect": {
-    "decision": "allow"
-   }
-  },
-  {
-   "name": "shell: printing a .env, egrep every option: allow",
-   "body": "guard-shell",
-   "branch": "plan/7-x",
-   "git": {
-    "integrationBranch": "develop",
-    "releaseBranch": "main",
-    "subjectPatterns": [
-     "^plan/\\d+-[a-z0-9-]+: .+"
-    ],
-    "branchPattern": "^plan/\\d+-",
-    "protectBranches": true
-   },
-   "event": {
-    "tool_name": "Bash",
-    "tool_input": {
-     "command": "egrep --after-context 1 .env src/a.py; egrep --before-context 1 .env src/a.py; egrep --binary-files text .env src/a.py; egrep --context 1 .env src/a.py; egrep --devices skip .env src/a.py; egrep --directories skip .env src/a.py; egrep --exclude x .env src/a.py; egrep --exclude-dir x .env src/a.py; egrep --exclude-from .gitignore .env src/a.py; egrep --group-separator x .env src/a.py; egrep --include '*.py' .env src/a.py; egrep --label x .env src/a.py; egrep --max-count 2 .env src/a.py; egrep -d skip .env src/a.py; egrep -m 2 .env src/a.py; egrep -A 1 .env src/a.py; egrep -B 1 .env src/a.py; egrep -C 1 .env src/a.py; egrep -D skip .env src/a.py; egrep --after-context=1 .env src/a.py; egrep --before-context=1 .env src/a.py; egrep --binary-files=text .env src/a.py; egrep --context=1 .env src/a.py; egrep --devices=skip .env src/a.py; egrep --directories=skip .env src/a.py; egrep --exclude=x .env src/a.py; egrep --exclude-dir=x .env src/a.py; egrep --exclude-from=.gitignore .env src/a.py; egrep --group-separator=x .env src/a.py; egrep --include='*.py' .env src/a.py; egrep --label=x .env src/a.py; egrep --max-count=2 .env src/a.py; egrep -dskip .env src/a.py; egrep -m2 .env src/a.py; egrep -A1 .env src/a.py; egrep -B1 .env src/a.py; egrep -C1 .env src/a.py; egrep -Dskip .env src/a.py"
-    },
-    "cwd": "$ROOT"
-   },
-   "expect": {
-    "decision": "allow"
-   }
-  },
-  {
-   "name": "shell: printing a .env, fgrep every option: allow",
-   "body": "guard-shell",
-   "branch": "plan/7-x",
-   "git": {
-    "integrationBranch": "develop",
-    "releaseBranch": "main",
-    "subjectPatterns": [
-     "^plan/\\d+-[a-z0-9-]+: .+"
-    ],
-    "branchPattern": "^plan/\\d+-",
-    "protectBranches": true
-   },
-   "event": {
-    "tool_name": "Bash",
-    "tool_input": {
-     "command": "fgrep --after-context 1 .env src/a.py; fgrep --before-context 1 .env src/a.py; fgrep --binary-files text .env src/a.py; fgrep --context 1 .env src/a.py; fgrep --devices skip .env src/a.py; fgrep --directories skip .env src/a.py; fgrep --exclude x .env src/a.py; fgrep --exclude-dir x .env src/a.py; fgrep --exclude-from .gitignore .env src/a.py; fgrep --group-separator x .env src/a.py; fgrep --include '*.py' .env src/a.py; fgrep --label x .env src/a.py; fgrep --max-count 2 .env src/a.py; fgrep -d skip .env src/a.py; fgrep -m 2 .env src/a.py; fgrep -A 1 .env src/a.py; fgrep -B 1 .env src/a.py; fgrep -C 1 .env src/a.py; fgrep -D skip .env src/a.py; fgrep --after-context=1 .env src/a.py; fgrep --before-context=1 .env src/a.py; fgrep --binary-files=text .env src/a.py; fgrep --context=1 .env src/a.py; fgrep --devices=skip .env src/a.py; fgrep --directories=skip .env src/a.py; fgrep --exclude=x .env src/a.py; fgrep --exclude-dir=x .env src/a.py; fgrep --exclude-from=.gitignore .env src/a.py; fgrep --group-separator=x .env src/a.py; fgrep --include='*.py' .env src/a.py; fgrep --label=x .env src/a.py; fgrep --max-count=2 .env src/a.py; fgrep -dskip .env src/a.py; fgrep -m2 .env src/a.py; fgrep -A1 .env src/a.py; fgrep -B1 .env src/a.py; fgrep -C1 .env src/a.py; fgrep -Dskip .env src/a.py"
-    },
-    "cwd": "$ROOT"
-   },
-   "expect": {
-    "decision": "allow"
-   }
-  },
-  {
-   "name": "shell: printing a .env, grep abbreviated: allow",
+   "name": "shell: printing a .env, grep abbreviated: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -24673,11 +24555,12 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
-   "name": "shell: printing a .env, grep abbreviated quiet: allow",
+   "name": "shell: printing a .env, grep abbreviated quiet: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -24697,7 +24580,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
@@ -24866,7 +24750,7 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "diff -q .env.example .env; diff --brief .env .env.local"
+     "command": "diff -q .env.example .env"
     },
     "cwd": "$ROOT"
    },
@@ -24890,7 +24774,7 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "diff -rq .env .env.local; diff -qs .env .env.local; diff -aqbw .env .env.local"
+     "command": "diff -rqs .env .env.local"
     },
     "cwd": "$ROOT"
    },
@@ -24899,7 +24783,7 @@
    }
   },
   {
-   "name": "shell: printing a .env, diff brief with a format: allow",
+   "name": "shell: printing a .env, diff brief with a format: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -24919,11 +24803,12 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
-   "name": "shell: printing a .env, diff abbreviated: allow",
+   "name": "shell: printing a .env, diff abbreviated: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -24943,11 +24828,12 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
-   "name": "shell: printing a .env, diff from-file brief: allow",
+   "name": "shell: printing a .env, diff from-file brief: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -24967,7 +24853,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
@@ -25220,7 +25107,7 @@
    }
   },
   {
-   "name": "shell: printing a .env, diff excludes a pattern: allow",
+   "name": "shell: printing a .env, diff excludes a pattern: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -25240,7 +25127,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
@@ -25341,7 +25229,7 @@
    }
   },
   {
-   "name": "shell: printing a .env, nested keys: allow",
+   "name": "shell: printing a .env, nested keys: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -25361,11 +25249,12 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
-   "name": "shell: printing a .env, piped on: allow",
+   "name": "shell: printing a .env, piped on: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -25385,7 +25274,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
@@ -25759,7 +25649,7 @@
    }
   },
   {
-   "name": "shell: printing a .env, keys under a variable: allow",
+   "name": "shell: printing a .env, keys under a full path: allow",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -25833,7 +25723,7 @@
    }
   },
   {
-   "name": "shell: printing a .env, keys, options in any order: allow",
+   "name": "shell: printing a .env, keys, options in any order: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -25853,11 +25743,12 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
-   "name": "shell: printing a .env, keys in a shell: allow",
+   "name": "shell: printing a .env, keys in a shell: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -25877,11 +25768,12 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
-   "name": "shell: printing a .env, keys beside a test: allow",
+   "name": "shell: printing a .env, keys beside a test: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -25901,7 +25793,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {
@@ -26329,7 +26222,7 @@
    }
   },
   {
-   "name": "shell: printing a .env, keys beside a search of a file: allow",
+   "name": "shell: printing a .env, keys beside a search of a file: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -26349,7 +26242,730 @@
     "cwd": "$ROOT"
    },
    "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg iglob selects the file: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg TOKEN --iglob .env"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg glob before the pattern: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -j 4 --iglob .env TOKEN"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg pre-glob: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg TOKEN --pre-glob .env"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg ignore-file: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg TOKEN --ignore-file .env"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg threads, a hidden search: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -j 4 --hidden '.env' src"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg threads, unrestricted: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -uuj 4 '.env' src"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg threads, the file too: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -j 4 '.env' src .env"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg threads, a glob: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -j 4 '.env' .e*"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg threads, a folder above the file: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -j 4 '.env' src/../.env"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg threads, no folder: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -j 4 '.env'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg threads, a second command: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -j 4 '.env' src; cat .e*"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, rg threads long: allow",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -n --threads=4 -m2 '.env' src tests"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
     "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: printing a .env, diff brief long: allow",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "diff --brief '.env' \"config/.env.local\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: printing a .env, diff brief, a value printed on: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "diff -q .env .env.local || cat .e*"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, diff brief, a glob: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "diff -q .env .e*"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys sorted: allow",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "diff -u <(cut -s -d= -f1 .env | sort) <(cut -s -d '=' -f1 .env.example | sort -u)"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys, glob: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <(cut -s -d= -f1 .env) .e*"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys, one letter glob: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <(cut -s -d= -f1 .env) .en?"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys, braces: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <(cut -s -d= -f1 .env) .{env,nv}"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys, every hidden file: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <(cut -s -d= -f1 .env) .*"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys, a variable: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <(cut -s -d= -f1 .env) \"$F\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys, split quotes: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <(cut -s -d= -f1 .env) .e\"\"nv"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys, grep directories: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "grep --directories=rec -f <(cut -s -d= -f1 .env) ."
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys compared, a third operand: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "diff <(cut -s -d= -f1 .env) <(cut -s -d= -f1 .env) .e*"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys compared, from-file: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "diff --from-file=.e\"\"nv <(cut -s -d= -f1 .env) <(cut -s -d= -f1 .env)"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys compared, a heredoc line: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "diff <(cut -s -d= -f1 .env) <(cut -s -d= -f1 .env)\ncat .e*"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, keys of an option in a variable: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "diff <(cut -s -d= -f1 \"$F\" .env) <(cut -s -d= -f1 .env)"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, a folder after an option like a path: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "rg -n -j 4 '.env' -x/.env"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, a folder and the one above: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "grep -rn -j 4 .env .env/ ."
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   }
 ]
