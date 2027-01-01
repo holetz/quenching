@@ -1,12 +1,17 @@
 """Which repository of a Postgres store a clone is: its `origin`, `--share` and `rename-repository`."""
 import json
+import os
 import pathlib
+import subprocess
+import sys
+import time
 import unittest
 import uuid
+from dataclasses import replace
 from unittest import mock
 
 import _paths  # noqa: F401
-from _pg_repo import SECRET, PgRepo, forget
+from _pg_repo import CQ, SECRET, PgRepo, forget
 
 from quenching.specs import backends
 from quenching.specs.backends.base import BackendRefusal
@@ -68,7 +73,6 @@ class Repositories(PgRepo):
         self.ok("specs", "database", "prepare", "--write")
 
     def sql(self, sql: str) -> str:
-        from dataclasses import replace
         return replace(self.server, database=self.database).ask(sql)
 
     def origin_is(self, url: str) -> None:
@@ -140,6 +144,98 @@ class Repositories(PgRepo):
         forget()
         code, said = self.cq("specs", "database", "prepare", "--write", "--share")
         self.assertEqual((2, "sp-pg-repository-case"), (code, said["code"]), said)
+
+    def clone(self, repository: str) -> pathlib.Path:
+        """A clone of its own that declares `repository` in the database of the test."""
+        repo = self.top / f"clone-{uuid.uuid4().hex[:8]}"
+        self.git("init", "-q", "-b", "main", str(repo), cwd=self.top)
+        (repo / ".agents").mkdir()
+        (repo / ".agents" / "quenching.json").write_text(json.dumps(self.declaration(
+            database=self.database, repository=repository)), encoding="utf-8")
+        return repo
+
+    def at_once(self, *names: str, share: bool = True) -> list[tuple[int, dict]]:
+        """One `prepare --write` of each name, all past their checks before any writes: a lock that lets
+        them read holds their inserts until every one of them waits."""
+        clones = [self.clone(name) for name in names]
+        where = replace(self.server, database=self.database)
+        env = {**os.environ, "PGPASSWORD": where.password}
+        holder = subprocess.Popen([where.psql, "-X", "-q", "-w", "-d", f"host={where.host} port={where.port} "
+                                   f"user={where.user} dbname={where.database}"], stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, env=env, text=True)
+        self.addCleanup(holder.kill)
+        holder.stdin.write("begin; lock table quenching.repository in exclusive mode;\n")
+        holder.stdin.flush()
+        self.until("select count(*) from pg_locks where mode = 'ExclusiveLock' and granted and relation = "
+                   "'quenching.repository'::regclass", 1)
+        argv = [sys.executable, CQ, "specs", "database", "prepare", "--write", "--json"]
+        children = [subprocess.Popen(argv + (["--share"] if share else []), cwd=at, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, text=True) for at in clones]
+        for child in children:
+            self.addCleanup(child.kill)
+        self.until("select count(*) from pg_locks where not granted and relation = "
+                   "'quenching.repository'::regclass", len(names))
+        holder.communicate("commit;\n", timeout=30)
+        done = []
+        for child in children:
+            out, err = child.communicate(timeout=120)
+            done.append((child.returncode, json.loads(out or err)))
+        return done
+
+    def until(self, query: str, count: int) -> None:
+        stop = time.monotonic() + 60
+        while self.sql(query) != str(count):
+            self.assertLess(time.monotonic(), stop, query)
+            time.sleep(0.05)
+
+    def test_two_prepares_at_once_register_one_of_two_names_that_differ_in_case(self):
+        done = self.at_once("acme/twin", "Acme/Twin")
+        self.assertEqual([0, 2], sorted(code for code, _ in done), done)
+        self.assertEqual(["sp-pg-repository-case"], [said["code"] for code, said in done if code], done)
+        self.assertEqual("1", self.sql("select count(*) from quenching.repository where lower(name) = 'acme/twin'"))
+
+    def test_two_prepares_at_once_without_share_add_one_repository(self):
+        self.sql("delete from quenching.repository")
+        done = self.at_once("acme/one", "acme/two", share=False)
+        self.assertEqual([0, 2], sorted(code for code, _ in done), done)
+        self.assertEqual(["sp-pg-shared"], [said["code"] for code, said in done if code], done)
+        self.assertEqual("1", self.sql("select count(*) from quenching.repository"))
+
+    def test_the_database_refuses_the_second_of_two_names_that_differ_in_case(self):
+        done = replace(self.server, database=self.database).run(
+            "insert into quenching.repository (name) values ('Acme/Widgets')", check=False)
+        self.assertIn(b"repository_name_lower", done.stderr)
+
+    def test_a_database_that_holds_twins_is_refused_unchanged_until_one_is_renamed(self):
+        self.sql("drop index quenching.repository_name_lower; delete from quenching.shape where step = 4; "
+                 "insert into quenching.repository (name) values ('Acme/Widgets')")
+        held = "select (select string_agg(name, ',' order by name collate \"C\") from quenching.repository), " \
+               "(select max(step) from quenching.shape)"
+        before = self.sql(held)
+        code, said = self.cq("specs", "database", "prepare", "--write")
+        self.assertEqual((2, "sp-pg-repository-case"), (code, said["code"]), said)
+        self.assertIn("rename-repository", said["message"])
+        self.assertEqual(before, self.sql(held))
+        self.ok("specs", "database", "rename-repository", "Acme/Widgets", "acme/second", "--write")
+        self.ok("specs", "database", "prepare", "--write")
+        self.assertEqual("acme/second,acme/widgets|4", self.sql(held))
+
+    def test_a_rename_in_case_alone(self):
+        self.sql("update quenching.repository set name = 'Acme/Widgets'")
+        self.repository = "Acme/Widgets"
+        self.declare(database=self.database)
+        self.ok("specs", "new", "One")
+        self.ok("specs", "database", "rename-repository", "Acme/Widgets", "acme/widgets", "--write")
+        self.assertEqual("acme/widgets|1", self.sql(
+            "select name, (select count(*) from quenching.spec where repository = r.name) "
+            "from quenching.repository r"))
+
+    def test_the_old_name_after_a_rename_is_not_sent_to_register_an_empty_one(self):
+        self.ok("specs", "database", "rename-repository", "acme/widgets", "acme/tools", "--write")
+        for argv in (("specs", "list"), ("specs", "database", "status")):
+            with self.subTest(argv):
+                done = self.raw(*argv, "--json")
+                self.assertIn("was renamed", done.stdout + done.stderr)
 
     def test_a_rename_carries_every_row_and_lists_who_cites_the_old_name(self):
         self.ok("specs", "new", "One")

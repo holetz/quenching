@@ -160,6 +160,8 @@ address, or a new name, the person who prepares the database runs:
 
 The same name twice keeps the `origin` of the clone you run it in. After a new name, write it in the
 `.agents/quenching.json` of each clone. Specs that cite the old name are listed and not edited.
+A clone that still declares the old name is refused; registering that name again would start an empty
+repository, so write the new one.
 
 ## When something is refused
 
@@ -172,6 +174,8 @@ The same name twice keeps the `origin` of the clone you run it in. After a new n
 | `sp-pg-unprepared`, `sp-pg-shape-old` | run `cq specs database prepare --write` |
 | `sp-pg-cq-too-old` | install the version of `cq` the message names |
 | `sp-pg-shared` | another repository is there: run `prepare` again with `--share`, or use another database |
+| `sp-pg-repository-case` | write the name the database holds, or rename one of two names that differ in case alone |
+| `sp-pg-denied`, no such repository | if it was renamed, write the new name in `.agents/quenching.json` |
 | `sp-pg-repository-origin` | register the clone under its own name, or accept the address with `rename-repository` |
 | `sp-store-config-lost` | restore `.agents/quenching.json`, with the command the message gives |
 | `sp-store-moved` | take the configuration that names the new store |

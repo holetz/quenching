@@ -11,6 +11,7 @@ repositories takes one more with `--share` alone: who connects to it reads all o
 from __future__ import annotations
 
 import re
+import shlex
 
 from quenching.common.config import origin_remote
 from quenching.common.output import FINDINGS, OK, shell_line
@@ -19,13 +20,15 @@ from quenching.specs import store
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.pg_transport import Address, Psql, run_script
 from quenching.specs.backends.postgres import (NO_SHAPE_STATES, PREPARE, REBUILD, open_postgres_backend, shape_steps,
-                                                too_old_refusal)
+                                                too_old_refusal, unregistered)
 from quenching.specs.backends.tree import OPEN_STATE
 from quenching.specs.members import compare_origins, origin_address, origin_identity
 from quenching.specs.commands.output import Emitter
 
 #: A repository name, as the configuration takes it.
 _NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+#: The step of the shape that holds one name to one repository, whatever its case.
+UNIQUE_STEP = 4
 #: What the daily role does to each table. The shape is read, and written only by who prepares.
 ROWS = {"shape": ("select",), "repository": ("select", "update"),
         **{table: ("select", "insert", "update", "delete")
@@ -100,7 +103,7 @@ def missing_lines(held: dict, repository: str, origin: str, base: str | None = N
     if held["step"] < known and not held["denied"]:
         out.append(f"the shape is at {held['step']} and this `cq` writes at {known}: `{PREPARE}`")
     if not held["registered"] and not held["denied"]:
-        out.append(f"the repository `{repository}` is not registered: `{PREPARE}`")
+        out.append(f"the repository `{repository}` is not registered: {unregistered(repository)}")
     if held["state"] not in (None, OPEN_STATE):
         out.append(f"the repository is marked `{held['state']}`")
     if (verdict := compare_origins(held["origin"], origin, base)) != "same":
@@ -183,6 +186,28 @@ def _others(psql: Psql, held: dict, repository: str) -> list[str]:
                     "where r.name <> $1", repository)
 
 
+def _twins(psql: Psql, held: dict) -> list[list[str]]:
+    """The names of a database that differ in case alone, each group of them. Step 4 of the shape
+    refuses the second, so only a database that is short of it can hold any."""
+    if not held["step"] or held["step"] >= UNIQUE_STEP or held["denied"]:
+        return []
+    return psql.ask("select coalesce(jsonb_agg(g.names order by g.names::text), '[]') from (select "
+                    "jsonb_agg(r.name order by r.name) as names from quenching.repository r "
+                    "group by lower(r.name) having count(*) > 1) g")
+
+
+def _twin_refusal(twins: list[list[str]]) -> dict | None:
+    if not twins:
+        return None
+    said = "; ".join(" and ".join(f"`{name}`" for name in group) for group in twins)
+    rename = f"cq specs database rename-repository {shlex.quote(twins[0][0])} <another name> --write"
+    return {"code": "sp-pg-repository-case", "exit": 2, "repositories": [n for group in twins for n in group],
+            "remedy": rename, "message":
+            f"the database holds repositories that differ in case alone ({said}), and one name is one "
+            f"repository. Keep one of each and give the others another name (`{rename}`), then run "
+            f"`{PREPARE}` again. Nothing was written"}
+
+
 def _share_refusal(args, others: list[str], repository: str) -> dict | None:
     """Why `repository` may not be registered beside `others`, or None."""
     if twins := [name for name in others if name.lower() == repository.lower()]:
@@ -193,8 +218,34 @@ def _share_refusal(args, others: list[str], repository: str) -> dict | None:
         return {"code": "sp-pg-shared", "exit": 2, "repositories": others, "message":
                 f"the database already holds {', '.join(f'`{name}`' for name in others)}, and who connects to "
                 f"it reads every repository in it. To add `{repository}` beside them, run again with `--share`. "
-                "Nothing was written"}
+                f"If `{repository}` was renamed to one of them, write that name in the configuration instead: "
+                "registering the old one would start an empty repository. Nothing was written"}
     return None
+
+
+def _register_script(repository: str, origin: str | None, share: bool) -> str:
+    """One transaction that registers `repository`. The lock makes two of them wait for each other, so what
+    the second asks here is what the first left."""
+    alone = "" if share else f"""do $alone$ begin
+  if exists (select 1 from quenching.repository r where r.name <> {literal(repository)}) then
+    raise exception 'another repository was registered meanwhile';
+  end if;
+end $alone$;
+"""
+    return ("lock table quenching.repository in share row exclusive mode;\n" + alone
+            + "insert into quenching.repository (name, origin) values "
+            f"({literal(repository)}, {literal(origin) if origin else 'null'}) on conflict (name) do nothing;\n")
+
+
+def _lost_refusal(args, address: Address, repository: str) -> dict | None:
+    """Why the database refused a script of `prepare`, when it is one the checks before it have."""
+    psql = Psql(address)
+    try:
+        held = read_database(psql, repository)
+        return _twin_refusal(_twins(psql, held)) or _share_refusal(args, _others(psql, held, repository),
+                                                                   repository)
+    finally:
+        psql.close()
 
 
 def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -> int:
@@ -202,7 +253,8 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
     try:
         held = read_database(psql, repository)
         reader = _reader_refusal(args, psql)
-        shared = _share_refusal(args, _others(psql, held, repository), repository)
+        shared = _twin_refusal(_twins(psql, held)) or _share_refusal(args, _others(psql, held, repository),
+                                                                     repository)
     finally:
         psql.close()
     if held["step"] and (refused := too_old_refusal(held["step"], held["writer"])):
@@ -219,9 +271,7 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
     register = not held["registered"]
     if register:
         origin = origin_address(origin_remote(root), root)
-        scripts.append(("register", "insert into quenching.repository (name, origin) values "
-                        f"({literal(repository)}, {literal(origin) if origin else 'null'}) "
-                        "on conflict (name) do nothing;\n"))
+        scripts.append(("register", _register_script(repository, origin, args.share)))
     if role:
         scripts.append(("grant", _grants(role)))
     if args.reader:
@@ -235,8 +285,14 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
     if not args.write:
         out.emit(args.json, obj, f"{sql}nothing was written; add --write to run it")
         return OK
-    for _, text in scripts:
-        run_script(address, text)
+    try:
+        for _, text in scripts:
+            run_script(address, text)
+    except BackendRefusal:
+        # Another `prepare` may have written between what was asked and the script: ask again, and say that.
+        if lost := _lost_refusal(args, address, repository):
+            return out.emit_err(args.json, lost)
+        raise
     done = [f"shape {max(pending)}"] if pending else []
     done += [f"registered {repository}"] if register else []
     done += [f"granted {role}"] if role else []
@@ -284,12 +340,21 @@ def _citing(psql: Psql, name: str) -> list[dict]:
 
 def _rename_script(old: str, new: str, origin: str) -> str:
     """One transaction that moves every row of `old` to `new`, and keeps `origin` for it when there is one.
-    The tables are the ones the database holds, each after those it refers to. Only the two names, which
-    are `_NAME`, go inside the block: `origin` is whatever a clone says, and stays a plain literal."""
+    Only the two names, which are `_NAME`, go inside a block: `origin` is whatever a clone says, and stays a
+    plain literal."""
     keep = (f"update quenching.repository set origin = {literal(origin)} where name = {literal(new)};\n"
             if origin else "")
     if old == new:
         return keep
+    if old.lower() == new.lower():      # the two may not be there at once: through a name of neither
+        through = f"{old}.renaming"
+        return _move_script(old, through) + _move_script(through, new) + keep
+    return _move_script(old, new) + keep
+
+
+def _move_script(old: str, new: str) -> str:
+    """The rows of `old` copied to `new` and removed. The tables are the ones the database holds, each after
+    those it refers to."""
     return f"""do $rename$
 declare
   done  oid[] := array['quenching.repository'::regclass::oid];
@@ -334,7 +399,18 @@ begin
   end if;
   delete from quenching.repository where name = {literal(old)};
 end $rename$;
-""" + keep
+"""
+
+
+def _taken(psql: Psql, old: str, new: str) -> bool:
+    """Whether another repository than `old` has the name `new`, in any case."""
+    return new != old and bool(psql.ask("select to_jsonb(count(*)) from quenching.repository r where "
+                                        "lower(r.name) = $1 and r.name <> $2", new.lower(), old))
+
+
+def _taken_refusal(new: str) -> dict:
+    return {"code": "sp-pg-repository-taken", "exit": 2,
+            "message": f"the database already holds `{new}`. Nothing was written"}
 
 
 def _rename(args, root: str, out: Emitter, address: Address, repository: str) -> int:
@@ -347,7 +423,8 @@ def _rename(args, root: str, out: Emitter, address: Address, repository: str) ->
         held = read_database(psql, old)
         if held["step"] and (refused := too_old_refusal(held["step"], held["writer"])):
             return out.emit_err(args.json, refused.err)
-        if held["step"] != max(shape_steps()) or held["denied"]:
+        # A database that step 4 refuses for its twins is renamed as it is: it is the way out.
+        if (held["step"] != max(shape_steps()) and not _twins(psql, held)) or held["denied"]:
             return out.emit_err(args.json, {"code": "sp-pg-shape-old", "exit": 2, "message":
                                             "a rename takes the shape of this `cq` and the login that prepares: "
                                             f"run `{PREPARE}` first. Nothing was written"})
@@ -362,11 +439,8 @@ def _rename(args, root: str, out: Emitter, address: Address, repository: str) ->
             return out.emit_err(args.json, {"code": "sp-pg-denied", "exit": 2, "message":
                                             "a rename takes the login that prepares the database. Nothing was "
                                             "written"})
-        taken = new != old and psql.ask("select to_jsonb(count(*)) from quenching.repository r where "
-                                        "lower(r.name) = $1 and r.name <> $2", new, old)
-        if taken:
-            return out.emit_err(args.json, {"code": "sp-pg-repository-taken", "exit": 2, "message":
-                                            f"the database already holds `{new}`. Nothing was written"})
+        if _taken(psql, old, new):
+            return out.emit_err(args.json, _taken_refusal(new))
         # A clone that declares another repository says nothing of where this one lives.
         origin = origin_address(origin_remote(root), root) if repository in (old, new) else ""
         rows = _rows_of(psql, old) if new != old else {}
@@ -387,7 +461,17 @@ def _rename(args, root: str, out: Emitter, address: Address, repository: str) ->
     if new != old:
         lines.append(f"then write `\"repository\": \"{new}\"` in the configuration file of each clone")
     if args.write and changes:
-        run_script(address, _rename_script(old, new, origin))
+        try:
+            run_script(address, _rename_script(old, new, origin))
+        except BackendRefusal:
+            psql = Psql(address)
+            try:
+                taken = _taken(psql, old, new)
+            finally:
+                psql.close()
+            if taken:
+                return out.emit_err(args.json, _taken_refusal(new))
+            raise
     elif not args.write:
         command = shell_line(["cq", "specs", "database", "rename-repository", old, new]) + " --write"
         lines.append(f"nothing was written; `{command}` applies it")

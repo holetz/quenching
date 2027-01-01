@@ -256,7 +256,9 @@ A database holds the specs of several repositories, each with its own ids, confi
 history. **The database is the boundary of access**: who connects reads every repository in it, so a
 repository that needs its own uses another database. `prepare` refuses to add a repository beside others
 without `--share` (`sp-pg-shared`, which names them), and one that differs from another in case alone
-(`sp-pg-repository-case`).
+(`sp-pg-repository-case`). The database holds the second rule itself, by a unique index on the lower-cased
+name (step 4 of the shape), so two `prepare` at the same moment cannot both win. A database that already
+holds such a pair is refused and not changed, until a person renames all but one.
 
 **A repository is its declared name**, `specs.store.postgres.repository`, which is the key of every row.
 Nothing is derived from `origin` while working. A write takes the name once for the whole call, and every

@@ -72,6 +72,13 @@ def _refusal(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
 
 
+def unregistered(repository: str) -> str:
+    """What to do about a name the database does not hold. It may be the old one of a rename."""
+    return (f"if `{repository}` was renamed, write its new name in `specs.store.postgres.repository`; for a "
+            f"repository that is new, a person registers it with `{PREPARE}` (`--share` beside others), which "
+            "starts it empty")
+
+
 def shape_steps() -> dict[int, pathlib.Path]:
     """`{number: file}` of the steps this `cq` knows, in order."""
     return {int(path.name.split("-")[0]): path for path in sorted(SHAPE_DIR.glob("*.sql"))}
@@ -538,8 +545,8 @@ class PostgresBackend(TreeBackend):
         return _Index(snapshot) if isinstance(snapshot, _Judged) else super()._index(snapshot)
 
     def no_repository(self) -> BackendRefusal:
-        return _refusal("sp-pg-denied", f"the database holds no repository '{self.repository}'; "
-                        f"nothing was read or written — a person registers it with `{PREPARE}`", remedy=PREPARE)
+        return _refusal("sp-pg-denied", f"the database holds no repository '{self.repository}'; nothing was "
+                        f"read or written — {unregistered(self.repository)}", remedy=PREPARE)
 
     def _merge(self, path: str, read: str | None, mine: str, current: str, stated: tuple = ()) -> str | None:
         """Two writers of different sections both land."""
