@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-29
+timestamp: 2027-01-01
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); spec 3159 (branch creation in the primary checkout); lineage in ADR 0004
@@ -836,7 +836,7 @@ Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xa
 
 **OpenCode always denies.** The permission event carries no mode, and `--auto` approves every permission that is not denied.
 
-`dispatch.py` forwards an `ask`: a `deny` of any body beats it, and it beats a notice. The deploy wires `guard-shell` on `*git *push*` and `*git *branch*` besides `git *`, so a wrapped command reaches it. The verdicts are identical in `guard-shell.py` and in `judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both.
+`dispatch.py` forwards an `ask`: a `deny` of any body beats it, and it beats a notice. The deploy writes `guard-shell` no `if` (above), so a wrapped command reaches it. The verdicts are identical in `guard-shell.py` and in `judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both.
 
 No shipped flow types either command (`quenching/tests/test_surface_typed_git.py` walks the texts). `cq git push` refuses the base and the primary, as `/quenching-git push` does, unless the repository declares `shared.git.protectBranches: false` or the remote has no such branch yet; the flows publish only work, promotion, back-merge and revert branches with it, and the primary leaves by `cq git release push`. `cq git push --lease` takes only the checked-out branch, never the primary, the integration or the store branch, over the full sha the remote still holds. `cq git release push` takes only the clean primary with the entry, an annotated tag on HEAD, the versions in lockstep and a fast-forward, and pushes both `--atomic`. `cq git release push` also asks a person when the caller is an agent (`is_agent_run`): over MCP through `elicitation`, pushing only on an accept; declined, unaskable or from the CLI, nothing is pushed and the answer names the command for the person's terminal. Neither `autonomous` nor the flow's sheet answers it. The one exception is the repository's own `shared.git.agentRelease: true` on the remote's default branch ([versioning-release.md](../ci-cd/versioning-release.md)): the push then asks nobody. The lease push asks nothing on its own: its confirmation is the flow's decision sheet.
 
