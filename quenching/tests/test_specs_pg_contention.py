@@ -16,6 +16,8 @@ from quenching.specs.backends.pg_transport import Address
 from quenching.specs.backends.postgres import PostgresBackend
 
 WRITERS, TURNS = 20, 3
+HERE = os.path.dirname(os.path.abspath(__file__))
+RUN = "import sys, test_specs_pg_contention as test; test.writer(sys.argv[1])"
 AT = "2027-01-01T12:00:00Z"
 WRITE, ASK = "quenching.store_write(", "quenching.store_asked("
 
@@ -70,7 +72,7 @@ class Contention(Opened):
         store.update_element("milestone", "m", lambda *_: ({"id": "m", "n": 0}, None))
         env = {**os.environ, "QUENCHING_TEST_WRITER": json.dumps({"server": vars(server),
                                                                  "repository": self.repository})}
-        running = [subprocess.Popen([sys.executable, __file__, "writer", name], env=env, text=True,
+        running = [subprocess.Popen([sys.executable, "-c", RUN, name], env=env, text=True, cwd=HERE,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE) for name in names]
         said = []
         for process in running:
@@ -173,7 +175,4 @@ class CutConnection(Opened):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["writer"]:
-        writer(sys.argv[2])
-    else:
-        unittest.main()
+    unittest.main()

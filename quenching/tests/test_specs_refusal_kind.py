@@ -60,7 +60,7 @@ class Readers(unittest.TestCase):
 
     def test_the_tick_of_a_commit_too(self):
         for code, calls in ((STALE[0], 3), (STALE[1], 3), ("sp-pg-denied", 1)):
-            with self.subTest(code), mock.patch("time.sleep"), \
+            with self.subTest(code), fake_sleep(commit), \
                     mock.patch("quenching.specs.commands.task.cmd_task", side_effect=refusal(code)) as task:
                 self.assertFalse(commit._tick("1", "1.1", "s", "abc")["ok"])
                 self.assertEqual(calls, task.call_count)
