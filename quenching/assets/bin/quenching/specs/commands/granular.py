@@ -628,7 +628,7 @@ def _open_findings(backend, spec: int) -> dict:
     newest `TAKEN_SHOWN`, and in `takenMore` how many are left out, which `list` gives. One closed
     before the log, with this spec as proof, is among them. Read each time and never stored; of the
     log, only the files shown are read. `{}` on a store with no registry: it has no count, not a 0."""
-    if backend.name != "git":
+    if not backend.holds_elements:
         return {}
     from quenching.specs import findings
     held = {"list": f"cq specs findings --spec {spec}"}

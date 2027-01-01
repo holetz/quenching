@@ -106,7 +106,7 @@ def _quiet(backend, cfg: dict, root: str, spec: str, since: str) -> bool:
 
 def may_hint(backend, cfg: dict) -> bool:
     """The conditions of a hint that read nothing."""
-    return not _MUTED.get() and backend.name == "git" and is_agent_run() and any(
+    return not _MUTED.get() and backend.holds_elements and is_agent_run() and any(
         m.get("due") and not m.get("delivered") for m in cfg.get("milestones") or [])
 
 

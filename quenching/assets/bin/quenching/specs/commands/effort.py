@@ -470,7 +470,7 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
     try:
         notes = notes_model.parse_notes(backend.read_log("notes"))
     except BackendRefusal:
-        notes = []      # only the git store holds notes
+        notes = []      # this store holds no notes
     from quenching.specs.members import open_blocks
     listed = backend.list_specs("plans")
     held = {str(s["id"]): s for s in listed}

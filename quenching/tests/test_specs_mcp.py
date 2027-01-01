@@ -24,6 +24,7 @@ from quenching.mcp import server
 from quenching.specs import backends as backends_mod
 from quenching.specs import mcp
 from quenching.specs.backends.memory import MemoryBackend
+from _bare_store import BareStore
 
 CQ = pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq"
 DOC = ("---\ntitle: {title}\ndate: 2026-01-01\n---\n\n## Problem\n\n{problem}\n\n"
@@ -366,7 +367,7 @@ class Writes(unittest.TestCase):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="quenching-mcp-w-"))
         self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
         subprocess.run(["git", "init", "-q", self.tmp], check=True)
-        self.backend = MemoryBackend()
+        self.backend = BareStore()
         backends_mod._BACKEND_CACHE.clear()
         backends_mod._BACKEND_CACHE[self.tmp] = self.backend
         self.addCleanup(backends_mod._BACKEND_CACHE.clear)
@@ -493,7 +494,7 @@ class Writes(unittest.TestCase):
         other = os.path.realpath(tempfile.mkdtemp(prefix="quenching-mcp-o-"))
         self.addCleanup(__import__("shutil").rmtree, other, True)
         subprocess.run(["git", "init", "-q", other], check=True)
-        theirs = MemoryBackend()
+        theirs = BareStore()
         backends_mod._BACKEND_CACHE[other] = theirs
         theirs.create_spec("plans", DOC.format(title="Theirs", problem="Over there."))
         for name, schema in [*((n, s[1]) for n, s in mcp.TOOLS.items()),

@@ -18,9 +18,9 @@ import time
 from quenching.common.output import say as print
 from quenching.common.git import unattended
 from quenching.common.cache import cache_path
-from quenching.common.config import find_repo_root
-from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import NO_FETCH_ENV, GitBackend
+from quenching.common.config import TRACKER_STORES, find_repo_root
+from quenching.specs.backends.base import NO_FETCH_ENV, BackendRefusal
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.git import origin_url as _origin_url
 from quenching.specs.parse.epics import inherited_blocks, local_key, split_ref
 
@@ -161,9 +161,6 @@ def sibling_url(url: str | None, repo: str) -> str | None:
     return f"{url[:m.start()]}{m.group('sep')}{swapped}{m.group('git') or ''}"
 
 
-_STORE_BACKENDS = ("git", "memory")
-
-
 def _foreign(root: str, url: str) -> GitBackend:
     if url not in _FOREIGN:
         digest = hashlib.sha256(url.encode()).hexdigest()[:32]
@@ -196,8 +193,8 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
     no_fetch = fetching_off()
     for repo, wanted in foreign.items():
         target = sibling_url(url, repo)
-        # Only a store kept on a branch resolves them: elsewhere they are unreadable by contract.
-        if getattr(backend, "name", "git") not in _STORE_BACKENDS:
+        # A tracker's own numbers are no specs of a sibling store: there they are unreadable by contract.
+        if getattr(backend, "name", "") in TRACKER_STORES:
             target = None
         store = _foreign(find_repo_root(root or os.getcwd()), target) if target else None
         got = None

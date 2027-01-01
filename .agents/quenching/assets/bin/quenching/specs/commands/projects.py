@@ -39,7 +39,7 @@ def _refusal(code: str, message: str, **extra) -> dict:
 def read_projects(backend, cfg: dict) -> tuple[list[dict], list[str], bool]:
     """`(projects, unreadable ids, short)`; a store that holds no elements has the list alone.
     `short`: the git store could not give something, which `storeRead` says."""
-    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    read = getattr(backend, "read_elements", None)     # never raises; a tracker reader has none
     held, unreadable = read("project") if read else ([], [])
     short = bool(read) and bool(backend.read_refusal or backend.element_refusals.get("project"))
     return with_elements(cfg["projects"], held), unreadable, short

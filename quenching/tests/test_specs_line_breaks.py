@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 
+from _bare_store import BareStore
 from test_specs_duplicate_heading import _Base
 from test_specs_epics import EPIC_ID, epic_doc
 from test_specs_section_write import HANDOFF_SPEC
@@ -67,6 +68,11 @@ class TheEpicInsert(unittest.TestCase):
 
 
 class TheDiscoverWriter(_Base):
+    def setUp(self):
+        super().setUp()
+        self.backend = BareStore()      # with findings, a line with no label is one and is refused
+        self.backend.create_spec("plans", self.spec_text)
+
     def test_it_refuses_a_text_that_would_be_more_than_one_line(self):
         before = self.text()
         for c in ["\n", "\r", *ODD]:

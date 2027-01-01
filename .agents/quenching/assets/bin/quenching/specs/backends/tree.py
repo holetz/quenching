@@ -224,6 +224,7 @@ class TreeBackend(SpecBackend):
     """A spec store as its rules see it. A transport answers the methods of this first part, and
     inherits everything below them."""
 
+    holds_elements = True
     repo_root: str | None = None
     #: How a message names the store: what it is, where a thing in it is, and the short of it.
     place, where, called = "the store", "in the store", "the store"

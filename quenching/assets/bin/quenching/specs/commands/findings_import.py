@@ -24,10 +24,10 @@ RUNS = "runs"
 _MARK = re.compile(r"(\d{1,11}):([0-9a-f]{12})=(stale|noise|unsure|duplicate:(\S{1,40}))", re.ASCII)
 
 
-def _git_store(root: str):
+def _findings_store(root: str):
     """The store, or the refusal: decided before anything is listed."""
     backend = _store(root)
-    if backend.name != "git":
+    if not backend.holds_elements:
         raise BackendRefusal(elements_unsupported(backend.name))
     return backend
 
@@ -198,7 +198,7 @@ def cmd_findings_backlog(args, root: str, out: Emitter) -> int:
         raise findings.refuse("sp-import-invalid", "`--batch` and `--cap` are 1 or more")
     refuse_unreadable(root)
     try:
-        backend = _git_store(root)
+        backend = _findings_store(root)
     except BackendRefusal as refused:
         if refused.err.get("code") != "sp-git-no-remote":
             raise
@@ -261,7 +261,7 @@ def _put(backend, ident: str, fields: dict) -> None:
 def cmd_findings_mark(args, root: str, out: Emitter) -> int:
     if any(n is not None and n < 0 for n in (args.held, args.tokens)):
         raise findings.refuse("sp-import-invalid", "`--held` and `--tokens` are 0 or more")
-    backend = _git_store(root)
+    backend = _findings_store(root)
     marks = _given(backend, args.mark or [])
     for spec, held in marks.items():
         _put(backend, str(spec), held)
@@ -325,7 +325,7 @@ def _moved(info: dict, gone: set[str]) -> tuple[str, dict]:
 
 
 def cmd_findings_move(args, root: str, out: Emitter) -> int:
-    backend = _git_store(root)
+    backend = _findings_store(root)
     if why := backend.write_blocker():      # said even when there is nothing to move
         raise BackendRefusal({"code": "sp-read-only", "exit": 2, "message": why})
     info, err = read_one(backend, args.spec, out)

@@ -307,7 +307,7 @@ def scope_view(backend, root: str, cfg: dict, infos: dict, index, scope: dict,
 def scope_steps(backend, scope, milestones, projects=()) -> dict:
     """`{steps: [...]}`, or `{}`: the human steps of a milestone or a project (`steps.of_scope`),
     with the specs, milestones and projects each one holds."""
-    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    read = getattr(backend, "read_elements", None)     # never raises; a tracker reader has none
     held = read("step")[0] if read else []
     if not held:
         return {}

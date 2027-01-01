@@ -99,8 +99,7 @@ def cmd_request(args, root: str, out: Emitter) -> int:
     body, _ = upsert_section(derive_info({"phase": "plans"}, body), "Problem", problem)
     if code := refuse_omitted(args, out, body):
         return code
-    path = backend.create_spec("plans", body, **({"push": "alone"} if backend.name == "git"
-                                                 else {}))
+    path = backend.create_spec("plans", body, push="alone")
     found = re.search(r"(\d+)(?:\.md)?/?(?:[?#].*)?$", path or "")
     spec_id = int(found.group(1)) if found else None
     out.emit(args.json,

@@ -494,7 +494,7 @@ def cmd_discover(args, root: str, out: Emitter) -> int:
     line = args.text.strip()
     heading = execution.route(line)
     if heading is None:
-        if backend.name == "git":
+        if backend.holds_elements:
             msg = ("`blocked:` and `unblocked:` go to `## Discoveries`, `decision:` to `## Design`, "
                    "`claim:` to `## Execution`; a finding is `cq specs finding-new --stage build "
                    f"--spec {info['id']}`")

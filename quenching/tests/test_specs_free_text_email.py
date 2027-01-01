@@ -19,9 +19,9 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
 from _timing import assert_linear
 from quenching.mcp import cli as mcp_cli
 from quenching.specs import okrs, roles
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import task as task_mod
 from quenching.specs.parse.fields import has_email, redact_email
+from _bare_store import BareStore
 
 ADDRESS = "ana.souza@example.test"
 REMOTE = "git@github.com:acme/site.git"
@@ -202,7 +202,7 @@ class TheVerbs(unittest.TestCase):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w",
                   encoding="utf-8") as fh:
             json.dump({"specs": {}}, fh)
-        self.backend = MemoryBackend()
+        self.backend = BareStore()
         self.backend.create_spec("plans", SPEC)
         patcher = mock.patch.object(task_mod, "open_backend", return_value=(self.backend, None))
         patcher.start()

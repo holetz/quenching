@@ -247,11 +247,10 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         out.emit(args.json, {"ok": True, "checked": True, **language},
                  "the capture passes; nothing was written")
         return 0
-    if backend.name == "git":
-        # Only the id is reserved on the remote, so it is not handed out twice; the text stays
-        # pending for the sync point.
-        card_args["push"] = "alone"
-        backend.provisional = None
+    # Where a write waits for a sync, only the id is reserved for everybody, so it is not handed out
+    # twice, and the text stays pending.
+    card_args["push"] = "alone"
+    backend.provisional = None
     synced = getattr(backend, "last_sync", None)
     path = backend.create_spec("plans", body, **card_args)
     # The provider-native id is the locator's trailing number (issue or work-item URL); a

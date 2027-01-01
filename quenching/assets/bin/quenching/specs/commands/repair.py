@@ -28,7 +28,7 @@ def cmd_repair_set(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    if backend is None or backend.name != "git":
+    if backend is None or not backend.holds_elements:
         raise BackendRefusal(artifact_unsupported(backend.name if backend else "none"))
     info, err = read_one(backend, args.spec, out)
     if err:

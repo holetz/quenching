@@ -39,6 +39,10 @@ class SpecBackend:
     # embedding that must only read; the portal honours it beside its own `--read-only`.
     read_only = False
 
+    #: Whether the store holds what stands beside the documents: elements, findings, repairs, notes
+    #: and the activity feed. Who needs one of them asks this, and never what the store is called.
+    holds_elements = False
+
     def write_blocker(self) -> str | None:
         """Why a write would be refused, asked without writing; None when nothing says so. A
         caller that cannot undo its own earlier step asks this first."""
@@ -95,8 +99,10 @@ class SpecBackend:
         """Replace one spec's whole document with `text`."""
         raise NotImplementedError
 
-    def create_spec(self, phase: str, text: str) -> str:
-        """Store a new spec and return the locator a report can show a human."""
+    def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
+                    push: bool | str = True) -> str:
+        """Store a new spec and return the locator a report can show a human. `push` says how much
+        of it may wait for a sync, on a store that has one."""
         raise NotImplementedError
 
     def move_spec(self, info: dict, dest_phase: str) -> str:
@@ -105,8 +111,8 @@ class SpecBackend:
 
     # ARTIFACTS ARE A CAPABILITY, NOT A SIXTH PRIMITIVE. They are not part of the canonical
     # document, so they do not join the five above. A store that cannot host them refuses
-    # here instead of pretending, and the CLI turns that refusal into exit 2; the git store
-    # is the only backend that implements the four below.
+    # here instead of pretending, and the CLI turns that refusal into exit 2; the readers of the
+    # old tracker stores implement none of the four below.
     def list_artifacts(self, spec_id: str | int | None = None) -> list[dict]:
         """`[{spec, name, path, bytes}]` for one spec's artifacts, or the standalone ones
         when `spec_id` is None."""
@@ -122,7 +128,7 @@ class SpecBackend:
     def remove_artifact(self, spec_id: str | int | None, name: str) -> str:
         raise BackendRefusal(artifact_unsupported(self.name))
 
-    # -- elements (`quenching.specs.elements`; only the git store holds them) -- #
+    # -- elements (`quenching.specs.elements`), where `holds_elements` ---------- #
     def list_elements(self, kind: str) -> tuple[list[dict], list[str]]:
         """`(elements, unreadable ids)` of one kind."""
         raise BackendRefusal(elements_unsupported(self.name))
@@ -136,7 +142,7 @@ class SpecBackend:
         """Write any number of elements and the configuration, as `change` returns them."""
         raise BackendRefusal(elements_unsupported(self.name))
 
-    # -- findings (`quenching.specs.findings`; only the git store holds them) -- #
+    # -- findings (`quenching.specs.findings`), where `holds_elements` ---------- #
     def list_findings(self, closed: bool = False, ident: str | None = None,
                       spec: int | None = None, most: int | None = None,
                       before_log: bool = False, log: bool = False, held: bool = False) -> dict:
@@ -159,7 +165,7 @@ class SpecBackend:
         """`update_finding` over several findings in one write."""
         raise BackendRefusal(elements_unsupported(self.name))
 
-    # -- the append-only logs of notes and read marks (only the git store) ----- #
+    # -- the append-only logs of notes and read marks, where `holds_elements` --- #
     def read_log(self, kind: str) -> list[str]:
         """The text of every file of one log, `notes` or `reads`."""
         raise BackendRefusal(notes_unsupported(self.name))
@@ -168,7 +174,7 @@ class SpecBackend:
         """Append the rows `rows(writer)` returns to this clone's file of one log."""
         raise BackendRefusal(notes_unsupported(self.name))
 
-    # -- the activity feed (only the git store records one) -------------------- #
+    # -- the activity feed, where `holds_elements` ------------------------------ #
     def kept(self, name: str, key, make, always: bool = False):
         """`make()`, or what it made last time under `name` for the same `key`, on a store that
         keeps what a long-lived reader derives from it. `key` is the content it was made from
