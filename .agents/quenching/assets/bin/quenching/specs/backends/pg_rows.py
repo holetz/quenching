@@ -67,18 +67,20 @@ def _word(value: object) -> str | None:
 FRONTMATTER, ORDER = "the frontmatter", "the order of the sections"
 
 
-def merge_documents(read: str, mine: str, current: str) -> tuple[str | None, list[str]]:
+def merge_documents(read: str, mine: str, current: str, stated: tuple = ()) -> tuple[str | None, list[str]]:
     """`(the changes that `mine` made to `read`, over `current`; [])`, or `(None, what cannot be joined)`.
 
-    Two writers join when they changed different sections. What comes before the sections holds the records,
+    Two writers join when they changed different sections, by their words: the blank lines at a section's end are
+    the layout between sections, and nobody's. A section in `stated` counts as changed by `mine`. What comes before the sections holds the records,
     which judge the whole document, so a change of it on either side joins with nothing."""
     (head_read, was), (head_mine, my), (head_now, now) = (split_document(t) for t in (read, mine, current))
     if not head_read == head_mine == head_now:
         return None, [FRONTMATTER]
     before, wanted, held = ({s.key: s for s in sections} for sections in (was, my, now))
-    changed = [key for key in {**before, **wanted} if before.get(key) != wanted.get(key)]
+    changed = [key for key in {**before, **wanted}
+               if key[0] in stated or _words(before.get(key)) != _words(wanted.get(key))]
     clash = [f"## {heading}" for heading, repeat in changed
-             if before.get((heading, repeat)) != held.get((heading, repeat))]
+             if _words(before.get((heading, repeat))) != _words(held.get((heading, repeat)))]
     if clash:
         return None, clash
     if [key for key in before if key in wanted] != [key for key in wanted if key in before]:
@@ -86,13 +88,44 @@ def merge_documents(read: str, mine: str, current: str) -> tuple[str | None, lis
     order = [key for key in held if key in wanted or key not in before]
     last = None
     for key in wanted:
-        if key not in before:           # it goes after the section its writer put it after
-            order.insert(order.index(last) + 1 if last in order else 0, key)
-        last = key
-    sections = [wanted[key] if key in changed else held[key] for key in order]
+        if key not in before:           # after the nearest section before it, in its writer's order, that stands
+            if last is None and _others_first(order, wanted, key):
+                return None, [ORDER]
+            order.insert(0 if last is None else order.index(last) + 1, key)
+        if key in order:
+            last = key
+    sections = _laid_out([wanted[key] if key in changed else held[key] for key in order], my, now)
     text = join_document(head_now, sections)
     # A section may end with no line end, or leave a fence open: then the joined text reads as others.
     return (text, []) if split_document(text) == (head_now, sections) else (None, [ORDER])
+
+
+def _words(section: Section | None) -> str | None:
+    """What a section says: its text without the blank lines at its end."""
+    if section is None:
+        return None
+    lines = split_lines(section.text, keepends=True)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "".join(lines).rstrip("\r\n")
+
+
+def _others_first(order: list, wanted: dict, new: tuple) -> bool:
+    """Whether, before the first section after `new` that stands, there are sections already: with none before
+    `new` standing, where it goes among them is not known."""
+    later = list(wanted)[list(wanted).index(new) + 1:]
+    return bool(order[:next((order.index(key) for key in later if key in order), len(order))])
+
+
+def _laid_out(sections: list[Section], mine: list[Section], current: list[Section]) -> list[Section]:
+    """`sections`, each ending as it did for the writer, or else in the store, that had the same one after it;
+    otherwise by one blank line, or by the line end alone for the last."""
+    ends = {}
+    for written in (current, mine):
+        for section, after in zip(written, [*(s.key for s in written[1:]), None]):
+            ends[section.key, after] = section.text[len(_words(section)):]
+    return [Section(s.heading, s.repeat, _words(s) + ends.get((s.key, after), "\n\n" if after else "\n"))
+            for s, after in zip(sections, [*(s.key for s in sections[1:]), None])]
 
 
 def join_document(head: str, sections: list[Section]) -> str:

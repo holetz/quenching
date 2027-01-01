@@ -5,6 +5,7 @@ import os
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -121,6 +122,37 @@ class Contention(Opened):
         a.write_spec_now(1, revoke)
         self.assertEqual([False, True], seen)
         self.assertEqual({"approved", "revoked"}, {"approved", "revoked"} & set(b.read_spec(1)[0]["frontmatter"]))
+
+
+class Reservation(Opened):
+    """The number of a new spec, while another writer holds the repository's row."""
+
+    def reserve(self, setting: str | None = None, value: str = "") -> tuple:
+        store = self.open()
+        if setting:
+            store.psql.send(f"select to_jsonb(set_config('{setting}', '{value}', false))")
+        holder = threading.Thread(target=self.server.run, args=(
+            "begin; update quenching.repository set next_id = next_id + 1 where name = "
+            f"{_postgres.literal(self.repository)}; select pg_sleep(1); commit;",))
+        holder.start()
+        self.addCleanup(holder.join)
+        for _ in range(200):
+            if self.server.ask("select count(*) from pg_stat_activity where datname = current_database() "
+                               "and wait_event = 'PgSleep'") != "0":
+                break
+            time.sleep(0.01)
+        return store._reserve()
+
+    def test_a_beaten_reservation_is_made_again(self):
+        self.assertEqual((2, None), self.reserve("default_transaction_isolation", "repeatable read"))
+
+    def test_a_reservation_waits_for_the_other_one(self):
+        self.assertEqual((2, None), self.reserve())
+
+    def test_a_refusal_that_no_retry_mends_is_said(self):
+        with self.assertRaises(BackendRefusal) as caught:
+            self.reserve("default_transaction_read_only", "on")
+        self.assertEqual(("sp-pg-denied", "25006"), (caught.exception.err["code"], caught.exception.err["sqlstate"]))
 
 
 class CutConnection(Opened):

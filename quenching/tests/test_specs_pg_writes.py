@@ -1,5 +1,6 @@
 """How a write lands in Postgres: different sections join, the same one refuses, and what read more than it
 changed is judged again."""
+import hashlib
 import unittest
 from unittest import mock
 
@@ -37,6 +38,42 @@ class Merge(unittest.TestCase):
         current = BODY + "\n## Handoff\n\nh\n"
         self.assertEqual((mine + "\n## Handoff\n\nh\n", []), self.merged(mine, current))
         self.assertEqual((None, ["## Impact"]), self.merged(mine, BODY.replace("## Design", "## Impact\n\nj\n\n## Design")))
+
+    def test_one_added_after_a_section_that_went_away_follows_the_one_before_it(self):
+        mine = BODY.replace("## Design\n\nd\n\n", "## Design\n\nd\n\n## Risks\n\nr\n\n")
+        current = BODY.replace("## Design\n\nd\n\n", "")
+        self.assertEqual((current.replace("## Tasks", "## Risks\n\nr\n\n## Tasks"), []), self.merged(mine, current))
+
+    def test_one_added_with_nothing_left_before_it_comes_first(self):
+        mine = BODY.replace("## Design", "## Risks\n\nr\n\n## Design")
+        current = BODY.replace("## Problem\n\nx\n\n", "")
+        self.assertEqual((current.replace("## Design", "## Risks\n\nr\n\n## Design"), []), self.merged(mine, current))
+
+    def test_a_section_added_at_the_end_is_no_change_of_the_one_before(self):
+        mine = BODY.replace("- [ ] 1.1", "- [x] 1.1")
+        current = BODY + "\n## Outcome\n\no\n"
+        self.assertEqual((mine + "\n## Outcome\n\no\n", []), self.merged(mine, current))
+        self.assertEqual((current, []), merge_documents(BODY, BODY, current, ("Tasks",)))
+
+    def test_the_layout_stands_when_nobody_else_wrote(self):
+        read = BODY.replace("\nx\n\n", "\nx\n\n\n").replace("\nd\n\n", "\nd\n")
+        for mine in (read.replace("1.1 Do", "1.1 Done"), read.replace("\nx\n\n\n", "\nx\n\n")):
+            with self.subTest(mine):
+                self.assertEqual((mine, []), merge_documents(read, mine, read))
+
+    def test_one_added_before_a_section_the_other_renamed_is_refused(self):
+        mine = BODY.replace("## Design", "## Risks\n\nr\n\n## Design")
+        current = BODY.replace("## Problem", "## Context")
+        self.assertEqual((None, ["the order of the sections"]), self.merged(mine, current))
+
+    def test_two_first_sections_added_at_once_are_refused(self):
+        """Problem beside Proposal: with no section before either, which goes first is not known."""
+        for read in (BODY.replace("## Problem\n\nx\n\n", ""), BODY[:BODY.index("## Problem")]):
+            at = read.index("## Design") if "## Design" in read else len(read)
+            mine, current = (f"{read[:at]}## {name}\n\nn\n\n{read[at:]}" for name in ("Problem", "Proposal"))
+            with self.subTest(read):
+                self.assertEqual((None, ["the order of the sections"]), merge_documents(read, mine, current))
+                self.assertEqual((mine, []), merge_documents(read, mine, read))
 
     def test_a_section_taken_out(self):
         mine = BODY.replace("## Design\n\nd\n\n", "")
@@ -149,6 +186,74 @@ class Writes(Store):
         before = self.a.psql.statements
         self.a.write_spec(info, BODY.replace("\nd\n", "\n1\n"))
         self.assertLessEqual(self.a.psql.statements - before, 3)        # the revision, the directory, the write
+
+
+#: Some 4,000 characters that no compression shortens enough for an index.
+LONG = "".join(hashlib.sha256(bytes([n])).hexdigest() for n in range(63))
+
+
+class LongHeading(Store):
+    def test_it_is_refused_by_name(self):
+        err = self.refused("sp-pg-denied", lambda: self.a.create_spec("plans", BODY + f"\n## {LONG}\n\nz\n"))
+        self.assertIn(f"## {LONG[:60]}", err["message"])
+        self.assertIn("shorten", err["message"])
+        self.assertEqual([], self.b.list_specs())
+
+    def test_two_are_both_named(self):
+        """The index holds the longer one, which compresses, and refuses the other."""
+        err = self.refused("sp-pg-denied", lambda: self.a.create_spec(
+            "plans", BODY + f"\n## {'a' * 5000}\n\nz\n\n## {LONG[:3000]}\n\nz\n"))
+        for heading in ("a" * 60, LONG[:60]):
+            self.assertIn(f"## {heading}", err["message"])
+        self.assertIn("one or more", err["message"])
+
+    def test_one_added_to_a_spec_leaves_it_as_it_was(self):
+        self.a.create_spec("plans", BODY)
+        info = self.info(self.a)
+        err = self.refused("sp-pg-denied", lambda: self.a.write_spec(info, BODY + f"\n## {LONG}\n\nz\n"))
+        self.assertIn("spec 1", err["message"])
+        self.assertEqual(BODY, self.text())
+
+    def test_a_long_one_that_the_index_holds_lands(self):
+        for heading in (LONG[:2000], "a" * 4000):
+            with self.subTest(len(heading)):
+                text = BODY + f"\n## {heading}\n\nz\n"
+                locator = self.a.create_spec("plans", text)
+                self.assertEqual(text, self.text(int(locator.rsplit("/", 1)[1].removesuffix(".md"))))
+
+
+class Again(Store):
+    """A second write from the `info` of the first."""
+
+    def setUp(self):
+        super().setUp()
+        self.a.create_spec("plans", BODY)
+        self.mine = self.info(self.a)
+        self.a.write_spec(self.mine, BODY.replace("\nx\n", "\nfirst\n"))
+
+    def theirs(self, old: str, new: str) -> None:
+        info = self.info(self.b)
+        self.b.write_spec(info, info["text"].replace(old, new))
+
+    def test_the_text_put_back_is_stored(self):
+        self.theirs("\nd\n", "\ntheirs\n")
+        self.a.write_spec(self.mine, BODY)
+        self.assertEqual(BODY.replace("\nd\n", "\ntheirs\n"), self.text())
+
+    def test_another_text_lands_beside_what_the_other_wrote(self):
+        self.theirs("\nd\n", "\ntheirs\n")
+        self.a.write_spec(self.mine, BODY.replace("\nx\n", "\nsecond\n"))
+        self.assertEqual(BODY.replace("\nd\n", "\ntheirs\n").replace("\nx\n", "\nsecond\n"), self.text())
+
+    def test_a_section_the_other_changed_since_is_refused(self):
+        self.theirs("\nfirst\n", "\ntheirs\n")
+        stored = self.text()
+        self.refused("sp-pg-stale-write", lambda: self.a.write_spec(self.mine, BODY.replace("\nx\n", "\nsecond\n")))
+        self.assertEqual(stored, self.text())
+
+    def test_with_nobody_else_both_writes_land(self):
+        self.a.write_spec(self.mine, BODY)
+        self.assertEqual(BODY, self.text())
 
 
 class Judged(Store):
