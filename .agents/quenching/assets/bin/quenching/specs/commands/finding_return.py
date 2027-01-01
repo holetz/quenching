@@ -147,5 +147,5 @@ def cmd_finding_return(args, root: str, out: Emitter) -> int:
     except BackendRefusal as refused:
         code = refused.err["code"]
         return answer(kept=f"the store of quenching: {code}: {refused.err['message']}",
-                      unconfirmed=code == "sp-git-push-unanswered")
+                      unconfirmed=refused.kind == "unanswered")
     return answer(**done, waiting=[])

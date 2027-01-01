@@ -278,6 +278,9 @@ def _add_read(sub) -> None:
                          "(`--json` is lean unless `--full`)")
     sp.add_argument("--full", action="store_true",
                     help="with --json, the complete document-derived shape (stage, tasks)")
+    sp.add_argument("--sections", type=comma_list, metavar="HEADINGS",
+                    help="comma-separated canonical headings (Problem,Proposal): their text in "
+                         "`sections` of each row, a heading the spec lacks left out")
     sp.add_argument("--limit", type=_bounded(1, 200), metavar="N",
                     help="page size, 1-200 (default 50 once --offset is given); "
                          "absent, every row is listed")

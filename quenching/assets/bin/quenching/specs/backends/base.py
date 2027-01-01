@@ -9,6 +9,8 @@ import os
 import re
 from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 
+from quenching.common.refusal import refusal_kind
+
 
 class SpecBackend:
     """Where a repo's specs actually live. One implementation per target; every command
@@ -105,8 +107,9 @@ class SpecBackend:
         of it may wait for a sync, on a store that has one."""
         raise NotImplementedError
 
-    def move_spec(self, info: dict, dest_phase: str) -> str:
-        """The one lifecycle hop — `plans/` to `archive/` — returning the new locator."""
+    def move_spec(self, info: dict, dest_phase: str, text: str | None = None) -> str:
+        """The one lifecycle hop — `plans/` to `archive/` — returning the new locator. With `text`, what the
+        document says from then on, in the same write and only over the document `info` was read from."""
         raise NotImplementedError
 
     # ARTIFACTS ARE A CAPABILITY, NOT A SIXTH PRIMITIVE. They are not part of the canonical
@@ -233,6 +236,10 @@ class BackendRefusal(Exception):
     def __init__(self, err: dict) -> None:
         super().__init__(err.get("message", "the backend failed"))
         self.err = err
+
+    @property
+    def kind(self) -> str:
+        return refusal_kind(self.err)
 
 
 READ_ONLY_ENV = "QUENCHING_SPECS_READ_ONLY"

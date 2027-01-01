@@ -19,6 +19,7 @@ from urllib.parse import quote
 from quenching.common.dates import local_day, today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
+from quenching.common.refusal import refusal_kind
 from quenching.config import done as done_rules
 from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
                                     shown_reason, said_by)
@@ -1370,7 +1371,7 @@ class Tarefas(Panel):
     def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         for _ in range(ATTEMPTS):
             code, payload = self.loan().verb(ctx.root, argv)
-            if payload.get("code") != "sp-git-stale-write":
+            if refusal_kind(payload) != "stale":
                 break
         return code, payload
 

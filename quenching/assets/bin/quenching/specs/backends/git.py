@@ -54,7 +54,7 @@ from quenching.specs.backends.base import (NO_FETCH_ENV, BackendRefusal, SpecBac
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
                                            RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _as_bytes,
                                            _is_log, _is_named, _path_owner, _refusal, _spec_id,
-                                           _spec_paths, _specs_namespace, blob_id, index_of)
+                                           _spec_paths, _specs_namespace, blob_id, index_of, listed_milestones)
 from quenching.specs import activity, elements
 from quenching.specs.parse import (board_state_of, derive_info)
 from quenching.specs.parse.fields import set_frontmatter_record
@@ -2167,14 +2167,7 @@ class GitBackend(TreeBackend):
         known = {ident for path, value in final.items()
                  if value is not None and (ident := elements.ident_of("milestone", path))}
         config = final.get(CONFIG_PATH)
-        specs = _specs_namespace(text(config) if config is not None else None)
-        listed = specs.get("milestones")
-        if listed is None:
-            from quenching.common.config import repository_document
-            obj, _info, _err = repository_document(self.repo_root)
-            listed = (obj.get("specs") or {}).get("milestones") if isinstance(obj, dict) else None
-        known |= {str(m.get("id")).strip() for m in listed if isinstance(m, dict)} \
-            if isinstance(listed, list) else set()
+        known |= listed_milestones(text(config) if config is not None else None, self.repo_root)
         gone = [(spec_id, m) for spec_id, m in added if m not in known]
         if gone:
             named = "; ".join(f"spec {spec_id} cites milestone `{m}`" for spec_id, m in gone)

@@ -1,0 +1,240 @@
+"""One statement to Postgres and its one answer, through a `psql` kept open for the life of the process.
+
+Why `psql`, and what it costs, is ADR 0031 of quenching. A statement takes its values as parameters and
+answers one `jsonb`, so one line. Each way it can fail has a refusal of its own, and a statement that was
+sent and never answered is told apart from one that did nothing (`Unanswered`)."""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import subprocess
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+
+from quenching.specs.backends.base import BackendRefusal
+
+OLDEST_PSQL = 16
+CONNECT_TIMEOUT_S = 10
+STATEMENT_TIMEOUT_S = 60
+#: The statement undid itself because of another one, so sending it again is safe.
+RETRY_STATES = ("40001", "40P01")
+#: The server is there and is not taking work: it is starting, stopping or full.
+_AWAY_STATES = ("08", "57P", "53300")
+_AWAY_WORDS = ("starting up", "shutting down", "recovery mode", "not yet accepting", "too many clients",
+               "remaining connection slots", "too many connections")
+#: What `psql` says of a server that answered and turned the login away. libpq gives no code for it.
+_TURNED_AWAY = ("FATAL:", "no password supplied", "does not support SSL", "certificate", "SSL error",
+                "authentication", "invalid connection option", "invalid sslmode")
+_PREFIX = re.compile(r"^psql:(?:<stdin>:\d+:)? ?(?:error: )?")
+
+
+@dataclass(frozen=True)
+class Address:
+    """Where the database is and who logs in. `options` are libpq's (`sslmode`, `sslrootcert`)."""
+    host: str
+    database: str
+    user: str
+    port: int = 5432
+    password: str | None = field(default=None, repr=False)
+    options: dict = field(default_factory=dict)
+    psql: str = "psql"
+
+    def conninfo(self) -> str:
+        """libpq's connection text, which is in the process list: it never holds the password."""
+        held = {"host": self.host, "port": self.port, "dbname": self.database, "user": self.user,
+                "connect_timeout": CONNECT_TIMEOUT_S, "application_name": "cq", **self.options}
+        return " ".join("{}='{}'".format(k, str(v).replace("\\", "\\\\").replace("'", "\\'"))
+                        for k, v in held.items())
+
+    def environment(self) -> dict[str, str]:
+        """The child's environment: nothing of libpq's that the person has set, and the password."""
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PG", "PSQL"))}
+        nowhere = os.path.join(os.devnull, "none")      # a path that cannot exist
+        env.update(PGPASSFILE=nowhere, PGSERVICEFILE=nowhere, PGCLIENTENCODING="UTF8", LC_ALL="C")
+        if self.password is not None:
+            env["PGPASSWORD"] = self.password
+        return env
+
+
+def _refusal(code: str, message: str, **extra) -> dict:
+    return {"code": code, "exit": 2, "message": message, **extra}
+
+
+class Unanswered(BackendRefusal):
+    """A statement was sent and no answer came, so nobody knows here whether it did its work."""
+
+
+def quoted(value: str) -> str:
+    """One value of `\\bind`, which ends at the end of its line."""
+    for char, said in (("\\", "\\\\"), ("'", "\\'"), ("\n", "\\n"), ("\r", "\\r"), ("\t", "\\t")):
+        value = value.replace(char, said)
+    return f"'{value}'"
+
+
+class Psql:
+    """The open `psql`. It starts at the first statement, and again after it ended."""
+
+    def __init__(self, address: Address, timeout: float = STATEMENT_TIMEOUT_S) -> None:
+        self.address = address
+        self.timeout = timeout
+        self.statements = 0                     # how many were sent, for who measures a command
+        self._child: subprocess.Popen | None = None
+        self._said: queue.Queue = queue.Queue()
+        self._errors: queue.Queue = queue.Queue()
+        self._lock = threading.RLock()
+
+    # -- what a caller asks ----------------------------------------------------- #
+    def ask(self, sql: str, *values: str):
+        """The answer of a statement that changes nothing. A connection that ended is opened once
+        more."""
+        with self._lock:
+            again = self._child is not None     # an old connection may have ended while nobody used it
+            try:
+                return self.send(sql, *values)
+            except Unanswered as lost:
+                if again and not lost.err.get("timedOut"):
+                    try:
+                        return self.send(sql, *values)
+                    except Unanswered as twice:
+                        lost = twice
+                raise BackendRefusal({**lost.err, "code": "sp-pg-unreachable"}) from None
+
+    def send(self, sql: str, *values: str):
+        """The answer of a statement, sent once. `Unanswered` when it may have run."""
+        if any("\0" in value for value in values):
+            raise BackendRefusal(_refusal("sp-pg-nul", "a text holds a NUL character, which Postgres "
+                                          "cannot store; take it out and run the command again. Nothing was "
+                                          "written"))
+        bound = "".join(" " + quoted(value) for value in values)
+        line = f"{' '.join(sql.split())} \\bind{bound} \\g\n".encode("utf-8")
+        with self._lock:
+            if self._child is None or self._child.poll() is not None:
+                self._start()
+            self.statements += 1
+            try:
+                lines, state, said = self._exchange(line, ":SQLSTATE", self.timeout)
+            except BaseException:
+                self.close()            # whatever is still on the way belongs to this statement
+                raise
+        if state != "00000":
+            away = state.startswith(_AWAY_STATES)
+            raise BackendRefusal(_refusal(
+                "sp-pg-unreachable" if away else "sp-pg-denied",
+                f"the database refused the statement: {self._shown(said) or state}", sqlstate=state))
+        return json.loads(lines[0]) if lines and lines[0] else None
+
+    def close(self) -> None:
+        with self._lock:
+            child, self._child = self._child, None
+            if child is None:
+                return
+            child.kill()
+            child.wait()
+            for stream in (child.stdin, child.stdout, child.stderr):
+                try:
+                    stream.close()
+                except OSError:         # a half-written line nobody will read
+                    pass
+
+    # -- the child ---------------------------------------------------------------- #
+    def _start(self) -> None:
+        self.close()
+        self._said, self._errors = queue.Queue(), queue.Queue()
+        argv = [self.address.psql, "-X", "-q", "-A", "-t", "-w", "-v", "VERBOSITY=terse", "-d",
+                self.address.conninfo()]
+        try:
+            self._child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, env=self.address.environment())
+        except OSError as cause:
+            raise self._no_client(f"`{self.address.psql}` did not start ({cause.strerror or cause})") from None
+        for stream, into in ((self._child.stdout, self._said), (self._child.stderr, self._errors)):
+            threading.Thread(target=_drain, args=(stream, into), daemon=True).start()
+        try:
+            # Its own version, which it says only once it is connected.
+            _, version, _ = self._exchange(b"", ":VERSION_NUM", CONNECT_TIMEOUT_S + 5)
+        except Unanswered as lost:
+            self.close()
+            raise self._not_connected(lost) from None
+        except BaseException:
+            self.close()
+            raise
+        if not version.isdigit() or int(version) < OLDEST_PSQL * 10000:
+            self.close()
+            found = version[:-4] if version.isdigit() else "one that does not say its version"
+            raise self._no_client(f"`{self.address.psql}` is version {found}")
+
+    def _exchange(self, line: bytes, variable: str, timeout: float) -> tuple[list[str], str, str]:
+        """`(the lines before the mark, what `variable` holds, the errors)` of one line of input."""
+        child, mark = self._child, uuid.uuid4().hex
+        until = time.monotonic() + timeout
+        lines: list[str] = []
+        try:
+            child.stdin.write(line + f"\\echo {mark} {variable}\n\\warn {mark}\n".encode())
+            child.stdin.flush()
+        except OSError:
+            pass                        # it ended; what it said before is read below
+        while True:
+            row = self._next(self._said, until)
+            if row is None:
+                raise self._lost(time.monotonic() >= until, timeout)
+            if row.startswith(mark):
+                break
+            lines.append(row)
+        said: list[str] = []
+        while (error := self._next(self._errors, until)) not in (None, mark):
+            said.append(error)
+        return lines, row[len(mark):].strip(), "\n".join(said)
+
+    @staticmethod
+    def _next(source: queue.Queue, until: float) -> str | None:
+        try:
+            return source.get(timeout=max(0.0, until - time.monotonic()))
+        except queue.Empty:
+            return None
+
+    def _lost(self, timed_out: bool, timeout: float) -> Unanswered:
+        said: list[str] = []
+        if not timed_out:
+            while (error := self._next(self._errors, time.monotonic() + 2)) is not None:
+                said.append(error)
+        why = f"no answer in {timeout:g} s" if timed_out else self._shown("\n".join(said)) or "the connection ended"
+        return Unanswered(_refusal("sp-pg-unanswered",
+                                   f"the database at {self.address.host} gave no answer: {why}",
+                                   **({"timedOut": True} if timed_out else {})))
+
+    def _not_connected(self, lost: Unanswered) -> BackendRefusal:
+        said = lost.err["message"]
+        denied = any(word in said for word in _TURNED_AWAY) and not any(word in said for word in _AWAY_WORDS)
+        if denied:
+            return BackendRefusal(_refusal(
+                "sp-pg-denied", f"{said}. Check the user, the password, the database and the TLS "
+                "options of the store; nothing was read or written"))
+        return BackendRefusal(_refusal(
+            "sp-pg-unreachable", f"{said}. Check that the server runs and that this machine "
+            "reaches it, then run the command again; nothing was read or written, and nothing is queued"))
+
+    @staticmethod
+    def _no_client(found: str) -> BackendRefusal:
+        return BackendRefusal(_refusal(
+            "sp-pg-client", f"the Postgres store needs `psql` {OLDEST_PSQL} or later, and {found}. "
+            f"Install the client: `sudo apt install postgresql-client-{OLDEST_PSQL}`, `brew install libpq`, or "
+            "the PostgreSQL installer on Windows"))
+
+    def _shown(self, said: str) -> str:
+        """What `psql` said, in one line and without the password."""
+        text = " ".join(_PREFIX.sub("", line).strip() for line in said.splitlines() if line.strip())
+        return text.replace(self.address.password, "***") if self.address.password else text
+
+
+def _drain(stream, into: queue.Queue) -> None:
+    """Every line of one output, then None."""
+    try:
+        for line in stream:
+            into.put(line.decode("utf-8", "replace").rstrip("\r\n"))
+    except (OSError, ValueError):       # closed under the reader
+        pass
+    into.put(None)
