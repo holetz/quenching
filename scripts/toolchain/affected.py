@@ -65,6 +65,12 @@ IRRELEVANT = (
 )
 
 
+# The spec lifecycle schema and the module that reads it: a change of the first reaches every test
+# a change of the second does, through the import graph.
+SCHEMA = "quenching/assets/specs/schema.json"
+READ_BY = {SCHEMA: BIN_DIR + "/quenching/specs/schema.py"}
+
+
 @dataclasses.dataclass(frozen=True)
 class Rule:
     """One source surface and the tests that cover it; a `*` in a test name is a glob stem."""
@@ -76,12 +82,20 @@ class Rule:
 
 # The table is deliberately generous: an extra test costs seconds, a missing one costs a green that
 # lied. Every entry names real files, and `select` fails open when one of them stops existing.
+SPECS_TESTS = ("test_specs_*", "test_spec_runner_wait", "test_handoff_command", "test_orchestrator_*",
+               "test_autopilot_*", "test_golden")
 RULES: tuple[Rule, ...] = (
     Rule(("quenching/assets/bin/quenching/git/",),
          ("test_git", "test_git_*", "test_identity_*", "test_orchestrator_*", "test_spec_runner_wait")),
-    Rule(("quenching/assets/bin/quenching/specs/",),
-         ("test_specs_*", "test_spec_runner_wait", "test_handoff_command", "test_orchestrator_*",
-          "test_autopilot_*", "test_golden")),
+    Rule(("quenching/assets/bin/quenching/specs/",), SPECS_TESTS),
+    # Beyond the reader's import graph: tests seen opening the schema through a subprocess, a server
+    # or a copy of the plugin (traced by an audit hook, spec 3370).
+    Rule((SCHEMA,),
+         (*SPECS_TESTS, "test_portal_*", "test_quenching_mcp*", "test_toolchain_portal_round*",
+          "test_toolchain_layers", "test_git_recipes", "test_git_conventions_test_required",
+          "test_align_contract", "test_functional_checks_isolation", "test_hook_adopt_worktree",
+          "test_legacy_names", "test_moved_slots", "test_opencode_scouts_live",
+          "test_public_readiness", "test_run_evals", "test_wheel_guard_plugin")),
     Rule(("quenching/assets/bin/quenching/components/",),
          ("test_components*", "test_commands_catalog", "test_router_descriptions",
           "test_readme_surface", "test_surface_listings")),
@@ -821,7 +835,7 @@ def _select(root: pathlib.Path, base: str | None, files: list[str] | None) -> Se
             return Selection(base, changed, (), (f"fail-open: {problem}",), True)
         selected.update(tests + swept)
         reasons.extend([f"{path} -> {rule.prefixes[0]}", *why])
-        module = _module_of(path)
+        module = _module_of(READ_BY.get(path, path))
         if module:
             modules.add(module)
         needles.update(_prose_needles(path))

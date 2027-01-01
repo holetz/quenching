@@ -59,6 +59,18 @@ class Selection(unittest.TestCase):
                 self.assertIn("quenching/tests/test_portal_shell.py", got.tests)
                 self.assertIn("quenching/tests/test_portal_server.py", got.tests)
 
+    def test_the_spec_schema_selects_what_its_reader_does_and_the_traced_readers(self):
+        got = self.selected("quenching/assets/specs/schema.json")
+        self.assertFalse(got.complete, got.reasons)
+        reader = self.selected("quenching/assets/bin/quenching/specs/schema.py")
+        # The reader also triggers the scans of the bin tree, which never read the JSON.
+        sweeps = {name for sweep in affected.SWEEPS
+                  for name in affected._resolve_tests(REPO_ROOT, sweep.tests)[0]}
+        self.assertEqual(set(reader.tests) - set(got.tests) - sweeps, set())
+        for name in ("test_git_recipes", "test_portal_narrow", "test_run_evals",
+                     "test_orchestrate_resume", "test_citation_check_half3"):
+            self.assertIn(f"quenching/tests/{name}.py", got.tests)
+
     def test_each_global_file_runs_the_whole_suite(self):
         for path in ("pyproject.toml", "uv.lock", "scripts/toolchain/tmproot.py",
                      "quenching/tests/_paths.py", "quenching/assets/bin/quenching/common/io.py"):
