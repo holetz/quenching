@@ -449,8 +449,8 @@ def doc(title: str, *, date: str = "2026-10-01", **fm) -> str:
     return "---\n" + "\n".join(lines) + f"\n---\n\n# {title}\n\n## Problem\n\nx\n"
 
 
-class FeedBackend(MemoryBackend):
-    """A memory store that also holds an activity feed."""
+class FeedBackend(BareStore):
+    """A bare store that also holds an activity feed."""
 
     def __init__(self):
         super().__init__()

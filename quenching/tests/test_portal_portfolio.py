@@ -75,12 +75,14 @@ x
 class StoreCase(unittest.TestCase):
     """Three specs with dates (one blocked) under an epic, a second epic with no members, and one undated spec."""
 
+    STORE = MemoryBackend
+
     def setUp(self):
         tmp = tempfile.mkdtemp(prefix="quenching-portfolio-")
         self.addCleanup(shutil.rmtree, tmp, True)
         subprocess.run(["git", "init", "-q", tmp], check=True)
         self.root = find_repo_root(os.path.realpath(tmp))
-        self.backend = MemoryBackend()
+        self.backend = self.STORE()
         backends_mod._BACKEND_CACHE.clear()
         backends_mod._BACKEND_CACHE[self.root] = self.backend
         self.addCleanup(backends_mod._BACKEND_CACHE.clear)

@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _bare_store import BareStore
 from test_portal_gantt_bars import check
 from test_portal_portfolio import CAPTURED, StoreCase
 from test_specs_epics import archive
@@ -18,6 +19,8 @@ TODAY = datetime.date.today()
 
 
 class Fixture(StoreCase):
+    STORE = BareStore   # no feed: a spec is closed on the day its record says
+
     def setUp(self):
         super().setUp()
         self.recent = self.close("Recent", 2)
