@@ -1004,7 +1004,10 @@ class GitBackend(TreeBackend):
             held = None
         state = held.get("state") if isinstance(held, dict) else None
         if state != OPEN_STATE:
-            raise closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch")
+            refused = closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch")
+            if state == "moved" and isinstance(held.get("to"), str) and held["to"] in ("git", "postgres"):
+                refused.err["to"] = held["to"]
+            raise refused
 
     def _view(self) -> "_Tree":
         """What a read sees: the remote tip with the clone's pending writes laid over it. The

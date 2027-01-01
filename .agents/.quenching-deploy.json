@@ -1076,6 +1076,8 @@
 
     ".agents/quenching/assets/specs/postgres/0003-views.sql": "source",
 
+    ".agents/quenching/assets/specs/postgres/0004-repositories.sql": "source",
+
     ".agents/quenching/assets/specs/schema.json": "source",
 
     ".agents/quenching/assets/specs/templates/spec.md": "source",

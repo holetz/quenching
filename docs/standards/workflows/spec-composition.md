@@ -7,7 +7,7 @@ tags: [workflows, specs, composition, orchestration]
 timestamp: 2026-12-28
 audience: both
 authority: current
-source: spec 2137 (spec composition); retired with epics.md (spec 2137, 2026-11-01); the declared epic of spec 2756
+source: spec 2137 (spec composition); retired with epics.md (spec 2137, 2026-11-01); the declared epic of spec 2756; the shared database of spec 3382
 maintainer: quenching
 ---
 
@@ -184,7 +184,14 @@ addition is two writes and can leave a spec in no parent or in two, so a move is
 this repository's own `<owner>/<repo>` reads the local store, and `link add` writes it as the bare
 id, so a member is never listed under two spellings.
 
-- **Resolution is derived from `origin`, never configured.** The foreign store's URL is this
+- **This repository's own name has one source**: the declared `specs.store.postgres.repository` on the
+  Postgres store, and the `<owner>/<repo>` of `origin` on git.
+- **From the Postgres store, the same database comes first.** A repository registered there, `open` and
+  holding specs is read there, with no mirror, no `origin` and no write. One that is not (never
+  registered, prepared and not moved yet, or moved away) is looked for in git, as below, where one whose
+  remote has no store branch is `unreadable`: its specs may be anywhere. A git store that says it moved
+  (`moved.json`) is `unreadable` too, with a line that says where its specs went.
+- **In git, resolution is derived from `origin`, never configured.** The foreign store's URL is this
   repository's `origin` URL with its trailing `<owner>/<repo>[.git]` swapped: `https://`, scp-like
   `git@host:` and local paths alike. A URL without that path shape (Azure DevOps `/_git/`)
   resolves nothing: its foreign members are `unreadable`.

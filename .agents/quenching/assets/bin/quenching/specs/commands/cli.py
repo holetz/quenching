@@ -1197,7 +1197,7 @@ def _add_migrate_export_serve(sub) -> None:
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
     sp = add_json(sub.add_parser("database", help="the Postgres store's database: status, prepare "
-                                                  "(which also upgrades it) or rebuild"))
+                                                  "(which also upgrades it), rebuild or rename-repository"))
     dsub = sp.add_subparsers(dest="database_cmd", metavar="VERB", required=True)
     add_json(dsub.add_parser("status", help="the address, who is connected, the version of the shape and "
                                             "what is missing; a read"))
@@ -1207,6 +1207,14 @@ def _add_migrate_export_serve(sub) -> None:
     pad.add_argument("--grant", metavar="ROLE", help="give ROLE read and write on the rows, nothing on "
                                                      "the shape")
     pad.add_argument("--reader", metavar="ROLE", help="give ROLE the views of quenching_v1, and nothing else")
+    pad.add_argument("--share", action="store_true", help="register this repository in a database that "
+                                                          "holds others: who connects reads all of them")
+    ren = add_json(dsub.add_parser("rename-repository", help="say what renaming a repository of the database "
+                                                             "changes; the same name twice keeps the `origin` "
+                                                             "of this clone; --write applies it"))
+    ren.add_argument("old", metavar="OLD", help="<owner>/<name> as the database holds it")
+    ren.add_argument("new", metavar="NEW", help="<owner>/<name> from now on")
+    ren.add_argument("--write", action="store_true", help="apply it (default: show)")
     pad.add_argument("--with-texts", action="store_true", dest="with_texts",
                      help="with --reader: the views that hold the texts of the documents too")
     reb = add_json(dsub.add_parser("rebuild", help="say how many derived rows are stale; --write derives every "
