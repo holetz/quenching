@@ -858,7 +858,10 @@ class Portfolio(Panel):
         projects = [marcos.element_id(i) for i in wanted["projects"]]
         if not (milestones or projects):
             raise Refused(422, "sp-portal-bad-input", tr("escolha um marco ou um projeto"))
-        rows = [{"spec": int(s), "milestones": milestones, "projects": projects} for s in specs]
+        try:
+            rows = [{"spec": int(s), "milestones": milestones, "projects": projects} for s in specs]
+        except ValueError:      # `owner/repo#digits` reads as a spec, and `place` takes this repository's alone
+            raise Refused(422, "sp-portal-bad-input", tr("`{name}` não é um id de spec", name="specs")) from None
         code, payload = self.loan().verb(ctx.root, ["place", f"--batch={json.dumps(rows)}"], None)
         if code != 0 or payload.get("ok") is False:
             tarefas.Tarefas._refuse(payload)
