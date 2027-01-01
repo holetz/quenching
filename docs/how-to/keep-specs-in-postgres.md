@@ -91,6 +91,15 @@ Once you write `host`, only what it lists is served, this machine included only 
 without case or final dot, nothing is resolved (an address is not its name), and any other host is
 refused (`sp-credential-host`) before anything connects. No flag and no repository file changes that.
 
+**A value the repository reads from a variable is never shown.** Where `host`, `port` or `database` is
+`env:<NAME>`, every message shows that name, the command in the refusal writes it, and the words of
+`psql` are left out, because they can repeat a part of the value. The repository still chooses the port
+and the socket folder on this machine, so another user of it who also controls the repository could
+listen there.
+
+An agent does not write `specs.credential`: run that command yourself, in a terminal with no agent
+(`cq-config-role-agent`). Reading goes on.
+
 A host that is not this machine needs TLS with a certificate the
 system trusts; for a private authority, add `"rootCert": "<path>"` here. Nothing turns the check
 off.

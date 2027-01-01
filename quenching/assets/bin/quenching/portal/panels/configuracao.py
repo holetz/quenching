@@ -23,7 +23,7 @@ WRONG = {
     "cq-config-scope-project": noted("Esta configuração é do time: grave no projeto."),
     "cq-config-scope-private": noted("Esta configuração é privada: o arquivo do projeto a publicaria."),
     "cq-config-elements": noted("Na branch, cada item desta lista tem arquivo e histórico próprios: edite pela tela ou pelo verbo dele."),
-    "cq-config-role-agent": noted("Quem pode o quê só muda pela mão de uma pessoa, e este portal foi aberto por um agente: abra-o de um terminal seu."),
+    "cq-config-role-agent": noted("Quem pode o quê, e a credencial, só mudam pela mão de uma pessoa, e este portal foi aberto por um agente: abra-o de um terminal seu."),
     "cq-config-no-branch": noted("Este repositório não guarda configuração na branch do store."),
     "cq-config-branch-unread": noted("A branch do store não pôde ser lida: atualize e tente de novo."),
     "cq-config-unparseable": noted("O arquivo desta camada não é um JSON que se possa regravar: corrija-o à mão."),

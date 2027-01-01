@@ -792,6 +792,12 @@ which is why the target is read from `origin`.
   (`sp-credential-host`) before any connection, naming both and the command that writes it. Names compare
   without case or final dot and nothing is resolved. A `database` or `user` that reads as a connection string
   is refused. No flag and no repository file turns it off. The same holds for any token minted later.
+- **No message shows what a variable the repository chose holds.** A `host`, `port` or `database` read from
+  `env:<NAME>` is shown as written, in refusals, `database status` and `doctor`, and in place of the words of
+  `psql` and Postgres only known phrases are said: a long name comes back cut and a host as its address, so
+  replacing the value would not find it. `user` is shown as written too.
+- **An agent does not write `specs.credential`.** In an agent's run every door of the user layer refuses the
+  key, whatever the tool, with `cq-config-role-agent`; a person in a terminal writes it, and reading goes on.
 - **TLS is required unless the host is this machine**, and the certificate is checked with the roots of the
   system or `rootCert`. Nothing turns the check off.
 - The rules of a secret below hold: refused in the repository file, read at the call, never printed.

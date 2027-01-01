@@ -107,13 +107,15 @@ class CredentialHost(PgRepo):
         os.environ["QUENCHING_TEST_HOST"] = "db.example.com"
         self.declare(host="evil.example.net")
         refusal = postgres_address(self.root)[2]
-        for part in ("`evil.example.net`", "`db.example.com`"):
+        for part in ("`evil.example.net`", "`env:QUENCHING_TEST_HOST`"):
             self.assertIn(part, refusal["message"])
+        self.assertNotIn("db.example.com", str(refusal))
         self.assertIn("config set --layer user specs.credential.postgres.host", refusal["remedy"])
         self.assertIn('["env:QUENCHING_TEST_HOST", "evil.example.net"]', refusal["remedy"])
 
     def test_the_command_writes_the_host_in_the_user_layer_alone(self):
         self.serves()
+        os.environ["QUENCHING_AGENT"] = "0"                       # a person at a terminal
         self.ok("config", "set", "--layer", "user", "specs.credential.postgres.host", '["db.example.com"]')
         self.assertIsNone(self.verdict("db.example.com"))
         for layer in ("project", "local"):
