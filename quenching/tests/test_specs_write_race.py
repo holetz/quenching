@@ -1,6 +1,8 @@
 """A command that says it wrote has every word of its write in the stored document, or refuses: each command that
 changes a document, with a second writer between its read and its write, over each store."""
+import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -14,6 +16,7 @@ import _postgres
 from test_specs_git_backend import GitStoreFixture
 
 from quenching.common.frontmatter import parse_frontmatter
+from quenching.common.leak import DENYLIST_ENV
 from quenching.specs import backends as backends_mod
 from quenching.specs import release
 from quenching.specs.backends.base import BackendRefusal
@@ -51,6 +54,7 @@ TICK = ("- [ ] 1.1", "- [x] 1.1")
 
 #: A text with the shape of an access key.
 KEY = "AKIA" + "ABCDEFGHIJKLMNOP"
+KEY_HEADER = "-----BEGIN " + "PRIVATE KEY-----"
 
 #: The frontmatter: a change of it joins with nothing, so a race refuses on every store.
 HEAD = "head"
@@ -101,7 +105,7 @@ CASES = [
 POSITIONAL = {"record", "verification", "level", "title", "tags", "due", "type", "owner", "triage"}
 
 
-def argv_of(argv: list[str]) -> list[str]:
+def argv_of(argv) -> list[str]:
     verb, rest = argv[0], argv[1:]
     if verb == "link":
         return [verb, rest[0], "1", *rest[1:]]
@@ -260,8 +264,8 @@ class Race(GitStoreFixture):
     def test_a_restated_tick_beside_a_section_added_at_the_end_lands(self):
         self.tick_beside_an_added_section("1.2")
 
-    def refused_over_a_held_line(self, line: str, *argv: str) -> None:
-        """`argv` on task 1.1, whose line held `line` before the gate knew it: refused, and the document stays."""
+    def refused_over_a_held_line(self, line: str, *argv: str, stdin: str = "") -> None:
+        """`argv` on a spec whose task 1.1 held `line` before the gate knew it: refused, and the document stays."""
         held = document().replace("1.1 Do it", f"1.1 {line}")
 
         def unjudged(text, *_):
@@ -275,20 +279,35 @@ class Race(GitStoreFixture):
                     a.create_spec("plans", held)
                 out = io.StringIO()
                 with mock.patch.dict(backends_mod._BACKEND_CACHE, {root: a}), \
+                        mock.patch("sys.stdin", io.StringIO(stdin)), \
                         contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                    code = cli.main(["--root", root, "task", "--spec", "1", *argv, "--json"])
+                    code = cli.main(["--root", root, *argv_of(argv), "--json"])
                 self.assertEqual(2, code, out.getvalue())
                 self.assertIn('"sp-leak"', out.getvalue())
                 self.assertEqual(held, b.read_spec(1)[0]["text"])
 
     def test_a_task_line_that_holds_a_key_is_not_descoped(self):
-        self.refused_over_a_held_line(f"Use {KEY}", "--descope", "1.1", "--reason", "not needed")
+        self.refused_over_a_held_line(f"Use {KEY}", "task", "--descope", "1.1", "--reason", "not needed")
 
     def test_a_task_line_that_holds_a_key_is_not_ticked(self):
-        self.refused_over_a_held_line(f"Use {KEY}", "--check", "1.1")
+        self.refused_over_a_held_line(f"Use {KEY}", "task", "--check", "1.1")
 
     def test_a_reason_that_holds_a_key_is_refused(self):
-        self.refused_over_a_held_line(f"Use {KEY}", "--descope", "1.1", "--reason", f"see {KEY}")
+        self.refused_over_a_held_line(f"Use {KEY}", "task", "--descope", "1.1", "--reason", f"see {KEY}")
+
+    def test_the_body_of_a_private_key_after_a_held_header_is_refused(self):
+        body = base64.b64encode(hashlib.sha384(b"a body").digest()).decode()
+        self.assertEqual(64, len(body))
+        self.refused_over_a_held_line(f"Use {KEY_HEADER}", "task", "--block", "1.1", "--reason", body)
+
+    def test_a_held_term_that_grows_into_a_longer_one_is_refused(self):
+        """The list finds the short term in both lines, at the same place."""
+        listed = os.path.join(self.tmp, "denylist.txt")
+        with open(listed, "w", encoding="utf-8") as file:
+            file.write("contoso|contoso-bank\n")
+        with mock.patch.dict(os.environ, {DENYLIST_ENV: listed}):
+            self.refused_over_a_held_line("Ask contoso", "section", "--heading", "Tasks", "--write",
+                                          stdin=TASKS.replace("1.1 Do it", "1.1 Ask contoso-bank"))
 
     def test_a_release_stamp_over_a_changed_document_writes_none(self):
         for kind in ("postgres", "memory", "git"):
