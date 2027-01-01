@@ -2343,6 +2343,12 @@ const USER_CONFIG_REASON =
   "quenching: this is the person's own quenching configuration, which an agent's edit tools do not write. " +
   "Use `cq config set --layer user <key> <value>` for a key an agent may write; any other key is the person's to write."
 
+const UNRESOLVED_REASON =
+  "quenching: a path of this call cannot be resolved, so it cannot be told apart from the person's own " +
+  "quenching configuration. Write the path again without a NUL or an unpaired surrogate."
+/** Nenhum sistema de arquivos aceita um NUL, e um surrogate que chega do JSON a um caminho está sem par. */
+const UNRESOLVABLE = /[\0\p{Surrogate}]/u
+
 /** Uma grafia só para comparar: `/` e sem caixa, o que cobre um sistema de arquivos que a ignora. */
 const folded = (path: string): string => path.split(sep).join("/").toLowerCase()
 
@@ -2391,8 +2397,10 @@ function isUserConfig(env: Env, path: string, directory: string | null): boolean
   })
 }
 
-const userConfigReason = (env: Env, paths: string[], directory: string | null): string | null =>
-  paths.some((path) => isUserConfig(env, path, directory)) ? USER_CONFIG_REASON : null
+function userConfigReason(env: Env, paths: string[], directory: string | null): string | null {
+  if (paths.some((path) => UNRESOLVABLE.test(path))) return UNRESOLVED_REASON
+  return paths.some((path) => isUserConfig(env, path, directory)) ? USER_CONFIG_REASON : null
+}
 
 /** Uma chamada de edição pelo `input`: a configuração do usuário antes das regras de conteúdo. */
 export function judgeEditCall(env: Env, input: unknown, directory: string | null): Found {

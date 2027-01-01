@@ -24933,6 +24933,166 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "edits: a path with a NUL after a refused one is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".claude/quenching.json": "{}\n"
+   },
+   "event": {
+    "tool_name": "MultiEdit",
+    "tool_input": {
+     "edits": [
+      {
+       "file_path": "$ROOT/.specs/a.md",
+       "old_string": "a",
+       "new_string": "b"
+      },
+      {
+       "file_path": "$ROOT/bad\u0000.txt",
+       "old_string": "a",
+       "new_string": "b"
+      }
+     ]
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be resolved"
+   }
+  },
+  {
+   "name": "edits: a path with a NUL before a refused one is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".claude/quenching.json": "{}\n"
+   },
+   "event": {
+    "tool_name": "MultiEdit",
+    "tool_input": {
+     "edits": [
+      {
+       "file_path": "$ROOT/bad\u0000.txt",
+       "old_string": "a",
+       "new_string": "b"
+      },
+      {
+       "file_path": "$ROOT/.specs/a.md",
+       "old_string": "a",
+       "new_string": "b"
+      }
+     ]
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be resolved"
+   }
+  },
+  {
+   "name": "edits: a path with a lone surrogate after a refused one is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".claude/quenching.json": "{}\n"
+   },
+   "event": {
+    "tool_name": "MultiEdit",
+    "tool_input": {
+     "edits": [
+      {
+       "file_path": "$ROOT/.specs/a.md",
+       "old_string": "a",
+       "new_string": "b"
+      },
+      {
+       "file_path": "$ROOT/bad\ud800.txt",
+       "old_string": "a",
+       "new_string": "b"
+      }
+     ]
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be resolved"
+   }
+  },
+  {
+   "name": "edits: a path with a lone surrogate before a refused one is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".claude/quenching.json": "{}\n"
+   },
+   "event": {
+    "tool_name": "MultiEdit",
+    "tool_input": {
+     "edits": [
+      {
+       "file_path": "$ROOT/bad\ud800.txt",
+       "old_string": "a",
+       "new_string": "b"
+      },
+      {
+       "file_path": "$ROOT/.specs/a.md",
+       "old_string": "a",
+       "new_string": "b"
+      }
+     ]
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be resolved"
+   }
+  },
+  {
+   "name": "edits: a path with a NUL is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/bad\u0000.txt",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be resolved"
+   }
+  },
+  {
+   "name": "edits: a path with a lone surrogate is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/bad\ud800.txt",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be resolved"
+   }
   }
  ]
 }

@@ -75,6 +75,11 @@ LOOSE_PATCH_FILE = re.compile(r"^\s*\*{3}\s*(?:(?:Add|Update|Delete)\s*File|Move
 USER_CONFIG_REASON = ("quenching: this is the person's own quenching configuration, which an agent's edit "
                       "tools do not write. Use `cq config set --layer user <key> <value>` for a key an "
                       "agent may write; any other key is the person's to write.")
+UNRESOLVED_REASON = ("quenching: a path of this call cannot be resolved, so it cannot be told apart from the "
+                     "person's own quenching configuration. Write the path again without a NUL or an "
+                     "unpaired surrogate.")
+# No file system takes a NUL, and a surrogate that reaches a path from JSON is unpaired.
+UNRESOLVABLE = re.compile("[\\x00\\ud800-\\udfff]")
 WRITE_TOOLS = frozenset(("Write", "create", "create_file", "createFile"))
 LEGACY_WORK_AREA = ".quenching"
 PRIMARY_REASON = ("quenching: this session works in a linked worktree and this path is in the "
@@ -349,6 +354,18 @@ def written_paths(args: dict) -> list[str]:
     return [path for path, _ in changes_of(args)] + [found.strip() for found in LOOSE_PATCH_FILE.findall(patch)]
 
 
+def user_config_reason(args: dict, base: str) -> str | None:
+    """The reason the user configuration rule denies the call, or None. In doubt, a denial: an exception
+    here would reach `main`, which opens the whole call, the other rules included."""
+    try:
+        paths = written_paths(args)
+        if any(UNRESOLVABLE.search(path) for path in paths):
+            return UNRESOLVED_REASON
+        return USER_CONFIG_REASON if any(is_user_config(path, base) for path in paths) else None
+    except Exception:
+        return UNRESOLVED_REASON
+
+
 def base_of(event: dict) -> str:
     """Where a relative path starts: the event's `cwd`, else the project root, resolved as the
     deployed line resolves it."""
@@ -483,8 +500,8 @@ def decide(raw: str) -> dict:
     session_root = root_of(os.path.join(base, "_"))
     warn = False
     # Before every other rule: a crash in one of them opens the whole call.
-    if any(is_user_config(path, base) for path in written_paths(args)):
-        return _denied(USER_CONFIG_REASON)
+    if reason := user_config_reason(args, base):
+        return _denied(reason)
     for path, change in changes_of(args):
         path = os.path.normpath(os.path.join(base, path))
         held = escapes_to_primary(session_root, path) or holder_in_primary(event, path)
