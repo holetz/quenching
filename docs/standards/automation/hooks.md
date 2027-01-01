@@ -846,7 +846,8 @@ Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xa
 - the command is only `cd <absolute path>`, `git [-C <path>] push [-u|-q|-v|--progress] <remote> [<ref>|<src>:<dst>]…` and `| tail`/`| head`, with no quote, variable, glob, wrapper or file redirection (`2>&1` and `/dev/null` pass);
 - no inherited `GIT_*` variable beyond the editor, pager, prompt and identity ones; the tool is a bash one, outside Windows;
 - `<remote>` is a configured name, and **every** address of `git remote get-url --push --all` is `/path` or `file:///path`, so `insteadOf`, `pushInsteadOf` and several `pushurl` are git's own reading;
-- each address is a bare repository with `objects/` and `refs/` of its own, no receive-side hook, and neither it nor a folder above it is a registered worktree or common git folder of the repository pushed from, of the call's directory or of the session's project;
+- each address is a bare repository with `objects/` and `refs/` of its own, no receive-side hook, and neither it nor a folder above it is a checkout or common git folder of the repository pushed from, of the call's directory, of the session's project or of a superproject above one of them (`git worktree list` plus `--show-toplevel`, `--show-superproject-working-tree` and `core.worktree`: in a submodule or a `--separate-git-dir` repository the list names the git folder). Where git records the main checkout nowhere (a linked worktree of a `--separate-git-dir` repository), the request stays. A bare repository inside an unrelated repository's worktree is not checked;
+- no `remote.*` or `url.*` entry holds a control character (an address with a line break reads as two);
 - neither side declares a hook in its configuration (`hook.*`);
 - the repository pushed from has no `pre-push` or `reference-transaction` hook (git-lfs uploads from `pre-push` to its own server), and neither `remote.<name>.receivepack|vcs|push|mirror` nor submodule recursion is set.
 

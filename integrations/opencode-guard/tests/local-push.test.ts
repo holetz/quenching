@@ -1,6 +1,6 @@
 /** The twin of `quenching/tests/test_hook_local_push.py`: real repositories, the same commands, the same answers. */
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -44,6 +44,21 @@ function project(): string {
   git(root, "commit", "-q", "--allow-empty", "-m", "init")
   git(root, "worktree", "add", "-q", "-b", "side", join(tmp, "side"))
   return root
+}
+
+function bareIn(folder: string): string {
+  const nested = join(folder, "nested.git")
+  init(nested, "--bare")
+  return nested
+}
+
+/** A superproject holding a submodule, both with a commit. */
+function submodule(): [string, string] {
+  const top = join(tmp, "top")
+  init(top, "-b", "main")
+  git(top, "-c", "protocol.file.allow=always", "submodule", "add", "-q", work, "sub")
+  git(top, "commit", "-q", "-m", "init")
+  return [top, join(top, "sub")]
 }
 
 describe.skipIf(process.platform === "win32")("a push to a throwaway repository on this disk", () => {
@@ -114,6 +129,61 @@ describe.skipIf(process.platform === "win32")("a push to a throwaway repository 
     config(bare, "--unset", "core.hooksPath")
     rmSync(join(bare, "refs"), { recursive: true })
     symlinkSync(join(work, ".git", "refs"), join(bare, "refs"))
+    held("git push origin main")
+  })
+
+  it("asks for the checkout of a submodule and of its superproject, from a linked worktree too", () => {
+    const [top, sub] = submodule()
+    config(sub, "remote.origin.url", bare)
+    passes("git push origin main", sub)
+    const side = join(tmp, "subside")
+    git(sub, "worktree", "add", "-q", "-b", "side", side)
+    for (const folder of [sub, top]) {
+      config(sub, "remote.origin.url", bareIn(folder))
+      held("git push origin main", sub)
+      held("git push origin main", side)
+    }
+  })
+
+  it("asks for the checkout of a separate git dir, and from its linked worktree", () => {
+    const checkout = join(tmp, "checkout")
+    init(checkout, "-b", "main", "--separate-git-dir", join(tmp, "store"))
+    git(checkout, "commit", "-q", "--allow-empty", "-m", "init")
+    git(checkout, "remote", "add", "origin", bare)
+    passes("git push origin main", checkout)
+    const side = join(tmp, "sepside")
+    git(checkout, "worktree", "add", "-q", "-b", "side", side)
+    // from a linked worktree git records nowhere where the main checkout is
+    held("git push origin main", side)
+    config(checkout, "remote.origin.url", bareIn(checkout))
+    held("git push origin main", checkout)
+    held("git push origin main", side)
+  })
+
+  it("asks for the folder core.worktree names", () => {
+    const elsewhere = join(tmp, "elsewhere")
+    mkdirSync(elsewhere)
+    config(work, "core.worktree", elsewhere)
+    passes("git push origin main")
+    config(work, "remote.origin.url", bareIn(elsewhere))
+    held("git push origin main")
+  })
+
+  it("asks for an address that holds a control character or is not UTF-8", () => {
+    // `get-url` prints it as two lines that both look harmless; git pushes to the joined path
+    for (const separator of ["\n", "\r", "\t"]) {
+      config(work, "remote.origin.url", `${bare}${separator}${bare}`)
+      held("git push origin main")
+    }
+    config(work, "remote.origin.url", bare)
+    config(work, "--add", "remote.origin.pushurl", `${bare}\n${bare}`)
+    config(work, "--add", "remote.origin.pushurl", bare)
+    held("git push origin main")
+    config(work, "--unset-all", "remote.origin.pushurl")
+    // a byte that is not UTF-8 decodes to U+FFFD, which may name another folder that exists
+    init(join(tmp, "x\uFFFD.git"), "--bare")
+    const file = join(work, ".git", "config")
+    writeFileSync(file, Buffer.concat([readFileSync(file), Buffer.from(`[remote "origin"]\n\tpushurl = ${tmp}/x`), Buffer.from([0xff]), Buffer.from(".git\n")]))
     held("git push origin main")
   })
 

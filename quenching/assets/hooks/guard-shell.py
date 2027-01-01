@@ -3164,6 +3164,7 @@ RECEIVE_HOOKS = ("pre-receive", "update", "post-receive", "post-update", "refere
                  "push-to-checkout", "proc-receive", "pre-auto-gc")
 SEND_HOOKS = ("pre-push", "reference-transaction")  # git-lfs uploads from `pre-push`, wherever it is set to
 OFF = ("", "no", "false", "off", "0", "check")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def local_pushes(command: str, directory: str) -> list | None:
@@ -3231,22 +3232,55 @@ def local_config(deadline: float, *where) -> dict | None:
     out = local_git(deadline, *where, "config", "--list", "-z")
     if out is None:
         return None
-    entries = (entry.partition("\n") for entry in out.split("\0") if entry)
+    entries = [entry.partition("\n") for entry in out.split("\0") if entry]
+    # `get-url` prints one address per line, so one holding a line break reads as two harmless ones;
+    # every value counts, not only the last one of a key
+    if any(key.startswith(("remote.", "url.")) and CONTROL.search(key + value) for key, _, value in entries):
+        return None
     return {key: value if newline else "true" for key, newline, value in entries}
 
 
 def protected_folders(deadline: float, places: list) -> list | None:
-    """The registered worktrees and common git folders of the repository of each place."""
+    """The checkouts and common git folders of the repository of each place, and of the superprojects
+    above it; None when one of them cannot be read for certain. `git worktree list` names the git folder,
+    not the main checkout, where that folder is not `<checkout>/.git`: a submodule, `--separate-git-dir`."""
     found: list = []
-    for place in places:
-        if place is None or repository(os.path.realpath(place)) is None:  # through a link, as git sees it
+    queue, seen = list(places), set()
+    while queue:
+        place = queue.pop(0)
+        if place is None:
             continue
+        real = os.path.realpath(place)  # through a link, as git sees it
+        if real in seen or repository(real) is None:
+            continue
+        seen.add(real)
         listed = local_git(deadline, "-C", place, "worktree", "list", "--porcelain", "-z")
-        common = local_git(deadline, "-C", place, "rev-parse", "--git-common-dir")
-        if listed is None or common is None:
+        common = local_git(deadline, "-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        own = local_git(deadline, "-C", place, "rev-parse", "--absolute-git-dir")
+        config = local_config(deadline, "-C", place)
+        if listed is None or common is None or own is None or config is None:
             return None
+        store = os.path.realpath(common.removesuffix("\n"))
         found += [line[len("worktree "):] for line in listed.split("\0") if line.startswith("worktree ")]
-        found.append(os.path.join(place, common.removesuffix("\n")))
+        found.append(store)
+        top = local_git(deadline, "-C", place, "rev-parse", "--show-toplevel")  # none inside a git folder
+        if top is not None:
+            above = local_git(deadline, "-C", place, "rev-parse", "--show-superproject-working-tree")
+            if above is None:
+                return None
+            found.append(top.removesuffix("\n"))
+            if above:
+                queue.append(above.removesuffix("\n"))
+        main = config.get("core.worktree")
+        if main is not None:
+            if main.startswith(("~", "%")):  # git expands these
+                return None
+            main = os.path.join(store, main)
+            found.append(main)
+            queue.append(main)
+        elif os.path.basename(store) != ".git" and config.get("core.bare", "").lower() != "true" \
+                and (top is None or os.path.realpath(own.removesuffix("\n")) != store):
+            return None  # git records the main checkout nowhere
     return found
 
 

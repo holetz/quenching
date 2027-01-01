@@ -70,6 +70,67 @@ class LocalPush(unittest.TestCase):
         os.environ["CLAUDE_PROJECT_DIR"] = str(project)
         return project
 
+    def bare_in(self, folder):
+        nested = folder / "nested.git"
+        git(self.tmp, "init", "-q", "--bare", str(nested))
+        return nested
+
+    def submodule(self):
+        """A superproject holding a submodule, both with a commit."""
+        top = self.tmp / "top"
+        git(self.tmp, "init", "-q", "-b", "main", str(top))
+        git(top, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.work), "sub")
+        git(top, "commit", "-q", "-m", "init")
+        return top, top / "sub"
+
+    def test_the_checkout_of_a_submodule_and_of_its_superproject(self):
+        top, sub = self.submodule()
+        self.config("remote.origin.url", str(self.bare), where=sub)
+        self.passes("git push origin main", cwd=sub)
+        for folder in (sub, top):
+            self.config("remote.origin.url", str(self.bare_in(folder)), where=sub)
+            self.held("git push origin main", cwd=sub)
+
+    def test_a_linked_worktree_of_a_submodule(self):
+        top, sub = self.submodule()
+        side = self.tmp / "subside"
+        git(sub, "worktree", "add", "-q", "-b", "side", str(side))
+        for folder in (sub, top):
+            self.config("remote.origin.url", str(self.bare_in(folder)), where=sub)
+            self.held("git push origin main", cwd=side)
+
+    def test_a_separate_git_dir(self):
+        checkout = self.tmp / "checkout"
+        git(self.tmp, "init", "-q", "-b", "main", "--separate-git-dir", str(self.tmp / "store"), str(checkout))
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "init")
+        git(checkout, "remote", "add", "origin", str(self.bare))
+        self.passes("git push origin main", cwd=checkout)
+        side = self.tmp / "sepside"
+        git(checkout, "worktree", "add", "-q", "-b", "side", str(side))
+        # from a linked worktree git records nowhere where the main checkout is
+        self.held("git push origin main", cwd=side)
+        self.config("remote.origin.url", str(self.bare_in(checkout)), where=checkout)
+        self.held("git push origin main", cwd=checkout)
+        self.held("git push origin main", cwd=side)
+
+    def test_core_worktree(self):
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        self.config("core.worktree", str(elsewhere))
+        self.passes("git push origin main")
+        self.config("remote.origin.url", str(self.bare_in(elsewhere)))
+        self.held("git push origin main")
+
+    def test_an_address_holding_a_control_character(self):
+        # `get-url` prints it as two lines that both look harmless; git pushes to the joined path
+        for separator in ("\n", "\r", "\t"):
+            self.config("remote.origin.url", f"{self.bare}{separator}{self.bare}")
+            self.held("git push origin main")
+        self.config("remote.origin.url", str(self.bare))
+        self.config("--add", "remote.origin.pushurl", f"{self.bare}\n{self.bare}")
+        self.config("--add", "remote.origin.pushurl", str(self.bare))
+        self.held("git push origin main")
+
     def test_plain_forms_pass(self):
         for command in ("git push origin main", "git push -u origin HEAD:main", "git push -q origin main 2>&1 | tail -3",
                         "git push origin main 2>/dev/null; git push origin main", "git push origin"):

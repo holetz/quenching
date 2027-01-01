@@ -7,7 +7,7 @@
  */
 import { execFileSync } from "node:child_process"
 import { accessSync, constants, existsSync, lstatSync, statSync } from "node:fs"
-import { dirname, isAbsolute, join } from "node:path"
+import { basename, dirname, isAbsolute, join } from "node:path"
 import { realPath } from "./probe.ts"
 
 const LOCAL_COMMAND = /^[A-Za-z0-9 \t\n_./@:+=,&|;-]+$/
@@ -21,6 +21,7 @@ const RECEIVE_HOOKS = ["pre-receive", "update", "post-receive", "post-update", "
   "push-to-checkout", "proc-receive", "pre-auto-gc"]
 const SEND_HOOKS = ["pre-push", "reference-transaction"] // git-lfs uploads from `pre-push`, wherever it is set to
 const OFF = ["", "no", "false", "off", "0", "check"]
+const CONTROL = /[\x00-\x1f\x7f]/
 /** All git calls together, in ms. */
 export const LOCAL_BUDGET = 5_000
 
@@ -97,22 +98,56 @@ function localPushes(command: string, start: string): Array<[string, string]> | 
 function localConfig(git: Git, ...where: string[]): Config | null {
   const out = git(...where, "config", "--list", "-z")
   if (out === null) return null
-  return new Map(out.split("\0").filter(Boolean).map((item) => {
+  const entries = out.split("\0").filter(Boolean).map((item): [string, string] => {
     const at = item.indexOf("\n")
     return at < 0 ? [item, "true"] : [item.slice(0, at), item.slice(at + 1)]
-  }))
+  })
+  // `get-url` prints one address per line, so one holding a line break reads as two harmless ones;
+  // every value counts, not only the last one of a key
+  if (entries.some(([key, value]) => /^(?:remote|url)\./.test(key) && CONTROL.test(key + value))) return null
+  return new Map(entries)
 }
 
-/** The registered worktrees and common git folders of the repository of each place. */
+/** The checkouts and common git folders of the repository of each place, and of the superprojects above it;
+ *  null when one of them cannot be read for certain. `git worktree list` names the git folder, not the main
+ *  checkout, where that folder is not `<checkout>/.git`: a submodule, `--separate-git-dir`. */
 function protectedFolders(git: Git, places: Array<string | null>): string[] | null {
   const found: string[] = []
-  for (const place of places) {
-    if (place === null || !inRepository(place)) continue
+  const queue = [...places]
+  const seen = new Set<string>()
+  const line = (out: string): string => out.replace(/\n$/, "")
+  while (queue.length) {
+    const place = queue.shift()!
+    if (place === null) continue
+    const real = realPath(place)
+    if (real === null || seen.has(real) || !inRepository(place)) continue
+    seen.add(real)
     const listed = git("-C", place, "worktree", "list", "--porcelain", "-z")
-    const common = git("-C", place, "rev-parse", "--git-common-dir")
-    if (listed === null || common === null) return null
-    for (const line of listed.split("\0")) if (line.startsWith("worktree ")) found.push(line.slice("worktree ".length))
-    found.push(under(place, common.replace(/\n$/, "")))
+    const common = git("-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    const own = git("-C", place, "rev-parse", "--absolute-git-dir")
+    const config = localConfig(git, "-C", place)
+    if (listed === null || common === null || own === null || config === null) return null
+    const store = realPath(line(common))
+    if (store === null) return null
+    for (const item of listed.split("\0")) if (item.startsWith("worktree ")) found.push(item.slice("worktree ".length))
+    found.push(store)
+    const top = git("-C", place, "rev-parse", "--show-toplevel") // none inside a git folder
+    if (top !== null) {
+      const above = git("-C", place, "rev-parse", "--show-superproject-working-tree")
+      if (above === null) return null
+      found.push(line(top))
+      if (above) queue.push(line(above))
+    }
+    let main = config.get("core.worktree")
+    if (main !== undefined) {
+      if (main.startsWith("~") || main.startsWith("%")) return null // git expands these
+      main = under(store, main)
+      found.push(main)
+      queue.push(main)
+    } else if (basename(store) !== ".git" && config.get("core.bare")?.toLowerCase() !== "true" &&
+      (top === null || realPath(line(own)) !== store)) {
+      return null // git records the main checkout nowhere
+    }
   }
   return found
 }
@@ -174,7 +209,8 @@ export function pushesOnlyHere(
       const left = deadline - Date.now()
       if (left <= 0) return null
       try {
-        return execFileSync("git", args, { env: env as NodeJS.ProcessEnv, encoding: "utf-8", timeout: left, stdio: ["ignore", "pipe", "ignore"] })
+        const out = execFileSync("git", args, { env: env as NodeJS.ProcessEnv, encoding: "utf-8", timeout: left, stdio: ["ignore", "pipe", "ignore"] })
+        return out.includes("\uFFFD") ? null : out // a byte that is not UTF-8 names another path once decoded
       } catch {
         return null
       }
