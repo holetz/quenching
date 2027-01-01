@@ -114,6 +114,8 @@ AZURE_PLACEMENT_KEYS = ("areaPath", "workItemType", "discoveryTag", "team",
 # so it defaults rather than refuses; configurable only to resolve a collision with a tag the project already uses.
 AZ_DEFAULT_DISCOVERY_TAG = "quenching-spec"
 DEFAULT_BACKEND = None
+#: The store of a repository whose file names none.
+DEFAULT_STORE = "git"
 # `azureStates` has NO default, and that is the decision rather than an omission. GitHub's
 # open/closed is universal, so `github` needs no such key; an Azure Boards state is defined
 # by the project's PROCESS — Basic says To Do/Doing/Done, Agile says New/Active/Resolved/
@@ -566,21 +568,25 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
            "hostWrites": [], "repeatedPeople": [],
            "legacyPath": envelope["legacyPath"], "card": {}}
     name = config_name(path)
+    opened = _held_store(root)
+    on_branch = opened in (None, DEFAULT_STORE)
+    # Why the file that is there cannot be read: the writes the policy guards stay refused for it, and
+    # a store outside the branch that this process holds open still answers the configuration.
+    broken = gone = None
     if envelope["unparseable"]:
         out["unparseable"] = envelope["unparseable"]
-        out["policyUnread"] = _file_unread(root, name, "it is not a readable JSON object "
-                                           f"({envelope['unparseable']})")
-        return out
-    opened = _held_store(root)
-    gone = None
+        broken = out["policyUnread"] = _file_unread(root, name, "it is not a readable JSON object "
+                                                    f"({envelope['unparseable']})")
+        if on_branch:
+            return out
     if not out["present"]:
         hidden = None
         if envelope["source"] == "file":
             hidden = hidden_config(find_repo_root(root))
             if hidden:
-                out["policyUnread"] = _file_unread(root, config_name(hidden), "it is there and cannot "
-                                                   "be read as a file")
-        if hidden:
+                broken = out["policyUnread"] = _file_unread(root, config_name(hidden), "it is there and "
+                                                            "cannot be read as a file")
+        if hidden and on_branch:
             language = artifact_language(root)   # the user's file still declares one
             if language:
                 out["artifactLanguage"] = language
@@ -652,8 +658,8 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     else:
         _FILE_UNREAD.pop(root, None)
         refusal = _unread_policy(*unread) if unread else None
-    if refusal or gone:
-        out["policyUnread"] = gone or refusal
+    if broken or gone or refusal:
+        out["policyUnread"] = broken or gone or refusal
     if out["unknownProvider"] and out["backend"] in OWN_STORES:
         # A store of quenching names no code host; a GitHub card is an issue of `origin`'s repository.
         card = (out.get("card") or {}).get("provider")
