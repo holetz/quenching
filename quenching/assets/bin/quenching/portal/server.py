@@ -441,6 +441,8 @@ class Portal:
             return None
         caller, needed = _CALLER.get(), set(write.needs(body))
         if not guest:
+            if not write.runs:      # the store would take no verb of it, and what else it does nobody judged
+                return "sp-portal-not-opened", "this write names no verb it runs, and a host does not run it"
             if not needed <= self.opened:
                 return "sp-portal-not-opened", "the host of this portal did not open this write"
             if caller is None or not needed <= caller.writes:

@@ -65,6 +65,22 @@ class Opened(hosts.Case):
         self.assertEqual(set(ACTIONS), set().union(*OPENABLE.values()))
         self.assertEqual({"solicitacoes/send"}, set(TABLE) - set(OPENABLE))
 
+    def test_every_core_route_that_names_an_action_names_what_it_runs(self):
+        self.assertEqual([], [route for route, write in TABLE.items() if write.action and not write.runs])
+
+    def test_a_core_write_that_names_no_verb_it_runs_does_not_run(self):
+        ran = self.ran
+
+        class Bare(pm.Panel):
+            id, title, section = "bare", "Bare", "overview"
+
+            def writes(self):
+                return {"go": pm.Action(lambda ctx, body: ran.append("bare/go") or {}, "capture")}
+
+        portal = self.hosted(ACTIONS, panels=[Bare()])
+        status, said = self.ask(portal, "/api/panels/bare/go", body={}, Origin=ORIGIN)
+        self.assertEqual((403, [], "sp-portal-not-opened"), (status, self.ran, said["code"]), said)
+
     def test_nothing_opens_by_default_nor_with_rank(self):
         for writes in ((), ("rank",), "rank"):
             self.assertEqual(set(), self.passed(self.hosted(writes)), writes)
