@@ -1062,6 +1062,8 @@
 
     ".agents/quenching/assets/specs/management/v1/schema.json": "source",
 
+    ".agents/quenching/assets/specs/postgres/0001-store.sql": "source",
+
     ".agents/quenching/assets/specs/schema.json": "source",
 
     ".agents/quenching/assets/specs/templates/spec.md": "source",
