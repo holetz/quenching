@@ -15,6 +15,8 @@ from quenching.specs import store
 PASSWORD = "p4ss-word-of-this-test"
 DATABASE = {"host": "localhost", "database": "quenching", "repository": "acme/widgets"}
 LOGIN = {"source": "env", "user": "daily", "env": "PG_TEST_SECRET"}
+#: Every host these tests declare; which one a credential serves is `test_specs_pg_credential_host`'s.
+HOSTS = ["localhost", "127.0.0.1", "::1", "/var/run/postgresql", "127.example.com", "10.0.0.5", "db.example.com"]
 
 
 class Declared(unittest.TestCase):
@@ -31,7 +33,7 @@ class Declared(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.declare(DATABASE)
-        self.log_in(LOGIN)
+        self.log_in({**LOGIN, "host": HOSTS})
 
     def declare(self, block, **more):
         document = {"backend": "postgres", "specs": {"store": {"postgres": block}, **more}}
@@ -66,7 +68,7 @@ class Declared(unittest.TestCase):
 
     def test_the_address_may_come_from_variables(self):
         self.declare({"host": "env:H", "port": "env:P", "database": "env:D", "repository": "acme/widgets"})
-        self.log_in({**LOGIN, "user": "env:U"})
+        self.log_in({**LOGIN, "user": "env:U", "host": HOSTS})
         with mock.patch.dict(os.environ, {"H": "db.example.com", "P": "6432", "D": "specs", "U": "me"}):
             address, _, refusal = self.address()
         self.assertEqual({}, refusal)
@@ -82,7 +84,7 @@ class Declared(unittest.TestCase):
                 self.declare({**DATABASE, "host": host})
                 self.assertEqual({"sslmode": "prefer"} if local else
                                  {"sslmode": "verify-full", "sslrootcert": "system"}, self.address()[0].options)
-        self.log_in({**LOGIN, "rootCert": "/etc/ca.pem"})
+        self.log_in({**LOGIN, "rootCert": "/etc/ca.pem", "host": HOSTS})
         self.assertEqual({"sslmode": "verify-full", "sslrootcert": "/etc/ca.pem"}, self.address()[0].options)
 
     def test_a_secret_or_a_login_in_the_repository_file_is_refused(self):

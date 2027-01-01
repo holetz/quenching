@@ -77,7 +77,21 @@ In your own `~/.config/quenching/config.json`, never in the repository:
 {"specs": {"credential": {"postgres": {"source": "env", "user": "postgres", "env": "QUENCHING_PG_PASSWORD"}}}}
 ```
 
-`user` also takes `env:<NAME>`. A host that is not this machine needs TLS with a certificate the
+`user` also takes `env:<NAME>`.
+
+**Your password goes only to a host you wrote.** The repository names the host, so a repository you
+clone could name one of its own. Without `host` in your credential it serves this machine alone
+(`localhost`, a loopback address or a socket folder). For a server elsewhere, add its name, or a list:
+
+```bash
+.agents/quenching/bin/cq config set --layer user specs.credential.postgres.host '["db.example.com"]'
+```
+
+Once you write `host`, only what it lists is served, this machine included only if listed. Names compare
+without case or final dot, nothing is resolved (an address is not its name), and any other host is
+refused (`sp-credential-host`) before anything connects. No flag and no repository file changes that.
+
+A host that is not this machine needs TLS with a certificate the
 system trusts; for a private authority, add `"rootCert": "<path>"` here. Nothing turns the check
 off.
 
@@ -118,6 +132,7 @@ The spec is in the database as soon as the command answers; there is nothing to 
 | --- | --- |
 | `sp-pg-client` | install `psql` 16 or later |
 | `sp-pg-unreachable` | start the server, or check the host and port; nothing is queued |
+| `sp-credential-host` | if you trust the host the message names, run the command it shows |
 | `sp-pg-denied` | check the role, the password, the database and the grants; `status` names what is missing |
 | `sp-pg-unprepared`, `sp-pg-shape-old` | run `cq specs database prepare --write` |
 | `sp-pg-cq-too-old` | install the version of `cq` the message names |

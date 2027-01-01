@@ -786,6 +786,12 @@ which is why the target is read from `origin`.
   name, address or socket folder. `repository` is written as `<owner>/<name>`.
 - **`specs.credential.postgres`** takes `source` (`env` alone), `user` (also `env:<NAME>`), `env`, the
   variable that holds the password, and `rootCert`, the path of a private authority.
+- **A credential serves only the host the person wrote beside it.** `specs.credential.postgres.host`, one
+  name or a list, each also `env:<NAME>`, is a key of the user layer alone; without it the credential serves
+  this machine (`localhost`, loopback, a socket folder). A declared host outside it is refused
+  (`sp-credential-host`) before any connection, naming both and the command that writes it. Names compare
+  without case or final dot and nothing is resolved. A `database` or `user` that reads as a connection string
+  is refused. No flag and no repository file turns it off. The same holds for any token minted later.
 - **TLS is required unless the host is this machine**, and the certificate is checked with the roots of the
   system or `rootCert`. Nothing turns the check off.
 - The rules of a secret below hold: refused in the repository file, read at the call, never printed.

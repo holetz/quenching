@@ -110,7 +110,8 @@ person sets one up is [keep the specs in Postgres](../../how-to/keep-specs-in-po
 own layer how to log in (`specs.credential.postgres`), with the password read from a named variable at the
 call ([plugin-configuration.md](../workflows/plugin-configuration.md) §The Postgres store). `prepare`,
 not the daily work, may propose `repository` from `origin`. The password goes to `psql` in its environment
-and is in no argument, refusal, cache file or config view.
+and is in no argument, refusal, cache file or config view, and only to a host the person wrote beside the
+credential (`sp-credential-host`, refused before any connection).
 
 **The shape has a number**, one file for each step in `assets/specs/postgres/`, and each step adds its row to
 `quenching.shape`, naming the oldest `cq` that can still write with it:
