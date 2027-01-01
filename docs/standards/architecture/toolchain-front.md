@@ -192,7 +192,8 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
   known shapes: else the word `unknown`, which still blocks. A newer version is proposed only when it
   is a plain release or a usual pre-release word. A failed call is a fixed sentence with npm's error
   code, when it is a known one, and the command that shows the rest to the person. No registry that
-  `npm` reports is named.
+  `npm` reports is named. The limit: `npm audit` drops an advisory whose version range it cannot read
+  and reports no vulnerability, so `cq` never sees it.
 - **What another registry serves is not asked about, and neither is what cannot be placed.** Each such
   name is a line of `notCompared` with its reason, and makes the ecosystem `not-measured`:
   - `uv`: a package the lock takes from a registry other than PyPI;
