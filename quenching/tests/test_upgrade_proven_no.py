@@ -265,6 +265,13 @@ class OnGitHub(Shapes, GitHubStore):
         self.file(NAMES_ALL)
         self.assertEqual(every(NO), self.ask(*ALL))
 
+    def test_the_refusal_names_the_settings_that_change_an_address(self):
+        self.store()
+        self.shape([("git", "config", "url.git@github.com:other/.pushInsteadOf", "git@github.com:org/")])
+        code, said = self.cq("specs", "findings-log")
+        self.assertEqual((2, "sp-clone-unsure"), (code, said["code"]))
+        self.assertIn("pushInsteadOf", said["remedy"])
+
     def test_the_refusal_says_the_same_for_every_check_and_every_shape(self):
         """It states the proofs, so nothing in it can be wrong about one clone: declared or not, second
         remote, unsent write, flagged file."""
