@@ -16,7 +16,7 @@ what you should observe at every step. If the plugin is new to you, take the
   zero-token tasks, open the slots, use the built-in worktree flow, and install the extensions the
   flow recommends.
 - **[Keep the specs in Postgres](keep-specs-in-postgres.md)** — start a local server, declare the
-  store and the login, prepare the database and capture the first spec in it.
+  store and the login, prepare the database, and capture the first spec or move the ones you have.
 - **[Set up a machine for the test suite](set-up-a-machine-for-the-test-suite.md)** — confirm the
   temp root the gate chose, and make the optional per-OS changes that need, or do not need, admin.
 

@@ -211,8 +211,11 @@ class Move:
         if waits := unsent(self.stores["git"]):
             remedy = shell_line(["cq", "specs", "push"]) if self.left == "git" and held.state == OPEN_STATE else \
                 shell_line(["cq", "specs", "move-store", "--carry"])
+            first = ""
+            if self.left == "git" and store_declaration(repository_document(self.root)[0]) == "postgres":
+                first = 'set `"backend": "git"` in the repository\'s file while you '     # a push asks the file
             raise refuse("sp-move-unsent", f"this clone holds writes it has not sent: {', '.join(waits['what'][:SHOWN])}"
-                         f"; nothing was moved — send them with `{remedy}`, or drop them, and run this again",
+                         f"; nothing was moved — {first}send them with `{remedy}`, or drop them, and run this again",
                          specs=waits["specs"], artifacts=waits["artifacts"], remedy=remedy)
         if live := live_claims(self.root, self.left, self.source, held.files):
             said = "; ".join(f"spec {c['spec']} by {c['label'] or c['holder']} until {c['expires']}" for c in live)

@@ -100,6 +100,9 @@ class Refused(MoveRepo):
             said = self.move("postgres", *more, code=2)
             self.assertEqual(("sp-move-unsent", [2]), (said["code"], said["specs"]))
         self.nothing_moved()
+        self.assertNotIn("backend", said["message"])
+        self.declare()                      # a push reads the file, and would say that nothing waits
+        self.assertIn('set `"backend": "git"`', self.move("postgres", code=2)["message"])
 
     def test_a_build_under_way_is_named_on_both_stores(self):
         self.ok("specs", "claim", "acquire", "3", "--label", "the build")

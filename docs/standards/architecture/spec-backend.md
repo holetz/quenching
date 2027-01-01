@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; spec 3375; spec 3376
+source: ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; spec 3375; spec 3376; spec 3378
 maintainer: quenching
 ---
 
@@ -256,6 +256,51 @@ writing there. `cq specs doctor` warns of a `quenching` branch with no mark besi
 (`sp-store-branch-unmarked`).
 
 Neither guard of `.specs/` lets a hand write that folder where the store is git or Postgres.
+
+## Moving between stores
+
+`cq specs move-store --to postgres|git` takes everything the store holds (specs, artifacts, findings,
+logs, configuration, id counter) to the other one, under the same ids. It is a dry run unless `--write`,
+and a person's verb: no MCP tool serves it. It goes through three methods every store shares:
+`read_whole`, `judge` (what the destination cannot take) and `put_once`.
+
+| Step | What happens | If it stops here |
+| --- | --- | --- |
+| 1 | the repository's file is known to be writable; the source is read whole, with its version | nothing changed |
+| 2 | the destination takes all of it in one write, marked `receiving` | the source is in force; the next run replaces the copy |
+| 3 | it is read back and compared, every byte of every path | the same |
+| 4 | the source is marked `moved`, only while it is at the version of step 1 | both refuse and name the command that finishes |
+| 5 | the destination opens | the file names the source, which refuses and names the new store |
+| 6 | the file names it, the key inserted where there was none | — |
+
+- **There are never two open stores with specs.** Between 4 and 5 there is none. The next run reads from
+  the two marks where the last one stopped.
+- **The cut is never replayed.** `put_once` is one push with a lease on the tip that was read, or one
+  transaction that compares `state` and `revision`. An ordinary write goes again over a newer tip, which
+  would put the mark over somebody's new spec. A cut that fails copies again once, and then refuses
+  (`sp-move-busy`), naming what changed.
+- **The mark says what was left.** `moved.json` holds the state, the kind of the other store, the date and the
+  blob id of each path; on Postgres it is a file of a closed store, beside `repository.state`. It never
+  holds an address. Blob ids are worked out by the move, because a repository with another hash names its
+  own blobs otherwise.
+- **The destination is empty, a stopped run, or the store the specs came from as it was left.** Any other
+  refuses (`sp-move-destination-used`, `sp-move-late-writes`), so going back is the same command.
+- **The counter is raised when it is not above every id.** The branch works its next number out from its
+  specs; the database gives the one it holds.
+- **Unsent writes (`sp-move-unsent`) and a live claim (`sp-move-claimed`) refuse**, and are asked again just
+  before the cut. So does a text the destination cannot give back (`sp-move-unheld`): on Postgres a NUL
+  character, a document that is not UTF-8, or a log whose last line has no end.
+
+**`--carry` takes to the database what another clone had not sent.** The rules are those of a sync
+(`waiting_over`, over `_replay`): a write over an unchanged document lands, log lines are added once, and one
+over a changed document stays in the clone with the command that prints its text (exit 1).
+
+**A `cq` of 14.4.0 or older does not know the mark** and can still write to the branch. Nothing here
+prevents it: the report says so, and `cq specs doctor` names what differs from the list in the mark
+(`sp-store-late-writes`).
+
+*(A bare copy of this repository's store, 3,624 files and 40.2 MB, went to Postgres 18.6 on the same machine in
+15.2 s and back in 6.8 s on 2027-01-01, and the branch had the same git tree.)*
 
 ## The shared layer never derives a repository path from provider configuration
 
