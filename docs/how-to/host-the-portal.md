@@ -117,6 +117,9 @@ refused.
 | `assign` | effort and contribution |
 | `triage` | accept, ask about or abandon a request |
 
+Accepting a request can also set its owner and its team, which takes `scope` too, and its milestone, which takes
+`plan`. Where the project declares teams, an accept always names one.
+
 Start with none (leave `writes` out), look at the portal, then open one at a time. There is no name for all.
 
 If the project turns on the card of a tracker, a write can also move the card, with the `gh` or `az` login of the server.

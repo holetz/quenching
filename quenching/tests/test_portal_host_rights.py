@@ -102,6 +102,25 @@ class Every(Judged):
                 self.assertNotIn(route, self.passed(self.hosted("ana"), body), "the role")
                 self.config = {"people": PEOPLE}
 
+    def test_a_triage_takes_the_action_of_each_field_it_sends(self):
+        """An accept also sets what it is given: owner and team are `scope`, the milestone is `plan`."""
+        sent = {"spec": "1", "decision": "accept"}
+        for field, action in (("owner", "scope"), ("team", "scope"), ("milestone", "plan")):
+            rest = [a for a in roles.ACTIONS if a != action]
+            for who, portal in (("the host", self.hosted("ana", writes=rest)), ("the caller", self.hosted("ana", has=rest)),
+                                ("the role", self.hosted("ana"))):
+                self.config = {"people": PEOPLE, **({"rolePolicy": {"actions": {action: ["dev"]}}} if who == "the role" else {})}
+                with self.subTest(field=field, closed_by=who):
+                    self.ran.clear()
+                    status, said = self.ask(portal, "/api/panels/revisao/triage", body={**sent, field: "x"}, Origin=ORIGIN)
+                    self.assertEqual((403, []), (status, self.ran), said)
+                    status, said = self.ask(portal, "/api/panels/revisao/triage", body={**sent, field: ""}, Origin=ORIGIN)
+                    self.assertEqual((200, ["revisao/triage"]), (status, self.ran), said)
+                self.config = {"people": PEOPLE}
+            self.ran.clear()
+            status, said = self.ask(self.hosted("ana"), "/api/panels/revisao/triage", body={**sent, field: "x"}, Origin=ORIGIN)
+            self.assertEqual((200, ["revisao/triage"]), (status, self.ran), said)
+
     def test_a_policy_nobody_could_read_refuses_everybody(self):
         self.config = {"people": PEOPLE, "policyUnread": {"code": "sp-role-policy-unread", "exit": 2, "message": "m",
                                                           "config": "quenching.json"}}
