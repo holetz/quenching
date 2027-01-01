@@ -15,6 +15,7 @@ from _pg_repo import CQ, SECRET, PgRepo, forget
 
 from quenching.specs import backends
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.postgres import shape_steps
 from quenching.specs.members import compare_origins, origin_address, origin_identity
 
 DOCUMENT = "---\ntitle: One\ndate: 2026-01-02\n---\n\n# One\n\n## Problem\n\nx\n"
@@ -270,6 +271,44 @@ class Repositories(PgRepo):
         self.ok("specs", "database", "rename-repository", "Acme/Widgets", "acme/second", "--write")
         self.ok("specs", "database", "prepare", "--write")
         self.assertEqual("acme/second,acme/widgets|4", self.sql(held))
+
+    def twins_at_shape(self, step: int) -> None:
+        """The database as the `cq` of shape `step` left it, with two names that differ in case alone."""
+        self.sql("drop schema if exists quenching_v1 cascade; drop schema quenching cascade")
+        for number, path in shape_steps().items():
+            if number <= step:
+                self.sql(path.read_text(encoding="utf-8"))
+        for repository, count in (("Acme/T", 1), ("acme/t", 2)):
+            self.sql(f"insert into quenching.repository (name, next_id) values ('{repository}', {count + 1})")
+            for number in range(1, count + 1):
+                self.sql("insert into quenching.spec (repository, id, phase, version, head) values "
+                         f"('{repository}', {number}, 'plans', 'x', '{DOCUMENT}')")
+
+    def leave_the_twins_from(self, step: int) -> None:
+        self.twins_at_shape(step)
+        code, said = self.cq("specs", "database", "prepare", "--write")
+        self.assertEqual((2, "sp-pg-repository-case"), (code, said["code"]), said)
+        held = "select string_agg(repository || '=' || n, ',' order by repository collate \"C\") from (select " \
+               "repository, count(*) as n from quenching.spec group by repository) c"
+        self.assertEqual("Acme/T=1,acme/t=2", self.sql(held))
+        self.ok("specs", "database", "rename-repository", "Acme/T", "acme/t-old", "--write")
+        self.assertEqual("acme/t=2,acme/t-old=1", self.sql(held))
+        clones = [self.clone(name) for name in ("acme/t", "acme/t-old")]
+        code, said = self.cq("specs", "database", "prepare", "--write", cwd=clones[0])
+        self.assertEqual(0, code, said)
+        for clone in clones:
+            code, said = self.cq("specs", "new", "After", cwd=clone)
+            self.assertEqual(0, code, said)
+        self.assertEqual("acme/t=3,acme/t-old=2", self.sql(held))
+
+    def test_the_way_out_works_from_shape_1(self):
+        self.leave_the_twins_from(1)
+
+    def test_the_way_out_works_from_shape_2(self):
+        self.leave_the_twins_from(2)
+
+    def test_the_way_out_works_from_shape_3(self):
+        self.leave_the_twins_from(3)
 
     def test_a_rename_in_case_alone(self):
         self.sql("update quenching.repository set name = 'Acme/Widgets'")

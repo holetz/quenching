@@ -368,7 +368,9 @@ begin
   if not found then
     raise exception 'the repository is gone';
   end if;
-  perform 1 from quenching.claim c where c.repository = {literal(old)} for update;
+  if to_regclass('quenching.claim') is not null then      -- a database at shape 1 has no claims yet
+    perform 1 from quenching.claim c where c.repository = {literal(old)} for update;
+  end if;
   select string_agg(quote_ident(a.attname), ', ' order by a.attnum),
          string_agg(case a.attname when 'name' then {literal(literal(new))}
                     else quote_ident(a.attname) end, ', ' order by a.attnum)
