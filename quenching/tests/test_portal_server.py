@@ -564,19 +564,26 @@ class Command(unittest.TestCase):
 
 
 class Socket(unittest.TestCase):
-    def test_a_real_socket_serves_the_shell_and_rejects_a_forged_host(self):
-        root = tempfile.TemporaryDirectory()      # not `/tmp`, which holds what the other tests leave
+    #: Ends a server that hangs and nothing else: the first page imports modules and starts git, which a loaded
+    #: runner has stretched past 5 s.
+    TIMEOUT = 60
+
+    def serve(self):
+        """The port of a real server over a folder of its own: `/tmp` holds what the other tests leave."""
+        root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         server = srv.make_server(root.name, store=MemoryBackend(), token=TOKEN)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        port = server.portal.port
+        return server.portal.port
+
+    def test_a_real_socket_serves_the_shell_and_rejects_a_forged_host(self):
+        port = self.serve()
 
         def call(headers, path="/api/shell"):
-            # No clock: the first page imports modules and starts git, which a loaded runner has stretched past 5 s.
-            conn = http.client.HTTPConnection("127.0.0.1", port)
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=self.TIMEOUT)
             self.addCleanup(conn.close)
             conn.request("GET", path, headers=headers)
             reply = conn.getresponse()
@@ -588,13 +595,8 @@ class Socket(unittest.TestCase):
         self.assertEqual(call({"Host": "evil:1", "X-Quenching-Token": TOKEN})[0], 403)
 
     def test_after_a_413_the_connection_closes_instead_of_reading_the_rest_as_a_request(self):
-        server = srv.make_server("/tmp", store=MemoryBackend(), token=TOKEN)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        port = server.portal.port
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        port = self.serve()
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=self.TIMEOUT)
         self.addCleanup(conn.close)
         headers = {"Host": f"127.0.0.1:{port}", "X-Quenching-Token": TOKEN, "Content-Type": "application/json",
                    "Origin": f"http://127.0.0.1:{port}"}
