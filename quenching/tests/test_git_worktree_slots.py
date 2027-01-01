@@ -849,6 +849,50 @@ class TheCeiling(SlotRepo):
                          .read_text(encoding="utf-8"), "slot\n")
         self.assertEqual(slots.survey(self.main)["slots"][0]["state"], "free")
 
+    def _branch_tracking(self, *names):
+        """A local branch `plan/2-y` that tracks `names`, and a released slot that ignores them."""
+        _git(self.main, "switch", "-q", "-c", "plan/2-y")
+        for name in names:
+            target = pathlib.Path(self.main, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("tracked\n", encoding="utf-8")
+            _git(self.main, "add", "-f", name)
+        _git(self.main, "commit", "-q", "-m", "tracks them")
+        _git(self.main, "switch", "-q", "main")
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        info = _git(got["path"], "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+        with open(info.strip(), "a", encoding="utf-8") as fh:
+            fh.write("local.env\n/conf\n__pycache__/\n")
+        return pathlib.Path(got["path"])
+
+    def test_an_ignored_file_the_branch_tracks_keeps_the_slot_and_the_file(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._branch_tracking("local.env", "conf/a.txt")
+        (slot / "local.env").write_text("mine\n", encoding="utf-8")
+        (slot / "conf").write_text("mine too\n", encoding="utf-8")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, "git-worktree-slot-would-overwrite"), (code, out.get("code")), out)
+        self.assertEqual(["conf", "local.env"], out["files"])
+        self.assertEqual((slot / "local.env").read_text(encoding="utf-8"), "mine\n")
+        self.assertEqual((slot / "conf").read_text(encoding="utf-8"), "mine too\n")
+        self.assertEqual(slots.survey(self.main)["slots"][0]["state"], "free")
+
+    def test_a_slot_that_would_overwrite_is_passed_over_while_the_pool_has_room(self):
+        slot = self._branch_tracking("local.env")
+        (slot / "local.env").write_text("mine\n", encoding="utf-8")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual(code, 0, out)
+        self.assertNotEqual(out["path"], str(slot))
+        self.assertEqual((slot / "local.env").read_text(encoding="utf-8"), "mine\n")
+
+    def test_a_regenerable_file_the_branch_tracks_does_not_keep_the_slot(self):
+        slot = self._branch_tracking("__pycache__/a.pyc")
+        (slot / "__pycache__").mkdir()
+        (slot / "__pycache__" / "a.pyc").write_text("cache\n", encoding="utf-8")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((0, str(slot)), (code, out.get("path")), out)
+
     def _leave_bootstrap(self, path):
         info = _git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip()
         with open(info, "a", encoding="utf-8") as fh:

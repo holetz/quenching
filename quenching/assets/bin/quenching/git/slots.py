@@ -511,7 +511,10 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
         for slot in candidates:
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: _unreferenced_head(slot["path"])):
-                if _dirty(slot["path"]) is False:
+                lost = _overwritten(slot["path"], view["primary"], incoming)
+                if lost:
+                    stuck = stuck or _overwrite_refusal(slot, cap, lost)
+                elif _dirty(slot["path"]) is False:
                     try:
                         slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
                         slot["bootstrap"] = _clear_bootstrap(slot["path"])
@@ -589,6 +592,45 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
     return None, False, failure or stuck
+
+
+def _overwritten(path: str, primary: str, incoming: str | None) -> list[str]:
+    """The ignored files of the free slot at `path` that switching to `incoming` would replace:
+    only a path the switch ADDS can be on disk there untracked. A regenerable one is no loss, and
+    neither is one under the work area, which is moved out before the switch."""
+    code, out, _err = _git_run(path, *SAFE, "diff", "--no-renames", "--name-only", "-z",
+                               "--diff-filter=A", "HEAD", incoming) if incoming else (1, "", "")
+    if code != 0:
+        return []
+    found: set[str] = set()
+    for name in filter(None, out.split("\0")):
+        parts = name.split("/")
+        for end in range(1, len(parts) + 1):
+            rel = "/".join(parts[:end])
+            full = os.path.join(path, *parts[:end])
+            if _is_link(full) or not os.path.lexists(full):
+                break
+            if not os.path.isdir(full):
+                found.add(rel)
+                break
+        else:
+            # A folder where the branch has a file: everything in it goes.
+            if os.path.isdir(full):
+                found.add(name + "/")
+    if not found:
+        return []
+    areas = _area_names(primary)
+    return [e for e in undeclared(path, sorted(found), declared_regenerable(load_config(primary)))
+            if not _collected(e, areas) and not _holds_no_file(path, e)]
+
+
+def _overwrite_refusal(slot: dict, cap: int, lost: list[str]) -> dict:
+    """The refusal of a free slot the branch would write over."""
+    return {"code": "git-worktree-slot-would-overwrite", "path": slot["path"], "slot": slot["n"],
+            "max": cap, "files": lost, "needsHuman": True,
+            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: the branch tracks "
+                       f"ignored files it holds, which the switch would overwrite: "
+                       f"{', '.join(lost)} — nothing was changed; move them out and acquire again"}
 
 
 def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError) -> dict:
