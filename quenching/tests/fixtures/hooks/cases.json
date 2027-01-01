@@ -24459,6 +24459,480 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "edits: the user configuration at the default path is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/home/.config/quenching/config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a replacement in the user configuration is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Edit",
+    "tool_input": {
+     "file_path": "$ROOT/home/.config/quenching/config.json",
+     "old_string": "a",
+     "new_string": "b"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: the user configuration under XDG_CONFIG_HOME is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "$ROOT/xdg",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/xdg/quenching/config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: the file QUENCHING_USER_CONFIG names is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": "$ROOT/mine/q.json"
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/mine/q.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: the default path is refused beside an override",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": "$ROOT/mine/q.json"
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/home/.config/quenching/config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a relative override is refused wherever a path ends in it",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": "mine/q.json"
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/sub/mine/q.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a relative path to the user configuration is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "home/.config/quenching/config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a tilde path to the user configuration is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "~/.config/quenching/config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a path with .. to the user configuration is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/home/.config/x/../quenching/config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: another case of the user configuration is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/home/.Config/Quenching/Config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a link to the user configuration folder is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "links": {
+    "alias": "$ROOT/home/.config/quenching"
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/alias/config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a .. after a link is followed as the system does",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "links": {
+    "deep": "$ROOT/home/.config/quenching/sub"
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/deep/../config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a user configuration that is a link is refused at its target",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "files": {
+    "real.json": "{}\n"
+   },
+   "links": {
+    "home/.config/quenching/config.json": "$ROOT/real.json"
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/real.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a patch that moves a file onto the user configuration is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+     "patchText": "*** Begin Patch\n*** Update File: a.json\n*** Move to: $ROOT/home/.config/quenching/config.json\n@@\n-a\n+b\n*** End Patch"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a loosely written patch header is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "apply_patch",
+    "tool_input": {
+     "patchText": "*** Begin Patch\n***  update file:$ROOT/home/.config/quenching/config.json\n@@\n+b\n*** End Patch"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a second file of one call is refused",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "MultiEdit",
+    "tool_input": {
+     "edits": [
+      {
+       "file_path": "$ROOT/a.json",
+       "old_string": "a",
+       "new_string": "b"
+      },
+      {
+       "file_path": "$ROOT/home/.config/quenching/config.json",
+       "old_string": "a",
+       "new_string": "b"
+      }
+     ]
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cq config set --layer user"
+   }
+  },
+  {
+   "name": "edits: a repository configuration passes",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/.agents/quenching.local.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "edits: a file of the same name elsewhere passes",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/quenching/config.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "edits: another file beside the user configuration passes",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "env": {
+    "HOME": "$ROOT/home",
+    "USERPROFILE": "$ROOT/home",
+    "XDG_CONFIG_HOME": "",
+    "QUENCHING_USER_CONFIG": ""
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/home/.config/quenching/notes.json",
+     "content": "{}\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
   }
-]
+ ]
 }

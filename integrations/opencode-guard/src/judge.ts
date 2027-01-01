@@ -4,6 +4,7 @@
  * casamento não lê arquivo nem inicia processo: o filtro rápido decide antes de tokenizar, e o disco
  * só é tocado quando uma regra precisa do repositório.
  */
+import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { realPath, type Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
@@ -2333,9 +2334,80 @@ export function inside(root: string, path: string): string | null {
   return rel.split(sep).join("/")
 }
 
+// --- a configuração do usuário (`guard-edits`) ---------------------------------------------------
+
+const USER_CONFIG_NAME = [".config", "quenching", "config.json"]
+/** Um cabeçalho de patch em qualquer espaçamento ou caixa: quem aplica pode ler um que `PATCH_FILE` não lê. */
+const LOOSE_PATCH_FILE = /^\s*\*{3}\s*(?:(?:Add|Update|Delete)\s*File|Move\s*to)\s*:(.*)$/gim
+const USER_CONFIG_REASON =
+  "quenching: this is the person's own quenching configuration, which an agent's edit tools do not write. " +
+  "Use `cq config set --layer user <key> <value>` for a key an agent may write; any other key is the person's to write."
+
+/** Uma grafia só para comparar: `/` e sem caixa, o que cobre um sistema de arquivos que a ignora. */
+const folded = (path: string): string => path.split(sep).join("/").toLowerCase()
+
+/** O caminho como escrito e com os links seguidos, antes e depois de colapsar o `..`. Null: não se resolve. */
+function spellings(path: string): string[] | null {
+  const flat = resolve(path)
+  const real = realPath(path)
+  const found = [flat, real, path === flat ? real : realPath(flat)]
+  return found.every((item): item is string => item !== null) ? found.map(folded) : null
+}
+
+/**
+ * Se gravar `path` pode gravar o arquivo da camada do usuário, como `is_user_config` do `guard-edits.py`.
+ * Na dúvida, sim: um `QUENCHING_USER_CONFIG` relativo depende de onde o `cq` roda.
+ */
+function isUserConfig(env: Env, path: string, directory: string | null): boolean {
+  const homes = [...new Set([env.env.HOME, env.env.USERPROFILE, homedir()])].filter((home): home is string => !!home)
+  const named = homes.map((home) => [home, ...USER_CONFIG_NAME].join(sep))
+  const xdg = env.env.XDG_CONFIG_HOME
+  if (xdg) named.push([xdg, ...USER_CONFIG_NAME.slice(1)].join(sep))
+  if (env.env.QUENCHING_USER_CONFIG) named.push(env.env.QUENCHING_USER_CONFIG)
+  // Sem `join` nem `resolve`: eles colapsam o `..` antes de o link ser seguido.
+  const under = (item: string): string => (isAbsolute(item) || directory === null ? item : directory + sep + item)
+  const given = [...new Set([path, path.trim()])]
+  const written = [...given, ...given.flatMap((item) => (/^~(?=$|[\\/])/.test(item) ? homes.map((home) => home + item.slice(1)) : []))]
+    .filter((item) => item).map(under)
+  const spelled: string[] = []
+  for (const item of written) {
+    const own = spellings(item)
+    if (own === null) return true
+    spelled.push(...own)
+  }
+  let files: Set<string> | null = null
+  return named.some((name) => {
+    if (!isAbsolute(name)) {
+      const tail = folded(name).split("/").filter((part) => !["", ".", ".."].includes(part)).join("/")
+      if (tail && spelled.some((item) => item === tail || item.endsWith("/" + tail))) return true
+    }
+    const full = under(name)
+    const own = spellings(full)
+    if (own?.some((item) => spelled.includes(item))) return true
+    const file = env.probe.identity?.(full)
+    if (!file) return false
+    files ??= new Set(written.map((item) => env.probe.identity?.(item)).filter((item): item is string => !!item))
+    return files.has(file)
+  })
+}
+
+const userConfigReason = (env: Env, paths: string[], directory: string | null): string | null =>
+  paths.some((path) => isUserConfig(env, path, directory)) ? USER_CONFIG_REASON : null
+
+/** Uma chamada de edição pelo `input`: a configuração do usuário antes das regras de conteúdo. */
+export function judgeEditCall(env: Env, input: unknown, directory: string | null): Found {
+  const changes = changesOf(input)
+  const patch = isArgs(input) ? (firstOf(input, PATCH_KEYS) ?? "") : ""
+  const loose = [...patch.matchAll(LOOSE_PATCH_FILE)].map((found) => found[1].trim())
+  const reason = userConfigReason(env, [...changes.map(([path]) => path), ...loose], directory)
+  return reason ? { deny: [reason], ask: [], warn: [] } : judgeEditContent(env, changes, directory)
+}
+
 /** `guard-edits`: um caminho na superfície gerada que o deploy escreve não se edita à mão. */
 export function judgeEdit(env: Env, paths: string[], directory: string | null): Found {
   const found: Found = { deny: [], ask: [], warn: [] }
+  const personal = userConfigReason(env, paths, directory)
+  if (personal) found.deny.push(personal)
   for (const path of paths) {
     const where = isAbsolute(path) ? dirname(path) : directory
     const root = repository(env, where)

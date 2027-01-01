@@ -4,7 +4,8 @@ TypeScript engine runs the same file, so the two cannot diverge. A case with a `
 the Python run (`write_history`), so the hook decides by the command and not because git cannot answer; the
 TypeScript engine runs no git and ignores the key. A case with a `worktree` runs both engines in a linked
 worktree made by `git worktree add` (`linked_worktree`): `$ROOT` is it, `$PRIMARY` its primary checkout.
-A case with a `layout` shapes the plain checkout (`plain_layout`)."""
+A case with a `layout` shapes the plain checkout (`plain_layout`); `links` makes symlinks under `$ROOT`
+after its `files`, and `env` sets variables, `$ROOT` replaced, in both runs."""
 
 import importlib.util
 import json
@@ -192,6 +193,9 @@ class Corpus(unittest.TestCase):
                     for rel, content in case.get("files", {}).items():
                         (root / rel).parent.mkdir(parents=True, exist_ok=True)
                         (root / rel).write_text(content, encoding="utf-8")
+                    for name, target in case.get("links", {}).items():
+                        (root / name).parent.mkdir(parents=True, exist_ok=True)
+                        (root / name).symlink_to(target.replace("$ROOT", str(root)))
                     for rel in case.get("executable", []):
                         (root / rel).chmod(0o755)
                     with mock.patch.dict(os.environ, {**OPT_OUTS, **ANSWERED, **env}):

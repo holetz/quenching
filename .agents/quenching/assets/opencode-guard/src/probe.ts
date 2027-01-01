@@ -63,6 +63,8 @@ export interface Probe {
   isFile(path: string): boolean
   /** Whether the path is a directory. Absent: existing is enough. */
   isDir?(path: string): boolean
+  /** The file's identity (device and inode), or null: two names of one file share it. Absent: none. */
+  identity?(path: string): string | null
   /** Os nomes de um diretório, ou null quando não há como listar. Ausente: nenhuma listagem. */
   list?(path: string): string[] | null
 }
@@ -102,6 +104,14 @@ export const disk: Probe = {
       return statSync(path).isDirectory()
     } catch {
       return false
+    }
+  },
+  identity(path) {
+    try {
+      const found = statSync(path, { bigint: true })
+      return found.ino ? `${found.dev}:${found.ino}` : null
+    } catch {
+      return null
     }
   },
   list(path) {
