@@ -275,7 +275,7 @@ below.
 ## The `specs` flow — the ten `/quenching-specs` flows
 
 The plugin's **spec-driven plan cycle** keeps each spec as a canonical document on the `quenching`
-branch of the code repository's remote, the only spec store. GitHub and Azure Boards are optional
+branch of the code repository's remote, the default spec store. GitHub and Azure Boards are optional
 mirrors: a thin **card** beside the spec as the human-facing projection, off unless
 `specs.card.provider` is declared. The conceptual model (thirteen sections, seven frontmatter
 records, derived stages) does not depend on the card, and every command drives

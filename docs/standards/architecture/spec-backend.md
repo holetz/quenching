@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Spec backend interface
-description: The one spec store is a git branch holding the canonical documents, with an optional tracker card beside each, written at lifecycle transitions; how a repository that still names a tracker is refused, the Postgres store nothing selects yet, five document primitives, one ID identity and one refusal boundary, and what the reader of an old tracker store relies on until it leaves
+description: A repository has one spec store, by default a git branch holding the canonical documents with an optional tracker card beside each, written at lifecycle transitions; how a repository that still names a tracker is refused, the Postgres store it may declare instead, what refuses a store that moved, five document primitives, one ID identity and one refusal boundary, and what the reader of an old tracker store relies on until it leaves
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/legacy/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; spec 3375
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; spec 3375; spec 3376
 maintainer: quenching
 ---
 
@@ -16,11 +16,10 @@ maintainer: quenching
 
 <!-- rules -->
 
-Specs live in a **git store**: the canonical documents on the `quenching` branch of the code
-repository's remote, and, where the repository declares it, a thin tracker **card** beside each as a
-human-facing projection. It is the only store a repository can declare. A second one, in a Postgres
-database, is written and tested, and nothing selects it yet (§A Postgres store). This standard is the
-interface that keeps the conceptual model, the thirteen sections, the frontmatter records and the derived
+A repository has **one spec store**. By default it is the **git store**: the canonical documents on the
+`quenching` branch of the code repository's remote, and, where the repository declares it, a thin
+tracker **card** beside each as a human-facing projection. A repository may declare the **Postgres
+store** instead (§A Postgres store). This standard is the interface that keeps the conceptual model, the thirteen sections, the frontmatter records and the derived
 stages identical in every store and in the test fake.
 
 ## The interface is the document, not the verbs
@@ -103,7 +102,43 @@ repository, the finding sent to another repository, and the branch name `cq git`
 
 `PostgresBackend` (`specs/backends/postgres.py`) keeps in a database what the branch keeps. Its shape is
 `assets/specs/postgres/`, and its transport is an open `psql`
-([ADR 0031](../../decisions/0031-postgres-transport.md)). No configuration selects it: only the tests open it.
+([ADR 0031](../../decisions/0031-postgres-transport.md)). A repository declares it with
+`"backend": "postgres"` ([ADR 0032](../../decisions/0032-postgres-is-a-second-spec-store.md)); how a
+person sets one up is [keep the specs in Postgres](../../how-to/keep-specs-in-postgres.md).
+
+**Where and who.** The repository file says where the database is (`specs.store.postgres`), the person's
+own layer how to log in (`specs.credential.postgres`), with the password read from a named variable at the
+call ([plugin-configuration.md](../workflows/plugin-configuration.md) §The Postgres store). `prepare`,
+not the daily work, may propose `repository` from `origin`. The password goes to `psql` in its environment
+and is in no argument, refusal, cache file or config view.
+
+**The shape has a number**, one file for each step in `assets/specs/postgres/`, and each step adds its row to
+`quenching.shape`, naming the oldest `cq` that can still write with it:
+
+| The database is | Reads | Writes |
+| --- | --- | --- |
+| not prepared | refused `sp-pg-unprepared`, naming `prepare` | refused |
+| older than this `cq` | go on | refused `sp-pg-shape-old`, naming `prepare` |
+| newer, and this `cq` is still accepted | go on | go on |
+| newer, and this `cq` is too old | refused `sp-pg-cq-too-old`, naming the version to install | refused |
+
+`cq specs database status` reads: the address with no secret, who is connected, the shape and what is
+missing. `prepare` prints the SQL it would run; `--write` runs it, each step in its own transaction, so a
+step that fails leaves the previous shape working, and registers the repository with the `origin` it saw.
+`--grant <role>` gives the daily role read and write on the rows and nothing on the shape. Both are CLI
+only: no agent grant reaches them. The configuration of the specs axis stays in the store, as the
+branch's `quenching.json` does, so the same keys win over the file.
+
+**With the database out of reach.** Connecting waits 5 s, and one command does not try again.
+
+| Command | Answer |
+| --- | --- |
+| reads or writes a spec, a finding or a note | refused, `sp-pg-unreachable`, with the way out |
+| `cq git push`, `pr create`, `pr merge` | refused before the code is published: a stamp or a card would be lost |
+| `cq git state`, `cq git conventions`, `cq config check`, `cq config show` | answers from the files, and says in one line that the configuration of the store was not read |
+| a hook or a guard | never opens the database |
+
+A refused read never turns into an empty configuration, which would switch off a card or a gate in silence.
 
 **What is the truth and what is derived.** Every table has the repository in its key.
 
@@ -151,6 +186,7 @@ transaction that lands everything or nothing, and it is everybody's when it answ
 | `sp-pg-client` | refused | there is no `psql`, or it is older than 16 |
 | `sp-pg-unreachable` | unreachable | the server did not answer or takes no work; nothing is queued, and nothing falls back to git |
 | `sp-pg-denied` | refused | the login, the statement or the repository was turned away, or its `state` takes no write |
+| `sp-pg-unprepared`, `sp-pg-shape-old`, `sp-pg-cq-too-old` | refused | the shape, as in the table above |
 | `sp-pg-stale-write` | stale | what was read moved and does not join |
 | `sp-pg-unanswered` | unanswered | nobody knows whether the write landed |
 | `sp-pg-nul` | refused | a text holds a NUL character, which Postgres cannot keep |
@@ -163,6 +199,24 @@ for the others was about 45 ms. Title and `## Problem` of 2,400 specs came in 16
 need a server: [how to give them one](../../how-to/set-up-a-machine-for-the-test-suite.md).
 
 <!-- rules -->
+
+<!-- rules -->
+
+## A store that moved, and a file that is gone
+
+**A store that moved, or is being filled, is refused.** On git the state is `moved.json` at the root of the
+branch (`{"state": …}`); on Postgres it is `repository.state`. Any state but `open` refuses
+(`sp-store-moved`), and so does one this `cq` does not know or cannot read. It is judged where the store
+opens and on each tip a sync fetches. A clone that did not fetch writes on top of what it has; the sync
+that would put those writes over the mark refuses, and they stay in the clone.
+
+**A missing file is not a choice of git.** With `.agents/quenching.json` gone from the working tree while
+`HEAD` names another store, every spec command refuses `sp-store-config-lost`, naming the file to restore.
+A code branch older than the key cannot be told apart. A process that already holds a store open goes on
+writing there. `cq specs doctor` warns of a `quenching` branch with no mark beside a Postgres store
+(`sp-store-branch-unmarked`).
+
+Neither guard of `.specs/` lets a hand write that folder where the store is git or Postgres.
 
 ## The shared layer never derives a repository path from provider configuration
 
@@ -268,13 +322,14 @@ the document.
 
 `cq specs export` dumps the canonical markdown on demand; nothing reads it back.
 
-**Every repository has this store, and nothing selects it.** `"backend": "git"` is accepted and changes
+**This is the store of a repository that declares none.** `"backend": "git"` is accepted and changes
 nothing. What the root `backend` of `.agents/quenching.json` says is read in one place,
 `common.config.store_declaration`:
 
 | `backend` | What a spec command does |
 | --- | --- |
 | `git` | opens the branch |
+| `postgres` | opens the database of `specs.store.postgres`, and nothing else |
 | `github`, `azure-boards` | refuses `sp-store-tracker-retired`, exit 2, reads included; `cq specs migrate --to git` moves the specs, and where another clone already moved them, setting the key to `git` is enough |
 | another value | refuses `sp-config-unknown-backend` (`sp-backend-removed` for `files`), exit 2 |
 | absent, and this clone or `origin` has the branch | opens the branch |

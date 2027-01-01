@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-29
+timestamp: 2027-01-01
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250, 3376
 maintainer: quenching
 ---
 
@@ -147,8 +147,8 @@ denylist stops no write.
 | the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
 | `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
 
-A file that is **missing**, or that names no `backend`, never sends a write to a tracker: the only store is
-the `quenching` branch, and what happens while it does not exist yet is in
+A file that is **missing**, or that names no `backend`, never sends a write to a tracker: the store is
+the `quenching` branch, unless `HEAD` names `postgres` for a file that is gone, which refuses; and what happens while it does not exist yet is in
 [spec-backend.md](../architecture/spec-backend.md) §The git store is the source of truth.
 
 "There and not a readable file" is a directory, a broken link (of the file or of its
@@ -332,7 +332,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
-| root | `backend` | `git` is accepted and changes nothing; a tracker name is refused by every spec command, and until it is changed it still says which host an SSH alias stands for |
+| root | `backend` | `git` is the default and changes nothing; `postgres` declares a Postgres store (§The Postgres store); a tracker name is refused by every spec command, and until it is changed it still says which host an SSH alias stands for |
 | `shared` | `artifactLanguage`, `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
@@ -766,6 +766,29 @@ A root `backend` that names a tracker is refused by every spec command, and an u
 The alias is never resolved with `ssh -G`: reading the SSH configuration runs its `Match exec`
 commands. `az --detect` recognizes no alias and falls back to the machine's default organization,
 which is why the target is read from `origin`.
+
+<!-- rules -->
+
+## The Postgres store
+
+```json
+// .agents/quenching.json
+{"backend": "postgres",
+ "specs": {"store": {"postgres": {"host": "localhost", "port": 5432, "database": "quenching",
+                                  "repository": "<owner>/<name>"}}}}
+
+// ~/.config/quenching/config.json (user layer)
+{"specs": {"credential": {"postgres": {"source": "env", "user": "<role>", "env": "<VARIABLE_NAME>"}}}}
+```
+
+- **`specs.store.postgres`** takes `host`, `port` (5432 when left out), `database` and `repository`.
+  `host`, `port` and `database` also take `env:<NAME>` (`sp-store-env-missing` when unset). `host` is one
+  name, address or socket folder. `repository` is written as `<owner>/<name>`.
+- **`specs.credential.postgres`** takes `source` (`env` alone), `user` (also `env:<NAME>`), `env`, the
+  variable that holds the password, and `rootCert`, the path of a private authority.
+- **TLS is required unless the host is this machine**, and the certificate is checked with the roots of the
+  system or `rootCert`. Nothing turns the check off.
+- The rules of a secret below hold: refused in the repository file, read at the call, never printed.
 
 The `specs` namespace does not name a local specs root, archive, or storage branch.
 The retired `specsBranch` key is no longer read.
