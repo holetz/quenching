@@ -567,13 +567,14 @@ copy by variable, alias or script goes unseen. **The print rule**: a command tha
 `.env.<x>` file (the same models apart) is **denied**, on by default with no key: `cat`, `head`, `tail`, `less`,
 `grep`, `rg`, `sed`, `awk`, `cut` and the other text readers, `Get-Content`/`type`, as an operand or a `<`, also
 inside `sh -c`, `eval`, `pwsh` and `cmd /c`. What shows no value passes: `ls`, `stat`, `chmod`, `wc`, `source`,
-`grep -q`/`-c`/`-l`, `cut -d= -f1`, `sed -i`, `diff -q`/`--brief`, a write and output sent to a file. It reads the name, never the file.
-An option of `grep`, `egrep`, `fgrep`, `rg` or `diff` that takes a value consumes it (a table per program), so a searched
-text is not taken for a file; the tables only add a command that passes. A path that ends in a slash is a folder.
-Inside a process substitution one text passes, the **key listing** `<(cut -s -d= -f1 <path>)`, its options in any order
-and with `| sort` or `| sort -u` after it or not; any other substitution is judged as part of the command around it. The
-refusal stands beside a key listing when the command also searches a folder (`rg`, `grep -r`), or names a `.env` and has
-another parenthesis, a backtick, a `$`, a `#` or a backslash.
+`grep -q`/`-c`/`-l`, `cut -d= -f1`, `sed -i`, a write and output sent to a file. It reads the name, never the file.
+A command the rule would refuse passes only when **all of it**, first character to last, is one of four closed shapes, a
+known program with known options and literal operands: the **key listing** of two files,
+`diff <(cut -s -d= -f1 <path>) <(cut -s -d= -f1 <path>)`, each with `| sort` or `| sort -u` or not; `diff -q`/`--brief`
+of two paths; `rg` with plain flags and numeric options (`-j 4`) for a text in named places, none a `.env`; and `grep`
+or `rg` in one folder called `.env/`. Anything beside the shape, a quote in the middle of a word, a glob, a variable,
+a pipe, a second command or an option that selects files (`--glob`, `--type`, `--exclude-from`), keeps the refusal. Widen
+a shape only with an option that can neither select a file nor print one.
 It does not see the reading tools, a credential file of another name, a recursive search or a glob such as `*env`,
 a reader behind `xargs`, `find -exec` or a wrapper with options, a script, a variable, `git show`, or a Windows
 path with backslashes; it does refuse a read whose output is only captured (`$(…)`) or piped on. Cost claim: every shell call × one regex (the
