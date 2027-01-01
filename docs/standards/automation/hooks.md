@@ -568,12 +568,13 @@ copy by variable, alias or script goes unseen. **The print rule**: a command tha
 `grep`, `rg`, `sed`, `awk`, `cut` and the other text readers, `Get-Content`/`type`, as an operand or a `<`, also
 inside `sh -c`, `eval`, `pwsh` and `cmd /c`. What shows no value passes: `ls`, `stat`, `chmod`, `wc`, `source`,
 `grep -q`/`-c`/`-l`, `cut -d= -f1`, `sed -i`, a write and output sent to a file. It reads the name, never the file.
-A command the rule would refuse passes only when **all of it**, first character to last, is one of four closed shapes, a
+A command the rule would refuse passes only when **all of it**, first character to last, is one of three closed shapes, a
 known program with known options and literal operands: the **key listing** of two files,
 `diff <(cut -s -d= -f1 <path>) <(cut -s -d= -f1 <path>)`, each with `| sort` or `| sort -u` or not; `diff -q`/`--brief`
-of two paths; `rg` with plain flags and numeric options (`-j 4`) for a text in named places, none a `.env`; and `grep`
-or `rg` in one folder called `.env/`. Anything beside the shape, a quote in the middle of a word, a glob, a variable,
-a pipe, a second command or an option that selects files (`--glob`, `--type`, `--exclude-from`), keeps the refusal. Widen
+of two paths; and `rg` with plain flags and numeric options (`-j 4`) for a text in named places, none a `.env`.
+Anything beside the shape, a quote in the middle of a word, a glob, a variable, a pipe, a second command or an
+option that selects files (`--glob`, `--type`, `--exclude-from`), keeps the refusal. A search in a folder called
+`.env/` has no shape, because that folder may hold a `.env`: the OpenCode guard alone refuses it. Widen
 a shape only with an option that can neither select a file nor print one.
 It does not see the reading tools, a credential file of another name, a recursive search or a glob such as `*env`,
 a reader behind `xargs`, `find -exec` or a wrapper with options, a script, a variable, `git show`, or a Windows
