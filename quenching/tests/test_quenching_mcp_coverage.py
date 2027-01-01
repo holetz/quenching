@@ -219,7 +219,7 @@ class Coverage(unittest.TestCase):
 
     def test_the_residue_keeps_the_exceptions_and_the_verbs_with_no_tool(self):
         specs = coverage.cli_residue(("specs",))
-        for path in (("specs", "serve"), ("specs", "migrate"), ("specs", "export")):
+        for path in (("specs", "serve"), ("specs", "migrate"), ("specs", "move-store"), ("specs", "export")):
             self.assertIn(path, specs)
         self.assertNotIn(("specs", "status"), specs)
         self.assertEqual(coverage.cli_residue(("git",)),

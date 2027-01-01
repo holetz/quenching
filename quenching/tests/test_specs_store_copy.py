@@ -46,7 +46,7 @@ class Copy(PgRepo):
         self.assertTrue(self.branch.put_once(empty, MARK, ODD))
         first = self.branch.read_whole()
         self.assertEqual((MARK, ODD), (first.mark, first.files))
-        self.assertEqual([], self.database.unheld(first.files))
+        self.assertEqual([], self.database._unheld(first.files))
         self.assertTrue(self.database.put_once(self.database.read_whole(), MARK, first.files))
         there = self.database.read_whole()
         self.assertEqual(("receiving", MARK, ODD, first.versions),
@@ -80,7 +80,7 @@ class Copy(PgRepo):
         bad = {"specs/1.md": b"a\0b", "specs/2.md": b"\xff", "specs/03.md": b"x", "specs/4.md": b"x",
                "specs/archive/4.md": b"y", "specs/.next-id": b"7", "specs/99999999999.md": b"x",
                "specs/artifacts/_reads/abc.jsonl": b'{"id": "a"}', "specs/events/2026/01/02.abc.jsonl": b""}
-        self.assertEqual(sorted(set(bad) - {"specs/4.md"}), [path for path, _ in self.database.unheld(bad)])
+        self.assertEqual(sorted(set(bad) - {"specs/4.md"}), [path for path, _ in self.database._unheld(bad)])
         before = self.database.read_whole()
         with self.assertRaises(BackendRefusal) as caught:
             self.database.put_once(before, MARK, bad)

@@ -1517,7 +1517,6 @@ class GitBackend(TreeBackend):
         it, which holds the same lease. Nothing waits in this clone."""
         self._guard_identity()
         tree = self._snapshot(at)
-        self._guard_sent(tree, changes)
         sample = next(iter(tree.blobs.values()), None)
         commit, _ = self._commit(at, {path: None if raw is None else self._put_raw(raw, sample)
                                       for path, raw in changes.items()}, f"{COMMIT_PREFIX} {said}", [])
@@ -1542,16 +1541,17 @@ class GitBackend(TreeBackend):
                            f"{out.strip() or code}; nothing was written", remote=self.remote)
         return False
 
-    def _guard_sent(self, tree: "_Tree", changes: dict) -> None:
+    def _judge_sent(self, at: str | None, changes: dict) -> None:
         """Judge by the denylist this repository declares what the branch does not hold yet, as a sync
         does: the texts come from a store that others may have written without the list."""
+        tree = self._snapshot(at)
         try:
             pats = declared_denylist(self.repo_root)
         except DenylistRefused as refused:
             raise BackendRefusal(unwritten(refused)) from None
         findings = []
         for path, raw in sorted(changes.items()) if pats else ():
-            if raw is None or path == MOVED_PATH:
+            if raw is None:
                 continue
             old = [p for p in (_spec_paths(_spec_id(path)) if _spec_id(path) is not None else (path,)) if p in tree]
             held = {line for text in tree.raws(old).values() for line in text.decode("utf-8", "replace").splitlines()}

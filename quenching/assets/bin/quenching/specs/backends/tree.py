@@ -943,9 +943,19 @@ class TreeBackend(SpecBackend):
             files.update(snapshot.raws(paths[start:start + READ_AT_ONCE]))
         return Whole(state, mark, at, files, {path: snapshot.version(path) for path in paths})
 
-    def unheld(self, files: dict[str, bytes]) -> list[tuple[str, str]]:
-        """`(path, why)` of each of `files` this store could not give back byte for byte."""
-        return self._unheld(files)
+    def _judge_sent(self, at: object, changes: dict[str, bytes | None]) -> None:
+        """Refuse what the repository's own list keeps out of a store that anyone may read."""
+
+    def judge(self, held: Whole, files: dict[str, bytes]) -> dict[str, bytes | None]:
+        """What changes when `files` become all the store holds, or the refusal of what it cannot take."""
+        if self.undecided:
+            raise BackendRefusal(self.undecided)
+        if unheld := self._unheld(files):
+            raise unheld_refusal(unheld, self.place)
+        changes = {path: files.get(path) for path in held.files.keys() | files.keys()
+                   if held.files.get(path) != files.get(path)}
+        self._judge_sent(held.at, changes)
+        return changes
 
     def put_once(self, held: Whole, mark: dict | None, files: dict[str, bytes] | None = None) -> bool:
         """Put `mark` on the store that was read as `held`, or take its mark off with None, and with
@@ -955,12 +965,7 @@ class TreeBackend(SpecBackend):
         require_store_writes()
         if self.undecided:
             raise BackendRefusal(self.undecided)
-        changes: dict[str, bytes | None] = {}
-        if files is not None:
-            if unheld := self._unheld(files):
-                raise unheld_refusal(unheld, self.place)
-            changes = {path: files.get(path) for path in held.files.keys() | files.keys()
-                       if held.files.get(path) != files.get(path)}
+        changes = {} if files is None else self.judge(held, files)
         if mark is not None or held.mark or held.state not in (OPEN_STATE, None):
             changes[MOVED_PATH] = None if mark is None else \
                 (json.dumps(mark, indent=2, ensure_ascii=False) + "\n").encode("utf-8")

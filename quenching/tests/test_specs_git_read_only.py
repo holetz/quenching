@@ -93,6 +93,8 @@ WRITES = {
 # can run here (None: it would not return, or needs a provider that is not faked).
 OTHER = {
     "migrate": ("refused before acting: this store is already git", ["migrate", "--to", "git", "--write"]),
+    "move-store": ("writes both stores; refused here, which declares no database",
+                   ["move-store", "--to", "postgres", "--write"]),
     "database status": ("reads a database; refused here, which declares none", ["database", "status"]),
     "database prepare": ("writes a database and no git store; refused here, which declares none",
                          ["database", "prepare", "--write"]),
