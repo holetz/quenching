@@ -20,9 +20,9 @@ import uuid
 from collections.abc import Iterator, Mapping
 
 from quenching.common.cache import cache_path
-from quenching.common.config import find_repo_root
+from quenching.common.config import find_repo_root, origin_remote
 from quenching.common.frontmatter import parse_frontmatter
-from quenching.common.output import shell_line
+from quenching.common.output import say, shell_line, stderr
 from quenching.common.version import VERSION
 from quenching.specs import activity, claims, elements
 from quenching.specs.backends.base import STATED, BackendRefusal, require_store_writes, sections_of
@@ -388,6 +388,7 @@ class PostgresBackend(TreeBackend):
     """The specs of one repository of a database."""
 
     name = "postgres"
+    judge_again = False
     place, where, called = "the Postgres store", "in the Postgres store", "the Postgres store"
     commits_at_once = True
 
@@ -405,10 +406,12 @@ class PostgresBackend(TreeBackend):
 
     def opens(self) -> None:
         """Refuse a database that is not prepared, is too new for this `cq`, does not hold this
-        repository or holds it closed. One prepared for an older `cq` is read, and takes no write."""
+        repository or holds it closed. One prepared for an older `cq` is read, and takes no write; so
+        is one registered from another `origin` than the one of this clone."""
         try:
             held = self.psql.ask(
                 "select jsonb_build_object('step', s.step, 'writer', s.writer, 'state', (select r.state from "
+                "quenching.repository r where r.name = $1), 'origin', (select r.origin from "
                 "quenching.repository r where r.name = $1)) from quenching.shape s order by s.step desc "
                 "limit 1", self.repository)
         except BackendRefusal as refused:
@@ -428,6 +431,58 @@ class PostgresBackend(TreeBackend):
             self.undecided = {"code": "sp-pg-shape-old", "exit": 2, "step": held["step"], "remedy": PREPARE,
                               "message": f"the database is at shape {held['step']}, older than this `cq` "
                                          f"writes; nothing was written — a person runs `{PREPARE}`"}
+        self._check_origin(held["origin"])
+        #: A refusal of writes is judged again by the next command of a long-lived process.
+        self.judge_again = bool(self.undecided)
+
+    def _check_origin(self, held: str | None) -> None:
+        """A copied configuration file names a repository somebody else registered: with another
+        `origin` this clone reads it and writes nothing. One that cannot be compared is only said."""
+        if not (held and self.repo_root):
+            return
+        from quenching.specs.members import compare_origins, origin_identity    # members imports git
+        here = origin_remote(self.repo_root)
+        verdict = compare_origins(held, here, self.repo_root)
+        if verdict == "same":
+            return
+        kept, seen = origin_identity(held), origin_identity(here, self.repo_root)
+        if verdict == "other":
+            rename = shell_line(["cq", "specs", "database", "rename-repository", self.repository,
+                                 self.repository]) + " --write"
+            message = (f"the repository `{self.repository}` was registered from {kept} and `origin` here is "
+                       f"{seen}: nothing was written. Register this one under its own name (`specs.store."
+                       f"postgres.repository`, then `{PREPARE} --share`), or a person accepts the new address "
+                       f"with `{rename}`")
+            self.undecided = {"code": "sp-pg-repository-origin", "exit": 2, "message": message,
+                              "remedy": rename, "kept": kept, "origin": seen}
+            say(f"warning: {message}", file=stderr())
+        else:
+            why = "this clone has no `origin`" if verdict == "unknown" else \
+                f"`origin` here is {seen}, whose ssh host may be an alias"
+            say(f"warning: the repository `{self.repository}` was registered from {kept} and {why}: it "
+                "cannot be told whether this is the same repository", file=stderr())
+
+    # -- the other repositories of the database ----------------------------------- #
+    def registered(self, name: str) -> dict | None:
+        """`{name, open, revision, holds}` of the repository `name` in this database, whatever its case, or
+        None: none, or two that differ in case alone and neither is `name`."""
+        rows = self.psql.ask(
+            "select coalesce(jsonb_agg(jsonb_build_object('name', r.name, 'open', r.state = $2, 'revision', "
+            "r.revision, 'holds', "
+            "exists (select 1 from quenching.spec s where s.repository = r.name)) order by r.name), '[]') "
+            "from quenching.repository r where lower(r.name) = $1", name, OPEN_STATE)
+        exact = [row for row in rows if row["name"] == name]
+        return (exact or rows)[0] if exact or len(rows) == 1 else None
+
+    def sibling(self, name: str) -> PostgresBackend:
+        """The specs of another repository of this database, over the same connection, to read
+        alone: every write of it is refused."""
+        other = PostgresBackend(self.psql.address, name)
+        other.psql = self.psql
+        other.undecided = {"code": "sp-pg-foreign", "exit": 2,
+                           "message": f"`{name}` is another repository: its specs are read here and never "
+                                      "written"}
+        return other
 
     # -- one revision ------------------------------------------------------------- #
     def _current(self) -> _State:
@@ -1107,7 +1162,7 @@ def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
 def forget_failures() -> None:
     """Let the next command try again: a long-lived process outlives a database that was away."""
     for key, (store, _) in list(_OPENED.items()):
-        if store is None or store.undecided:
+        if store is None or store.undecided or store.judge_again:
             del _OPENED[key]
 
 

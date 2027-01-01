@@ -1,16 +1,19 @@
-"""`cq specs database` — show, prepare, upgrade and rebuild the database of the Postgres store.
+"""`cq specs database` — show, prepare, upgrade and rebuild the database of the Postgres store, and rename
+a repository in it.
 
-`status` reads. `rebuild` derives every row beside the documents again. `prepare` prints the SQL it would run and `--write` runs it: each step of the shape in a
+`status` reads. `rename-repository` moves every row of a repository to another name, or keeps the `origin`
+of this clone for it; it shows what changes and `--write` applies it. `rebuild` derives every row beside the documents again. `prepare` prints the SQL it would run and `--write` runs it: each step of the shape in a
 transaction of its own, then the repository is registered with the `origin` it saw, and `--grant` gives
 the daily role read and write on the rows and nothing on the shape, `--reader` a role the views of
 `quenching_v1` alone, the two with texts only under `--with-texts`. The login is the person's own layer,
-so who prepares is whoever that names; a second run finds nothing to do."""
+so who prepares is whoever that names; a second run finds nothing to do. A database that holds other
+repositories takes one more with `--share` alone: who connects to it reads all of them."""
 from __future__ import annotations
 
 import re
 
 from quenching.common.config import origin_remote
-from quenching.common.output import FINDINGS, OK
+from quenching.common.output import FINDINGS, OK, shell_line
 from quenching.common.remote import without_credentials
 from quenching.specs import store
 from quenching.specs.backends.base import BackendRefusal
@@ -18,8 +21,11 @@ from quenching.specs.backends.pg_transport import Address, Psql, run_script
 from quenching.specs.backends.postgres import (NO_SHAPE_STATES, PREPARE, REBUILD, open_postgres_backend, shape_steps,
                                                 too_old_refusal)
 from quenching.specs.backends.tree import OPEN_STATE
+from quenching.specs.members import compare_origins, origin_address, origin_identity
 from quenching.specs.commands.output import Emitter
 
+#: A repository name, as the configuration takes it.
+_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 #: What the daily role does to each table. The shape is read, and written only by who prepares.
 ROWS = {"shape": ("select",), "repository": ("select", "update"),
         **{table: ("select", "insert", "update", "delete")
@@ -86,7 +92,7 @@ def _declared(root: str) -> tuple[Address | None, str, dict]:
     return address, repository, refusal
 
 
-def missing_lines(held: dict, repository: str, origin: str) -> list[str]:
+def missing_lines(held: dict, repository: str, origin: str, base: str | None = None) -> list[str]:
     known = max(shape_steps())
     if not held["schema"]:
         return [f"the shape is not prepared: `{PREPARE}`"]
@@ -97,9 +103,13 @@ def missing_lines(held: dict, repository: str, origin: str) -> list[str]:
         out.append(f"the repository `{repository}` is not registered: `{PREPARE}`")
     if held["state"] not in (None, OPEN_STATE):
         out.append(f"the repository is marked `{held['state']}`")
-    if held["origin"] and origin and held["origin"] != origin:
-        out.append(f"the repository was registered from {held['origin']} and `origin` here is {origin}: two "
-                   "repositories may be using one name")
+    if (verdict := compare_origins(held["origin"], origin, base)) != "same":
+        kept, seen = origin_identity(held["origin"]), origin_identity(origin, base)
+        out.append(f"the repository was registered from {kept} and this clone has no `origin`: it cannot be told "
+                   "whether this is the same repository" if verdict == "unknown" else
+                   f"the repository was registered from {kept} and `origin` here is {seen}: "
+                   + ("an ssh alias cannot be compared" if verdict == "alias" else
+                      "two repositories may be using one name, and this clone writes nothing"))
     return out
 
 
@@ -110,7 +120,7 @@ def _status(args, root: str, out: Emitter, address: Address, repository: str) ->
     finally:
         psql.close()
     origin = without_credentials(origin_remote(root))
-    missing = missing_lines(held, repository, origin)
+    missing = missing_lines(held, repository, origin, root)
     if held["step"] and (refused := too_old_refusal(held["step"], held["writer"])):
         missing = [refused.err["message"]]
     where = {"host": address.shown("host"), "port": address.shown("port"), "database": address.shown("database"),
@@ -165,17 +175,40 @@ def _reader_refusal(args, psql: Psql) -> dict | None:
     return None
 
 
+def _others(psql: Psql, held: dict, repository: str) -> list[str]:
+    """The other repositories of a database that does not hold `repository` yet."""
+    if held["registered"] or not held["step"] or held["denied"]:
+        return []
+    return psql.ask("select coalesce(jsonb_agg(r.name order by r.name), '[]') from quenching.repository r "
+                    "where r.name <> $1", repository)
+
+
+def _share_refusal(args, others: list[str], repository: str) -> dict | None:
+    """Why `repository` may not be registered beside `others`, or None."""
+    if twins := [name for name in others if name.lower() == repository.lower()]:
+        return {"code": "sp-pg-repository-case", "exit": 2, "repositories": twins, "message":
+                f"the database holds `{twins[0]}`, which differs from `{repository}` in case alone; write that "
+                "name in the configuration, or another one. Nothing was written"}
+    if others and not args.share:
+        return {"code": "sp-pg-shared", "exit": 2, "repositories": others, "message":
+                f"the database already holds {', '.join(f'`{name}`' for name in others)}, and who connects to "
+                f"it reads every repository in it. To add `{repository}` beside them, run again with `--share`. "
+                "Nothing was written"}
+    return None
+
+
 def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -> int:
     psql = Psql(address)
     try:
         held = read_database(psql, repository)
         reader = _reader_refusal(args, psql)
+        shared = _share_refusal(args, _others(psql, held, repository), repository)
     finally:
         psql.close()
     if held["step"] and (refused := too_old_refusal(held["step"], held["writer"])):
         return out.emit_err(args.json, refused.err)
-    if reader:
-        return out.emit_err(args.json, reader)
+    if reader or shared:
+        return out.emit_err(args.json, reader or shared)
     role = args.grant
     if role is not None and (not role.strip() or any(c < " " for c in role)):
         return out.emit_err(args.json, {"code": "sp-pg-role-name", "exit": 2,
@@ -185,7 +218,7 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
     scripts = [(f"step {number}", steps[number].read_text(encoding="utf-8")) for number in pending]
     register = not held["registered"]
     if register:
-        origin = without_credentials(origin_remote(root))
+        origin = origin_address(origin_remote(root), root)
         scripts.append(("register", "insert into quenching.repository (name, origin) values "
                         f"({literal(repository)}, {literal(origin) if origin else 'null'}) "
                         "on conflict (name) do nothing;\n"))
@@ -229,11 +262,145 @@ def _rebuild(args, root: str, out: Emitter, address: Address, repository: str) -
     return OK
 
 
+def _rows_of(psql: Psql, name: str) -> dict[str, int]:
+    """How many rows each table of the shape holds of the repository `name`."""
+    tables = psql.ask("select coalesce(jsonb_agg(c.relname order by c.relname), '[]') from pg_catalog.pg_class c "
+                      "join pg_catalog.pg_attribute a on a.attrelid = c.oid and a.attname = 'repository' and "
+                      "not a.attisdropped where c.relnamespace = to_regnamespace('quenching') and c.relkind = 'r'")
+    counts = {table: psql.ask(f"select to_jsonb(count(*)) from quenching.{identifier(table)} where repository = $1",
+                              name) for table in tables}
+    return {table: count for table, count in counts.items() if count}
+
+
+def _citing(psql: Psql, name: str) -> list[dict]:
+    """The specs of the database that cite a spec of `name` by its name."""
+    pattern = "(^|[^a-z0-9_./-])" + name.lower().replace(".", "\\.") + "#[0-9]"
+    return psql.ask(
+        "select coalesce(jsonb_agg(jsonb_build_object('repository', s.repository, 'id', s.id) order by "
+        "s.repository, s.id), '[]') from quenching.spec s where lower(s.head) ~ $1 or exists (select 1 from "
+        "quenching.spec_section p where p.repository = s.repository and p.spec = s.id and lower(p.text) ~ $1)",
+        pattern)
+
+
+def _rename_script(old: str, new: str, origin: str) -> str:
+    """One transaction that moves every row of `old` to `new`, and keeps `origin` for it when there is one.
+    The tables are the ones the database holds, each after those it refers to. Only the two names, which
+    are `_NAME`, go inside the block: `origin` is whatever a clone says, and stays a plain literal."""
+    keep = (f"update quenching.repository set origin = {literal(origin)} where name = {literal(new)};\n"
+            if origin else "")
+    if old == new:
+        return keep
+    return f"""do $rename$
+declare
+  done  oid[] := array['quenching.repository'::regclass::oid];
+  one   record;
+  cols  text;
+  vals  text;
+begin
+  -- The lock of every write, so none lands between the copy and the removal.
+  perform 1 from quenching.repository r where r.name = {literal(old)} for update;
+  if not found then
+    raise exception 'the repository is gone';
+  end if;
+  perform 1 from quenching.claim c where c.repository = {literal(old)} for update;
+  select string_agg(quote_ident(a.attname), ', ' order by a.attnum),
+         string_agg(case a.attname when 'name' then {literal(literal(new))}
+                    else quote_ident(a.attname) end, ', ' order by a.attnum)
+    into cols, vals from pg_attribute a
+    where a.attrelid = 'quenching.repository'::regclass and a.attnum > 0 and not a.attisdropped;
+  execute format('insert into quenching.repository (%s) select %s from quenching.repository where name = $1',
+                 cols, vals) using {literal(old)};
+  loop
+    select c.oid, c.relname into one from pg_class c
+      join pg_attribute a on a.attrelid = c.oid and a.attname = 'repository' and not a.attisdropped
+      where c.relnamespace = 'quenching'::regnamespace and c.relkind = 'r' and c.oid <> all (done)
+        and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'f'
+                        and k.confrelid <> c.oid and k.confrelid <> all (done))
+      order by c.relname limit 1;
+    exit when not found;
+    select string_agg(quote_ident(a.attname), ', ' order by a.attnum),
+           string_agg(case a.attname when 'repository' then '$1' else quote_ident(a.attname) end, ', '
+                      order by a.attnum)
+      into cols, vals from pg_attribute a
+      where a.attrelid = one.oid and a.attnum > 0 and not a.attisdropped and a.attgenerated = '';
+    execute format('insert into quenching.%I (%s) select %s from quenching.%I where repository = $2',
+                   one.relname, cols, vals, one.relname) using {literal(new)}, {literal(old)};
+    done := done || one.oid;
+  end loop;
+  if exists (select 1 from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attname = 'repository'
+             and not a.attisdropped
+             where c.relnamespace = 'quenching'::regnamespace and c.relkind = 'r' and c.oid <> all (done)) then
+    raise exception 'a table could not be copied';
+  end if;
+  delete from quenching.repository where name = {literal(old)};
+end $rename$;
+""" + keep
+
+
+def _rename(args, root: str, out: Emitter, address: Address, repository: str) -> int:
+    old, new = args.old, args.new.lower() if args.new != args.old else args.new
+    if not (_NAME.match(old) and _NAME.match(new)):
+        return out.emit_err(args.json, {"code": "sp-pg-repository-name", "exit": 2, "message":
+                                        "a repository is named `<owner>/<name>`. Nothing was written"})
+    psql = Psql(address)
+    try:
+        held = read_database(psql, old)
+        if held["step"] and (refused := too_old_refusal(held["step"], held["writer"])):
+            return out.emit_err(args.json, refused.err)
+        if held["step"] != max(shape_steps()) or held["denied"]:
+            return out.emit_err(args.json, {"code": "sp-pg-shape-old", "exit": 2, "message":
+                                            "a rename takes the shape of this `cq` and the login that prepares: "
+                                            f"run `{PREPARE}` first. Nothing was written"})
+        if held["state"] != OPEN_STATE:
+            return out.emit_err(args.json, {"code": "sp-pg-repository-unknown", "exit": 2, "message":
+                                            f"the database holds no repository `{old}`. Nothing was written"}
+                                if held["state"] is None else
+                                {"code": "sp-pg-denied", "exit": 2, "message": f"the repository `{old}` is marked "
+                                 f"`{held['state']}` and is not renamed. Nothing was written"})
+        # The same name writes `origin` alone, which the daily role could: it is who prepares that decides.
+        if args.write and not psql.ask("select to_jsonb(has_table_privilege('quenching.repository', 'insert'))"):
+            return out.emit_err(args.json, {"code": "sp-pg-denied", "exit": 2, "message":
+                                            "a rename takes the login that prepares the database. Nothing was "
+                                            "written"})
+        taken = new != old and psql.ask("select to_jsonb(count(*)) from quenching.repository r where "
+                                        "lower(r.name) = $1 and r.name <> $2", new, old)
+        if taken:
+            return out.emit_err(args.json, {"code": "sp-pg-repository-taken", "exit": 2, "message":
+                                            f"the database already holds `{new}`. Nothing was written"})
+        # A clone that declares another repository says nothing of where this one lives.
+        origin = origin_address(origin_remote(root), root) if repository in (old, new) else ""
+        rows = _rows_of(psql, old) if new != old else {}
+        citing = _citing(psql, old) if new != old else []
+    finally:
+        psql.close()
+    kept = origin_identity(held["origin"])
+    after = origin_identity(origin) or kept
+    changes = new != old or after != kept
+    obj = {"ok": True, "repository": old, "renamedTo": new, "write": args.write, "changed": changes,
+           "origin": {"kept": kept, "becomes": after}, "rows": rows, "cite": citing}
+    lines = ([f"{old} -> {new}: " + (", ".join(f"{count} {table}" for table, count in rows.items()) or "no rows")]
+             if new != old else [f"{old}: the name stays"])
+    lines.append(f"origin kept: {kept or 'none'} -> {after or 'none'}")
+    if citing:
+        lines.append(f"these specs cite `{old}#…` and are not edited: "
+                     + ", ".join(f"{c['repository']} {c['id']}" for c in citing))
+    if new != old:
+        lines.append(f"then write `\"repository\": \"{new}\"` in the configuration file of each clone")
+    if args.write and changes:
+        run_script(address, _rename_script(old, new, origin))
+    elif not args.write:
+        command = shell_line(["cq", "specs", "database", "rename-repository", old, new]) + " --write"
+        lines.append(f"nothing was written; `{command}` applies it")
+    out.emit(args.json, obj, "\n".join(lines))
+    return OK
+
+
 def cmd_database(args, root: str, out: Emitter) -> int:
     address, repository, refusal = _declared(root)
     if refusal:
         return out.emit_err(args.json, refusal)
-    run = {"prepare": _prepare, "rebuild": _rebuild, "status": _status}[args.database_cmd]
+    run = {"prepare": _prepare, "rebuild": _rebuild, "status": _status,
+           "rename-repository": _rename}[args.database_cmd]
     try:
         return run(args, root, out, address, repository)
     except BackendRefusal as refused:
