@@ -226,7 +226,8 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
     store, err = _postgres(root) if declared == "postgres" else open_git_backend(root)
     if err:
         return None, err
-    store.undecided = None
+    if declared != "postgres":         # a Postgres store says itself why it takes no write
+        store.undecided = None
     if declared == "undeclared" and (refusal := _ask_tracker(root, cfg, store)):
         if refusal["code"] == "sp-store-tracker-retired":
             return None, refusal

@@ -417,18 +417,24 @@ STORE_KEY_IGNORED = "`backend: git` changes nothing: specs are always kept on th
 
 
 def store_declaration(document: dict | None) -> str:
-    """Which spec store `document`, the repository's own file, declares: `git`, `tracker`, or
-    `undeclared` when it names none. A name nobody supports is `unknown`: no store is taken for it."""
+    """Which spec store `document`, the repository's own file, declares: `git`, `postgres`, `tracker`,
+    or `undeclared` when it names none. A name nobody supports is `unknown`: no store is taken for it."""
     named = (document or {}).get("backend")
     named = named.strip() if isinstance(named, str) else ""
     if named in TRACKER_STORES:
         return "tracker"
-    return "git" if named == "git" else "unknown" if named else "undeclared"
+    return named if named in ("git", "postgres") else "unknown" if named else "undeclared"
 
 
 def keeps_git_store(document: dict | None) -> bool:
     """Whether the specs of the repository are on its store branch: it says so, or names no store."""
     return store_declaration(document) in ("git", "undeclared")
+
+
+def keeps_own_store(document: dict | None) -> bool:
+    """Whether a store quenching opens holds the specs of the repository, and with them their
+    configuration: the store branch or a Postgres database."""
+    return store_declaration(document) in ("git", "postgres", "undeclared")
 
 
 def declared_host(document: dict | None) -> str | None:
@@ -963,7 +969,7 @@ def artifact_language(root: str) -> str | None:
     if shared:
         return shared
     values = namespace(envelope, "specs")
-    if keeps_git_store(envelope["data"]):
+    if keeps_own_store(envelope["data"]):
         from quenching.specs.backends import branch_config   # deferred: specs imports this
         return language_in(branch_config(root)) or language_in(values)
     return language_in(values)

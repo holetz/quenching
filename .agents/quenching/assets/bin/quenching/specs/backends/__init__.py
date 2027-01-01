@@ -1,4 +1,5 @@
-"""The spec store, and the one factory that opens it: the `quenching` branch, in every repository.
+"""The spec store, and the one factory that opens it: the `quenching` branch, or the Postgres database
+the repository declares.
 
 `open_backend` and its cache live in the package `__init__` because they are the package's
 whole public surface: every caller wants `from quenching.specs.backends import open_backend`.
@@ -9,11 +10,12 @@ for its own sake."""
 from __future__ import annotations
 
 import contextlib
+import sys
 import time
 
 from quenching.common.config import (CONFIG_FILE, TRACKER_STORES, alias_remedy, config_name,
-                                     enclosing_repository, load_config, posix_path,
-                                     store_declaration)
+                                     enclosing_repository, load_config, lost_config, posix_path,
+                                     repository_document, store_declaration)
 from quenching.common.git import deadline, unattended
 from quenching.common.io import loads_noting_duplicates
 from quenching.common.output import say as print, shell_line, stderr
@@ -47,6 +49,8 @@ def reset_listing_cache() -> None:
         invalidate = getattr(backend, "_invalidate", None)
         if callable(invalidate):
             invalidate()
+    if postgres := sys.modules.get("quenching.specs.backends.postgres"):
+        postgres.forget_failures()
 
 
 def named_backend(document: dict | None) -> str | None:
@@ -55,10 +59,25 @@ def named_backend(document: dict | None) -> str | None:
     return name.strip() or None if isinstance(name, str) else None
 
 
-def held_store(root: str) -> bool:
-    """Whether this process holds the git store of `root` open: its verbs go on writing there
-    whatever the file says now."""
-    return isinstance(_BACKEND_CACHE.get(root), GitBackend)
+def held_store(root: str) -> str | None:
+    """The name of the store of `root` this process holds open, or None: its verbs go on writing
+    there whatever the file says now."""
+    backend = _BACKEND_CACHE.get(root)
+    return backend.name if isinstance(backend, TreeBackend) else None
+
+
+def lost_store(root: str, present: bool) -> dict | None:
+    """Why no store is taken for `root`, whose file is not in the working tree (`present`) while
+    `HEAD` tracks one that names another store than git: a missing file is not a choice."""
+    if present or not (held := lost_config(root)):
+        return None
+    name, document, restore = held
+    if store_declaration(document) in ("git", "undeclared"):
+        return None
+    return {"code": "sp-store-config-lost", "exit": 2, "config": name, "remedy": restore,
+            "message": f"{name} is gone from the working tree and its version in HEAD names "
+                       f"`{named_backend(document)}` as the spec store; no spec was read or written — "
+                       f"run `{restore}`, or commit the deletion if it was meant"}
 
 
 @contextlib.contextmanager
@@ -105,7 +124,7 @@ def config_refusal(root: str, cfg: dict) -> dict | None:
     declared = cfg.get("unknownBackend")
     raw_backend = cfg.get("data", {}).get("backend")
     if not declared and isinstance(raw_backend, str) and raw_backend.strip() \
-            and raw_backend.strip() not in (*TRACKER_STORES, "git"):
+            and raw_backend.strip() not in (*TRACKER_STORES, "git", "postgres"):
         declared = raw_backend.strip()
     if declared:
         if declared == "files":
@@ -116,7 +135,7 @@ def config_refusal(root: str, cfg: dict) -> dict | None:
             }
         return {
             "code": "sp-config-unknown-backend", "exit": 2, "backend": declared,
-            "message": f"backend '{declared}' is not supported: the only spec store is `git`",
+            "message": f"backend '{declared}' is not supported: the spec stores are `git` and `postgres`",
         }
     return None
 
@@ -202,10 +221,13 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
     declared = store_declaration(document)
     if declared == "tracker":
         return None, retired_refusal(named_backend(document), posix_path(config_name(cfg.get("path"))))
-    store, err = open_git_backend(root)
+    if declared != "postgres" and (refusal := lost_store(root, bool(cfg.get("present")))):
+        return None, refusal
+    store, err = _postgres(root) if declared == "postgres" else open_git_backend(root)
     if err:
         return None, err
-    store.undecided = None
+    if declared != "postgres":         # a Postgres store says itself why it takes no write
+        store.undecided = None
     if declared == "undeclared" and (refusal := _ask_tracker(root, cfg, store)):
         if refusal["code"] == "sp-store-tracker-retired":
             return None, refusal
@@ -217,12 +239,22 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
     return store, {}
 
 
+def _postgres(root: str) -> tuple[TreeBackend | None, dict]:
+    from quenching.specs.backends.postgres import open_postgres_backend   # a git repository never loads it
+    return open_postgres_backend(root)
+
+
 # -- what the configuration loaders read of the store ------------------------------- #
 def declared_store(root: str) -> tuple[TreeBackend | None, dict]:
     """The store the repository keeps its configuration in, or a refusal, for whoever asked
-    `keeps_git_store` of the repository's file first. Unlike `open_backend` it never asks a tracker
+    `keeps_own_store` of the repository's file first. Unlike `open_backend` it never asks a tracker
     whether specs were left there: that question loads the configuration, which would come back here
-    without end. A second kind of store is chosen here, from the same file."""
+    without end."""
+    document, info, _ = repository_document(root)
+    if store_declaration(document) == "postgres":
+        return _postgres(root)
+    if refusal := lost_store(root, info["present"]):
+        return None, refusal
     return open_git_backend(root)
 
 
@@ -243,8 +275,10 @@ def held_config(root: str) -> tuple[dict, dict | None]:
     """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
     for a configuration that could not be read, which a write must not take for an empty one. Its
     message names no absolute path of this machine."""
-    backend, _ = declared_store(root)
+    backend, err = declared_store(root)
     if backend is None:
+        if err.get("code") != "sp-git-no-remote":
+            return {}, err          # its own code and way out: the store did not open, whatever was asked
         why = f"the git store needs a '{DEFAULT_REMOTE}' remote, and this repository has none"
         again = "add the remote and run it again"
     else:
@@ -280,5 +314,7 @@ def store_duplicates(root: str) -> list[str]:
 def refused_read(root: str) -> dict | None:
     """The `read_notice` of the repository's store, when this process opened one and a read of it
     stands refused until the remote answers after it (`_lift_refusal`); None otherwise."""
-    backend = opened_store(root)
-    return backend.read_notice() if backend else None
+    if backend := opened_store(root):
+        return backend.read_notice()
+    postgres = sys.modules.get("quenching.specs.backends.postgres")
+    return postgres.opened_notice(root) if postgres else None

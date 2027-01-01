@@ -51,7 +51,8 @@ from quenching.common.leak import (DenylistRefused, declared_denylist, guard_sto
 from quenching.common.remote import without_credentials
 from quenching.common.turn import turn
 from quenching.specs.backends.base import (NO_FETCH_ENV, BackendRefusal, SpecBackend)
-from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
+from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, closed_store,
+                                           ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
                                            RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _as_bytes,
                                            _is_log, _is_named, _path_owner, _refusal, _spec_id,
                                            _spec_paths, _specs_namespace, blob_id, index_of, listed_milestones)
@@ -1018,7 +1019,7 @@ class GitBackend(TreeBackend):
             return _Tree(self, {})
         if tip not in self._snapshots:
             code, listing, err = self._git("ls-tree", "-r", "-z", "--full-tree", tip, "--",
-                                           SPECS_DIR, CONFIG_PATH, RECORD_PATH)
+                                           SPECS_DIR, CONFIG_PATH, RECORD_PATH, MOVED_PATH)
             if code != 0:
                 what = f"git failed while listing the store tree: {err.strip() or code}"
                 if code == GIT_NO_ANSWER:
@@ -1030,7 +1031,21 @@ class GitBackend(TreeBackend):
                 if meta[7:12] == "blob ":           # `<mode of six digits> <kind> <id>`
                     blobs[path] = meta[12:]
             self._snapshots[tip] = blobs
-        return _Tree(self, self._snapshots[tip])
+        tree = _Tree(self, self._snapshots[tip])
+        if MOVED_PATH in tree:
+            self._judge_mark(tree)
+        return tree
+
+    def _judge_mark(self, tree: "_Tree") -> None:
+        """Refuse a tip that `moved.json` closes. Every read and every sync passes here, so a write never
+        goes over the mark, and what waits in this clone stays."""
+        try:
+            held = json.loads(tree.texts([MOVED_PATH])[MOVED_PATH])
+        except ValueError:
+            held = None
+        state = held.get("state") if isinstance(held, dict) else None
+        if state != OPEN_STATE:
+            raise closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch")
 
     def _view(self) -> "_Tree":
         """What a read sees: the remote tip with the clone's pending writes laid over it. The

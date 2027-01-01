@@ -596,6 +596,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/create.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/database.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/delegate.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/deps.py": "source",

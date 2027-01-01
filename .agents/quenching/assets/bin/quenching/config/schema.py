@@ -378,9 +378,9 @@ _k("shared.profiles", "object", None, "autonomy", "project", "cq deploy",
 
 # — Specs and cards —
 _k("backend", "enum", "git", "specs", "project", "store selection",
-   ("Spec store", "Accepted and ignored: specs are always kept on the quenching branch."),
-   ("Armazenamento das specs", "Aceito e ignorado: as specs ficam sempre na branch quenching."),
-   choices=["git"])
+   ("Spec store", "Where the specs are kept: the quenching branch, or a Postgres database."),
+   ("Armazenamento das specs", "Onde as specs ficam: na branch quenching ou num banco Postgres."),
+   choices=["git", "postgres"])
 _k("specs.card", "object", None, "specs", "project", "the card layer",
    ("Card provider", "The tracker card beside each spec, off unless declared."),
    ("Provedor de card", "O card no tracker ao lado de cada spec, desligado se não for declarado."))
