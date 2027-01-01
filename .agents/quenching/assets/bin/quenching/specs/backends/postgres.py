@@ -465,7 +465,8 @@ class PostgresBackend(TreeBackend):
             say(f"warning: {message}", file=stderr())
         else:
             why = "this clone has no `origin`" if verdict == "unknown" else \
-                f"`origin` here is {seen}, whose ssh host may be an alias"
+                (f"`origin` here is {seen}, which differs only in the host or in a prefix of the path: an alias, "
+                 "another address of the server or another server")
             say(f"warning: the repository `{self.repository}` was registered from {kept} and {why}: it "
                 "cannot be told whether this is the same repository", file=stderr())
 
