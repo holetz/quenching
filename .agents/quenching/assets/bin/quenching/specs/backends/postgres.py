@@ -24,17 +24,19 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import shell_line
 from quenching.common.version import VERSION
 from quenching.specs import activity, elements
-from quenching.specs.backends.base import BackendRefusal, sections_of
+from quenching.specs.backends.base import STATED, BackendRefusal, sections_of
 from quenching.specs.backends.pg_rows import derived_columns, merge_documents, split_document
 from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
 from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered
-from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
+from quenching.specs.backends.tree import (ARTIFACTS_DIR, BASE, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
                                            OPEN_STATE, PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log,
                                            _spec_id, _text_of, blob_id, closed_store, listed_milestones)
 from quenching.specs.requests import pending_text
 
 MAX_ATTEMPTS = 5
 RACE_S = 10         # past its attempts, a command that other writers keep beating goes on this long
+INDEXED_BYTES = 2000  # a heading no longer than this is never what the index refuses
+HEADING_INDEX = "spec_section_pkey"     # the key that holds a heading, which takes some 2,600 bytes of one
 #: The public methods that read, each over one revision from its first statement to its last.
 READS = ("list_specs", "read_spec", "documents", "read_specs", "archive_key", "read_archived_marked",
          "fetch_now", "read_spec_fetched", "import_conflicts", "migration_record", "list_artifacts",
@@ -467,13 +469,13 @@ class PostgresBackend(TreeBackend):
         return _refusal("sp-pg-denied", f"the database holds no repository '{self.repository}'; "
                         f"nothing was read or written — a person registers it with `{PREPARE}`", remedy=PREPARE)
 
-    def _merge(self, path: str, read: str | None, mine: str, current: str) -> str | None:
+    def _merge(self, path: str, read: str | None, mine: str, current: str, stated: tuple = ()) -> str | None:
         """Two writers of different sections both land."""
-        return None if read is None else merge_documents(read, mine, current)[0]
+        return None if read is None else merge_documents(read, mine, current, stated)[0]
 
     def _stale(self, spec_id: int, info: dict, mine: str, current: str, version: str | None) -> BackendRefusal:
         remedy = "read the spec again and make the change over what it says now"
-        _, clash = merge_documents(info["text"], mine, current)
+        _, clash = merge_documents(info[BASE], mine, current, info.get(STATED, ()))
         where = " and ".join(f"`{name}`" if name.startswith("## ") else name for name in clash) or "another phase"
         return _refusal("sp-pg-stale-write", f"spec {spec_id} changed {self.where} after it was read, in {where}; "
                         f"nothing was written: {remedy}", id=spec_id, expectedBlob=info["_version"],
@@ -513,9 +515,11 @@ class PostgresBackend(TreeBackend):
         except Unanswered as lost:
             return self._ask_landed(ident, lost)
         except BackendRefusal as refused:
-            if refused.err.get("sqlstate") not in RETRY_STATES:
-                raise
-            return {}
+            if refused.err.get("sqlstate") in RETRY_STATES:
+                return {}
+            if HEADING_INDEX in refused.err["message"]:
+                raise _long_heading(refused.err, changes) from None
+            raise
 
     def _guard_milestones(self, judged: _Judged, changes: dict) -> None:
         """Refuse a document that newly cites a milestone nobody declares. What is read of it here has to be
@@ -546,16 +550,20 @@ class PostgresBackend(TreeBackend):
         """A number nobody else gets. One whose answer was lost is skipped, like one never used."""
         if self.undecided:
             raise BackendRefusal(self.undecided)
-        for last in (False, True):
+        unanswered = 0
+        for _ in self._laps("reserving an id for the spec kept losing to others"):
             try:
                 number = self.psql.send("update quenching.repository set next_id = next_id + 1 where name = $1 "
                                         "and state = 'open' returning to_jsonb(next_id - 1)", self.repository)
                 return number or 0, None        # no row: the write that follows says why
             except Unanswered as lost:
-                if last:
+                unanswered += 1
+                if unanswered > 1:
                     raise BackendRefusal({**lost.err, "code": "sp-pg-unreachable",
                                           "message": f"{lost.err['message']}; no spec was created"}) from None
-        raise AssertionError("unreachable")
+            except BackendRefusal as refused:
+                if refused.err.get("sqlstate") not in RETRY_STATES:
+                    raise
 
     def _ask_landed(self, ident: str, lost: Unanswered) -> dict:
         for _ in range(2):
@@ -661,6 +669,22 @@ class PostgresBackend(TreeBackend):
         return err and {"code": "sp-store-read-refused", "refusal": err.get("code"),
                         "message": "the store read was refused, so what the store holds (configuration, "
                                    f"milestones, objectives) may be missing: {err.get('message')}"}
+
+
+def _long_heading(err: dict, changes: dict) -> BackendRefusal:
+    """The database's refusal of a heading too long for its key, said by the heading: git takes any. It does
+    not say which, so every one of a size that the index may refuse is named."""
+    found = sorted(((section[0], doc["id"]) for doc in changes["specs"] for section in doc["sections"]),
+                   key=lambda item: len(item[0].encode("utf-8")), reverse=True)
+    long = [item for item in found if len(item[0].encode("utf-8")) > INDEXED_BYTES] or found[:1]
+    named = [f"spec {spec_id}: `## {heading[:80]}…` ({len(heading.encode('utf-8'))} bytes)"
+             for heading, spec_id in long]
+    what = (f"{named[0]} is a heading too long for the Postgres store" if len(long) == 1 else
+            f"the Postgres store cannot hold a heading as long as one or more of these: {'; '.join(named)}")
+    remedy = "shorten " + ("that heading line" if len(long) == 1 else "those heading lines") + \
+             " and run the command again"
+    return BackendRefusal({**err, "message": f"{what}; nothing was written: {remedy}", "remedy": remedy,
+                           "id": long[0][1]})
 
 
 for _name in READS:

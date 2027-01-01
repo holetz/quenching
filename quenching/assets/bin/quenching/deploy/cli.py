@@ -25,7 +25,7 @@ from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecod
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report, hooks_call
 from quenching.common import workspace as workspace_settings
-from quenching.common.config import config_name_for, lost_config, repository_document, something_at
+from quenching.common.config import config_name_for, repository_document, something_at, tracked_config
 from quenching.common.io import duplicate_keys_message
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable, refuse, shell_line
 from quenching.common.version import VERSION
@@ -774,13 +774,14 @@ def _lost_config_refusal(target: Path) -> dict | None:
     one and rewrite `rules.json` with no branch rule, so it refuses."""
     if any(something_at(str(target / name)) for name in deploy_rules.CONFIGS):
         return None
-    held = lost_config(str(target))
+    real = target.resolve()        # the folder the write lands in, however `--target` names it
+    held = tracked_config(str(real))
     if not held:
         return None
-    name, _document, restore = held
-    top = next((path for path in (target, *target.parents) if os.path.lexists(path / ".git")), None)
+    name, restore = held
+    top = next((path for path in (real, *real.parents) if os.path.lexists(path / ".git")), None)
     # One `HEAD` tracks for a folder above `target` is that folder's.
-    if top is None or (top / name).parent.parent.resolve() != target.resolve():
+    if top is None or (top / name).parent.parent.resolve() != real:
         return None
     return {"code": "ct-deploy-config-lost", "path": name,
             "message": f"{name} is gone from the working tree and HEAD still tracks it; a deploy would "

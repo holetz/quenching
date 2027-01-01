@@ -95,6 +95,20 @@ VALUE_OPTIONS = (*PATTERN_OPTIONS, "--include", "--exclude", "--exclude-dir", "-
 NAMES_ONLY = {"--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"}
 ENV_REASON = ("this prints a `.env` file, and what it shows stays in the session history: list the keys only "
               "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`.")
+# The whole commands that name a `.env` and print no value, which `prints_env` refuses. Each is one known
+# program with known options and literal operands, from the first character to the last: a quote, a glob, a
+# variable or a second command beside it leaves the refusal. An option that selects files is never listed.
+LITERAL = r"(?!-)[\w./@%+,:-]+"
+WORD = rf"""(?:{LITERAL}|'{LITERAL}'|"{LITERAL}")"""
+NOT_ENV = rf"(?![^ \t]*\.[eE][nN][vV]){WORD}"
+KEYS = rf"""<\([ \t]*cut[ \t]+-s[ \t]+-d[ \t]*(?:=|'='|"=")[ \t]+-f[ \t]*1[ \t]+{WORD}[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)"""
+RG_OPTIONS = (r"(?:[ \t]+(?:-[niwFSosHIlc]+|-[jmdMABC][ \t]*\d+|--(?:threads|max-count|max-depth|max-columns"
+              r"|after-context|before-context|context)(?:=|[ \t]+)\d+))*")
+HARMLESS = re.compile("[ \t]*(?:" + "|".join((
+    rf"diff(?:[ \t]+-[abBiuwy]+)*[ \t]+{KEYS}[ \t]+{KEYS}",  # the keys of two files
+    rf"diff(?:[ \t]+-[abBiNrsw]+)*[ \t]+(?:-[abBiNrsw]*q[abBiNrsw]*|--brief)[ \t]+{WORD}[ \t]+{WORD}",  # names only
+    rf"rg{RG_OPTIONS}[ \t]+{WORD}(?:[ \t]+{NOT_ENV})+",  # a text searched in named places; `rg` skips hidden files
+)) + ")[ \t]*", re.ASCII)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # the fallback of heredoc_at
 METACHARACTERS = " \t\n;&|<>()"  # what ends bash's here-document delimiter word
@@ -1766,7 +1780,7 @@ def prints_env(words: list[str]) -> bool:
 
 def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
     """What one segment publishes, deletes or prints of a `.env`, through the wrappers that run it."""
-    if prints_env(words):
+    if prints_env(words) and not HARMLESS.fullmatch(_command or ""):
         found["deny"].append(ENV_REASON)
     words = command_words(without_redirects(words), launch=False)
     if words and (words[0].startswith("-") or program(words[0]) in RUNNERS):

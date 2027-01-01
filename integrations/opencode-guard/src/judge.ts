@@ -541,6 +541,21 @@ const NAMES_ONLY = ["--quiet", "--silent", "--count", "--files-with-matches", "-
 const ENV_REASON = "this prints a `.env` file, and what it shows stays in the session history: list the keys only " +
   "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`."
 
+// Os comandos inteiros que nomeiam um `.env` e não imprimem valor, que `printsEnv` recusa. Cada um é um programa
+// conhecido com opções conhecidas e operandos literais, do primeiro caractere ao último: aspas partidas, um glob,
+// uma variável ou um segundo comando ao lado deixam a recusa. Uma opção que escolhe arquivos nunca entra.
+const LITERAL = String.raw`(?!-)[\w./@%+,:-]+`
+const WORD = `(?:${LITERAL}|'${LITERAL}'|"${LITERAL}")`
+const NOT_ENV = String.raw`(?![^ \t]*\.[eE][nN][vV])${WORD}`
+const KEYS = String.raw`<\([ \t]*cut[ \t]+-s[ \t]+-d[ \t]*(?:=|'='|"=")[ \t]+-f[ \t]*1[ \t]+${WORD}[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)`
+const RG_OPTIONS = String.raw`(?:[ \t]+(?:-[niwFSosHIlc]+|-[jmdMABC][ \t]*\d+|--(?:threads|max-count|max-depth|max-columns` +
+  String.raw`|after-context|before-context|context)(?:=|[ \t]+)\d+))*`
+const HARMLESS = new RegExp("^[ \\t]*(?:" + [
+  String.raw`diff(?:[ \t]+-[abBiuwy]+)*[ \t]+${KEYS}[ \t]+${KEYS}`, // as chaves de dois arquivos
+  String.raw`diff(?:[ \t]+-[abBiNrsw]+)*[ \t]+(?:-[abBiNrsw]*q[abBiNrsw]*|--brief)[ \t]+${WORD}[ \t]+${WORD}`, // só nomes
+  String.raw`rg${RG_OPTIONS}[ \t]+${WORD}(?:[ \t]+${NOT_ENV})+`, // um texto em lugares nomeados; o `rg` pula os ocultos
+].join("|") + ")[ \\t]*$")
+
 /** Um `.env` ou `.env.<x>` que não é modelo versionado; um glob no fim conta. */
 function envFile(path: string): boolean {
   const name = basename(path).replace(/\*+$/, "")
@@ -976,7 +991,7 @@ const WORKER_REASONS = new Map([
 ])
 
 function judgeConsent(input: string[], found: Found, depth = 0): void {
-  if (printsEnv(input)) found.deny.push(ENV_REASON)
+  if (printsEnv(input) && !HARMLESS.test(scope.command)) found.deny.push(ENV_REASON)
   let words = commandWords(withoutRedirects(input), true, false)
   if (words.length && (words[0].startsWith("-") || RUNNERS.includes(program(words[0])))) {
     const runs = ["git", "eval", "cmd", ...SHELLS, ...POWERSHELLS]
