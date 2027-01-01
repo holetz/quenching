@@ -1262,16 +1262,16 @@ class Tarefas(Panel):
     # ── writes ───────────────────────────────────────────────────────────────────────────
     def writes(self):
         """Each write names its action of the role policy (`specs/roles.py` `PORTAL_ACTIONS`)."""
-        return {"capture": Action(self.capture, action="capture", when={"project": "plan"}),
-                "note": Action(self.note, action="capture"),
-                "approve": Action(self.approve, action="approve"),
-                "child-new": Action(self.child_new, action="capture", also=("plan",)),
-                "milestone-link": Action(self.milestone_link, action="plan"),
-                "milestone-unlink": Action(self.milestone_unlink, action="plan"),
-                "owner": Action(self.owner, action="scope"),
-                "due": Action(self.due, action="prioritize"),
-                "project-link": Action(self.project_link, action="plan"),
-                "effort": Action(self.fix_effort, action="assign")}
+        return {"capture": Action(self.capture, action="capture", when={"project": "plan"}, runs=("new", "project-set")),
+                "note": Action(self.note, action="capture", runs=("note", "discover")),
+                "approve": Action(self.approve, action="approve", runs=("record approved",)),
+                "child-new": Action(self.child_new, action="capture", also=("plan",), runs=("new", "link add")),
+                "milestone-link": Action(self.milestone_link, action="plan", runs=("milestone",)),
+                "milestone-unlink": Action(self.milestone_unlink, action="plan", runs=("milestone",)),
+                "owner": Action(self.owner, action="scope", runs=("owner",)),
+                "due": Action(self.due, action="prioritize", runs=("due",)),
+                "project-link": Action(self.project_link, action="plan", runs=("project-set",)),
+                "effort": Action(self.fix_effort, action="assign", runs=("effort",))}
 
     def project_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)

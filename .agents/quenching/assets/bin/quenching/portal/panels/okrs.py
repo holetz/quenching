@@ -225,9 +225,9 @@ class Okrs(Panel):
 
     # ── writes ───────────────────────────────────────────────────────────────────────────
     def writes(self):
-        return {"objective": Action(self.objective, action="prioritize"),
-                "result": Action(self.result, action="prioritize"),
-                "contribution": Action(self.contribution, action="assign")}
+        return {"objective": Action(self.objective, action="prioritize", runs=("okr-set",)),
+                "result": Action(self.result, action="prioritize", runs=("okr-set",)),
+                "contribution": Action(self.contribution, action="assign", runs=("okr-link",))}
 
     @staticmethod
     def _writable(ctx: PortalContext) -> None:

@@ -706,6 +706,7 @@ class PostgresBackend(TreeBackend):
 
     def _reserve(self) -> tuple[int, str | None]:
         """A number nobody else gets. One whose answer was lost is skipped, like one never used."""
+        require_store_writes()
         if self.undecided:
             raise BackendRefusal(self.undecided)
         unanswered = 0

@@ -1082,6 +1082,11 @@ class Portal:
                 return
             held -= self._answered.pop(key)[2]
 
+    def _opening(self, write: Action, guest: bool):
+        """What opens the store for the verbs of a judged write of the core under a host, and for nothing else."""
+        opens = None if guest or self.caller_of is None else getattr(self.lender, "writing", None)
+        return contextlib.nullcontext() if opens is None else opens(write.runs)
+
     def _write(self, panel_id: str, name: str, data: dict):
         panel = self.panel(panel_id)
         action = None if panel is None else panel.writes().get(name)
@@ -1104,7 +1109,7 @@ class Portal:
                                         str(refusal.get("message") or ""),
                                         {k: v for k, v in refusal.items() if k not in ("ok", "exit", "code", "message")}))
         try:
-            with panel.writing if guest else self.lock:
+            with panel.writing if guest else self.lock, self._opening(action, guest):
                 payload = self._once((panel_id, name), lambda: action.run(self.context(guest), data), data, guest)
         except Refused as refused:
             return _refusal(refused, guest)

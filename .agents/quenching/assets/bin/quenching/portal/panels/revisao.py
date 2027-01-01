@@ -125,7 +125,7 @@ class Revisao(Panel):
         return {"items": self.items, "notes": self.notes, "cited": self.cited, "options": self.options}
 
     def writes(self):
-        return {"message": Action(self.message, "capture"), "triage": Action(self.triage, "triage")}
+        return {"message": Action(self.message, "capture", runs=("note", "note-read")), "triage": Action(self.triage, "triage", runs=("triage",))}
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def _names(self, ctx: PortalContext) -> dict[str, Any]:

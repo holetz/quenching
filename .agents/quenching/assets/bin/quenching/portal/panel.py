@@ -501,12 +501,15 @@ class Action:
     extension's own.
 
     `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`), and
-    `when` the ones it takes only with a field of the body: `{"project": "plan"}` for a form that links a project."""
+    `when` the ones it takes only with a field of the body: `{"project": "plan"}` for a form that links a project.
+    `runs` names the verbs a write of the core calls: under a host the store takes those and no other, so a write that
+    names none writes nothing there."""
 
     run: Run
     action: str = "capture"
     also: tuple[str, ...] = ()
     when: Mapping[str, str] = field(default_factory=dict, hash=False)
+    runs: tuple[str, ...] = ()
 
     def needs(self, body: Mapping[str, Any]) -> tuple[str, ...]:
         """Every action this write takes with `body`."""
@@ -514,6 +517,7 @@ class Action:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "also", tuple(self.also))      # judged again on every write
+        object.__setattr__(self, "runs", tuple(self.runs))
         for extra in (*self.also, *self.when.values()):
             if extra not in ACTIONS and not _OWN_ACTION.fullmatch(extra):
                 raise ValueError(f"a write's further action must be one of {', '.join(ACTIONS)}, not {extra!r}")
