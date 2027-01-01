@@ -29,7 +29,9 @@ Denies:
 
 Asks before (`ask`; denied where no one can answer, `can_ask`):
 
-* `git push` that publishes, a `--force-with-lease` one and a remote branch deletion included;
+* `git push` that publishes, a `--force-with-lease` one and a remote branch deletion included. A
+  plain one passes when every push address of its named remote is a bare repository on this disk
+  that belongs to no registered worktree (`pushes_only_here`);
 * `git branch -d`/`-D`/`--delete`.
 
 Denies, in a spec worker's session only (`WORKER_AGENT` against the event's `agent_type`; no name,
@@ -3142,6 +3144,190 @@ def judge_optioned(tokens: list[str], directory, found: dict) -> None:
         found["deny"] += [reason for reason in extra["deny"] if reason not in found["deny"]]
 
 
+# --- a push to a throwaway repository on this disk ------------------------------------------------
+# The one place the guard answers less: the plain-push request is dropped when EVERY push address of
+# the remote is a bare repository on this disk that belongs to no registered worktree. It shares no
+# code with the readings above, which guess generously to deny; this one reads a very small language
+# and anything outside it, or anything git does not answer, keeps the request.
+
+LOCAL_BUDGET = 5.0  # all git calls together, well under the dispatcher's deadline, which fails open
+LOCAL_COMMAND = re.compile(r"[A-Za-z0-9 \t\n_./@:+=,&|;-]+")
+LOCAL_DROPPED = re.compile(r"(?<![^ \t\n])(?:2>&1|2>/dev/null|>/dev/null)(?![^ \t\n;&|])")
+LOCAL_OPERATOR = re.compile(r"(&&|[;\n|])")
+LOCAL_FLAGS = ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--progress")
+LOCAL_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
+LOCAL_REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./@-]*(?::[A-Za-z0-9_][A-Za-z0-9_./@-]*)?")
+# The `GIT_*` variables that change neither the configuration read nor where a push goes.
+LOCAL_ENV = re.compile(r"GIT_(?:EDITOR|SEQUENCE_EDITOR|PAGER|TERMINAL_PROMPT|ASKPASS|OPTIONAL_LOCKS"
+                       r"|(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL|DATE))")
+RECEIVE_HOOKS = ("pre-receive", "update", "post-receive", "post-update", "reference-transaction",
+                 "push-to-checkout", "proc-receive", "pre-auto-gc")
+SEND_HOOKS = ("pre-push", "reference-transaction")  # git-lfs uploads from `pre-push`, wherever it is set to
+OFF = ("", "no", "false", "off", "0", "check")
+
+
+def local_pushes(command: str, directory: str) -> list | None:
+    """`(directory, remote)` of each push of a command made only of `cd <absolute path>`,
+    `git [-C <path>] push <remote> [ref...]` and `| tail`/`| head`; None for anything else."""
+    text = LOCAL_DROPPED.sub("", command)
+    if not LOCAL_COMMAND.fullmatch(text):
+        return None
+    parts = LOCAL_OPERATOR.split(text)
+    pushes, piped = [], False
+    for index in range(0, len(parts), 2):
+        words = parts[index].split()
+        before = parts[index - 1] if index else ""
+        if "&" in parts[index]:
+            return None
+        if not words:  # only a blank line, or what follows a last `;`
+            if before == "|" or before == "&&" or parts[index + 1:index + 2] in (["|"], ["&&"]):
+                return None
+            continue
+        if before == "|":
+            if words[0] not in ("tail", "head") or not re.fullmatch(r"(?:-n ?)?-?\d*", " ".join(words[1:])):
+                return None
+            piped = True
+            continue
+        if parts[index + 1:index + 2] == ["|"] and words[0] != "git":
+            return None
+        if words[0] == "cd":
+            if piped or len(words) != 2 or not words[1].startswith("/") or ".." in words[1].split("/") \
+                    or not (os.path.isdir(words[1]) and os.access(words[1], os.X_OK)):
+                return None
+            directory = words[1]
+            continue
+        if words[0] != "git":
+            return None
+        place, rest = directory, words[1:]
+        while len(rest) > 1 and rest[0] == "-C":
+            if ".." in rest[1].split("/") or rest[1].startswith("-"):
+                return None
+            place, rest = os.path.join(place, rest[1]), rest[2:]
+        if rest[:1] != ["push"]:
+            return None
+        args = rest[1:]
+        names = [arg for arg in args if not arg.startswith("-")]
+        if any(arg.startswith("-") and arg not in LOCAL_FLAGS for arg in args) or not names \
+                or not LOCAL_NAME.fullmatch(names[0]) or not all(LOCAL_REF.fullmatch(ref) for ref in names[1:]):
+            return None
+        pushes.append((place, names[0]))
+    return pushes or None
+
+
+def local_git(deadline: float, *args) -> str | None:
+    """The output of one git call inside the shared budget; None when it fails or does not answer."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return None
+    try:
+        done = subprocess.run(["git", *args], capture_output=True, timeout=left)
+        return done.stdout.decode("utf-8") if done.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def local_config(deadline: float, *where) -> dict | None:
+    """The configuration git reads there, every scope and include applied: the last value of each key."""
+    out = local_git(deadline, *where, "config", "--list", "-z")
+    if out is None:
+        return None
+    entries = (entry.partition("\n") for entry in out.split("\0") if entry)
+    return {key: value if newline else "true" for key, newline, value in entries}
+
+
+def protected_folders(deadline: float, places: list) -> list | None:
+    """The registered worktrees and common git folders of the repository of each place."""
+    found: list = []
+    for place in places:
+        if place is None or repository(os.path.realpath(place)) is None:  # through a link, as git sees it
+            continue
+        listed = local_git(deadline, "-C", place, "worktree", "list", "--porcelain", "-z")
+        common = local_git(deadline, "-C", place, "rev-parse", "--git-common-dir")
+        if listed is None or common is None:
+            return None
+        found += [line[len("worktree "):] for line in listed.split("\0") if line.startswith("worktree ")]
+        found.append(os.path.join(place, common.removesuffix("\n")))
+    return found
+
+
+def throwaway(deadline: float, address: str, protected: list) -> bool:
+    """Whether a push address is a bare repository on this disk that no protected folder holds and
+    that runs nothing on what it receives."""
+    path = address.removeprefix("file://")
+    if not path.startswith("/") or path.startswith("//") or "%" in address or ".." in path.split("/"):
+        return False
+    real = os.path.realpath(path)
+
+    def inside(*names):
+        return os.path.join(real, *names)
+
+    # git's own reading of the folder: another one, as `<path>.git`, is never tried in its place
+    if local_git(deadline, "--git-dir=" + real, "rev-parse", "--git-dir") is None \
+            or not all(os.path.isdir(inside(name)) for name in ("objects", "refs")) \
+            or any(os.path.islink(inside(*name.split("/"))) for name in
+                   ("HEAD", "config", "objects", "objects/pack", "refs", "refs/heads", "refs/tags", "packed-refs")) \
+            or any(os.path.lexists(inside(name)) for name in (".git", "commondir", "worktrees")):
+        return False
+    config = local_config(deadline, "--git-dir=" + real)
+    if config is None or config.get("core.bare", "").lower() != "true" or "core.worktree" in config \
+            or "core.alternaterefscommand" in config:
+        return False
+    hooks = config.get("core.hookspath")
+    if hooks is not None and not hooks.startswith("/"):
+        return False
+    if any(os.path.lexists(os.path.join(hooks or inside("hooks"), name)) for name in RECEIVE_HOOKS):
+        return False
+    folder = real
+    while True:
+        for root in protected:
+            if os.path.exists(root) and os.path.samefile(folder, root):
+                return False
+        if os.path.dirname(folder) == folder:
+            return True
+        folder = os.path.dirname(folder)
+
+
+def sends_quietly(deadline: float, place: str, config: dict) -> bool:
+    """Whether the repository pushed from runs no hook of its own on a push."""
+    common = local_git(deadline, "-C", place, "rev-parse", "--git-common-dir")
+    hooks = config.get("core.hookspath")
+    if common is None or hooks is not None and not hooks.startswith("/"):
+        return False
+    folder = hooks or os.path.join(place, common.removesuffix("\n"), "hooks")
+    return not any(os.path.lexists(os.path.join(folder, name)) for name in SEND_HOOKS)
+
+
+def pushes_only_here(command: str, directory: str) -> bool:
+    """Whether every push of `command` reaches only throwaway repositories on this disk. False on
+    any doubt, an error included."""
+    try:
+        if os.name != "posix" or not os.path.isabs(directory) \
+                or any(name.startswith("GIT_") and not LOCAL_ENV.fullmatch(name) for name in os.environ):
+            return False
+        pushes = local_pushes(command, directory)
+        if not pushes:
+            return False
+        deadline = time.monotonic() + LOCAL_BUDGET
+        for place, remote in dict.fromkeys(pushes):
+            config = local_config(deadline, "-C", place)
+            remotes = local_git(deadline, "-C", place, "remote")
+            if repository(os.path.realpath(place)) is None or config is None or remotes is None \
+                    or remote not in remotes.split("\n") or not sends_quietly(deadline, place, config) \
+                    or any(f"remote.{remote}.{key}" in config for key in ("receivepack", "vcs", "push", "mirror")) \
+                    or any(config.get(key, "").lower() not in OFF
+                           for key in ("push.recursesubmodules", "submodule.recurse")):
+                return False
+            addresses = local_git(deadline, "-C", place, "remote", "get-url", "--push", "--all", remote)
+            protected = protected_folders(deadline, [place, directory, project_directory()])
+            if not addresses or protected is None \
+                    or not all(throwaway(deadline, address, protected)
+                               for address in addresses.removesuffix("\n").split("\n")):
+                return False
+        return True
+    except Exception:
+        return False
+
+
 def event_of(raw: str) -> tuple[str | None, str | None]:
     """The shell command and directory, from Claude's `tool_input` or Copilot's `toolArgs`."""
     event = json.loads(raw)
@@ -3164,6 +3350,12 @@ def can_ask(raw: str) -> bool:
             and os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "cli")
 
 
+def bash_event(raw: str) -> bool:
+    """Whether the event names a bash tool: PowerShell reads the same text otherwise."""
+    event = json.loads(raw)
+    return (event.get("tool_name") or event.get("toolName")) in ("Bash", "bash")
+
+
 def decide(raw: str) -> dict:
     global _worker
     try:
@@ -3179,6 +3371,8 @@ def decide(raw: str) -> dict:
         return {}
     denies, notes = list(dict.fromkeys(found["deny"])), list(dict.fromkeys(found["warn"]))
     asks = [note for note in notes if isinstance(note, Ask)]
+    if PUSH_ASK in asks and bash_event(raw) and pushes_only_here(command, directory):
+        asks = [note for note in asks if note != PUSH_ASK]
     warns = [note for note in notes if not isinstance(note, Ask)]
     if not (denies or asks or warns):
         return {}
