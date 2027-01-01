@@ -6,7 +6,7 @@ specs. `doctor`'s contract is to reach the end and report, never to refuse."""
 from __future__ import annotations
 
 import json
-from quenching.common.config import (STORE_KEY_IGNORED, config_name, repository_document,
+from quenching.common.config import (OWN_STORES, STORE_KEY_IGNORED, config_name, repository_document,
                                      store_declaration)
 from quenching.common.output import flag_value, say as print, shell_line
 from quenching.config.schema import unknown_leaves
@@ -456,7 +456,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  path=CONFIG_FILE, key=key,
                                  remedy="compare it with the keys `cq config schema` lists, "
                                         "or remove it"))
-    twice = store_duplicates(root) if cfg["backend"] == "git" else []
+    twice = store_duplicates(root) if cfg["backend"] in OWN_STORES else []
     for said in [*configuration_warnings(root),
                  *([duplicate_keys_message("quenching:quenching.json", twice)] if twice else [])]:
         findings.append(_finding("sp-config-layer", "warn", said, path=CONFIG_FILE,

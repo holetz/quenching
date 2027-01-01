@@ -13,7 +13,7 @@ import contextlib
 import sys
 import time
 
-from quenching.common.config import (CONFIG_FILE, TRACKER_STORES, alias_remedy, config_name,
+from quenching.common.config import (CONFIG_FILE, OWN_STORES, TRACKER_STORES, alias_remedy, config_name,
                                      enclosing_repository, load_config, lost_config, posix_path,
                                      repository_document, store_declaration)
 from quenching.common.git import deadline, unattended
@@ -124,7 +124,7 @@ def config_refusal(root: str, cfg: dict) -> dict | None:
     declared = cfg.get("unknownBackend")
     raw_backend = cfg.get("data", {}).get("backend")
     if not declared and isinstance(raw_backend, str) and raw_backend.strip() \
-            and raw_backend.strip() not in (*TRACKER_STORES, "git", "postgres"):
+            and raw_backend.strip() not in (*TRACKER_STORES, *OWN_STORES):
         declared = raw_backend.strip()
     if declared:
         if declared == "files":

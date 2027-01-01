@@ -29,7 +29,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from quenching.common.config import (azure_repository, declared_flow, find_repo_root,
+from quenching.common.config import (OWN_STORES, azure_repository, declared_flow, find_repo_root,
                                       origin_remote)
 from quenching.common.config import load_config as load_envelope
 from quenching.common.git import git_timeout_s, origin_head_branch, timeout_message
@@ -190,7 +190,7 @@ def _store(cwd: str, remote: str, backend: str) -> dict:
 
 
 def _types(backend: str) -> dict:
-    if backend in ("git", "postgres"):
+    if backend in OWN_STORES:
         return _check("types", "skipped", f"the {backend} store has no type catalog")
     return _check("types", "unknown", f"backend {backend} catalog is not probed")
 
