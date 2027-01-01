@@ -143,7 +143,7 @@ The audit's `probes` decides, not you: `required: false` → `probes: n/a — <l
 
 - Write only under one new `mktemp -d` directory outside any repository, with absolute paths and `-C <dir>` on each git call; start a script with `set -euo pipefail`.
 - Run only an export of `<tip>` (git's `archive` with `-C <wt>`, unpacked into `<dir>`), nothing inside the repository or a worktree of it.
-- Set `HOME=<dir>`. The only remotes are bare repositories you create there; reach no network and no real store. Bound each command with `timeout` and leave nothing running.
+- Set `HOME=<dir>`. The only remotes are bare repositories you create there, made and filled without a push, which is denied: git's `clone` (`--bare <work> <remote>`), then its `fetch` (`--git-dir=<remote>` first, `<work> <branch>:<branch>`). Reach no network and no real store. Bound each command with `timeout` and leave nothing running.
 - A behavior defect you reproduced is `probes: fail` and VERDICT FAIL; a suspicion decides nothing.
 - Fewer than 3 ran, or the shell refused, halfway included: `probes: not-run — <what is missing>`. It fails no verdict, but the run is not stamped `verifier=pass` and the merge waits.
 

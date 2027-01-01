@@ -1565,7 +1565,9 @@ class Ask(str):
 
 
 PUSH_ASK = ("`git push` needs a person's confirmation: a flow that holds `git_external(verb=\"push\")` calls it; "
-            "otherwise load `/quenching-git push`, or `/quenching-git pr-create` to open a PR.")
+            "otherwise load `/quenching-git push`, or `/quenching-git pr-create` to open a PR. "
+            "A throwaway remote needs no push: `git clone --bare <work> <remote>` makes it and "
+            "`git --git-dir=<remote> fetch <work> <branch>:<branch>` updates it.")
 LEASE_ASK = "a push over the remote branch needs a person's confirmation: load `/quenching-git push`."
 RELEASE_ASK = "a release push needs a person's confirmation: load `/quenching-git release`."
 DELETE_ASK = "deleting a branch needs a person's confirmation: load `/quenching-git cleanup`; never `-D`."
