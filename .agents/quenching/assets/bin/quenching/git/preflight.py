@@ -143,7 +143,31 @@ def _claims_or_skipped(cwd: str, remote: str, probe: bool) -> dict:
     return _claims(cwd, remote)
 
 
+def _postgres_store(cwd: str) -> dict:
+    """Whether the database opens and the login may do what a write needs."""
+    from quenching.specs.backends import open_backend   # deferred: the specs pillar is heavy
+    from quenching.specs.backends.base import BackendRefusal
+    from quenching.specs.commands.database import read_database
+
+    store, refusal = open_backend(find_repo_root(cwd))
+    refusal = refusal or store.undecided
+    if not refusal:
+        try:
+            denied = read_database(store.psql, store.repository)["denied"]
+        except BackendRefusal as refused:
+            refusal = refused.err
+        else:
+            if denied:
+                return _check("store", "fail", f"the Postgres store: the login may not {', '.join(denied)}",
+                              reason="sp-pg-denied")
+    if refusal:
+        return _check("store", "fail", refusal["message"], reason=refusal["code"])
+    return _check("store", "ok", "the Postgres store answers, with the permissions a write needs")
+
+
 def _store(cwd: str, remote: str, backend: str) -> dict:
+    if backend == "postgres":
+        return _postgres_store(cwd)
     if backend != "git":
         return _check("store", "unknown", f"backend {backend} is not probed")
     ref = f"refs/heads/{STORE_BRANCH}"
@@ -161,8 +185,8 @@ def _store(cwd: str, remote: str, backend: str) -> dict:
 
 
 def _types(backend: str) -> dict:
-    if backend == "git":
-        return _check("types", "skipped", "the git store has no type catalog")
+    if backend in ("git", "postgres"):
+        return _check("types", "skipped", f"the {backend} store has no type catalog")
     return _check("types", "unknown", f"backend {backend} catalog is not probed")
 
 

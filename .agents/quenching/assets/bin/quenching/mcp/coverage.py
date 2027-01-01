@@ -32,6 +32,10 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
     ("specs", "serve"): "long-running project portal (an alias of `portal serve`)",
     ("portal", "serve"): "long-running project portal",
     ("specs", "migrate"): "one-time store migration the operator runs",
+    ("specs", "database", "status"): "says what a database holds to the person who prepares it; `specs "
+                                     "doctor` is the read the server carries",
+    ("specs", "database", "prepare"): "creates and upgrades the shape of a database and grants a role, which "
+                                      "a person runs; no agent grant may reach it",
     ("specs", "export"): "writes a directory of files outside the store, for the operator",
     ("specs", "delegate"): "creates a GitHub cloud-agent task: the human's delegation, and the "
                            "briefing is a remote write no agent grant may reach",

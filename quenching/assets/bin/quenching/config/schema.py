@@ -378,9 +378,12 @@ _k("shared.profiles", "object", None, "autonomy", "project", "cq deploy",
 
 # — Specs and cards —
 _k("backend", "enum", "git", "specs", "project", "store selection",
-   ("Spec store", "Accepted and ignored: specs are always kept on the quenching branch."),
-   ("Armazenamento das specs", "Aceito e ignorado: as specs ficam sempre na branch quenching."),
-   choices=["git"])
+   ("Spec store", "Where the specs are kept: the quenching branch, or a Postgres database."),
+   ("Armazenamento das specs", "Onde as specs ficam: na branch quenching ou num banco Postgres."),
+   choices=["git", "postgres"])
+_k("specs.credential.postgres.host", "strings", None, "specs", "private", "the Postgres store",
+   ("Postgres hosts of your credential", "The hosts your password may be sent to; without one, this machine alone."),
+   ("Hosts do Postgres da sua credencial", "Os hosts para onde sua senha pode ir; sem nenhum, só esta máquina."))
 _k("specs.card", "object", None, "specs", "project", "the card layer",
    ("Card provider", "The tracker card beside each spec, off unless declared."),
    ("Provedor de card", "O card no tracker ao lado de cada spec, desligado se não for declarado."))
@@ -749,12 +752,16 @@ LAYERS_OF = {"project": ("project",), "machine": ("user", "project", "local"), "
              "private": ("user", "local")}
 #: A project key a person may also declare for every repository of theirs; the project's list replaces it.
 _ALSO_USER = ("shared.gitIdentity.allowedEmails",)
+#: A private key that says what a secret may do: a file inside a checkout, the local one included, never does.
+_USER_ONLY = ("specs.credential.postgres.host",)
 
 
 def layers_of(key: str) -> tuple[str, ...]:
     """The layers a registered `key` may be written in, from the weakest to the strongest. The store branch takes the
     specs keys its `quenching.json` declares."""
     from quenching.specs.config import BRANCH_CONFIG_KEYS   # deferred: specs imports config
+    if key in _USER_ONLY:
+        return ("user",)
     layers = LAYERS_OF[REGISTRY[key]["scope"]]
     if key in _ALSO_USER:
         return ("user", *layers)

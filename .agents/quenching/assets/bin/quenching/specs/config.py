@@ -14,8 +14,8 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
                                      load_config as load_envelope, namespace, origin_remote,
-                                     hidden_config, keeps_git_store, language_in,
-                                     lost_config, posix_path, repeated_key,
+                                     hidden_config, keeps_git_store, keeps_own_store, language_in,
+                                     lost_config, posix_path, repeated_key, repository_document,
                                      store_declaration)
 from quenching.common.git import _git
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
@@ -84,7 +84,7 @@ CONFIG_KEYS = ("backend", "worktreeSetup", "sharedPaths", "azureStates",
                "azurePlacement", "azureColumns", "subjects", "tagCatalog",
                "workItemTypes", "people", "teams", "areas", "milestones",
                "classesOfService", "flow", "rolePolicy", "okrs", "projects", "hostWrites", "weeklyHours")
-BACKENDS = ("github", "azure-boards", "git")
+BACKENDS = ("github", "azure-boards", "git", "postgres")
 # The specs-axis keys the `git` store's branch `quenching.json` may declare. With `"backend":
 # "git"`, each one present on the branch replaces the same key from `.agents/quenching.json`;
 # what describes the code tree stays in `.agents/quenching.json`.
@@ -164,6 +164,17 @@ def _store_values(out: dict, root: str) -> dict:
     return values
 
 
+def store_unread(root: str) -> str | None:
+    """One line for a command that answers from the files, when the Postgres store did not open and
+    its configuration was therefore not read; None otherwise."""
+    if store_declaration(repository_document(root)[0]) != "postgres":
+        return None
+    from quenching.specs.backends import declared_store, refused_read   # deferred: backends imports config
+    if declared_store(root)[0] is not None:
+        return None
+    return refused_read(root)["message"]
+
+
 def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
     """Lay the store branch's keys over `values`; returns what the branch declares, {} for a file
     that names a store no verb opens."""
@@ -171,9 +182,10 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
     declared, backend = store_declaration(obj), obj.get("backend")
     if declared == "unknown":
         out["unknownBackend"] = backend.strip()
-    if not keeps_git_store(obj):
+    if not keeps_own_store(obj):
         out["backend"] = out["provider"]
     else:
+        out["backend"] = "postgres" if declared == "postgres" else "git"
         branch_values = _store_values(out, root)
         for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
             if key in branch_values:
@@ -386,7 +398,7 @@ def remember_opening_file(root: str, envelope: dict) -> None:
     file was lost, or stopped naming the store, keeps what the file said when it was there."""
     document = envelope.get("document")
     if root in _FILE_ROLES and (not envelope.get("present") or (
-            _FILE_STORE.get(root) == "git" and store_declaration(document) != "git")):
+            _FILE_STORE.get(root) in ("git", "postgres") and store_declaration(document) != _FILE_STORE[root])):
         return
     remember_file_roles(root, document)
 
@@ -406,7 +418,7 @@ def _still_unread(root: str) -> dict | None:
                                   "names another store since")
 
 
-def _held_store(root: str) -> bool:
+def _held_store(root: str) -> str | None:
     from quenching.specs.backends import held_store   # deferred: backends imports config
     return held_store(root)
 
@@ -593,13 +605,13 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     # The file is gone or stopped naming the store, and the writes still go to the store this
     # process holds open: its configuration stays in effect, with the roles the file goes on
     # declaring, or the ones it declared when it last named the store.
-    lost = not out["present"] or opened and (
-        not keeps_git_store(obj)
-        or store_declaration(obj) == "undeclared" and _FILE_STORE.get(root) == "git")
+    lost = not out["present"] or bool(opened) and (
+        ("git" if keeps_git_store(obj) else store_declaration(obj)) != opened
+        or store_declaration(obj) == "undeclared" and _FILE_STORE.get(root) in ("git", "postgres"))
     kept = {key: values.get(key) for key in _kept_roles(own)} if lost else {}
     # What the file DECLARES, apart from `out["backend"]`, the store in effect.
     out["backendDeclared"] = store_declaration(obj) != "undeclared"
-    branch = _read_backend(out, {**obj, "backend": "git"} if lost else obj, values, root)
+    branch = _read_backend(out, {**obj, "backend": opened or "git"} if lost else obj, values, root)
     values.update(kept)
     branch = {key: value for key, value in branch.items() if key not in kept}
     if lost:
@@ -608,7 +620,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
                 and (key != "rolePolicy" or restricts(value))}
         values.update(last)
         own.update(last)
-    elif keeps_git_store(obj):
+    elif keeps_own_store(obj):
         remember_file_roles(root, envelope["document"])
     out["backendDeclared"] = out["backendDeclared"] and not lost
     # A malformed branch value counts as undeclared, so the file's `specs` key still answers.
@@ -624,7 +636,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     if mistyped:
         top = mistyped.split(".")[0].split("[")[0]
         unread = STORE_CONFIG if top in branch else name, f"`{mistyped}` has the wrong type"
-    elif twice := _repeated_role(envelope, own, branch, root, out["backend"] == "git"):
+    elif twice := _repeated_role(envelope, own, branch, root, out["backend"] in ("git", "postgres")):
         unread = twice[0], f"`{twice[1]}` is declared more than once"
     elif nobody := unmatched_person(declared.get("people")):
         unread = (STORE_CONFIG if "people" in branch else name,

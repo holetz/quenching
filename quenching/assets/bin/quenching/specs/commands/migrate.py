@@ -499,6 +499,11 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
             "code": "sp-migrate-already-git", "exit": 2,
             "message": "the repository already uses the `git` store; when a tracker still holds "
                        "specs, name it: --from github or --from azure-boards"})
+    if store_declaration(repository_document(root)[0]) == "postgres":
+        return out.emit_err(args.json, {
+            "code": "sp-migrate-other-store", "exit": 2,
+            "message": "the repository names the `postgres` store; `migrate --to git` moves a tracker "
+                       "onto the `quenching` branch and does not move it"})
     source, err = open_source(root, named or cfg.get("provider"))
     if err:
         return out.emit_err(args.json, err)

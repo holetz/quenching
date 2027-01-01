@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 4321a8c6d64117a9d3d7700786485f5a96472b8e5460ab7c4d6aea234164b266 -->
+<!-- source_sha256: d9788a25c98b3a3de4cd01d756393f9b499bd7b67e69c014e30bf5c06692cd98 -->
 
 <!-- explicit glossary abbr fallback: [Finding](standards/workflows/findings.md) (achado) -->
 <!-- explicit glossary abbr fallback: [P] marker -->
@@ -234,6 +234,7 @@
 *[selective promotion]: shared.git.promotion: selective: the promote carries only the chosen specs to the primary through a Promotion branch, read off the Inventory, instead of merging the whole integration branch; it needs shared.git.integrationBranch.
 *[Self-matching guard]: a structural checker whose own finding text names the construct it forbids, so a substring scan reports the checker as the violation.
 *[self-matching guard]: a structural checker whose own finding text names the construct it forbids, so a substring scan reports the checker as the violation.
+<!-- explicit glossary abbr fallback: Shape (of the database) -->
 *[Shared mold]: a frontmatter key block owned once and cited by several commands, so each mints a doc from the same stamp instead of restating it (docs-add/homes.md §The frontmatter stamp, cited by four).
 *[shared mold]: a frontmatter key block owned once and cited by several commands, so each mints a doc from the same stamp instead of restating it (docs-add/homes.md §The frontmatter stamp, cited by four).
 *[Shortcut]: an alias entry that stood for another entry to save typing; retired, so the router's table is the one place a flow is named.

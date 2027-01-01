@@ -1,10 +1,21 @@
 -- The spec store in Postgres, for `cq` (`quenching/specs/backends/postgres.py`). A document is its parts:
 -- there is no other copy. Everything is named with its schema, because a pooler in transaction mode keeps
 -- no `search_path` between two statements.
+--
+-- A shape is its steps, one file each, `NNNN-<name>.sql`, run in order by `cq specs database prepare`, each
+-- in its own transaction. Every step ends by adding its own row to `shape`, naming the oldest `cq` that can
+-- still write with the shape it leaves.
 create schema quenching;
+
+create table quenching.shape (
+  step    integer primary key,
+  writer  text not null,                     -- the oldest `cq` that can write after this step
+  at      timestamptz not null default now()
+);
 
 create table quenching.repository (
   name      text primary key,
+  origin    text,                            -- the `origin` URL `prepare` saw when it registered the name
   state     text not null default 'open' check (state in ('open', 'receiving', 'moved')),
   revision  bigint not null default 0,       -- one more at every write
   next_id   integer not null default 1       -- the next spec id nobody was given
@@ -227,3 +238,5 @@ begin
   end if;
   return coalesce(before.answer, '{"void": true}');
 end $$;
+
+insert into quenching.shape (step, writer) values (1, '14.4.0');

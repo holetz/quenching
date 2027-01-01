@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from quenching.common.config import (DENYLIST_KEY, NAMESPACES, _load_local_layer,
                                      _load_user_layer, denylist_declaration, find_repo_root,
-                                     keeps_git_store, repository_document)
+                                     keeps_own_store, repository_document)
 from quenching.common.io import duplicate_keys_message
 from quenching.config.autonomy import DEFAULTS as AUTONOMY_DEFAULTS, coerce as coerce_autonomy
 from quenching.config.ci import DEFAULTS as CI_DEFAULTS, ENFORCE as CI_ENFORCE
@@ -48,7 +48,7 @@ def _read_repository(root: str) -> tuple[dict, dict]:
 
 def _branch_layer(root: str, repository: dict) -> tuple[dict, dict]:
     info = {"name": "branch", "path": "quenching:quenching.json", "present": False,
-            "unparseable": None, "applies": keeps_git_store(repository)}
+            "unparseable": None, "applies": keeps_own_store(repository)}
     if not info["applies"]:
         return {}, info
     from quenching.specs.backends import branch_config, branch_elements  # deferred: git imports parse

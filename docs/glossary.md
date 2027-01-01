@@ -4,7 +4,7 @@ title: Glossary
 description: The repo's single A–Z lookup of terms, acronyms, and domain vocabulary — one entry per term, each linking to its full concept doc when one exists.
 resource: /docs/**
 tags: [glossary, vocabulary, terminology]
-timestamp: 2026-12-23
+timestamp: 2027-01-01
 audience: both
 authority: current
 source: quenching skeleton
@@ -449,6 +449,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Self-matching guard**](standards/quality/self-matching-guards.md) — a structural checker whose
   own finding text names the construct it forbids, so a substring scan reports the checker as the
   violation.
+- [**Shape (of the database)**](standards/architecture/spec-backend.md) — the numbered steps that make
+  the tables of the Postgres store; the database carries the number it is at.
 - [**Shared mold**](standards/architecture/shared-mold-keys.md) — a frontmatter key block owned once
   and cited by several commands, so each mints a doc from the same stamp instead of restating it
   (`docs-add/homes.md` §The frontmatter stamp, cited by four).

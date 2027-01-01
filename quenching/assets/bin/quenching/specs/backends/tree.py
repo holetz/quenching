@@ -39,6 +39,19 @@ ARTIFACTS_DIR = "specs/artifacts"
 LOG_DIRS = {kind: f"{ARTIFACTS_DIR}/_{kind}" for kind in ("notes", "reads")}
 COUNTER_PATH = "specs/.next-id"
 CONFIG_PATH = "quenching.json"
+#: On the store branch, what marks a store that moved or is being filled: `{"state": …}`.
+MOVED_PATH = "moved.json"
+OPEN_STATE = "open"
+
+
+def closed_store(state: str | None, where: str) -> BackendRefusal:
+    """The refusal of a store whose `state` is not the open one, one this `cq` does not know included."""
+    said = f"marked `{state}`" if state else "marked closed by a mark this `cq` cannot read"
+    return BackendRefusal({
+        "code": "sp-store-moved", "exit": 2, "state": state,
+        "message": f"the store {where} is {said}: its specs moved, or are being moved, to another store, so "
+                   "no spec was read or written here. Take the project configuration that names the new "
+                   "store, or update `cq` when it does not know the mark; writes this clone has not sent are kept"})
 RECORD_PATH = ".migration.json"
 LOCATOR_PREFIX = "quenching:"
 

@@ -93,6 +93,9 @@ WRITES = {
 # can run here (None: it would not return, or needs a provider that is not faked).
 OTHER = {
     "migrate": ("refused before acting: this store is already git", ["migrate", "--to", "git", "--write"]),
+    "database status": ("reads a database; refused here, which declares none", ["database", "status"]),
+    "database prepare": ("writes a database and no git store; refused here, which declares none",
+                         ["database", "prepare", "--write"]),
     "test-cost": ("reads: runs the estimator, writes nothing", ["test-cost", "1", "--check", "--specs", "1"]),
     "delegate": ("writes no record: the task is a fact of the provider", ["delegate", "1"]),
     "export": ("reads: writes a local directory", ["export", "--all", "--out", "{out}"]),

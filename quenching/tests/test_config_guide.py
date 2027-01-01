@@ -65,6 +65,7 @@ class TheEditorFitsTheKey(unittest.TestCase):
         self.assertEqual(("user", "project", "local"), layers_of("shared.worktreeSlots.max"))
         self.assertEqual(("user", "local", "project"), layers_of("shared.autonomy.merge"))
         self.assertEqual(("user", "local"), layers_of("shared.denylistFile"))
+        self.assertEqual(("user",), layers_of("specs.credential.postgres.host"))
         self.assertEqual(("project",), layers_of("shared.ci.enforce"))
         self.assertEqual(("project", "branch"), layers_of("specs.subjects"))
         self.assertEqual(("project",), layers_of("specs.release.run"))

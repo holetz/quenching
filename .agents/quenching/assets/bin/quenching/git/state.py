@@ -44,6 +44,10 @@ def cmd_state(args) -> int:
     payload["isolation"] = isolation(cwd, env, top.strip(), branch,
                                      getattr(args, "spec", None), errors)
     payload.update(errors=errors, complete=all(e.get("info") for e in errors))
+    from quenching.specs.config import store_unread   # deferred: the specs pillar is heavy
+    unread = store_unread(top.strip())
+    if unread:
+        payload["storeRead"] = unread
     human = [f"branch: {payload['branch'] or '(detached)'}",
              f"isolation: {'own' if payload['isolation']['own'] else 'not own'} "
              f"({payload['isolation']['why']})",
@@ -51,5 +55,6 @@ def cmd_state(args) -> int:
              f"stash: {len(payload['stash'])} entries",
              *(f"remote {n}: {u}" for n, u in remotes.items())]
     human += [f"ERROR {e['read']} (exit {e['code']}): {e['message']}" for e in errors]
+    human += [unread] if unread else []
     emit(args.json, payload, "\n".join(human))
     return 0

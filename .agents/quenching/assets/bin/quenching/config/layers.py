@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from quenching.common.config import (DEFAULT_PROVIDER, PROVIDER_ENV, active_provider, config_name_for, config_path,
-                                     find_repo_root, keeps_git_store, local_config_path, posix_path, repository_document,
+                                     find_repo_root, keeps_own_store, local_config_path, posix_path, repository_document,
                                      user_config_path)
 from quenching.common.io import duplicate_keys_message, keep_eol, loads_noting_duplicates, write_text
 from quenching.config.schema import LAYERS_OF, REGISTRY, layers_of, validate
@@ -80,7 +80,9 @@ def _store(root: str):
     for an empty one."""
     from quenching.specs.backends import declared_store, held_config   # deferred: the specs pillar is heavy
     document, _, _ = repository_document(root)
-    backend = declared_store(root)[0] if keeps_git_store(document) else None
+    backend, err = declared_store(root) if keeps_own_store(document) else (None, {})
+    if err and err.get("code", "").startswith(("sp-pg-", "sp-store-", "sp-credential-")):
+        raise Refused({key: value for key, value in err.items() if key != "exit"})
     if backend is None or not hasattr(backend, "update_config"):
         raise Refused({"code": "cq-config-no-branch", "message": "this repository keeps no configuration on a store branch",
                        "remedy": "write it with --layer project"})
