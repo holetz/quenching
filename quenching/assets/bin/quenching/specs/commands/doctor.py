@@ -62,6 +62,7 @@ def _postgres_findings(root: str) -> list[dict]:
     from quenching.common.config import origin_remote
     from quenching.common.remote import without_credentials
     from quenching.specs.backends import unmarked_branch
+    from quenching.specs.backends.postgres import DERIVED_STEP, REBUILD
     from quenching.specs.commands.database import missing_lines, read_database
     from quenching.specs.store import postgres_address
 
@@ -86,6 +87,7 @@ def _postgres_findings(root: str) -> list[dict]:
     psql = Psql(address)
     try:
         held = read_database(psql, repository)
+        stale = backend.stale() if not err and held["step"] >= DERIVED_STEP and not held["denied"] else {}
     except BackendRefusal as refused:
         return findings if err else [*findings, _finding(refused.err["code"], "error", refused.err["message"],
                                                          path=CONFIG_FILE, remedy="run `cq specs database status`")]
@@ -102,6 +104,12 @@ def _postgres_findings(root: str) -> list[dict]:
             break                       # the refusal above says it
         findings.append(_finding("sp-pg-missing", "warn", line, path=CONFIG_FILE,
                                  remedy="a person runs `cq specs database prepare`"))
+    if any(stale.values()):
+        said = ", ".join(f"{count} {name}" for name, count in stale.items())
+        findings.append(_finding(
+            "sp-pg-derived-stale", "warn", "rows that the views of `quenching_v1` read were derived by another "
+            f"version of `cq`, or by none: {said}", path=CONFIG_FILE, stale=stale,
+            remedy=f"a person runs `{REBUILD}`"))
     return findings
 
 

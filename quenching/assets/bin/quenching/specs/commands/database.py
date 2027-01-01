@@ -1,8 +1,9 @@
-"""`cq specs database` — show, prepare and upgrade the database of the Postgres store.
+"""`cq specs database` — show, prepare, upgrade and rebuild the database of the Postgres store.
 
-`status` reads. `prepare` prints the SQL it would run and `--write` runs it: each step of the shape in a
+`status` reads. `rebuild` derives every row beside the documents again. `prepare` prints the SQL it would run and `--write` runs it: each step of the shape in a
 transaction of its own, then the repository is registered with the `origin` it saw, and `--grant` gives
-the daily role read and write on the rows and nothing on the shape. The login is the person's own layer,
+the daily role read and write on the rows and nothing on the shape, `--reader` a role the views of
+`quenching_v1` alone, the two with texts only under `--with-texts`. The login is the person's own layer,
 so who prepares is whoever that names; a second run finds nothing to do."""
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ from quenching.common.remote import without_credentials
 from quenching.specs import store
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.pg_transport import Address, Psql, run_script
-from quenching.specs.backends.postgres import NO_SHAPE_STATES, PREPARE, shape_steps, too_old_refusal
+from quenching.specs.backends.postgres import (NO_SHAPE_STATES, PREPARE, REBUILD, open_postgres_backend, shape_steps,
+                                                too_old_refusal)
 from quenching.specs.backends.tree import OPEN_STATE
 from quenching.specs.commands.output import Emitter
 
@@ -22,7 +24,11 @@ from quenching.specs.commands.output import Emitter
 ROWS = {"shape": ("select",), "repository": ("select", "update"),
         **{table: ("select", "insert", "update", "delete")
            for table in ("spec", "spec_section", "spec_task", "store_file", "store_log", "store_write",
-                        "claim")}}
+                        "claim", "spec_link", "finding", "element", "event")}}
+#: The views a reader gets, and those that hold the texts of the documents.
+VIEWS = ("spec", "section", "task", "composition", "member_count", "dependency", "finding", "milestone",
+         "objective", "project", "step", "activity")
+TEXT_VIEWS = ("section_text", "task_text")
 
 
 def literal(value: str) -> str:
@@ -130,14 +136,46 @@ def _grants(role: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _reader_grants(role: str, texts: bool) -> str:
+    named = ", ".join(f"quenching_v1.{view}" for view in VIEWS + (TEXT_VIEWS if texts else ()))
+    return (f"revoke all on all tables in schema quenching_v1 from {identifier(role)};\n"
+            f"grant usage on schema quenching_v1 to {identifier(role)};\n"
+            f"grant select on {named} to {identifier(role)};\n")
+
+
+def _reader_refusal(args, psql: Psql) -> dict | None:
+    """Why `--reader` would not be a role that only reads, or None."""
+    role = args.reader
+    if role is None:
+        return {"code": "sp-pg-reader", "exit": 2, "message": "`--with-texts` goes with `--reader <role>`"} \
+            if args.with_texts else None
+    if not role.strip() or any(c < " " for c in role):
+        return {"code": "sp-pg-role-name", "exit": 2, "message": "`--reader` takes the name of one role"}
+    held = psql.ask(
+        "select (select jsonb_build_object('writes', r.rolsuper or exists (select 1 from pg_catalog.pg_class c "
+        "join pg_catalog.pg_namespace n on n.oid = c.relnamespace where n.nspname = 'quenching' and "
+        "c.relkind = 'r' and has_table_privilege(r.oid, c.oid, 'insert, update, delete, truncate'))) "
+        "from pg_catalog.pg_roles r where r.rolname = $1)", role)
+    if held is None:
+        return {"code": "sp-pg-role-name", "exit": 2, "message": f"the server has no role {role!r}; who "
+                "manages the server creates it first. Nothing was written"}
+    if held["writes"] or role == args.grant:
+        return {"code": "sp-pg-reader-writes", "exit": 2, "message": f"the role {role!r} may write the store, "
+                "so it is no read-only role; name another. Nothing was written"}
+    return None
+
+
 def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -> int:
     psql = Psql(address)
     try:
         held = read_database(psql, repository)
+        reader = _reader_refusal(args, psql)
     finally:
         psql.close()
     if held["step"] and (refused := too_old_refusal(held["step"], held["writer"])):
         return out.emit_err(args.json, refused.err)
+    if reader:
+        return out.emit_err(args.json, reader)
     role = args.grant
     if role is not None and (not role.strip() or any(c < " " for c in role)):
         return out.emit_err(args.json, {"code": "sp-pg-role-name", "exit": 2,
@@ -153,9 +191,11 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
                         "on conflict (name) do nothing;\n"))
     if role:
         scripts.append(("grant", _grants(role)))
+    if args.reader:
+        scripts.append(("reader", _reader_grants(args.reader, args.with_texts)))
     sql = "".join(f"-- {name}, in a transaction of its own\n{text}\n" for name, text in scripts)
     obj = {"ok": True, "repository": repository, "steps": pending, "registers": register, "grant": role,
-           "write": args.write, "sql": sql}
+           "reader": args.reader, "texts": args.with_texts, "write": args.write, "sql": sql}
     if not scripts:
         out.emit(args.json, obj, "nothing to do: the database is prepared and the repository registered")
         return OK
@@ -167,7 +207,25 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
     done = [f"shape {max(pending)}"] if pending else []
     done += [f"registered {repository}"] if register else []
     done += [f"granted {role}"] if role else []
+    if args.reader:
+        done.append(f"{args.reader} reads the views" + (" and the texts" if args.with_texts else ""))
     out.emit(args.json, obj, ", ".join(done))
+    return OK
+
+
+def _rebuild(args, root: str, out: Emitter, address: Address, repository: str) -> int:
+    store_, refusal = open_postgres_backend(root)
+    if refusal or (refusal := store_.undecided):
+        return out.emit_err(args.json, refusal)
+    stale = store_.stale()
+    said = ", ".join(f"{count} {name}" for name, count in stale.items())
+    if not args.write:
+        out.emit(args.json, {"ok": True, "repository": repository, "write": False, "stale": stale},
+                 f"stale or missing derived rows: {said}\nnothing was written; `{REBUILD}` derives every row again")
+        return OK
+    done = store_.rebuild()
+    out.emit(args.json, {"ok": True, "repository": repository, "write": True, "rebuilt": done},
+             "derived again: " + ", ".join(f"{count} {name}" for name, count in done.items()))
     return OK
 
 
@@ -175,7 +233,7 @@ def cmd_database(args, root: str, out: Emitter) -> int:
     address, repository, refusal = _declared(root)
     if refusal:
         return out.emit_err(args.json, refusal)
-    run = _prepare if args.database_cmd == "prepare" else _status
+    run = {"prepare": _prepare, "rebuild": _rebuild, "status": _status}[args.database_cmd]
     try:
         return run(args, root, out, address, repository)
     except BackendRefusal as refused:

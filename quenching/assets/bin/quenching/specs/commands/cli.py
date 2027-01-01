@@ -1196,8 +1196,8 @@ def _add_migrate_export_serve(sub) -> None:
                          "differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
-    sp = add_json(sub.add_parser("database", help="the Postgres store's database: status, or prepare "
-                                                  "(which also upgrades it)"))
+    sp = add_json(sub.add_parser("database", help="the Postgres store's database: status, prepare "
+                                                  "(which also upgrades it) or rebuild"))
     dsub = sp.add_subparsers(dest="database_cmd", metavar="VERB", required=True)
     add_json(dsub.add_parser("status", help="the address, who is connected, the version of the shape and "
                                             "what is missing; a read"))
@@ -1206,6 +1206,12 @@ def _add_migrate_export_serve(sub) -> None:
     pad.add_argument("--write", action="store_true", help="run it (default: print it)")
     pad.add_argument("--grant", metavar="ROLE", help="give ROLE read and write on the rows, nothing on "
                                                      "the shape")
+    pad.add_argument("--reader", metavar="ROLE", help="give ROLE the views of quenching_v1, and nothing else")
+    pad.add_argument("--with-texts", action="store_true", dest="with_texts",
+                     help="with --reader: the views that hold the texts of the documents too")
+    reb = add_json(dsub.add_parser("rebuild", help="say how many derived rows are stale; --write derives every "
+                                                   "one again from the documents"))
+    reb.add_argument("--write", action="store_true", help="run it (default: count)")
 
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "
                                                 "write-only, nothing reads it back"))
