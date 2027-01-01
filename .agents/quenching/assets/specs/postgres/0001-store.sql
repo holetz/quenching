@@ -1,6 +1,6 @@
--- The spec store in Postgres. `docs/standards/architecture/spec-backend.md` of quenching says what is
--- the truth here and what is derived. Everything is named with its schema, because a pooler in
--- transaction mode keeps no `search_path` between two statements.
+-- The spec store in Postgres, for `cq` (`quenching/specs/backends/postgres.py`). A document is its parts:
+-- there is no other copy. Everything is named with its schema, because a pooler in transaction mode keeps
+-- no `search_path` between two statements.
 create schema quenching;
 
 create table quenching.repository (

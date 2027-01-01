@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Spec backend interface
-description: The one spec store is a git branch holding the canonical documents, with an optional tracker card beside each, written at lifecycle transitions; how a repository that still names a tracker is refused, five document primitives, one ID identity and one refusal boundary, and what the reader of an old tracker store relies on until it leaves
+description: The one spec store is a git branch holding the canonical documents, with an optional tracker card beside each, written at lifecycle transitions; how a repository that still names a tracker is refused, the Postgres store nothing selects yet, five document primitives, one ID identity and one refusal boundary, and what the reader of an old tracker store relies on until it leaves
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/legacy/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; spec 3375
 maintainer: quenching
 ---
 
@@ -18,9 +18,10 @@ maintainer: quenching
 
 Specs live in a **git store**: the canonical documents on the `quenching` branch of the code
 repository's remote, and, where the repository declares it, a thin tracker **card** beside each as a
-human-facing projection. There is no other store. This standard is the interface that keeps the
-conceptual model, the thirteen sections, the frontmatter records and the derived stages identical in
-the git store and the test fake.
+human-facing projection. It is the only store a repository can declare. A second one, in a Postgres
+database, is written and tested, and nothing selects it yet (§A Postgres store). This standard is the
+interface that keeps the conceptual model, the thirteen sections, the frontmatter records and the derived
+stages identical in every store and in the test fake.
 
 ## The interface is the document, not the verbs
 
@@ -34,7 +35,7 @@ primitives over the canonical markdown document:
 | `read_spec(spec_id)` | the document for one spec, plus everything derived from it |
 | `write_spec(info, text)` | replace one spec's whole document |
 | `create_spec(phase, text)` | store a new document and return its locator |
-| `move_spec(info, dest_phase)` | archive the spec and return its new locator |
+| `move_spec(info, dest_phase, text=None)` | archive the spec and return its new locator; with `text`, what it says from then on, in the same write |
 
 The eight verbs are shared code layered on those five.
 
@@ -60,7 +61,7 @@ happens to be right today.
 **The rules of the store are written once, in `TreeBackend` (`specs/backends/tree.py`)**: specs,
 artifacts, elements, findings, repairs, notes, configuration, and the events of a write. To a rule the
 store is a set of paths, each holding one text. A transport inherits from it and answers how those paths
-are read and how a change lands. Two do: `GitBackend`, and the fake `MemoryBackend`.
+are read and how a change lands. Three do: `GitBackend`, `PostgresBackend`, and the fake `MemoryBackend`.
 
 | Name | Answers |
 | --- | --- |
@@ -69,10 +70,12 @@ are read and how a change lands. Two do: `GitBackend`, and the fake `MemoryBacke
 | a `Snapshot` | `paths(prefix, deep)`, `version(path)`, and in one batch each `texts(paths)`, `raws(paths)` for the bytes of a log, and `readable(paths)`, with None for one nobody can read. It never changes under its reader, and remembers what was read |
 | `_land(apply, message, sync)` | runs `apply(snapshot)` and makes its changes the store's, all or none, again when another writer came first; refuses a race it lost for good. Without `sync` the write may wait in this clone |
 | `_merge(path, read, mine, current)` | the text to write when the document moved after it was read; None, the default, refuses the write |
+| `_stale(…)` | the refusal of a document that moved and that `_merge` could not join |
+| `_lean_rows(snapshot)` | where the rows of a lean listing are kept; the default is the cache of this machine |
 | `_reserve()` | the next id, unique for every clone, or 0 when `_land` allocates it with the document |
 | `_writer()`, `_signature()` | the token of who writes, and the name and e-mail this machine signs with |
 | `read_sections(headings, phase)` | `{id: {heading: text}}`; the default reads the documents, and a store that holds sections apart overrides it |
-| `commits_at_once` | whether a write is everybody's when it answers: false on git, true on the fake |
+| `commits_at_once` | whether a write is everybody's when it answers: false on git, true on Postgres and the fake. Where it is true, `promote` gives `move_spec` the outcome, so the two are one write |
 
 - **Ask by prefix and depth.** The open specs are one level under `specs/`, which is also the prefix of
   everything else, so a prefix alone brings every path to find a few.
@@ -87,11 +90,79 @@ are read and how a change lands. Two do: `GitBackend`, and the fake `MemoryBacke
   import from `backends.git` or compare with the name of a store, and refuses any other.
 - **The configuration is asked of the store the repository's file declares** (`declared_store`), never
   through `open_backend`: that one may ask a tracker, which loads the configuration again.
+- **Who acts on a refusal asks its kind, never a code.** `BackendRefusal.kind` and `refusal_kind(payload)`
+  (`common/refusal.py`, one table for every store) answer `stale` (what was read moved: read again),
+  `unanswered` (nobody knows whether it was written), `unreachable` (nothing was written) or `refused`.
 - **Every store runs the same cases.** `quenching/tests/_store_cases.py` is the one list, and a new store
   joins `test_specs_store_equality.py`.
 
 **What stays git's alone**: cards after a push, `cq specs push`, the read-only mirror of a sibling
 repository, the finding sent to another repository, and the branch name `cq git` protects.
+
+## A Postgres store
+
+`PostgresBackend` (`specs/backends/postgres.py`) keeps in a database what the branch keeps. Its shape is
+`assets/specs/postgres/`, and its transport is an open `psql`
+([ADR 0031](../../decisions/0031-postgres-transport.md)). No configuration selects it: only the tests open it.
+
+**What is the truth and what is derived.** Every table has the repository in its key.
+
+| Table | One row for | |
+| --- | --- | --- |
+| `repository` | a repository: its `state`, its `revision` (one more at every write) and the next id | truth |
+| `spec`: `phase`, `version`, `head` | a spec; `head` is the text before the first section | truth |
+| `spec_section` | a section, by heading and which repeat of it this is: its position and its text, heading line included | truth |
+| `store_file` | any other file the rules know by a path | truth |
+| `store_log` | a line of the feed, the notes or the read marks | truth |
+| `store_write` | a write by its id, and what became of it, for seven days | bookkeeping |
+| `spec`: the other columns; `spec_task` | what the document declares, and its tasks and items | derived |
+
+- **The parts are the document.** `head` and the sections in order are its bytes, and there is no second copy.
+  They are cut by the splitter of the document (`section_spans`), never by another reading of the markdown.
+- **A derived column is written with its document, by the code that derives a spec, and never by SQL.**
+  `derived_by` is the fingerprint of that code (`lean_cache.PRINT`). A `cq` with another fingerprint
+  ignores the columns, derives the row in the cache of its machine, and never rewrites them on a read. A
+  column holds what the document declares; what depends on the configuration or on another spec is
+  calculated on read.
+- **A listing reads no document.** The rows come in one statement, with the sections `read_sections` asks for.
+
+**How a write lands.** One write is one call of `quenching.store_write(repository, id, read, changes)`, one
+transaction that lands everything or nothing, and it is everybody's when it answers.
+
+- **A write is compared with all it read.** `_Judged` remembers it: each document and file by its version,
+  and the whole `revision` once something was listed. What moved makes `apply` run again over a new
+  snapshot: five attempts, and up to 10 s while others win. A log only grows, so nobody waits for another's
+  line. An id is reserved before its document, and an unused one is skipped.
+- **Two writers of different sections of a spec both land**, joined by `merge_documents`. The same section, a
+  change of what comes before the sections on either side, and a join that would be cut back into other
+  sections refuse with `sp-pg-stale-write`, which names the spec and the section.
+- **A snapshot is of one `revision`.** A read that sees two starts again.
+- **What git checks when it sends is checked in the write**: a spec that newly cites a milestone nobody
+  declares refuses (`sp-milestone-gone`).
+- **An answer that was lost is asked for**, by the id of the write (`quenching.store_asked`), under the lock a
+  write takes. A write that never arrived is recorded void there, so it can never land late; then `cq` sends
+  it again with a new id. With no answer again the refusal is `sp-pg-unanswered`: read the store first,
+  since running the command again is a new write.
+- **Every name is written with its schema, and nothing outlives a transaction**: no session lock, no
+  `LISTEN`, no `search_path`. So a pooler in transaction mode serves it.
+
+| Code | Kind | When |
+| --- | --- | --- |
+| `sp-pg-client` | refused | there is no `psql`, or it is older than 16 |
+| `sp-pg-unreachable` | unreachable | the server did not answer or takes no work; nothing is queued, and nothing falls back to git |
+| `sp-pg-denied` | refused | the login, the statement or the repository was turned away, or its `state` takes no write |
+| `sp-pg-stale-write` | stale | what was read moved and does not join |
+| `sp-pg-unanswered` | unanswered | nobody knows whether the write landed |
+| `sp-pg-nul` | refused | a text holds a NUL character, which Postgres cannot keep |
+
+<!-- rationale -->
+
+The lock of a write is the row of the repository. With 20 processes writing at once (2027-01-01), a whole call
+took 8 ms in the median and 86 to 95 ms at p95, against 37 to 54 ms at p95 with a repository for each, so the wait
+for the others was about 45 ms. Title and `## Problem` of 2,400 specs came in 167 ms with the login. The tests
+need a server: [how to give them one](../../how-to/set-up-a-machine-for-the-test-suite.md).
+
+<!-- rules -->
 
 ## The shared layer never derives a repository path from provider configuration
 
