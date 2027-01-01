@@ -178,6 +178,8 @@
 
     ".agents/quenching/assets/bin/quenching/config/autonomy.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/config/checkout.py": "source",
+
     ".agents/quenching/assets/bin/quenching/config/ci.py": "source",
 
     ".agents/quenching/assets/bin/quenching/config/done.py": "source",
@@ -1364,6 +1366,8 @@
 
     ".agents/skills/quenching-specs/references/specs-create/plan-mapping.md": "source",
 
+    ".agents/skills/quenching-specs/references/specs-create/quenching-checkout.md": "source",
+
     ".agents/skills/quenching-specs/references/specs-create/step-1-classify.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-create/step-2-title.md": "source",
@@ -1593,6 +1597,8 @@
     ".claude/skills/quenching-specs/references/specs-conclude/step-9-report.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-create/plan-mapping.md": "source",
+
+    ".claude/skills/quenching-specs/references/specs-create/quenching-checkout.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-create/step-1-classify.md": "source",
 

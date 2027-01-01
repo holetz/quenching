@@ -67,6 +67,42 @@ class Repository(unittest.TestCase):
         self.assertEqual({}, run(command, cwd or self.root), command)
 
 
+class SpecWorker(Repository):
+    """The verbs refused to a session the client names as a spec worker, and to no other."""
+
+    def answer(self, command, agent):
+        event = {"tool_input": {"command": command}, "cwd": str(self.root)}
+        if agent:
+            event["agent_type"] = agent
+        done = subprocess.run([sys.executable, "-I", str(HANDLER)], input=json.dumps(event),
+                              capture_output=True, text=True, check=True)
+        return json.loads(done.stdout).get("hookSpecificOutput", {})
+
+    def test_the_worker_is_refused(self):
+        incident = "git add x 2>/dev/null; git reset -q 2>/dev/null; git status --short"
+        for command, verb in ((incident, "git reset"), ("git -C . reset --hard", "git reset"),
+                              ("sh -c 'git reset HEAD~1'", "git reset"), ("git clean -fd", "git clean"),
+                              ("git clean -n", "git clean"), ("git stash", "the stash"),
+                              ("git stash pop", "the stash"), ("env X=1 git stash push -u", "the stash")):
+            for agent in ("quenching-spec-runner", "quenching:spec-runner"):
+                with self.subTest(command=command, agent=agent):
+                    inner = self.answer(command, agent)
+                    self.assertEqual("deny", inner.get("permissionDecision"))
+                    self.assertIn(verb, inner["permissionDecisionReason"])
+
+    def test_reading_the_stash_and_other_git_pass(self):
+        for command in ("git stash list", "git stash show -p", "git merge --abort", "git status",
+                        "echo 'git reset'"):
+            with self.subTest(command=command):
+                self.assertEqual({}, self.answer(command, "quenching-spec-runner"))
+
+    def test_a_session_not_named_as_a_worker_passes(self):
+        for agent in (None, "general-purpose", "quenching-spec-verifier", "spec-orchestrator"):
+            for command in ("git reset -q", "git clean -fd", "git stash"):
+                with self.subTest(command=command, agent=agent):
+                    self.assertEqual({}, self.answer(command, agent))
+
+
 class ForcedPush(Repository):
     def test_a_forced_push_without_lease_is_denied(self):
         for command in ("git push --force", "git push -f origin x", "git push -uf origin x",
@@ -998,7 +1034,7 @@ class SecretCopies(Repository):
         for command in ("cp .env.example .env", "cp .env.sample /tmp/x", "cp .env .env.bak",
                         "cp .env sub/dir/.env", f"cp .env {self.root}/other", "cp config.json /tmp",
                         'echo "cp .env /tmp"', "git commit -m 'cp .env /tmp'",
-                        "cat <<'EOF'\ncp .env /tmp\nEOF", "cp .env $DEST", "cat .env",
+                        "cat <<'EOF'\ncp .env /tmp\nEOF", "cp .env $DEST", "ls .env",
                         "git add .env.example"):
             with self.subTest(command=command):
                 self.assertSilent(command)
@@ -1280,6 +1316,24 @@ class DeployedDispatcher(unittest.TestCase):
                                       cwd=root, env={**__import__("os").environ, "CLAUDE_PROJECT_DIR": str(root)},
                                       timeout=60)
                 with self.subTest(command=name):
+                    out = json.loads(done.stdout)
+                    self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"], done.stdout[:200])
+
+    def test_a_wrapped_git_verb_reaches_the_guard_through_the_deployed_handler(self):
+        root = PLUGIN_ROOT.parent
+        settings = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        hook = next(hook for group in settings["hooks"]["PreToolUse"]
+                    for hook in group["hooks"] if "guard-shell" in hook.get("command", ""))
+        self.assertNotIn("if", hook)  # a rule such as `Bash(git *)` never starts on `bash -c`
+        with tempfile.TemporaryDirectory() as holder:
+            for verb in ("clean -fd", "reset -q", "stash"):
+                payload = json.dumps({"tool_name": "Bash", "agent_type": "quenching-spec-runner",
+                                      "agent_id": "a", "cwd": holder,
+                                      "tool_input": {"command": f"bash -c 'git {verb}'"}})
+                done = subprocess.run(["sh", "-c", hook["command"]], input=payload, capture_output=True,
+                                      text=True, cwd=root, timeout=60,
+                                      env={**os.environ, "CLAUDE_PROJECT_DIR": str(root)})
+                with self.subTest(verb=verb):
                     out = json.loads(done.stdout)
                     self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"], done.stdout[:200])
 

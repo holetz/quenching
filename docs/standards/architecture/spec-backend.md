@@ -70,7 +70,7 @@ are read and how a change lands. Two do: `GitBackend`, and the fake `MemoryBacke
 | `_land(apply, message, sync)` | runs `apply(snapshot)` and makes its changes the store's, all or none, again when another writer came first; refuses a race it lost for good. Without `sync` the write may wait in this clone |
 | `_merge(path, read, mine, current)` | the text to write when the document moved after it was read; None, the default, refuses the write |
 | `_reserve()` | the next id, unique for every clone, or 0 when `_land` allocates it with the document |
-| `_writer()`, `_signature()` | who writes, when no host says it |
+| `_writer()`, `_signature()` | the token of who writes, and the name and e-mail this machine signs with |
 | `read_sections(headings, phase)` | `{id: {heading: text}}`; the default reads the documents, and a store that holds sections apart overrides it |
 | `commits_at_once` | whether a write is everybody's when it answers: false on git, true on the fake |
 
@@ -266,16 +266,8 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   compare-and-swap, so the writers of one clone and its worktrees queue instead of losing to each
   other. The lock is a courtesy and the compare-and-swap stays the guard: a writer that cannot take
   it (no lock support, or 10 s passed, or the thread's deadline) writes all the same, and the
-  operating system drops the lock of a process that died. It is never held over the network, and a
-  sync does not take it.
-- **A host's write has a pending ref of its own.** No caller makes one any more (spec 3263,
-  [specs-portal.md](specs-portal.md) §No write of the core is left for a host); the backend still knows the ref. Such a
-  write builds on the fetched tip and moves
-  `refs/quenching/pending-host/<branch>/<token>`, with a writer token of its own in the activity feed. It never moves or
-  sends the shared pending ref, and `cq specs push` never sends a host's ref. It is deleted once the push is accepted or
-  refused, and kept only when the push got no answer that a second read could settle. A spec the shared ref holds a write
-  on is refused to the host (`sp-host-pending-foreign`). An event of such a write carries the person as `actor`,
-  `via: host` and the optional key `host`.
+  operating system drops the lock of a process that died. A sync does not take it; in a partial clone a
+  git command under it can fetch from the remote, and its Windows form (`msvcrt`) has no test run.
 - **Reads see their own writes.** A read lays the pending commit over the remote tip, also under
   `QUENCHING_SPECS_NO_FETCH`. When a fetch brought a new tip, the read replays the pending changes
   onto it **in memory** and never moves the ref; only a write persists the replay. A conflict is

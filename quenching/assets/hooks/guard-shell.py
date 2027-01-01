@@ -4,6 +4,8 @@ Denies:
 
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
+* a command that prints a `.env` or `.env.<x>` file (`prints_env`), also inside a shell, `eval` or
+  PowerShell; the versioned models and what shows no value pass;
 * under `shared.git.worktreeGuard`, a `git switch` or `git checkout` that moves the primary
   checkout off its branch (`judge_switch`): the default, integration and release branches, a file
   restore and any linked worktree pass; `-B`, `-C` and `--force-create` over a branch that already
@@ -29,6 +31,9 @@ Asks before (`ask`; denied where no one can answer, `can_ask`):
 
 * `git push` that publishes, a `--force-with-lease` one and a remote branch deletion included;
 * `git branch -d`/`-D`/`--delete`.
+
+Denies, in a spec worker's session only (`WORKER_AGENT` against the event's `agent_type`; no name,
+no refusal): `git reset`, `git clean` and a `git stash` other than `list` or `show`, wrapped or not.
 
 These two are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xargs`, `sudo`
 and their like, where a forced push is denied.
@@ -74,7 +79,22 @@ CR_MARK = "\x01"  # stands for the CR that `\` escapes in the split reading: not
 RED = os.path.join(".quenching", "red")
 SECRET_PROGRAMS = ("cp", "ln", "rsync", "install", "mv")
 SECRET = re.compile(r"^\.env(\..+)?$")
-SECRET_TEMPLATES = (".example", ".sample", ".template", ".dist")
+SECRET_TEMPLATES = (".example", ".defaults", ".sample", ".template", ".dist")
+# What prints the text of a file it is given; PowerShell's names included.
+PRINTERS = ("cat", "tac", "nl", "head", "tail", "less", "more", "bat", "batcat", "rev", "sort", "uniq",
+            "paste", "column", "fold", "diff", "od", "xxd", "hexdump", "strings", "base64", "cut", "tee",
+            "grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "mawk",
+            "get-content", "gc", "type", "select-string", "sls")
+# Their first operand is a pattern or a script, not a file, unless an option gave it.
+PATTERN_FIRST = {"grep": "grep", "egrep": "grep", "fgrep": "grep", "ag": "grep", "ack": "grep", "rg": "rg",
+                 "sed": "sed", "awk": "awk", "gawk": "awk", "mawk": "awk"}
+VALUE_LETTERS = {"grep": "efmABCdD", "rg": "efgmABCtT", "sed": "ef", "awk": "Ffv"}
+PATTERN_OPTIONS = ("--regexp", "--file", "--expression")
+VALUE_OPTIONS = (*PATTERN_OPTIONS, "--include", "--exclude", "--exclude-dir", "--glob", "--max-count",
+                 "--after-context", "--before-context", "--context")
+NAMES_ONLY = {"--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"}
+ENV_REASON = ("this prints a `.env` file, and what it shows stays in the session history: list the keys only "
+              "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`.")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # the fallback of heredoc_at
 METACHARACTERS = " \t\n;&|<>()"  # what ends bash's here-document delimiter word
@@ -1643,6 +1663,16 @@ POWERSHELLS = ("pwsh", "powershell")
 RUNNERS = ("xargs", "nice", "stdbuf", "setsid", "ionice", "doas")
 SEARCHERS = ("grep", "egrep", "fgrep", "rg", "ag", "ack")  # `xargs grep git push` pushes nothing
 NESTING = 4  # how deep `sh -c` inside `sh -c` is read
+WORKER_AGENT = re.compile(r"(?:^|[:_-])spec-runner$")  # the worker's agent name, as a client spells it
+WORKER_REASONS = {
+    "reset": "a spec worker never runs `git reset`, which drops a merge in progress: leave the index as it "
+             "is and commit your own paths with `git_write(verb=\"commit\")`; fix a mistake with a new commit.",
+    "clean": "a spec worker never runs `git clean`: list what is there with `git status --porcelain "
+             "--untracked-files=all` and remove your own files by name.",
+    "stash": "a spec worker never writes the stash, which every worktree shares: set work aside with a WIP "
+             "commit under the task's own subject (`git stash list` and `show` pass).",
+}
+_worker = False  # set by `decide` for the one event it judges
 
 
 def inner_text(name: str, args: list[str]) -> str | None:
@@ -1658,9 +1688,85 @@ def inner_text(name: str, args: list[str]) -> str | None:
     return None
 
 
+def env_file(path: str) -> bool:
+    """A `.env` or `.env.<x>` that is no versioned model; a trailing glob counts."""
+    name = os.path.basename(path).rstrip("*")
+    return bool(SECRET.match(name)) and not name.endswith(SECRET_TEMPLATES)
+
+
+def shows_no_value(name: str, args: list[str], short: set, long: set) -> bool:
+    family = PATTERN_FIRST.get(name)
+    if family in ("grep", "rg"):
+        return bool(short & set("qcl" if family == "rg" else "qclL") or long & NAMES_ONLY)
+    if family == "sed":
+        return "i" in short or "--in-place" in long
+    if name in ("select-string", "sls"):
+        return any(arg.lower() == "-quiet" for arg in args)
+    if name != "cut":
+        return False
+    line = " ".join(args)  # the keys: the first field of `=`, and no option that turns it around
+    return bool(re.search(r"(^| )(-d ?=|--delimiter==)( |$)", line)
+                and re.search(r"(^| )(-f ?1|--fields=1)( |$)", line)
+                and all(re.fullmatch(r"-s|--only-delimited|-d=?|--delimiter==|-f1?|--fields=1", arg)
+                        for arg in args if arg.startswith("-")))
+
+
+def prints_env(words: list[str]) -> bool:
+    """Whether the segment, redirections included, shows the values of a `.env` file."""
+    kept, inputs, hidden, index = [], [], False, 0
+    while index < len(words):
+        word = words[index]
+        index += 1
+        if not (word and set(word) <= set("<>&|") and set(word) & set("<>")):
+            kept.append(word)
+            continue
+        descriptor = kept.pop() if kept and kept[-1].isdigit() else ""
+        target = words[index] if index < len(words) else ""
+        index += 1
+        if word in ("<", "<>"):
+            inputs.append(target)
+        elif word in (">", ">>", "&>", "&>>", ">|") and descriptor in ("", "1") \
+                and target not in ("/dev/stdout", "/dev/stderr", "/dev/tty"):
+            hidden = True
+    words = command_words(kept)
+    name = program(words[0]) if words else ""
+    if hidden or name not in PRINTERS:
+        return False
+    args, family = words[1:], PATTERN_FIRST.get(name)
+    files, short, long, given, skip, options = [], set(), set(), False, False, True
+    for arg in args:
+        if skip:
+            skip = False
+        elif options and arg == "--":
+            options = False
+        elif options and arg.startswith("--"):
+            option, equals, _ = arg.partition("=")
+            long.add(option)
+            given = given or option in PATTERN_OPTIONS
+            skip = not equals and option in VALUE_OPTIONS
+        elif options and len(arg) > 1 and arg.startswith("-"):
+            for position, letter in enumerate(arg[1:], 1):
+                short.add(letter)
+                if letter in VALUE_LETTERS.get(family, ""):
+                    given = given or letter in "ef"
+                    skip = position == len(arg) - 1
+                    break
+        else:
+            files.append(arg)
+    if shows_no_value(name, args, short, long):
+        return False
+    if family and not given:
+        files = files[1:]
+    if name == "tee":  # its operands are written to
+        files = []
+    return any(env_file(path) for path in [*files, *inputs])
+
+
 def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
-    """What one segment publishes or deletes, through the wrappers that run it."""
-    words = command_words(words, launch=False)
+    """What one segment publishes, deletes or prints of a `.env`, through the wrappers that run it."""
+    if prints_env(words):
+        found["deny"].append(ENV_REASON)
+    words = command_words(without_redirects(words), launch=False)
     if words and (words[0].startswith("-") or program(words[0]) in RUNNERS):
         runs = ("git", "eval", "cmd", *SHELLS, *POWERSHELLS)
         words = next((words[index:] for index in range(1, len(words))
@@ -1677,12 +1783,14 @@ def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
             except ValueError:
                 tokens = tolerant_tokens(text)
             for segment in segments(tokens):
-                judge_consent(without_redirects(segment), found, depth + 1)
+                judge_consent(segment, found, depth + 1)
         return
     call = git_call(["git", *words[1:]], None)
     if not call:
         return
     subcommand, args, _ = call
+    if _worker and subcommand in WORKER_REASONS and not (subcommand == "stash" and args[:1] in (["list"], ["show"])):
+        found["deny"].append(WORKER_REASONS[subcommand])
     if subcommand == "update-ref":
         if any(a in ("-d", "--delete") for a in args) and any(a.startswith("refs/heads/") for a in args):
             found["warn"].append(Ask(DELETE_ASK))
@@ -2972,7 +3080,7 @@ def judge_tokens(tokens: list[str], directory, found: dict) -> None:
         if follows:
             continue
         judge_command(words, directory, found, settled)
-        judge_consent(stripped, found)
+        judge_consent(raw, found)
         judge_wrapped(stripped, directory, found)
         if words and words[0].startswith("-"):
             judge_behind_env(stripped, directory, found)
@@ -3057,6 +3165,7 @@ def can_ask(raw: str) -> bool:
 
 
 def decide(raw: str) -> dict:
+    global _worker
     try:
         command, directory = event_of(raw)
         # the quick filter reads the command with its continuations joined, never the event's JSON:
@@ -3064,6 +3173,7 @@ def decide(raw: str) -> dict:
         if not command or not (FAST.search(CONTINUATION.sub("", command)) or FAST.search(command)
                                or FAST.search(command.replace("\r", ""))):
             return {}
+        _worker = bool(WORKER_AGENT.search(str(json.loads(raw).get("agent_type") or "")))
         found = judge(command, directory)
     except (ValueError, AttributeError):
         return {}

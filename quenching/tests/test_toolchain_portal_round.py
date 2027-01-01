@@ -189,6 +189,56 @@ class PortalRound(unittest.TestCase):
                         os.kill(pid, signal.SIGKILL)
                 os.waitpid(shell, 0)
 
+    def test_a_command_of_the_seed_never_reads_the_callers_stdin(self):
+        script = ("import os, pathlib, sys; sys.path.insert(0, sys.argv[1]); from scripts import portal_round; "
+                  "print(portal_round._run(pathlib.Path.cwd(), dict(os.environ), sys.executable, '-c', "
+                  "'import sys; print(len(sys.stdin.read()))'))")
+        root = pathlib.Path(portal_round.__file__).parents[1]
+        caller = subprocess.Popen([sys.executable, "-c", script, str(root)], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        try:
+            self.assertEqual(0, caller.wait(timeout=30), "the child waits on the caller's open stdin")
+            self.assertEqual("0", caller.stdout.read().strip())
+        finally:
+            caller.kill()
+            caller.wait()
+            caller.stdin.close()
+            caller.stdout.close()
+
+    def test_a_step_is_a_click_or_a_fill_of_a_data_test(self):
+        self.assertEqual(("click", "see", ""), portal_round._step("click:see"))
+        self.assertEqual(("fill", "since", "a=b:c"), portal_round._step("fill:since=a=b:c"))
+        for given in ("see", "click:", "click:see=1", "fill:since", "fill:=1", "hover:see"):
+            with self.subTest(given=given), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as refused:
+                portal_round.main(["round", "--step", given, "#/"])
+            self.assertEqual(2, refused.exception.code)
+
+    def test_the_steps_act_in_order_and_settle_before_the_shot(self):
+        page = mock.MagicMock()
+        page.locator.return_value.first.evaluate.return_value = "INPUT"
+        self.assertEqual([], portal_round._act(page, [("fill", "since", "2026-01-02"), ("click", "see", "")]))
+        target = 'locator().first'
+        self.assertEqual(['locator', f'{target}.evaluate', f'{target}.fill', 'locator', f'{target}.click',
+                          'wait_for_timeout', 'evaluate'], [name for name, _, _ in page.mock_calls])
+        self.assertEqual([mock.call('[data-test="since"]'), mock.call('[data-test="see"]')],
+                         page.locator.call_args_list)
+
+    def test_a_fill_of_a_select_picks_the_option(self):
+        page = mock.MagicMock()
+        target = page.locator.return_value.first
+        target.evaluate.return_value = "SELECT"
+        self.assertEqual([], portal_round._act(page, [("fill", "milestone", "first")]))
+        target.select_option.assert_called_once_with("first", timeout=portal_round.STEP_MS)
+        target.fill.assert_not_called()
+
+    def test_a_step_that_cannot_run_is_a_finding_and_ends_the_steps(self):
+        page = mock.MagicMock()
+        page.locator.return_value.first.click.side_effect = RuntimeError("Timeout 5000ms exceeded.\nCall log: x")
+        self.assertEqual(["step click:gone: Timeout 5000ms exceeded."],
+                         portal_round._act(page, [("click", "gone", ""), ("fill", "since", "1")]))
+        page.locator.return_value.first.fill.assert_not_called()
+
     def test_round_without_playwright_refuses_and_names_it(self):
         said = io.StringIO()
         with mock.patch.dict(sys.modules, {"playwright": None, "playwright.sync_api": None}), \

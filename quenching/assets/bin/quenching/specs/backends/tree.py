@@ -320,8 +320,6 @@ class TreeBackend(SpecBackend):
     keep_derived = False
 
     read_refusal: dict | None = None    # the refused read that still stands, for `read_notice`
-    #: The name of the host whose request writes through this instance, carried by its events.
-    host_name: str | None = None
     #: The text `read_config` or `held_config` last answered from.
     config_read: str | None = None
     _config_warned = False
@@ -1491,7 +1489,7 @@ class TreeBackend(SpecBackend):
                 events.append(activity.make_event(
                     event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
                     spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
-                    override=override, host=self.host_name))
+                    override=override))
             if spec_id in wrote:
                 if len(events) == first:
                     events.append(activity.trace(f"{prefix}-{self._writer()}-{first:02d}", at,
