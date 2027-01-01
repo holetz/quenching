@@ -155,6 +155,15 @@ GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FIL
                     "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE", "GIT_CONFIG")
 
 
+def environ_snapshot() -> dict[str, str]:
+    """This process's environment as it is now, to hand to a command. With no `env` the child reads the
+    C environment while it starts, and a thread that changes `os.environ` meanwhile makes the start fail
+    with EFAULT. `_data.copy()` is the one copy no writer interrupts: `dict(os.environ)` reads name by
+    name and raises `KeyError` for one deleted in between."""
+    return {os.environ.decodekey(name): os.environ.decodevalue(value)
+            for name, value in os.environ._data.copy().items()}
+
+
 def without_git_location() -> dict[str, str]:
     """This process's environment, for a question about one directory whatever the caller exports."""
     return {name: value for name, value in os.environ.items() if name not in GIT_LOCATION_ENV}
@@ -167,7 +176,7 @@ def _git(cwd: str, *argv: str) -> str:
     import subprocess
     try:
         out = subprocess.run(["git", *argv], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=git_timeout_s(),
+                             timeout=git_timeout_s(), env=environ_snapshot(),
                              cwd=cwd if os.path.isdir(cwd) else ".")
         return out.stdout if out.returncode == 0 else ""
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -357,7 +366,7 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
                                                                           capture_output=True)
         out = run(["git", *argv], timeout=seconds, cwd=cwd,
                   input=None if stdin is None else stdin.encode("utf-8"),
-                  env=unattended_env(["git"], argv, env, cwd))
+                  env=unattended_env(["git"], argv, environ_snapshot() if env is None else env, cwd))
         text = out.stdout.decode("utf-8", "surrogateescape") if raw else _text(out.stdout)
         return out.returncode, text, without_credentials(_text(out.stderr))
     except subprocess.TimeoutExpired:
