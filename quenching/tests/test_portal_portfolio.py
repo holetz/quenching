@@ -255,6 +255,7 @@ class Unread(StoreCase):
         self.assertEqual(["unread"], [s["lane"] for s in seen["loose_stories"]])
         progress, = (m for m in self.panel.summary(self.ctx).metrics if m.label == "Avanço dos épicos")
         self.assertRegex(progress.text, r"^\? de \d+ stories concluídas · 1 não lida$")
+        self.assertEqual("?", progress.value)
 
     def test_the_home_number_is_a_floor_without_an_epic_that_was_not_read(self):
         def progress(refuse):
@@ -262,10 +263,11 @@ class Unread(StoreCase):
             return next(m for m in metrics if m.label == "Avanço dos épicos")
 
         whole = progress(lambda argv: False)
-        self.assertEqual(("", "0 de 3 stories concluídas", (("done", 0), ("todo", 3), ("unknown", 0))), (whole.unit, whole.text, whole.bar))
+        self.assertEqual(("0%", "", "0 de 3 stories concluídas", (("done", 0), ("todo", 3), ("unknown", 0))),
+                         (whole.value, whole.unit, whole.text, whole.bar))
         lost = progress(lambda argv: argv[:2] == ["status", self.empty])
-        self.assertEqual(("nos épicos lidos", "? de ao menos 3 stories concluídas · 1 épico não lido", ()),
-                         (lost.unit, lost.text, lost.bar))
+        self.assertEqual(("?", "nos épicos lidos", "? de ao menos 3 stories concluídas · 1 épico não lido", ()),
+                         (lost.value, lost.unit, lost.text, lost.bar))
 
 
     def test_the_summary_is_partial_only_when_an_epic_or_a_member_was_not_read(self):

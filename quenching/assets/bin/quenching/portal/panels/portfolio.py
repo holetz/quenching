@@ -504,7 +504,7 @@ class Portfolio(Panel):
                 text += " · " + (trn("{n} aguardando o provedor@@one", "{n} aguardando o provedor", missed) if asking
                                  else trn("{n} não lida", "{n} não lidas", missed))
             text += " · " + unopened if lost else ""
-            found.append(Metric(tr("Avanço dos épicos"), f"{round(100 * done / total)}%",
+            found.append(Metric(tr("Avanço dos épicos"), "?" if (floor or missed) and not done else f"{round(100 * done / total)}%",
                                 tr("nos épicos lidos") if lost else "",
                                 text, f"{CQ} status", "#/portfolio",
                                 () if floor else (("done", done), ("todo", total - done - missed), ("unknown", missed))))
