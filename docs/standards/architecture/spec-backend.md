@@ -349,7 +349,7 @@ and a person's verb: no MCP tool serves it. It goes through three methods every 
   before the cut. So does a text the destination cannot give back (`sp-move-unheld`): on Postgres a NUL
   character, a document that is not UTF-8, or a log whose last line has no end.
 
-**A process that was open during the move** (an MCP server, the portal) writes nothing on the store that was
+**A process that was open during the move** (an MCP server) writes nothing on the store that was
 left, and reads nothing of it. Its next command is refused (`sp-store-moved`), and the one after opens the
 store its repository's file names by then, without a restart. In another clone that read the branch in the
 last seconds, a write may still be accepted: it waits in that clone, the branch never takes it, and
@@ -363,8 +363,8 @@ over a changed document stays in the clone with the command that prints its text
 prevents it: the report says so, and `cq specs doctor` names what differs from the list in the mark
 (`sp-store-late-writes`).
 
-*(A bare copy of this repository's store, 3,624 files and 40.2 MB, went to Postgres 18.6 on the same machine in
-15.2 s and back in 6.8 s on 2027-01-01, and the branch had the same git tree.)*
+*(A bare copy of this repository's store, 3,650 files and 40.4 MB, went to Postgres 18.6 on the same machine in
+31 s and back in 8 s on 2027-01-01, with the rows of the views, and the branch had the same git tree.)*
 
 ## The shared layer never derives a repository path from provider configuration
 

@@ -148,7 +148,7 @@ clone or code branch that still names git is refused (`sp-store-moved`) until th
 - **Close the branch to older clones.** A `cq` of 14.4.0 or older can still write to it. Protect `quenching`
   on the host against every push, or upgrade those clones. `cq specs doctor` names what was written late.
   Delete the branch only when you no longer want a way back to what it held.
-- **Time and size.** 40 MB (2,427 specs) took 15 s on one machine and 58 MB of database. All of it goes in one
+- **Time and size.** 40 MB (2,432 specs) took 31 s on one machine and 82 MB of database. All of it goes in one
   transaction of at most 120 s, so move a large store over a fast link.
 
 **To go back**, unprotect the branch and run `cq specs move-store --to git --write`: the same steps and the same
