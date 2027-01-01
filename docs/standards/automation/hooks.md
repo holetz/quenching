@@ -573,7 +573,7 @@ text is not taken for a file; the tables only add a command that passes. A path 
 Inside a process substitution one text passes, the **key listing** `<(cut -s -d= -f1 <path>)`, its options in any order
 and with `| sort` or `| sort -u` after it or not; any other substitution is judged as part of the command around it. The
 refusal stands beside a key listing when the command also searches a folder (`rg`, `grep -r`), or names a `.env` and has
-another parenthesis or a backtick.
+another parenthesis, a backtick, a `$`, a `#` or a backslash.
 It does not see the reading tools, a credential file of another name, a recursive search or a glob such as `*env`,
 a reader behind `xargs`, `find -exec` or a wrapper with options, a script, a variable, `git show`, or a Windows
 path with backslashes; it does refuse a read whose output is only captured (`$(…)`) or piped on. Cost claim: every shell call × one regex (the

@@ -140,8 +140,10 @@ KEY_PATH = (r"""(?!-)[\w./@%+,:-]+|'(?!-)[\w./@%+,:-]+'"""
 KEY_LISTING = re.compile(rf"(?<![<>&\\])<\([ \t]*cut((?:[ \t]+(?:{'|'.join((*KEY_OPTIONS, KEY_PATH))})){{4}})"
                          r"[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)", re.ASCII)
 KEY_WORD = "__keys__"
-# What may print a `.env` that the rule does not read: a search of a folder, and a name beside a parenthesis.
-FOLDER_SEARCH = re.compile(r"\b(?:rg|ag|ack)\b|grep\b[\s\S]*(?:\s-\w*[rR]|\s--(?:rec|der)|recurse)", re.ASCII)
+# What may print a `.env` that the rule does not read: a search of a folder, and a name beside a character
+# that hides operands from it (a parenthesis, a backtick, `$`, `#` or `\`).
+FOLDER_SEARCH = re.compile(r"\b(?:rg|ag|ack)\b", re.ASCII)
+RECURSIVE = re.compile(r"\s-\w*[rR]|\s--(?:rec|der)|recurse", re.ASCII)  # in what follows a `grep`
 ENV_NAMED = re.compile(r"\.env(?!\.(?:example|defaults|sample|template|dist)(?![\w.-]))", re.ASCII)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # the fallback of heredoc_at
@@ -2888,9 +2890,9 @@ def without_key_listings(command: str) -> str | None:
         return KEY_WORD if once else found[0]
 
     left = KEY_LISTING.sub(word, command)
-    if left == command or FOLDER_SEARCH.search(left) or re.search(r"[()`]", left) and ENV_NAMED.search(left):
-        return None
-    return left
+    searches = FOLDER_SEARCH.search(left) or RECURSIVE.search(left.partition("grep")[2])
+    beside = re.search(r"[()`$#\\]", left) and ENV_NAMED.search(left)
+    return None if left == command or searches or beside else left
 
 
 def judge(command: str, directory) -> dict:

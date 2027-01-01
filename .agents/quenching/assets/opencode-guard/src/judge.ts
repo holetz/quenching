@@ -585,8 +585,10 @@ const KEY_LISTING = new RegExp(
   String.raw`(?<![<>&\\])<\([ \t]*cut((?:[ \t]+(?:${[...KEY_OPTIONS, KEY_PATH].join("|")})){4})` +
   String.raw`[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)`, "g")
 const KEY_WORD = "__keys__"
-// O que pode imprimir um `.env` que a regra não lê: a busca numa pasta, e um nome ao lado de um parêntese.
-const FOLDER_SEARCH = /\b(?:rg|ag|ack)\b|grep\b[\s\S]*(?:\s-\w*[rR]|\s--(?:rec|der)|recurse)/
+// O que pode imprimir um `.env` que a regra não lê: a busca numa pasta, e um nome ao lado de um caractere que
+// esconde operandos dela (um parêntese, uma crase, `$`, `#` ou `\`).
+const FOLDER_SEARCH = /\b(?:rg|ag|ack)\b/
+const RECURSIVE = /\s-\w*[rR]|\s--(?:rec|der)|recurse/ // no que vem depois de um `grep`
 const ENV_NAMED = /\.env(?!\.(?:example|defaults|sample|template|dist)(?![\w.-]))/
 
 /** O comando com cada lista de chaves como uma palavra neutra; null onde não há nenhuma, ou onde o que sobra
@@ -594,8 +596,9 @@ const ENV_NAMED = /\.env(?!\.(?:example|defaults|sample|template|dist)(?![\w.-])
 function withoutKeyListings(command: string): string | null {
   const left = command.replace(KEY_LISTING, (text: string, words: string) =>
     KEY_OPTIONS.every((option) => words.match(new RegExp(`[ \\t](?:${option})(?![^ \\t])`, "g"))?.length === 1) ? KEY_WORD : text)
-  if (left === command || FOLDER_SEARCH.test(left) || (/[()`]/.test(left) && ENV_NAMED.test(left))) return null
-  return left
+  const searches = FOLDER_SEARCH.test(left) || (left.includes("grep") && RECURSIVE.test(left.slice(left.indexOf("grep"))))
+  const beside = /[()`$#\\]/.test(left) && ENV_NAMED.test(left)
+  return left === command || searches || beside ? null : left
 }
 
 /** Um `.env` ou `.env.<x>` que não é modelo versionado; um glob no fim conta. */
