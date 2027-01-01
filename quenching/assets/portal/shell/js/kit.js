@@ -555,7 +555,9 @@ export function StateBadge({ state }) {
 
 // Cada leitura traz em `denied` as escritas que o papel da pessoa não permite, `{"painel/escrita": "quem pode"}`, pelo
 // mesmo guarda da escrita: `may` diz se o botão aparece, e `RoleNote` diz quem pode. Quem recusa é sempre o servidor.
-export const may = (data, write) => !consulting() && !((data && data.denied) || {})[write];
+// `allowed` é só o papel; `may` junta a ele a tela que só lê.
+export const allowed = (data, write) => !((data && data.denied) || {})[write];
+export const may = (data, write) => !consulting() && allowed(data, write);
 
 // `writes` são `[escrita, o que ela faz]` dos botões que esta tela teria; só as recusadas são ditas.
 export function RoleNote({ data, writes }) {
