@@ -306,6 +306,17 @@ def _reported_unknown(document: dict, key: str) -> bool:
                                                             for leaf in under)
 
 
+def cmd_checkout(args) -> int:
+    """The quenching checkout this person declared, checked; a refusal says the command that fixes it."""
+    from quenching.config.checkout import resolve   # deferred: only this verb needs the leak gate's reader
+
+    answer = resolve(resolve_root(args.root))
+    if not answer["ok"]:
+        return refuse(answer, args.json)
+    emit(args.json, answer, answer["path"])
+    return OK
+
+
 def _parse_value(raw: str):
     """A JSON value when it parses (`6`, `true`, `["a"]`), else the text itself."""
     try:
@@ -473,6 +484,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="wait for a hold to clear; silent unless held, exit 75 when still held")
     mp.add_argument("--gpu", action="store_true", help="read the GPU too, and count it")
     mp.add_argument("--json", action="store_true", help="machine-readable output")
+    cp = sub.add_parser("checkout", help="print the quenching checkout your own layers declare, once checked")
+    cp.add_argument("--json", action="store_true", help="machine-readable output")
     xp = sub.add_parser("export", help="print the repository layer as the envelope a service would hold")
     xp.add_argument("--json", action="store_true", help="machine-readable output")
     ip = sub.add_parser("init", help="seed .agents/quenching.json with every adjustable default")
@@ -514,5 +527,5 @@ def main(argv: list[str]) -> int:
         parser.print_usage(sys.stderr)
         return REFUSAL
     return {"host": cmd_host, "machine": cmd_machine, "export": cmd_export, "init": cmd_init,
-            "check": cmd_check,
+            "check": cmd_check, "checkout": cmd_checkout,
             "schema": cmd_schema, "set": cmd_set, "unset": cmd_set}.get(args.cmd, cmd_show)(args)
