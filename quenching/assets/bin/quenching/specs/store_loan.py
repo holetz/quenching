@@ -15,13 +15,13 @@ import threading
 import time
 from contextvars import ContextVar
 
-from quenching.common.config import find_repo_root, keeps_git_store, repository_document
+from quenching.common.config import find_repo_root, keeps_git_store, repository_document, store_declaration
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
 from quenching.common.output import PLAIN, own_streams, say
 from quenching.common.remote import commit_base
 from quenching.specs import claims, directory, members, roles
-from quenching.specs.backends import open_backend, reset_listing_cache
+from quenching.specs.backends import forget_backend, open_backend, reset_listing_cache
 from quenching.specs.backends.base import (READ_ONLY_ENV, READING_ONLY, BackendRefusal, SpecBackend,
                                           transport_read_only)
 from quenching.specs.backends.git import GitBackend, origin_url
@@ -36,6 +36,7 @@ from quenching.specs.milestone_scope import read_infos, store_index
 from quenching.specs.parse import edit
 from quenching.specs.parse.epics import hold_blocked, member_state, parse_items
 from quenching.specs.parse.sections import OMITTED_LINE
+from quenching.specs.store import host_login
 
 # The store's listing, its derived documents and the page being read are kept by the process: one verb at a time.
 _STDIO = threading.RLock()
@@ -315,8 +316,17 @@ def fetch(root: str) -> None:
         fetch_first(backend)
 
 
-def open_store(root: str):
-    """`(backend, refusal)`: the store of the repository at `root`, opened as `cq specs` opens it."""
+def open_store(root: str, database=None):
+    """`(backend, refusal)`: the store of the repository at `root`, opened as `cq specs` opens it, or with the
+    Postgres login that the function `database` answers at each connection. One given to a store that is no
+    Postgres is refused: the host believes its people read a database."""
+    if database is not None:
+        if store_declaration(repository_document(root)[0]) != "postgres":
+            return None, {"code": "sp-store-invalid", "exit": 2,
+                          "message": "the host gives a database credential, and the configuration of this project does "
+                                     "not declare a Postgres store; nothing was read"}
+        host_login(root, database)
+        forget_backend(root)
     return open_backend(root)
 
 

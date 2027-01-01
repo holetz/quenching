@@ -993,7 +993,7 @@ for _name in READS:
     setattr(PostgresBackend, _name, _over_one_revision(_name))
 
 
-#: `(root, address, password, repository) -> (store, refusal)`: each is opened once, and one that
+#: `(root, address, password or the login of a host, repository) -> (store, refusal)`: each is opened once, and one that
 #: did not open is not tried again by the same command.
 _OPENED: dict[tuple, tuple] = {}
 
@@ -1004,7 +1004,7 @@ def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
     address, repository, refusal = postgres_address(root)
     if refusal:
         return None, refusal
-    key = (root, address.conninfo(), address.password, repository)
+    key = (root, address.conninfo(), address.login or address.password, repository)
     if key not in _OPENED:
         store = PostgresBackend(address, repository, find_repo_root(root))
         try:

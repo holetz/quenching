@@ -11,7 +11,7 @@ the pillar is part of the contract.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from importlib.util import find_spec
 
 from quenching.common.config import find_repo_root
@@ -28,8 +28,11 @@ from quenching.portal.words import Words
 _LENDER = "quenching.specs.store_loan"      # what `cq` lends at dispatch; a host has no dispatch
 
 
-def _open(root: str):
+def _open(root: str, database: Callable[[], Mapping] | None = None):
     """`(root, store, lender)` of the repository at `root`, as `cq portal serve` opens it."""
+    if database is not None and not callable(database):
+        raise HostRefused("portal-bad-database", "`database` must be a function that answers the login of the store, and "
+                                                 "not the login itself")
     if borrow(STORE) is None and find_spec("quenching.specs") is not None:
         lend(STORE, _LENDER)
     lender = borrow(STORE)
@@ -38,7 +41,7 @@ def _open(root: str):
                                              "installed here", "`cq deploy --target . --modules quenching-specs --write`")
     root = find_repo_root(root)
     with unattended():
-        store, refusal = lender.open_store(root)
+        store, refusal = lender.open_store(root, **({} if database is None else {"database": database}))
     if refusal:
         raise HostRefused(refusal.get("code", "portal-no-store"), refusal.get("message", "the store did not open"),
                           refusal.get("remedy", ""))
@@ -52,7 +55,8 @@ def _start(root: str, store, lender) -> None:
 
 def embed(root: str, caller: Callable[[Request], Caller | None], *, extensions: Iterable[Extension] = (),
           core: Iterable[str] | None = None, read_only: bool = False, language: str | None = None,
-          writes: Iterable[str] = (), origin: str = "", name: str = "") -> Portal:
+          writes: Iterable[str] = (), origin: str = "", name: str = "",
+          database: Callable[[], Mapping] | None = None) -> Portal:
     """The portal of the project at `root` for a host that answers for the person of each request.
 
     `caller` is asked on every request, assets included, and answers None for one that may not enter; it may also raise
@@ -60,9 +64,16 @@ def embed(root: str, caller: Callable[[Request], Caller | None], *, extensions: 
     screens only read; `read_only` stops the extensions' own writes too. `language` (`pt-BR` or `en`) wins over the
     `shared.portal.language` of the project.
 
+    `database` is how the host logs in to the Postgres store that the project declares, in place of the credential of
+    the user layer. It is called at each new login, never with a request in hand, and answers `{"user": …, "password":
+    …, "host": …}`: `host` names the server, or servers, the password may be sent to, and is left out only for one on
+    this machine; `rootCert` is the path of a certificate authority of your own. What it answers is kept nowhere, so a
+    token that expires is the host's to renew. With a Postgres store, `root` may be a folder with `.agents/` and no
+    `.git`.
+
     `writes`, `origin` and `name` are accepted as before. No write of the core is left for a host: `rank` grants
     nothing, and a declared `origin` still has to come on every POST."""
-    root, store, lender = _open(root)
+    root, store, lender = _open(root, database)
     portal = Portal(root, caller=caller, extensions=extensions, core=core, read_only=read_only, store=store,
                     lender=lender, language=language, writes=writes, origin=origin, name=name)
     _start(root, store, lender)
