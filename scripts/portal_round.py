@@ -66,8 +66,10 @@ def _deferred():
 
 
 def _run(cwd: Path, env: dict, *argv: str, stdin: str | None = None) -> str:
+    # Never the caller's stdin: a child that reads it hangs while a harness keeps it open.
+    source = {"stdin": subprocess.DEVNULL} if stdin is None else {"input": stdin}
     with _deferred():  # the whole command: a kill would leave its own children running
-        done = subprocess.run(argv, cwd=cwd, env=env, input=stdin, capture_output=True, text=True, encoding="utf-8")
+        done = subprocess.run(argv, cwd=cwd, env=env, **source, capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0:
         raise Refusal(f"`{' '.join(argv)}` failed:\n{done.stdout}{done.stderr}")
     return done.stdout
