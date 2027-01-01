@@ -912,6 +912,26 @@ class TheCeiling(SlotRepo):
         self.assertEqual(slots.survey(self.main)["slots"][0]["locked"], lock)
         self.assertEqual(_git(got["path"], "branch", "--show-current").strip(), "plan/1-x")
 
+    def test_tracked_paths_that_change_between_file_and_folder_do_not_keep_the_slot(self):
+        pathlib.Path(self.main, "a").write_text("file\n", encoding="utf-8")
+        pathlib.Path(self.main, "b").mkdir()
+        pathlib.Path(self.main, "b", "x").write_text("in folder\n", encoding="utf-8")
+        _git(self.main, "add", "a", "b/x")
+        _git(self.main, "commit", "-q", "-m", "a file and a folder")
+        _git(self.main, "push", "-q", "origin", "main")
+        _git(self.main, "switch", "-q", "-c", "plan/2-y")
+        _git(self.main, "rm", "-q", "-r", "a", "b")
+        pathlib.Path(self.main, "a").mkdir()
+        pathlib.Path(self.main, "a", "x").write_text("now a folder\n", encoding="utf-8")
+        pathlib.Path(self.main, "b").write_text("now a file\n", encoding="utf-8")
+        _git(self.main, "add", "a/x", "b")
+        _git(self.main, "commit", "-q", "-m", "swapped")
+        _git(self.main, "switch", "-q", "main")
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((0, got["path"]), (code, out.get("path")), out)
+
     def _leave_bootstrap(self, path):
         info = _git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip()
         with open(info, "a", encoding="utf-8") as fh:

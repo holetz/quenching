@@ -616,26 +616,27 @@ def _overwritten(path: str, primary: str, incoming: str | None) -> list[str]:
                                "--diff-filter=A", "HEAD", incoming) if incoming else (1, "", "")
     if code != 0:
         return []
+    # What stands in the way of each added path: a file at it or above it, or a folder at it,
+    # whose whole content goes.
     found: set[str] = set()
     for name in filter(None, out.split("\0")):
         parts = name.split("/")
         for end in range(1, len(parts) + 1):
-            rel = "/".join(parts[:end])
             full = os.path.join(path, *parts[:end])
             if _is_link(full) or not os.path.lexists(full):
                 break
-            if not os.path.isdir(full):
-                found.add(rel)
+            if end == len(parts) or not os.path.isdir(full):
+                found.add("/".join(parts[:end]))
                 break
-        else:
-            # A folder where the branch has a file: everything in it goes.
-            if os.path.isdir(full):
-                found.add(name + "/")
     if not found:
         return []
+    # Of those, only what HEAD does not track: the slot is clean, so that is ignored content.
+    code, out, _err = _git_run(path, *SAFE, "--literal-pathspecs", "ls-files", "-z", "--others",
+                               "--", *sorted(found))
     areas = _area_names(primary)
-    return [e for e in undeclared(path, sorted(found), declared_regenerable(load_config(primary)))
-            if not _collected(e, areas) and not _holds_no_file(path, e)]
+    return [e for e in undeclared(path, list(filter(None, out.split("\0"))),
+                                  declared_regenerable(load_config(primary)))
+            if not _collected(e, areas)]
 
 
 def _overwrite_refusal(slot: dict, cap: int, lost: list[str]) -> dict:
@@ -1561,7 +1562,8 @@ def release(args) -> int:
 def migrate(args) -> int:
     """Retire the free sibling slots of a repository whose slots now go inside it. A dry run
     unless `--write`; a held slot is never touched, and no slot is ever moved. Exit 1 when the
-    files could not be moved out, or git refused the removal, of a slot the dry run gives as retirable (`failed` on its `kept` entry)."""
+    files could not be moved out, or git refused the removal, of a slot the dry run gives as
+    retirable (`failed` on its `kept` entry)."""
     view = survey(os.getcwd())
     where = location(view["primary"])
     write = bool(getattr(args, "write", False))
