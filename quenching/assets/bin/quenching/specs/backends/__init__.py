@@ -276,11 +276,10 @@ def held_config(root: str) -> tuple[dict, dict | None]:
     message names no absolute path of this machine."""
     backend, err = declared_store(root)
     if backend is None:
-        if err.get("code", "").startswith(("sp-pg-", "sp-store-", "sp-credential-")):
-            why, again = err["message"], "repair it and run it again"
-        else:
-            why = f"the git store needs a '{DEFAULT_REMOTE}' remote, and this repository has none"
-            again = "add the remote and run it again"
+        if err.get("code") != "sp-git-no-remote":
+            return {}, err          # its own code and way out: the store did not open, whatever was asked
+        why = f"the git store needs a '{DEFAULT_REMOTE}' remote, and this repository has none"
+        again = "add the remote and run it again"
     else:
         try:
             return backend.held_config(), None

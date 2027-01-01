@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from quenching.specs.backends.base import BackendRefusal
 
 OLDEST_PSQL = 16
-CONNECT_TIMEOUT_S = 10
+CONNECT_TIMEOUT_S = 5
 STATEMENT_TIMEOUT_S = 60
 #: The statement undid itself because of another one, so sending it again is safe.
 RETRY_STATES = ("40001", "40P01")

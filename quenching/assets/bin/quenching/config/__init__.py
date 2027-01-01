@@ -264,6 +264,10 @@ def cmd_check(args) -> int:
     if "backend" in document and store_declaration(document) == "git":
         named["ignored"] = ["backend"]
         human += "\n" + STORE_KEY_IGNORED
+    from quenching.specs.config import store_unread   # deferred: the specs pillar is heavy
+    if unread := store_unread(root):
+        named["storeRead"] = unread
+        human += "\n" + unread
     found = bool(missing or unknown or malformed)
     from quenching.config.review import review_rows    # deferred: it loads the store and git
     rows = review_rows(root, document)     # advice with its numbers, never part of the exit code

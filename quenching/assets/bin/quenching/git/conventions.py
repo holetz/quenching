@@ -19,7 +19,8 @@ import os
 import re
 
 from quenching.common.frontmatter import parse_frontmatter
-from quenching.common.config import artifact_language, config_name_for, load_config, namespace
+from quenching.common.config import (artifact_language, config_name_for, find_repo_root, load_config,
+                                     namespace)
 from quenching.common.io import read_text
 from quenching.common.output import emit
 from quenching.common.workref import TYPES
@@ -145,6 +146,10 @@ def cmd_conventions(args) -> int:
                "config": cfg["config"], "configUnknown": cfg["configUnknown"],
                "configBad": cfg["configBad"]}
     language = artifact_language(cwd)
+    from quenching.specs.config import store_unread   # deferred: the specs pillar is heavy
+    if unread := store_unread(find_repo_root(cwd)):
+        payload["storeRead"] = unread
+        lines.append(unread)
     if language:
         payload["artifactLanguage"] = language
         lines.append(f"artifact language: {language}")

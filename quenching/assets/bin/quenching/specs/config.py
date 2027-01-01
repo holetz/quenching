@@ -15,7 +15,7 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE,
                                      infer_base_branch,
                                      load_config as load_envelope, namespace, origin_remote,
                                      hidden_config, keeps_git_store, keeps_own_store, language_in,
-                                     lost_config, posix_path, repeated_key,
+                                     lost_config, posix_path, repeated_key, repository_document,
                                      store_declaration)
 from quenching.common.git import _git
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
@@ -162,6 +162,17 @@ def _store_values(out: dict, root: str) -> dict:
         if unread and (out["backendDeclared"] or declared_store(root)[0] is not None):
             out["configUnread"] = unread
     return values
+
+
+def store_unread(root: str) -> str | None:
+    """One line for a command that answers from the files, when the Postgres store did not open and
+    its configuration was therefore not read; None otherwise."""
+    if store_declaration(repository_document(root)[0]) != "postgres":
+        return None
+    from quenching.specs.backends import declared_store, refused_read   # deferred: backends imports config
+    if declared_store(root)[0] is not None:
+        return None
+    return refused_read(root)["message"]
 
 
 def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
