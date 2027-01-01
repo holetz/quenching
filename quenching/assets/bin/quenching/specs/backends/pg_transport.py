@@ -209,7 +209,8 @@ class Psql:
     def _not_connected(self, lost: Unanswered) -> BackendRefusal:
         said = lost.err["message"]
         denied = any(word in said for word in _TURNED_AWAY) and not any(word in said for word in _AWAY_WORDS)
-        if denied:
+        if denied:                  # the server answered: it is the login it turned away
+            said = said.replace("gave no answer", "turned the login away", 1)
             return BackendRefusal(_refusal(
                 "sp-pg-denied", f"{said}. Check the user, the password, the database and the TLS "
                 "options of the store; nothing was read or written"))

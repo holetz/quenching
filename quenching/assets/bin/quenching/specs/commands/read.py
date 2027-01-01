@@ -408,7 +408,7 @@ def _no_fetch_refusal(args, root: str, backend) -> dict | None:
         if not keeps_git_store(repository_document(root)[0]):
             return None             # refused by the open, which asks nobody
         backend = declared_store(root)[0]
-    if backend is not None and not backend.has_local_ref():
+    if backend is not None and hasattr(backend, "has_local_ref") and not backend.has_local_ref():
         return {"code": "sp-no-local-ref", "exit": 2,
                 "message": f"--no-fetch reads the local ref '{backend.tracking_ref}', which does not "
                            "exist here; run a command without --no-fetch once to fetch the store"}

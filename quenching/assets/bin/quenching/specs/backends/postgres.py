@@ -17,6 +17,7 @@ import uuid
 from collections.abc import Iterator, Mapping
 
 from quenching.common.cache import cache_path
+from quenching.common.config import find_repo_root
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import shell_line
 from quenching.specs import activity, elements
@@ -357,6 +358,12 @@ class PostgresBackend(TreeBackend):
     def close(self) -> None:
         self.psql.close()
 
+    def opens(self) -> None:
+        """Refuse a database that does not hold this repository."""
+        if self.psql.ask("select to_jsonb(r.state) from quenching.repository r where r.name = $1",
+                         self.repository) is None:
+            raise self.no_repository()
+
     # -- one revision ------------------------------------------------------------- #
     def _current(self) -> _State:
         """The snapshot of now: the last one while the repository has not moved."""
@@ -610,6 +617,49 @@ class PostgresBackend(TreeBackend):
 
 for _name in READS:
     setattr(PostgresBackend, _name, _over_one_revision(_name))
+
+
+#: `(root, address, password, repository) -> (store, refusal)`: each is opened once, and one that
+#: did not open is not tried again by the same command.
+_OPENED: dict[tuple, tuple] = {}
+
+
+def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
+    """The Postgres store the repository of `root` declares, or why it did not open."""
+    from quenching.specs.store import postgres_address     # store imports this package
+    address, repository, refusal = postgres_address(root)
+    if refusal:
+        return None, refusal
+    key = (root, address.conninfo(), address.password, repository)
+    if key not in _OPENED:
+        store = PostgresBackend(address, repository, find_repo_root(root))
+        try:
+            store.opens()
+            _OPENED[key] = store, {}
+        except BackendRefusal as refused:
+            store.close()
+            _OPENED[key] = None, refused.err
+    return _OPENED[key]
+
+
+def forget_failures() -> None:
+    """Let the next command try again: a long-lived process outlives a database that was away."""
+    for key, (store, _) in list(_OPENED.items()):
+        if store is None:
+            del _OPENED[key]
+
+
+def opened_notice(root: str) -> dict | None:
+    """The `read_notice` of the Postgres store of `root`, one that did not open included."""
+    for key, (store, refusal) in _OPENED.items():
+        if key[0] != root:
+            continue
+        if store is not None:
+            return store.read_notice()
+        return {"code": "sp-store-read-refused", "refusal": refusal.get("code"),
+                "message": "the configuration of the store was not read (milestones, objectives and "
+                           f"roles included): {refusal.get('message')}"}
+    return None
 
 
 def _line(raw: bytes) -> list[str | None]:

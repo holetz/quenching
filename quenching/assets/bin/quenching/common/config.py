@@ -969,7 +969,7 @@ def artifact_language(root: str) -> str | None:
     if shared:
         return shared
     values = namespace(envelope, "specs")
-    if keeps_git_store(envelope["data"]):
+    if keeps_own_store(envelope["data"]):
         from quenching.specs.backends import branch_config   # deferred: specs imports this
         return language_in(branch_config(root)) or language_in(values)
     return language_in(values)

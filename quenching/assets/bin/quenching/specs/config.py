@@ -387,7 +387,7 @@ def remember_opening_file(root: str, envelope: dict) -> None:
     file was lost, or stopped naming the store, keeps what the file said when it was there."""
     document = envelope.get("document")
     if root in _FILE_ROLES and (not envelope.get("present") or (
-            _FILE_STORE.get(root) == "git" and store_declaration(document) != "git")):
+            _FILE_STORE.get(root) in ("git", "postgres") and store_declaration(document) != _FILE_STORE[root])):
         return
     remember_file_roles(root, document)
 
@@ -407,7 +407,7 @@ def _still_unread(root: str) -> dict | None:
                                   "names another store since")
 
 
-def _held_store(root: str) -> bool:
+def _held_store(root: str) -> str | None:
     from quenching.specs.backends import held_store   # deferred: backends imports config
     return held_store(root)
 
@@ -594,13 +594,13 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     # The file is gone or stopped naming the store, and the writes still go to the store this
     # process holds open: its configuration stays in effect, with the roles the file goes on
     # declaring, or the ones it declared when it last named the store.
-    lost = not out["present"] or opened and (
-        not keeps_git_store(obj)
-        or store_declaration(obj) == "undeclared" and _FILE_STORE.get(root) == "git")
+    lost = not out["present"] or bool(opened) and (
+        ("git" if keeps_git_store(obj) else store_declaration(obj)) != opened
+        or store_declaration(obj) == "undeclared" and _FILE_STORE.get(root) in ("git", "postgres"))
     kept = {key: values.get(key) for key in _kept_roles(own)} if lost else {}
     # What the file DECLARES, apart from `out["backend"]`, the store in effect.
     out["backendDeclared"] = store_declaration(obj) != "undeclared"
-    branch = _read_backend(out, {**obj, "backend": "git"} if lost else obj, values, root)
+    branch = _read_backend(out, {**obj, "backend": opened or "git"} if lost else obj, values, root)
     values.update(kept)
     branch = {key: value for key, value in branch.items() if key not in kept}
     if lost:
@@ -609,7 +609,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
                 and (key != "rolePolicy" or restricts(value))}
         values.update(last)
         own.update(last)
-    elif keeps_git_store(obj):
+    elif keeps_own_store(obj):
         remember_file_roles(root, envelope["document"])
     out["backendDeclared"] = out["backendDeclared"] and not lost
     # A malformed branch value counts as undeclared, so the file's `specs` key still answers.
@@ -625,7 +625,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     if mistyped:
         top = mistyped.split(".")[0].split("[")[0]
         unread = STORE_CONFIG if top in branch else name, f"`{mistyped}` has the wrong type"
-    elif twice := _repeated_role(envelope, own, branch, root, out["backend"] == "git"):
+    elif twice := _repeated_role(envelope, own, branch, root, out["backend"] in ("git", "postgres")):
         unread = twice[0], f"`{twice[1]}` is declared more than once"
     elif nobody := unmatched_person(declared.get("people")):
         unread = (STORE_CONFIG if "people" in branch else name,
