@@ -350,8 +350,9 @@ and a person's verb: no MCP tool serves it. It goes through three methods every 
   character, a document that is not UTF-8, or a log whose last line has no end.
 
 **A process that was open during the move** (an MCP server) writes nothing on the store that was
-left, and reads nothing of it. Its next command is refused (`sp-store-moved`), and the one after opens the
-store its repository's file names by then, without a restart. In another clone that read the branch in the
+left. Its next command is refused (`sp-store-moved`), and the one after opens the store its repository's file
+names by then, without a restart. On git a read in the first second may still answer from the tip this
+process had (`TIP_MEMO_S`); a write asks again. In another clone that read the branch in the
 last seconds, a write may still be accepted: it waits in that clone, the branch never takes it, and
 `--carry` does.
 

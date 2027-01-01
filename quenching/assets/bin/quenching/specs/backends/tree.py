@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass
 
 from quenching.common.leak import guard_store_name, guard_store_write
-from quenching.common.output import say as print, stderr
+from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs import activity, elements
 from quenching.specs import requests as request_model
 from quenching.specs.backends.base import (STATED, BackendRefusal, SpecBackend, artifact_owner,
@@ -75,7 +75,7 @@ def closed_store(state: str | None, where: str, mark: dict | None = None) -> Bac
         day = f" on {day}" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else ""
         here = next(kind for kind in STORE_KINDS if kind != other)
         to = other if state == MOVED_STATE else here
-        finish = f"`cq specs move-store --to {to} --write`"
+        finish = f"`{shell_line(['cq', 'specs', 'move-store', '--to', to, '--write'])}`"
         message = (f"the store {where} is {said}: its specs moved to the `{other}` store{day}, so no spec was "
                    f"read or written here. Take the project configuration that names `{other}`, or, when the "
                    f"move stopped halfway, run {finish}; writes this clone has not sent are kept, and "

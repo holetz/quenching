@@ -4,11 +4,14 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 import _paths  # noqa: F401
 from _move_repo import MoveRepo
 from _pg_repo import CQ
+
+from quenching.specs.backends.git import TIP_MEMO_S
 
 OTHER = {"git": "postgres", "postgres": "git"}
 WRITES = (
@@ -86,6 +89,7 @@ class OpenProcess(MoveRepo):
         other = self.another_clone()
         here, there = self.serve(self.root), self.serve(other)
         self.move(OTHER[left], "--write")
+        time.sleep(TIP_MEMO_S)      # a read may still answer from the tip this long
         self.kept = self.held(left)
         return here, there
 
