@@ -73,7 +73,6 @@ DEFAULT_REMOTE = "origin"
 # In a pending commit only, never on the branch: what the last push of it sent, `+/<path>` with the
 # blob or `-/<path>` for a removal, kept until a sync learns whether that push landed.
 SENT_DIR = "specs/.sent"
-LOCATOR_PREFIX = "quenching:"
 COMMIT_PREFIX = "[skip ci] specs:"
 FETCH_TTL_S = 30
 TIP_MEMO_S = 1.0   # one read pass resolves the tip once; a longer-lived process re-reads it
@@ -161,17 +160,6 @@ def _holds_config(text: str | None) -> bool:
         return False
     specs = value.get("specs") if isinstance(value, dict) else False
     return specs is None or isinstance(specs, dict)
-
-
-def stale_write_refusal(spec_id: int, expected: str, actual: str | None) -> BackendRefusal:
-    """The document changed on the branch after the caller read it."""
-    return _refusal(
-        "sp-git-stale-write",
-        f"spec {spec_id} changed on branch '{STORE_BRANCH}' after it was read — expected blob "
-        f"{expected[:12]}, found {(actual or 'none')[:12]}; re-read the spec and reapply the "
-        "change instead of merging two documents automatically",
-        id=spec_id, expectedBlob=expected, actualBlob=actual,
-        remedy="re-read the spec and reapply the change")
 
 
 def _discards(spec_id: int, before: dict, local: dict, remote: dict) -> list[dict]:
@@ -357,18 +345,6 @@ def sweep_old_stamps(folder: str) -> None:
 
 _UNSET = object()
 
-# Every derived field of a lean row: derived, demanded of a cached row and read from this one table,
-# so a new field is recomputed instead of missing from a row another version cached.
-_LEAN_FIELDS = {
-    "title": lambda info: info["frontmatter"].get("title", ""),
-    "records": derive_labels,
-    "epic": lambda info: info["frontmatter"].get("epic"),
-    "workItemType": lambda info: info["frontmatter"].get("workItemType"),
-    "level": presentation_level,
-    "pendingRequest": lambda info: request_model.pending(info["frontmatter"]),
-}
-
-
 class GitBackend(TreeBackend):
     """Specs on a git branch, written by plumbing and read from the remote-tracking ref.
 
@@ -376,13 +352,16 @@ class GitBackend(TreeBackend):
     fetched from the target's remote URL, so a reader never writes into the target's `.git`."""
 
     name = "git"
+    called = "the branch"
 
     def __init__(self, repo_root: str, remote: str = DEFAULT_REMOTE,
                  branch: str = STORE_BRANCH, mirror_dir: str | None = None,
                  remote_url: str | None = None, card=_UNSET) -> None:
-        self.repo_root = os.path.abspath(repo_root)
+        super().__init__(os.path.abspath(repo_root))
         self.remote = remote
         self.branch = branch
+        self.place = f"branch '{branch}'"
+        self.where = f"on {self.place}"
         self.mirror_dir = os.path.abspath(mirror_dir) if mirror_dir else None
         self.read_only = self.mirror_dir is not None
         self.remote_url = remote_url
@@ -395,9 +374,6 @@ class GitBackend(TreeBackend):
         self._absent_at: float | None = None    # its last fetch answered "no store", and when
         self._snapshots: dict[str, dict[str, str]] = {}
         self._blob_text: dict[str, str] = {}
-        self._derived: dict[int, tuple[tuple[str, str], dict]] = {}   # spec id -> ((blob, path), info)
-        self._kept: dict[str, tuple] = {}       # name -> (key, what was made from it), `kept`
-        self._indexed: tuple[dict, dict] | None = None      # (blobs of a snapshot, its `_index`)
         self._filed: tuple | None = None
         self._replayed: tuple[tuple[str, str | None], dict[str, str]] | None = None   # what `_view` last laid over
         self._parents: dict[str, str | None] = {}
@@ -418,8 +394,6 @@ class GitBackend(TreeBackend):
         self.last_sync: dict | None = None
         self._writer_id: str | None = None
         self._element_conflicts: list[dict] = []
-        self.ended_findings: list[dict] = []    # what the last `move_spec` did to the findings
-        self.unsettled_findings: list[str] = [] # and the ids of its log it could not read
         self._actor_memo: tuple[tuple, dict] | None = None
 
     # -- the card -------------------------------------------------------------- #
@@ -726,8 +700,6 @@ class GitBackend(TreeBackend):
     never_reached = False                # a repository started here whose remote never answered
     #: The `name` of the host whose request writes through this instance, carried by its events.
     host_name: str | None = None
-    #: Why nobody knows that this store is the right one (`open_backend`): every write refuses with it.
-    undecided: dict | None = None
     pending_unread: str | None = None    # why the last read could not tell what is pending
     tip_unread: str | None = None        # the same for the tracking tip
     _config_warned = False
@@ -966,12 +938,8 @@ class GitBackend(TreeBackend):
     # A long-lived reader (the portal) sets this False and fetches when a person asks, so no
     # read ever waits on the network.
     fetch_on_read = True
-    # True while such a reader answers a read: `read_specs` then derives only the documents whose
-    # blob changed since it last did. A blob is immutable, so nothing here is ever invalidated.
-    keep_derived = False
     # True while such a reader answers one page: every read of it sees the tip the first one saw.
     hold_heads = False
-    provisional: str | None = None      # why the last capture's id was not published
     read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
     # What the elements read could not give. A fetch that answers says nothing about it, so it is
     # kept apart and only a new read of the elements clears it.
@@ -1016,6 +984,17 @@ class GitBackend(TreeBackend):
             return {"view": dict(self._snapshot(tip).blobs), "conflicts": [], "elements": []}
         replay = self._replay(pending, tip)
         return {key: replay[key] for key in ("view", "conflicts", "elements")}
+
+    def _fresh(self, spec_id: int | None = None) -> "_Tree":
+        """The tip after one fetch, with the unsent writes over it."""
+        self._fetch(resolve=False)
+        self._tip_memo = None
+        tip, pending = self._local_tip(), self._pending()
+        if pending is not None:
+            replay = self._replay(pending, tip)
+            if spec_id not in {c["id"] for c in replay["conflicts"]}:
+                return _Tree(self, replay["view"])
+        return self._snapshot(tip)
 
     def refresh_remote(self) -> None:
         """One fetch of the store branch, for a background caller; a refusal is kept for
@@ -1323,17 +1302,6 @@ class GitBackend(TreeBackend):
                 pos = newline + 1 + size + 1
         return {blob: cache[blob] for blob in blobs}
 
-    @staticmethod
-    def _path(phase: str, spec_id: int) -> str:
-        return f"{PHASE_DIRS[phase]}/{spec_id}.md"
-
-    def _read_index(self, snapshot: "_Tree") -> dict[int, tuple[str, str]]:
-        """`_index` of a snapshot being read, made once while the same one is read again."""
-        held = self._indexed
-        if held is None or held[0] is not snapshot.blobs:
-            held = self._indexed = (snapshot.blobs, self._index(snapshot))
-        return held[1]
-
     def _finding_files(self, snapshot: "_Tree") -> dict[str, list[str]]:
         """`elements.finding_files` of a snapshot being read, made once while it is read again."""
         held = self._filed
@@ -1341,62 +1309,7 @@ class GitBackend(TreeBackend):
             held = self._filed = (snapshot.blobs, elements.finding_files(snapshot))
         return held[1]
 
-    @staticmethod
-    def _index(snapshot: "_Tree") -> dict[int, tuple[str, str]]:
-        return index_of(snapshot)
-
-    @staticmethod
-    def _descriptor(spec_id: int, phase: str, path: str) -> dict:
-        return {"id": spec_id, "phase": phase, "folder": phase, "legacy": False,
-                "path": LOCATOR_PREFIX + path}
-
     # -- the five primitives --------------------------------------------------- #
-    def list_specs(self, phase: str | None = None, lean: bool = False,
-                   requests: bool = False) -> list[dict]:
-        """A pending request is left out unless `requests` asks for it (spec 3361)."""
-        snapshot = self._view()
-        index = self._read_index(snapshot)
-        cache = None
-        if lean:
-            cache = LeanCache(self._lean_cache_dir())
-            # Only blobs the cache has not derived yet are read: a warm listing loads no text.
-            cold = [snapshot.blobs[path] for spec_phase, path in index.values()
-                    if phase in (None, spec_phase)
-                    and cache.get(lean_key(spec_phase, snapshot.blobs[path]), _LEAN_FIELDS) is None]
-            if cold:
-                self._texts(cold)
-        rows = []
-        texts = None
-        if not requests and not lean and phase in (None, "plans"):
-            # One batch for the open documents: what tells a request is in the text.
-            texts = snapshot._backend._texts([snapshot.blobs[path] for spec_phase, path
-                                              in index.values() if spec_phase == "plans"])
-        for spec_id, (spec_phase, path) in index.items():
-            if phase is not None and spec_phase != phase:
-                continue
-            if texts is not None and spec_phase == "plans" \
-                    and request_model.pending_text(texts[snapshot.blobs[path]]):
-                continue
-            row = self._descriptor(spec_id, spec_phase, path)
-            if lean:
-                blob = snapshot.blobs[path]
-                key = lean_key(spec_phase, blob)
-                fields = cache.get(key, _LEAN_FIELDS)
-                if fields is None:
-                    info = self._derive(snapshot, spec_id, spec_phase, path)
-                    fields = {name: derive(info) for name, derive in _LEAN_FIELDS.items()}
-                    cache.put(key, fields)
-                if fields["pendingRequest"] and not requests and spec_phase == "plans":
-                    continue
-                row.update({"title": fields["title"],
-                            "state": "closed" if spec_phase == "archive" else "open",
-                            **{name: fields[name] for name in _LEAN_FIELDS},
-                            "records": list(fields["records"])})
-            rows.append(row)
-        if cache is not None:
-            cache.save({lean_key(ph, snapshot.blobs[p]) for ph, p in index.values()})
-        return sorted(rows, key=lambda r: (PHASES.index(r["phase"]), r["id"]))
-
     def _lean_cache_dir(self) -> str | None:
         """The git directory the `list --lean` cache and the fetch stamp sit in: untracked, shared
         by worktrees."""
@@ -1408,65 +1321,6 @@ class GitBackend(TreeBackend):
             if code == 0 and os.path.isdir(path):
                 self._git_dir = path
         return self._git_dir
-
-    def read_spec(self, spec_id: str | int) -> tuple[dict | None, dict]:
-        snapshot = self._view()
-        # A second read in one process means a sweep (list --json, validate): load every text in
-        # one batch instead of one `cat-file` per spec.
-        self._reads = getattr(self, "_reads", 0) + 1
-        if self._reads == 2:
-            snapshot.preload()
-        spec, err = resolve_one(self.list_specs(requests=True), spec_id)
-        if err:
-            return None, err
-        blob, text = snapshot[spec["path"][len(LOCATOR_PREFIX):]]
-        info = derive_info(spec, text)
-        info["_version"] = blob
-        return info, {}
-
-    def documents(self) -> list[str]:
-        """The text of every spec of one snapshot, in one batched blob load and underived."""
-        snapshot = self._view()
-        blobs = [snapshot.blobs[path] for _, path in self._read_index(snapshot).values()]
-        texts = self._texts(blobs)
-        return [texts[blob] for blob in blobs]
-
-    def read_specs(self, spec_ids: list) -> dict[str, dict | None]:
-        """N reads from ONE snapshot: one index, one batched blob load, no per-spec listing."""
-        snapshot = self._view()
-        index = self._read_index(snapshot)
-        wanted = {str(s): index.get(int(s)) if str(s).isdigit() else None for s in spec_ids}
-        snapshot._backend._texts([snapshot.blobs[p[1]] for p in wanted.values() if p])
-        out: dict[str, dict | None] = {}
-        for key, hit in wanted.items():
-            if hit is None:
-                out[key] = None
-                continue
-            out[key] = self._derive(snapshot, int(key), *hit)
-        return out
-
-    def _derive(self, snapshot: "_Tree", spec_id: int, phase: str, path: str) -> dict:
-        """The `info` of one document of `snapshot`; under `keep_derived` its derivation is reused
-        while the blob stands."""
-        seen = (snapshot.blobs[path], path)
-        held = self._derived.get(spec_id) if self.keep_derived else None
-        if held is None or held[0] != seen:
-            info = derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
-            info["_version"] = seen[0]
-            if not self.keep_derived:
-                return info
-            held = self._derived[spec_id] = (seen, info)
-        return {**held[1], "frontmatter": dict(held[1]["frontmatter"])}
-
-    def kept(self, name: str, key, make, always: bool = False):
-        """One value per `name`, only under `keep_derived`: a write and the CLI make their own.
-        `always` keeps it without that."""
-        if key is None or not (self.keep_derived or always):
-            return make()
-        held = self._kept.get(name)
-        if held is None or held[0] != key:
-            held = self._kept[name] = (key, make())
-        return held[1]
 
     def kept_by_heads(self, name: str, make):
         """`kept` under the two commits that decide what a read sees. Kept only when both were read
@@ -1482,126 +1336,9 @@ class GitBackend(TreeBackend):
             self._kept[name] = (heads, value)
         return value
 
-    def archive_key(self) -> tuple[tuple[int, str], ...]:
-        """`(id, blob)` of every archived document."""
-        snapshot = self._view()
-        return tuple((i, snapshot.blobs[path])
-                     for i, (phase, path) in self._read_index(snapshot).items() if phase == "archive")
-
-    def read_archived_marked(self, marker: str) -> list[dict]:
-        """One snapshot and one blob load; a document without `marker` is never parsed."""
-        snapshot = self._view()
-        hits = [(i, path) for i, (phase, path) in self._index(snapshot).items()
-                if phase == "archive"]
-        snapshot._backend._texts([snapshot.blobs[path] for _, path in hits])
-        out = []
-        for spec_id, path in hits:
-            text = snapshot[path][1]
-            if marker in text:
-                out.append(self._derive(snapshot, spec_id, "archive", path))
-        return out
-
-    def read_spec_fetched(self, spec_id: int) -> dict | None:
-        """The spec after one fetch, this clone's unsent writes over it; the remote's own document
-        when the two conflict. None when the store holds none. A remote that does not answer
-        refuses."""
-        self._fetch(resolve=False)
-        self._tip_memo = None
-        tip, pending = self._local_tip(), self._pending()
-        snapshot = self._snapshot(tip)
-        if pending is not None:
-            replay = self._replay(pending, tip)
-            if spec_id not in {c["id"] for c in replay["conflicts"]}:
-                snapshot = _Tree(self, replay["view"])
-        index = self._index(snapshot)
-        if spec_id not in index:
-            return None
-        phase, path = index[spec_id]
-        return derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
-
-    def write_spec_now(self, spec_id: int, judge) -> None:
-        """One document rewritten and sent at once, nothing of it left in this clone when it is
-        not: `judge(info)` answers the new text from what the remote holds with the unsent writes
-        over it, again on every attempt, and raises to write nothing."""
-        def apply(snapshot):
-            index = self._index(snapshot)
-            if spec_id not in index:
-                raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
-                               f"'{self.branch}'", id=spec_id)
-            phase, path = index[spec_id]
-            info = derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
-            if request_model.pending_text(info["text"]):
-                raise BackendRefusal(request_model.refusal(spec_id))
-            text = guard_store_write(judge(info), self.repo_root, info["text"], BackendRefusal)
-            return {path: text}, None
-
-        self._store(apply, f"write {spec_id}")
-
-    def rewrite_specs(self, judge) -> None:
-        """Several documents in ONE commit sent at once: `judge({id: info})` gets every spec of
-        the store, answers `{id: text}` and raises to write nothing. It runs again on a lost push,
-        over the newer view, so it judges what the remote holds with the unsent writes over it."""
-        written: list[bool] = []
-
-        def apply(snapshot):
-            index = self._index(snapshot)
-            snapshot._backend._texts([snapshot.blobs[path] for _, path in index.values()])
-            docs = {str(i): self._derive(snapshot, i, *hit) for i, hit in index.items()}
-            edited = judge(docs)
-            for i, text in edited.items():
-                if text != docs[i]["text"] and request_model.pending_text(docs[i]["text"]):
-                    raise BackendRefusal(request_model.refusal(int(i)))
-            changes = {index[int(i)][1]: guard_store_write(text, self.repo_root, docs[i]["text"],
-                                                           BackendRefusal)
-                       for i, text in edited.items()}
-            if changes:
-                written.append(True)
-            return changes, None
-
-        self._judged_again(apply, "rewrite", "a move", written,
-                           ("sp-link-", "sp-epic-", "sp-unknown-", "sp-task", "sp-place-"))
-
     def restore_command(self, version: str | None) -> str | None:
         """The blob outlives the write until git prunes it."""
         return shell_line(["git", "cat-file", "-p", version]) if version else None
-
-    def write_spec(self, info: dict, text: str) -> None:
-        self.write_specs([(info, text)])
-
-    def write_specs(self, items: list[tuple[dict, str]]) -> None:
-        """Replace N documents in ONE local pending write — the batch a release stamp, a scrub
-        or an agent-time run writes with; the remote sees it at the next sync.
-
-        Each item is checked against the blob its `info` was read at, on every attempt: a
-        document that changed under the caller refuses the whole batch."""
-        items = [(info, guard_store_write(text, self.repo_root, info.get("text"), BackendRefusal))
-                 for info, text in items]
-
-        def apply(snapshot):
-            index = self._index(snapshot)
-            changes: dict[str, str | None] = {}
-            for info, text in items:
-                spec_id = int(info["id"])
-                if spec_id not in index:
-                    raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
-                                   f"'{self.branch}'", id=spec_id)
-                path = index[spec_id][1]
-                blob, current = snapshot[path]
-                expected = info.get("_version")
-                if expected and blob != expected:
-                    raise stale_write_refusal(spec_id, expected, blob)
-                if current != text:
-                    if not info.get(TRIAGE) and request_model.pending_text(current):
-                        raise BackendRefusal(request_model.refusal(spec_id))
-                    changes[path] = text
-            return changes, None
-
-        ids = " ".join(str(int(info["id"])) for info, _ in items)
-        blobs = self._store(apply, f"write {ids}", sync=False)
-        for info, _ in items:
-            for path, blob in blobs.items():
-                if path.endswith(f"/{int(info['id'])}.md"):
-                    info["_version"] = blob
 
     def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
                     card: int | None = None, push: bool | str = True) -> str:
@@ -1684,7 +1421,10 @@ class GitBackend(TreeBackend):
     def _reserve(self) -> tuple[int, str | None]:
         """Take the next id on the remote: push `specs/.next-id` and nothing else, under a
         message that carries the number and a nonce (two equal commits would both push). Returns
-        `(id, why it is not reserved)`; a push with no answer asks for another number."""
+        `(id, why it is not reserved)`; a push with no answer asks for another number. With no
+        remote there is nobody to collide with."""
+        if self._git("remote", "get-url", self.remote)[0]:
+            return 0, None
         asked = {"id": 0, "floor": 0}
 
         def apply(snapshot):
@@ -1710,216 +1450,21 @@ class GitBackend(TreeBackend):
         # The refusal's own words deny a write that did happen: the capture is kept.
         return asked["id"], re.sub(r"\s*(?:;|—) nothing was written", "", str(why))
 
-    def _create(self, phase: str, text: str, spec_id: int | str | None,
-                push: bool | str = True) -> str:
-        allocated: dict[str, int] = {}
-        number, unreserved = 0, None
-        # A card's number is already unique, and with no remote there is nobody to collide with.
-        if push == "alone" and spec_id is None \
-                and not self._git("remote", "get-url", self.remote)[0]:
-            number, unreserved = self._reserve()
-
-        def apply(snapshot):
-            ids = set(self._index(snapshot))
-            highest = max(ids, default=0)
-            held = snapshot.get(COUNTER_PATH, ("", ""))[1].strip()
-            counter = int(held) if held.isdigit() else highest + 1
-            if spec_id is None:
-                new_id = number if number and number not in ids else max(counter, highest + 1)
-            else:
-                new_id = int(spec_id)
-                if new_id in ids:
-                    raise _refusal("sp-git-id-taken", f"spec {new_id} already exists on branch "
-                                   f"'{self.branch}'; nothing was written", id=new_id)
-            allocated["id"] = new_id
-            return {self._path(phase, new_id): text,
-                    COUNTER_PATH: f"{max(counter, new_id + 1)}\n"}, None
-
+    def _land_new(self, apply, message, push: bool | str, unreserved: str | None) -> None:
+        """A local pending write, like `write_specs`, unless it is sent at once. `_store_local`
+        never fetches, so the tip is brought up to date here through the same TTL cache as any read:
+        the id is allocated over the remote's counter, and a clone that raced inside the cache window
+        is refused at the push, never overwritten."""
         if push is True:
-            self._store(apply, lambda: f"create {allocated['id']}")
-        else:
-            # A local pending write, like `write_specs`. `_store_local` never fetches, so the tip
-            # is brought up to date here through the same TTL cache as any read: the id is
-            # allocated over the remote's counter, and a clone that raced inside the cache window
-            # is refused at the push, never overwritten.
-            held, self.fetch_on_read = self.fetch_on_read, self.fetch_on_read and not unreserved
-            try:
-                if not self.read_only:
-                    self._tip()
-                self._store(apply, lambda: f"create {allocated['id']}", sync=False)
-            finally:
-                self.fetch_on_read = held
-            if number and number != allocated["id"]:
-                unreserved = f"another write of this clone took id {number} first"
-            if unreserved:
-                self.provisional = unreserved
-        return LOCATOR_PREFIX + self._path(phase, allocated["id"])
-
-    def _taken(self, snapshot: "_Tree", items: list[tuple[int, str, str]]) -> list[int]:
-        """The ids of `items` under which `snapshot` holds another document or phase."""
-        index = self._index(snapshot)
-        self._texts([snapshot.blobs[index[i][1]] for i, _, _ in items if i in index])
-        return [i for i, phase, text in items if i in index
-                and (index[i][1] != self._path(phase, i) or snapshot[index[i][1]][1] != text)]
-
-    def import_conflicts(self, items: list[tuple[int, str, str]]) -> list[int]:
-        """The ids `import_specs` would refuse, without writing."""
-        return self._taken(self._view(), items)
-
-    def import_specs(self, items: list[tuple[int, str, str]],
-                     config: dict | None = None, record: dict | None = None) -> list[str]:
-        """Write N documents under THEIR OWN IDs in ONE commit — the migration batch.
-
-        `items` is `[(id, phase, text)]`. A document already on the branch with the same text
-        and phase is left alone, so a re-run is a no-op; one that differs refuses the whole
-        batch, because a migration must never overwrite what the branch already holds.
-        `config`, when given, is the `specs` namespace written to the branch's
-        `quenching.json` in the SAME commit; the file's other keys stay. `record`, when given, is
-        what `migration_record` answers from then on, joined to the hashes already there; one that
-        adds nothing leaves the date it has. Returns the paths written."""
-        items = [(spec_id, phase, guard_store_write(text, self.repo_root, None, BackendRefusal))
-                 for spec_id, phase, text in items]
-
-        def apply(snapshot):
-            conflicts = self._taken(snapshot, items)
-            if conflicts:
-                raise _refusal("sp-git-id-taken", "the branch already holds different "
-                               f"documents for spec(s) {', '.join(map(str, conflicts))}; "
-                               "nothing was written", ids=conflicts)
-            index = self._index(snapshot)
-            changes: dict[str, str | None] = {self._path(phase, spec_id): text
-                                              for spec_id, phase, text in items
-                                              if spec_id not in index}
-            if config is not None:
-                held_text = self._config_text(snapshot)
-                rendered = json.dumps({**self._config_document(snapshot), "specs": config},
-                                      indent=2, ensure_ascii=False) + "\n"
-                if held_text != rendered:
-                    changes[CONFIG_PATH] = rendered
-            if any(path != CONFIG_PATH for path in changes):
-                try:
-                    counter = int(snapshot.get(COUNTER_PATH, ("", ""))[1].strip())
-                except ValueError:
-                    counter = 0
-                top = max([int(i) for i, _, _ in items] + list(index) + [0])
-                changes[COUNTER_PATH] = f"{max(counter, top + 1)}\n"
-            if record is not None:
-                held = self._record(snapshot) or {}
-                hashes = {**held.get("specs", {}), **record["specs"]}
-                if any(held.get(k) != v for k, v in {**record, "specs": hashes}.items()
-                       if k != "date"):
-                    changes[RECORD_PATH] = json.dumps({**record, "specs": hashes}, indent=2,
-                                                      ensure_ascii=False) + "\n"
-            return changes, None
-
-        written = self._store(apply, f"import {len(items)} specs")
-        return sorted(path for path in written if _spec_id(path) is not None)
-
-    def move_spec(self, info: dict, dest_phase: str) -> str:
-        spec_id = int(info["id"])
-        dest = self._path(dest_phase, spec_id)
-
-        def apply(snapshot):
-            index = self._index(snapshot)
-            if spec_id not in index:
-                raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
-                               f"'{self.branch}'", id=spec_id)
-            path = index[spec_id][1]
-            if path == dest:
-                return {}, None
-            text = snapshot[path][1]
-            if request_model.pending_text(text):
-                raise BackendRefusal(request_model.refusal(spec_id))
-            changes = {path: None, dest: text}
-            self.ended_findings = self._end_findings(snapshot, changes, spec_id,
-                                                      (dest_phase, text))
-            return changes, None
-
-        self.ended_findings, self.unsettled_findings = [], []
-        verb = "archive" if dest_phase == "archive" else "restore"
-        self._store(apply, f"{verb} {spec_id}")
-        return LOCATOR_PREFIX + dest
-
-    def migration_record(self) -> dict | None:
-        """What `migrate --to git` left on the branch about the specs it moved: `{provider,
-        source, date, specs: {id: hash}}`. None: no migration was made here. A record that cannot
-        be read still says that one was, with no hash to compare."""
-        return self._record(self._view())
-
-    @staticmethod
-    def _record(snapshot: "_Tree") -> dict | None:
-        if RECORD_PATH not in snapshot:
-            return None
+            super()._land_new(apply, message, push, unreserved)
+            return
+        held, self.fetch_on_read = self.fetch_on_read, self.fetch_on_read and not unreserved
         try:
-            held = json.loads(snapshot[RECORD_PATH][1])
-        except (ValueError, RecursionError):
-            held = {}
-        held = held if isinstance(held, dict) else {}
-        return {**held, "specs": held["specs"] if isinstance(held.get("specs"), dict) else {}}
-
-    # -- the artifact capability ----------------------------------------------- #
-    @staticmethod
-    def _artifact_path(spec_id: str | int | None, name: str) -> str:
-        return f"{ARTIFACTS_DIR}/{artifact_owner(spec_id)}/{name}"
-
-    @staticmethod
-    def _artifact_prefix(spec_id: str | int | None) -> str:
-        return f"{ARTIFACTS_DIR}/{artifact_owner(spec_id)}/"
-
-    def _attached(self, spec_id: str | int | None) -> None:
-        """An artifact with no spec to attach to is a typo, never a standalone one."""
-        if spec_id is not None and self.read_spec(spec_id)[1]:
-            raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' to attach the "
-                           "artifact to", id=spec_id)
-
-    def list_artifacts(self, spec_id: str | int | None = None) -> list[dict]:
-        self._attached(spec_id)
-        prefix = self._artifact_prefix(spec_id)
-        rows = [{"spec": None if spec_id is None else int(spec_id),
-                 "name": path[len(prefix):], "path": LOCATOR_PREFIX + path}
-                for path in self._view() if path.startswith(prefix)]
-        return sorted(rows, key=lambda row: row["name"])
-
-    def read_artifact(self, spec_id: str | int | None, name: str) -> str:
-        self._attached(spec_id)
-        path = self._artifact_path(spec_id, name)
-        snapshot = self._view()
-        if path not in snapshot:
-            raise _refusal("sp-artifact-unknown", f"no artifact '{name}' for "
-                           f"{artifact_owner(spec_id)} on branch '{self.branch}'")
-        try:
-            return snapshot[path][1]
-        except UnicodeDecodeError:
-            # The API refuses to write one, but a hand-committed blob can still be there.
-            raise _refusal("sp-artifact-binary", f"artifact '{name}' for "
-                           f"{artifact_owner(spec_id)} is not UTF-8 text; the store carries "
-                           "text artifacts only")
-
-    def write_artifact(self, spec_id: str | int | None, name: str, text: str) -> str:
-        """One local pending write, like a document: the next read sees it, the next sync
-        sends it. The name and the size are refused before anything is hashed, and the
-        text passes the same leak guard the document does."""
-        self._attached(spec_id)
-        path = self._artifact_path(spec_id, name)
-        snapshot = self._view()
-        if path not in snapshot:        # before the shape: that refusal repeats the name
-            guard_store_name(name, self.repo_root, BackendRefusal)
-        check_artifact(name, text)
-        previous = snapshot[path][1] if path in snapshot else None
-        text = guard_store_write(text, self.repo_root, previous, BackendRefusal)
-        owner = artifact_owner(spec_id)
-        self._store(lambda view: ({path: text}, None), f"artifact {owner} {name}", sync=False)
-        return LOCATOR_PREFIX + path
-
-    def remove_artifact(self, spec_id: str | int | None, name: str) -> str:
-        self._attached(spec_id)
-        path = self._artifact_path(spec_id, name)
-        if path not in self._view():
-            raise _refusal("sp-artifact-unknown", f"no artifact '{name}' for "
-                           f"{artifact_owner(spec_id)} on branch '{self.branch}'")
-        owner = artifact_owner(spec_id)
-        self._store(lambda view: ({path: None}, None), f"artifact {owner} {name}", sync=False)
-        return LOCATOR_PREFIX + path
+            if not self.read_only:
+                self._tip()
+            super()._land_new(apply, message, push, unreserved)
+        finally:
+            self.fetch_on_read = held
 
     # -- the append-only logs ---------------------------------------------------- #
     def read_log(self, kind: str) -> list[str]:
@@ -2612,16 +2157,10 @@ class GitBackend(TreeBackend):
             raise
 
     # -- the one write path ---------------------------------------------------- #
-    def _store(self, apply, message, sync: bool = True, drop: tuple = (),
-               collapse: bool = False, alone: bool = False) -> dict[str, str]:
-        """The one write path: `sync=False` moves only the local pending ref, `sync=True`
-        sends the store to the remote. Every `apply` records the activity events of what it
-        changes in the same commit (`_recording`)."""
-        require_store_writes()
-        if self.undecided:
-            raise BackendRefusal(self.undecided)
-        if apply is not None:
-            apply = self._recording(apply)
+    def _land(self, apply, message, sync: bool = True, drop: tuple = (),
+              collapse: bool = False, alone: bool = False) -> dict[str, str]:
+        """`sync=False` moves only the local pending ref, `sync=True` sends the store to the
+        remote."""
         heads = getattr(self, "_tip_memo", None)
         if not (sync and self._memo_own):       # a sync starts from the heads our own write left
             self._tip_memo = None
@@ -4036,16 +3575,6 @@ class _Tree(Snapshot):
 
     def get(self, path: str, default=None):
         return self[path] if path in self.blobs else default
-
-    def preload(self) -> None:
-        """Decode every DOCUMENT in one batch; artifacts load only when something reads one.
-
-        `list --lean` derives a title from each spec and nothing from an artifact, so warming
-        the whole subtree would read a handoff's bytes for no answer — and an artifact that is
-        not UTF-8 (written by hand, outside the API that refuses one) would fail the listing
-        that never asked for it."""
-        self._backend._texts([blob for path, blob in self.blobs.items()
-                              if _spec_id(path) is not None])
 
 
 def store_delta(before: dict, after: dict, conflicted: tuple = ()) -> dict:
