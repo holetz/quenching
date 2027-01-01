@@ -24,8 +24,9 @@ from quenching.specs.backends.git import open_git_backend
 PROOFS = (
     "a no needs one of these proofs: git tracks {name} and it declares the answer (`specs.card.provider` for "
     '`card-choice`, `"backend": "git"` for `tracker-store`, right only when no spec is left in a tracker); '
-    "`origin` is the one remote, with one address to fetch and to push, and its store, with every write of "
-    "this clone sent, owes nothing; that `origin` has no store, and the tracked {name} says "
+    "`origin` is the one remote, with one address to fetch and to push (`git remote get-url --all origin`, and "
+    "with `--push`, print the same line; git's `insteadOf` and `pushInsteadOf` change them), and its store, with "
+    "every write of this clone sent, owes nothing; that `origin` has no store, and the tracked {name} says "
     '`"backend": "git"` or the host is a known forge with no spec in its tracker; or the repository names '
     "no remote")
 
