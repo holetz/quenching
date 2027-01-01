@@ -7,7 +7,10 @@
 `--step click:<data-test>` and `--step fill:<data-test>=<value>`, repeated, act on each route before its shot;
 `fill` on a select picks an option.
 
-The store is a git project with a local bare `origin` in a temporary directory, removed on exit.
+The store is a git project with a local bare `origin` in a temporary directory, removed on exit. With `--hosted` it is a
+Postgres of this run, on the loopback, and the portal is the one a host serves (`embed`) to a person of the project,
+over a folder with no `.git`: `--writes` names what the host opens (every action when omitted, '' for none). The
+binaries of Postgres come from `QUENCHING_TEST_PG_BIN` or the `PATH`.
 Playwright is no dependency of the repository: `round` imports it and says what is missing.
 Exit 0 clean, 1 with findings, 2 refusal.
 """
@@ -19,7 +22,10 @@ import datetime
 import json
 import os
 import re
+import secrets
+import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -28,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CQ = ROOT / "quenching" / "assets" / "bin" / "cq"
+SHAPE = ROOT / "quenching" / "assets" / "specs" / "postgres"
 THEMES = ("light", "dark")
 LANGUAGES = ("pt-BR", "en")
 # How long a step waits for its element, and what the last one fetched for before the shot.
@@ -48,6 +55,12 @@ SHIFTED = ("import datetime, runpy, sys; sys.path.insert(0, sys.argv[1]); from q
            "now, back = activity.now_utc, datetime.timedelta(days=int(sys.argv[3])); "
            "activity.now_utc = lambda: now() - back; "
            "sys.exit(runpy.run_path(sys.argv[2])['main'](sys.argv[4:]))")
+
+
+# A hosted round: who the host says is asking, the store's name in the database, and where the seed reads its password.
+PERSON = {"id": "ana", "name": "Ana Lima", "roles": ["po", "dev"]}
+ACTIONS = "capture,prioritize,approve,plan,scope,assign,triage"
+REPOSITORY, SECRET = "round/portal", "PORTAL_ROUND_DATABASE"
 
 
 class Refusal(Exception):
@@ -80,10 +93,56 @@ def _run(cwd: Path, env: dict, *argv: str, stdin: str | None = None) -> str:
     return done.stdout
 
 
-def _configure(project: Path, language: str) -> None:
-    config = {"backend": "git", "shared": {"portal": {"language": language}},
-              "specs": {"flow": {"minSamples": len(DELIVERED)}}}
-    (project / ".agents" / "quenching.json").write_text(json.dumps(config), encoding="utf-8")
+def _configure(project: Path, language: str, more: dict | None = None) -> None:
+    """Write the configuration of the project in `language`, keeping the `specs` keys it has and adding `more`."""
+    path = project / ".agents" / "quenching.json"
+    held = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {
+        "backend": "git", "specs": {"flow": {"minSamples": len(DELIVERED)}}}
+    specs = {**held["specs"], **(more or {})}
+    config = {"backend": "postgres" if "store" in specs else "git", "shared": {"portal": {"language": language}},
+              "specs": specs}
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+
+def _database(base: Path) -> tuple[subprocess.Popen, dict]:
+    """A Postgres of this run with the shape of the store: `(process, {host, port, database, user, password})`."""
+    folder = os.environ.get("QUENCHING_TEST_PG_BIN") or os.path.dirname(shutil.which("initdb") or "")
+    if not folder:
+        raise Refusal("a hosted round needs a Postgres: name the folder of its `initdb` in QUENCHING_TEST_PG_BIN")
+    login = {"host": "127.0.0.1", "database": "postgres", "user": "postgres", "password": secrets.token_urlsafe(18)}
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PG")} | {"LC_ALL": "C"}
+    word = base / "word"
+    word.write_text(login["password"], encoding="utf-8")
+    _run(base, env, os.path.join(folder, "initdb"), "-D", str(base / "data"), "-U", login["user"], "-A",
+         "scram-sha-256", f"--pwfile={word}", "-E", "UTF8", "--locale=C", "-N")
+    word.unlink()
+    with socket.socket() as probe:
+        probe.bind((login["host"], 0))
+        login["port"] = probe.getsockname()[1]
+    with open(base / "postgres.log", "wb") as log, _deferred():
+        server = subprocess.Popen([os.path.join(folder, "postgres"), "-D", str(base / "data"), "-F", "-p",
+                                   str(login["port"]), "-c", f"listen_addresses={login['host']}", "-c",
+                                   "unix_socket_directories="], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    try:
+        psql = [os.path.join(folder, "psql"), "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", login["host"], "-p",
+                str(login["port"]), "-U", login["user"], "-d", login["database"]]
+        env |= {"PGPASSWORD": login["password"], "PGCLIENTENCODING": "UTF8"}
+        for left in range(100, -1, -1):
+            try:
+                _run(base, env, *psql, "-c", "select 1")
+                break
+            except Refusal:
+                if not left or server.poll() is not None:
+                    raise
+                time.sleep(0.1)
+        for step in sorted(SHAPE.glob("*.sql")):
+            _run(base, env, *psql, "-f", str(step))
+        _run(base, env, *psql, "-c", f"insert into quenching.repository (name) values ('{REPOSITORY}')")
+    except BaseException:
+        server.terminate()
+        server.wait()
+        raise
+    return server, login
 
 
 def _new(project: Path, env: dict, title: str, *flags: str) -> str:
@@ -107,9 +166,10 @@ def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> 
     return ident
 
 
-def seed(base: Path) -> tuple[Path, dict]:
+def seed(base: Path, login: dict | None = None) -> tuple[Path, dict]:
     """A project whose specs store holds two open stories under one epic, a dated milestone, a step
-    a few delivered specs, a request in each situation, a question, a decision and an open choice, and the environment that keeps the machine out of it."""
+    a few delivered specs, a request in each situation, a question, a decision and an open choice, and the environment that keeps the machine out of it.
+    With the `login` of a database, the store is there."""
     (base / "gitconfig").write_text("[user]\n\tname = portal round\n\temail = round@example.invalid\n"
                                     "[init]\n\tdefaultBranch = main\n", encoding="utf-8")
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
@@ -120,7 +180,20 @@ def seed(base: Path) -> tuple[Path, dict]:
     _run(base, env, "git", "init", "--quiet", "--bare", str(origin))
     _run(base, env, "git", "clone", "--quiet", str(origin), str(project))
     (project / ".agents").mkdir()
-    _configure(project, LANGUAGES[0])
+    ahead = {days: (datetime.date.today() + datetime.timedelta(days=days)).isoformat() for days in (7, 30)}
+    release = {"id": MILESTONE, "name": "the first release", "due": ahead[30]}
+    if login:
+        env |= {SECRET: login["password"]}
+        if folder := os.environ.get("QUENCHING_TEST_PG_BIN"):
+            env["PATH"] = folder + os.pathsep + env["PATH"]
+        (base / "user.json").write_text(json.dumps({"specs": {"credential": {"postgres": {
+            "source": "env", "user": login["user"], "env": SECRET}}}}), encoding="utf-8")
+        where = {name: login[name] for name in ("host", "port", "database")}
+        # The milestone is of the file: one written as an element is not read back from this store (spec 3403).
+        _configure(project, LANGUAGES[0], {"store": {"postgres": {**where, "repository": REPOSITORY}},
+                                           "people": [PERSON], "milestones": [release]})
+    else:
+        _configure(project, LANGUAGES[0])
     _run(project, env, "git", "add", ".agents")
     _run(project, env, "git", "commit", "--quiet", "-m", "Seed")
     _run(project, env, "git", "push", "--quiet", "origin", "HEAD")
@@ -129,8 +202,8 @@ def seed(base: Path) -> tuple[Path, dict]:
     specs = [sys.executable, str(CQ), "specs"]
     for story in stories:
         _run(project, env, *specs, "link", "add", epic, story)
-    ahead = {days: (datetime.date.today() + datetime.timedelta(days=days)).isoformat() for days in (7, 30)}
-    _run(project, env, *specs, "milestone-set", MILESTONE, "--name", "the first release", "--due", ahead[30])
+    if not login:
+        _run(project, env, *specs, "milestone-set", MILESTONE, "--name", release["name"], "--due", release["due"])
     for story in stories:
         _run(project, env, *specs, "milestone", story, MILESTONE)
     # Born proposed when an agent runs the seed and open when a person does: both hold the story.
@@ -173,16 +246,34 @@ def _stop(signum, frame) -> None:
     raise KeyboardInterrupt
 
 
+def _hosting(base: Path, project: Path, env: dict, login: dict, writes: str) -> tuple[Path, list[str], dict]:
+    """`(folder, command, environment)` of the server of a host: a folder with `.agents/` alone, and the login in the
+    variable that `cmd_host` takes away before anything reads it. Nobody's user layer is there."""
+    app = base / "app"
+    shutil.copytree(project / ".agents", app / ".agents")
+    # A host is no agent's run: the page it serves has the button to approve that the policy gives the person.
+    env = {**env, "QUENCHING_USER_CONFIG": str(base / "nobody.json"), "QUENCHING_AGENT": "0", SECRET: json.dumps(
+        {name: login[name] for name in ("user", "password")})}
+    return app, [sys.executable, str(Path(__file__).resolve()), "host", writes], env
+
+
 @contextlib.contextmanager
-def served():
-    """`(project, payload of cq portal serve)` over a fresh store; the server and the store go on exit."""
-    store = server = None
+def served(writes: str | None = None):
+    """`(project, payload of cq portal serve)` over a fresh store; the server and the store go on exit. With `writes`,
+    the server is a host's, over a Postgres that goes with them."""
+    store = server = database = None
     try:
         with _deferred():
             store = tempfile.TemporaryDirectory(prefix="portal-round-", ignore_cleanup_errors=True)
-        project, env = seed(Path(store.name))
+        argv = [sys.executable, str(CQ), "portal", "serve", "--port", "0", "--json"]
+        if writes is None:
+            project, env = seed(Path(store.name))
+        else:
+            database, login = _database(Path(store.name))
+            project, env = seed(Path(store.name), login)
+            project, argv, env = _hosting(Path(store.name), project, env, login, writes)
         with _deferred():
-            server = subprocess.Popen([sys.executable, str(CQ), "portal", "serve", "--port", "0", "--json"],
+            server = subprocess.Popen(argv,
                                       cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                       text=True, encoding="utf-8")
         said = ""
@@ -192,7 +283,7 @@ def served():
                 break
         payload = json.loads(said) if said.rstrip().endswith("}") else {}
         if not payload.get("url"):
-            raise Refusal(f"`cq portal serve` did not start:\n{said}")
+            raise Refusal(f"`{' '.join(argv[1:])}` did not start:\n{said}")
         yield project, payload
     finally:
         handlers = _hold()
@@ -201,6 +292,9 @@ def served():
                 server.terminate()
                 server.wait()
                 server.stdout.close()
+            if database:
+                database.terminate()
+                database.wait()
             if store:
                 store.cleanup()
         finally:
@@ -208,8 +302,43 @@ def served():
                 signal.signal(signum, handler)
 
 
+def cmd_host(args) -> int:
+    """The process of a hosted round: the portal of this folder for `PERSON`, on a free port of the loopback."""
+    sys.path.insert(0, str(CQ.parent))
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from quenching.portal import host
+    login = json.loads(os.environ.pop(SECRET))
+    writes = [name for name in args.writes.split(",") if name]
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def _answer(self) -> None:
+            host.respond(self, self.command, portal.handle)
+
+        do_GET = do_HEAD = do_POST = _answer
+
+        def log_message(self, *args) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        url = f"http://127.0.0.1:{server.server_port}"
+        person = host.Caller("round", person=PERSON["id"], writes=writes)
+        portal = host.embed(os.getcwd(), lambda request: person, database=lambda: login, writes=writes, origin=url)
+        print(json.dumps({"url": f"{url}/"}, indent=1), flush=True)
+        server.serve_forever()
+    return 0
+
+
+def _opened(args) -> str | None:
+    """What `served` takes of `--hosted` and `--writes`."""
+    if args.writes is not None and not args.hosted:
+        raise Refusal("`--writes` is what a host opens: add `--hosted`")
+    return (ACTIONS if args.writes is None else args.writes) if args.hosted else None
+
+
 def cmd_serve(args) -> int:
-    with served() as (project, payload), contextlib.suppress(KeyboardInterrupt):
+    with served(_opened(args)) as (project, payload), contextlib.suppress(KeyboardInterrupt):
         print(f"project: {project}\nurl (opens once): {payload['url']}\nCtrl-C to stop and remove the store", flush=True)
         while True:  # a bare Event.wait() does not see Ctrl-C on Windows
             time.sleep(1)
@@ -277,7 +406,7 @@ def cmd_round(args) -> int:
     with sync_playwright() as playwright:
         browser = _launch(playwright, args.browser)
         out.mkdir(parents=True, exist_ok=True)
-        with served() as (project, payload):
+        with served(_opened(args)) as (project, payload):
             context = browser.new_context()
             page = context.new_page()
             wrong: list[str] = []
@@ -324,6 +453,12 @@ def main(argv: list[str] | None = None) -> int:
     around.add_argument("--out", default=str(ROOT / ".quenching" / "portal-round"), help="screenshot folder")
     around.add_argument("--browser", help="a Chromium to use instead of playwright's own")
     around.set_defaults(run=cmd_round)
+    for mode in (serve, around):
+        mode.add_argument("--hosted", action="store_true", help="the portal of a host, over a Postgres of this run")
+        mode.add_argument("--writes", metavar="NAMES", help="what the host opens, by comma (default: every action; '' for none)")
+    inner = modes.add_parser("host", help="the server process of --hosted, which starts it itself")
+    inner.add_argument("writes")
+    inner.set_defaults(run=cmd_host)
     args = parser.parse_args(argv)
     if argv is None:
         # A kill or a closed terminal still stops the server and drops the store. A signal already ignored stays
