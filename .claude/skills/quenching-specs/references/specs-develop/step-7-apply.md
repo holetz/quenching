@@ -59,5 +59,6 @@ Fix that group now: execution refuses it.
 
 On the git store these writes stay in the clone until the next sync point
 (`git_external(verb="push")`, `git_external(verb="pr_create")`, `specs_external(verb="push")`).
+On the Postgres store each write is saved when it answers: `push` finds nothing to send and says so.
 **Done when:** the one edit is written, the records it earned are stamped, and validate, `status`
 and, where `## Tasks` changed, `parallel` have run.
