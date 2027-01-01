@@ -27,6 +27,7 @@ from quenching.specs.completeness import derive
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import open_blocks, read_members
 from quenching.specs.parse import PHASES, derive_info, execution, spec_handle
+from quenching.specs.parse.edit import _match_heading
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
                                          block_of, hold_blocked, open_block, parse_items, presentation_level,
                                          unblock_command)
@@ -72,6 +73,25 @@ def _window(items: list, args) -> tuple[list, dict]:
     end = offset + len(window)
     return window, {"returned": len(window), "offset": offset,
                     "nextOffset": end if end < len(items) else None}
+
+
+def _chosen_sections(args) -> tuple[list[str], dict | None]:
+    """The canonical headings `--sections` names, or the refusal of the ones that are not."""
+    asked = getattr(args, "sections", None)
+    if asked is None:
+        return [], None
+    named = {name: _match_heading(name) for name in asked if name}
+    stray = [name for name, heading in named.items() if heading is None]
+    if stray or not named:
+        said = f"not a canonical heading: {', '.join(stray)}" if stray else "`--sections` names no heading"
+        return [], {"code": "sp-stray-heading" if stray else "sp-no-heading", "exit": 2, "message": said,
+                    "stray": stray, "canonical": canonical_headings()}
+    return list(dict.fromkeys(named.values())), None
+
+
+def _print_sections(held: dict[str, str]) -> None:
+    for heading, text in held.items():
+        print(f"\n## {heading}\n\n{text.strip()}\n")
 
 
 SCOPE_FILTERS = ("team", "area", "owner", "assignee")
@@ -202,6 +222,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     refusal = _no_fetch_refusal(args, root, backend)
     if refusal:
         return out.emit_err(args.json, refusal)
+    wanted, refusal = _chosen_sections(args)
+    if refusal:
+        return out.emit_err(args.json, refusal)
     phase = scan_phase(getattr(args, "phase", None))
     cfg = load_specs_config(root)
     flt = scope_filters(args, root, cfg)
@@ -209,6 +232,12 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     reach = None
     # The text form prints no agent time, so it never reads the history.
     history = _agent_history(backend) if args.json else None
+    # Before the listing: a store that holds sections apart brings its rows in the same statement.
+    bodies = backend.read_sections(wanted, phase) if wanted else {}
+
+    def chosen(spec: dict) -> dict:
+        return {"sections": bodies.get(int(spec["id"]), {})} if wanted else {}
+
     # `--json` is lean unless `--full` asks for the document-derived shape: the full front is
     # megabytes, and the MCP's `specs_list` is already lean.
     if getattr(args, "lean", False) or (args.json and not getattr(args, "full", False)):
@@ -239,9 +268,10 @@ def cmd_list(args, root: str, out: Emitter) -> int:
                if infos else {}),
             **({"workItemType": epic_meta(s["id"], infos[s["id"]]["frontmatter"])["workItemType"]}
                if infos else {}),
+            **chosen(s),
         } for s in listed]
-        unavailable = ["date", "stage", "outcome", "verification",
-                       "ready", "sections", "tasks", "unreadable"]
+        unavailable = ["date", "stage", "outcome", "verification", "ready",
+                       *([] if wanted else ["sections"]), "tasks", "unreadable"]
         obj = {"ok": True, **front_fields(root), "lean": True, "count": total,
                "specs": rows, "unavailable": unavailable, **page}
         requests = _requests(backend, cfg, root, phase)
@@ -255,6 +285,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             kind = f"  type: {row['workItemType']}" if row["workItemType"] else ""
             print(f"  {row['id']}  {row['title']}  [{row['phase']} · {row['state']}]  "
                   f"records: {records}{kind}\n    {row['path']}")
+            _print_sections(row.get("sections", {}))
         for row in requests:
             print(_request_line(row))
         print(f"  unavailable: {', '.join(unavailable)}")
@@ -323,6 +354,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **_undecided(info, s["phase"]),
             **({"request": request_model.view(info)}
                if request_model.is_request(info["frontmatter"]) else {}),
+            **chosen(s),
         })
         if s["phase"] == "plans":
             seen[str(s["id"])] = info
@@ -358,6 +390,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             kind = f" · {r['workItemType']}" if r["workItemType"] else ""
             print(f"    {r['date']}  {str(r['id']):<8} {r['title'][:44]:<44} "
                   f"[{r['stage']}]{prog}{blk}{oc}{kind}{team}{un}")
+            _print_sections(r.get("sections", {}))
     return 0
 
 

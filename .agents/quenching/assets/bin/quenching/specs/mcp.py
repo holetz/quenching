@@ -154,7 +154,9 @@ def _list(args: dict) -> list[str]:
     phase = _choice(args, "phase", (*PHASES, "all"))
     plan = [arg for key in PLAN for arg in (f"--{key}", _text(args, key)) if _text(args, key)]
     unplaced = ["--unplaced"] if _flag(args, "unplaced") else []
+    sections = _headings(args, "sections")
     return (argv + (["--phase", phase] if phase else []) + _scope(args) + plan + unplaced
+            + (["--sections", sections] if sections else [])
             + _contract(args))
 
 
@@ -200,10 +202,9 @@ def _show(args: dict) -> list[str]:
     return argv + (["--full"] if full else [])
 
 
-def _headings(args: dict) -> str | None:
-    """`headings` as the CLI's one comma-separated argument, given a string or a list of headings."""
-    key = "headings"
-    if args.get("heading") is not None:
+def _headings(args: dict, key: str = "headings") -> str | None:
+    """`key` as the CLI's one comma-separated argument, given a string or a list of headings."""
+    if key == "headings" and args.get("heading") is not None:
         if args.get("headings") is not None:
             raise ToolArgs("give `headings` or `heading`, not both")
         key = "heading"
@@ -315,9 +316,11 @@ TOOLS: dict[str, tuple] = {
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
         "`team`, `area`, `owner`, `assignee` narrow it to a scope, `milestone` to a "
         "plan, and add both to each row; `type` to one `workItemType`; `unplaced` to the open "
-        "specs with no milestone, project or due.",
+        "specs with no milestone, project or due. `sections` (headings) adds their text.",
         _schema({"phase": {"type": "string", "enum": [*PHASES, "all"]}, **PAGE, **SCOPE, **PLAN,
-                 "unplaced": {"type": "boolean"}, **CONTRACT}),
+                 "unplaced": {"type": "boolean"},
+                 "sections": {"type": ["string", "array"], "items": {"type": "string"},
+                              "maxItems": MAX_SECTIONS}, **CONTRACT}),
         _list,
         "specs"),
     "specs_status": (

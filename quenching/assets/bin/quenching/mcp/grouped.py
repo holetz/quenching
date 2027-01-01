@@ -76,7 +76,7 @@ WHEN = {
     "specs_schedule": "derives dates and the critical path, runs nothing",
     "specs_status": "one spec's stage, sections, task progress, records and ready gate",
     "specs_show": "one spec's map, named tasks or whole document",
-    "specs_next": "the next action of a spec, epic, milestone or the ranked front",
+    "specs_next": "the next action of a spec, epic, milestone or the front",
     "specs_milestone_set": "the milestone; `milestone` places a spec in it",
     "specs_okr_link": "what a spec gave a key result",
     "specs_place": "puts several specs into milestones and projects",
