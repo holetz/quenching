@@ -1,5 +1,6 @@
 """The configuration file of a Postgres repository goes missing or cannot be read. A process that holds the
-store open goes on answering the configuration and the role policy from it, as its writes go there."""
+store open goes on answering the configuration and the role policy from it, as its writes go there; one that
+holds none says so, and `doctor` and the preflight take no git store in its place."""
 from __future__ import annotations
 
 import json
@@ -128,6 +129,42 @@ class HeldStore(PgRepo):
                 with mock.patch.dict(os.environ, {SECRET: "wrong"}):
                     _, answer = self.here("config")
                 self.assertEqual("sp-store-read-refused", (answer.get("storeRead") or {}).get("code"), answer)
+
+    # -- doctor and the preflight ---------------------------------------------------- #
+    def lost_in_doctor(self) -> tuple[int, list[str]]:
+        code, answer = self.cq("specs", "doctor")
+        return code, [f["severity"] for f in answer["findings"] if f["code"] == "sp-store-config-lost"]
+
+    def test_doctor_gives_an_error_for_a_store_refused_because_its_file_is_lost(self):
+        self.assertEqual((0, []), self.lost_in_doctor())
+        self.lose()
+        self.assertEqual((1, ["error"]), self.lost_in_doctor())
+
+    def test_doctor_says_nothing_of_a_git_repository_that_lost_its_file(self):
+        self.commit(GIT)
+        self.lose()
+        self.assertEqual((0, []), self.lost_in_doctor())
+
+    def probe(self) -> tuple[str, int]:
+        """The status of the `claims` check, and how many claim refs `origin` was sent."""
+        log, hook = self.top / "received", self.origin / "hooks" / "post-receive"
+        log.write_text("", encoding="utf-8")
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\ncat >> '{log}'\n", encoding="utf-8")
+        hook.chmod(0o755)
+        _, answer = self.cq("git", "preflight", "--probe-claims")
+        status = next(c["status"] for c in answer["checks"] if c["id"] == "claims")
+        return status, log.read_text(encoding="utf-8").count("refs/quenching/claims/")
+
+    def test_the_preflight_writes_no_probe_when_the_file_of_the_store_is_lost(self):
+        self.lose()
+        self.assertEqual(("skipped", 0), self.probe())
+
+    @unittest.skipIf(os.name == "nt", "the hook that counts is a shell script")
+    def test_the_preflight_still_probes_a_git_repository_that_lost_its_file(self):
+        self.commit(GIT)
+        self.lose()
+        self.assertEqual(("ok", 2), self.probe())
 
 
 if __name__ == "__main__":

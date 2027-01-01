@@ -122,6 +122,9 @@ def _store_findings(root: str) -> list[dict]:
     backend, err = open_backend(root)
     refusal = err or getattr(backend, "undecided", None)
     if refusal:
+        if refusal["code"] == "sp-store-config-lost":
+            return [_finding(refusal["code"], "error", refusal["message"], path=refusal["config"],
+                             remedy=f"run `{refusal['remedy']}`, or commit the deletion if it was meant")]
         if not refusal["code"].startswith("sp-store-tracker-"):
             return []                   # said by the configuration findings
         return [_finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,

@@ -145,6 +145,10 @@ def _claims_or_skipped(cwd: str, remote: str, probe: bool) -> dict:
     if not probe:
         return _check("claims", "skipped", "not probed: pass --probe-claims to create and delete "
                                            "one refs/quenching/claims/* ref on the remote")
+    try:
+        claims.open_store(find_repo_root(cwd) or cwd, remote)
+    except claims.ClaimError as refused:        # no reservation would go to the remote either
+        return _check("claims", "skipped", f"not probed: {refused}")
     return _claims(cwd, remote)
 
 
