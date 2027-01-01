@@ -798,6 +798,10 @@ which is why the target is read from `origin`.
   replacing the value would not find it. `user` is shown as written too.
 - **An agent does not write `specs.credential`.** In an agent's run every door of the user layer refuses the
   key, whatever the tool, with `cq-config-role-agent`; a person in a terminal writes it, and reading goes on.
+- **An agent's edit tools do not write the user layer's file**, on Claude Code, Copilot and OpenCode: the
+  default path, the ones `XDG_CONFIG_HOME` and `QUENCHING_USER_CONFIG` give, by a link, another letter case
+  or a `..` too; `cq config set --layer user` goes on writing the keys an agent may write. **A shell command
+  that writes the file is not covered**, and neither is a variable set for `cq` alone.
 - **TLS is required unless the host is this machine**, and the certificate is checked with the roots of the
   system or `rootCert`. Nothing turns the check off.
 - The rules of a secret below hold: refused in the repository file, read at the call, never printed.

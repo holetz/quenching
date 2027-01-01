@@ -8,7 +8,7 @@ import { disk } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { entry } from "./entry.ts"
 import {
-  NOBODY, changesOf, judgeCoauthor, judgeCommitMessage, judgeEdit, judgeEditContent, judgeProtect, judgeShell, judgeTestRun,
+  NOBODY, changesOf, judgeCoauthor, judgeCommitMessage, judgeEdit, judgeEditCall, judgeProtect, judgeShell, judgeTestRun,
   verdict,
 } from "../src/judge.ts"
 
@@ -25,6 +25,9 @@ interface Case {
   branch: string
   git: Record<string, unknown>
   files?: Record<string, string>
+  links?: Record<string, string>
+  env?: Record<string, string>
+  fill?: Record<string, [string, number]>
   tests?: { scopes: Record<string, string> }
   worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string; primaryLink?: boolean; links?: Record<string, string>; primaryDirs?: string[]; primaryLinks?: Record<string, string> }
   layout?: { gitStore?: boolean; gitPointer?: boolean; submodule?: boolean; bare?: boolean; alias?: string; registered?: string[] }
@@ -110,9 +113,16 @@ function stage(item: Case, index: number | string) {
     mkdirSync(join(root, rel, ".."), { recursive: true })
     writeFileSync(join(root, rel), content)
   }
+  for (const [name, target] of Object.entries(item.links ?? {})) {
+    mkdirSync(join(root, name, ".."), { recursive: true })
+    symlinkSync(target.replace("$ROOT", root), join(root, name))
+  }
   // Sem nenhuma opt-out herdada do ambiente de quem roda o teste.
-  const env = { probe: disk, rules: new RulesReader(disk), env: {} }
-  const event = JSON.parse(JSON.stringify(item.event)
+  const variables = Object.fromEntries(Object.entries(item.env ?? {}).map(([name, value]) => [name, value.replaceAll("$ROOT", root)]))
+  const env = { probe: disk, rules: new RulesReader(disk), env: variables }
+  const filled = Object.entries(item.fill ?? {}).reduce(
+    (text, [token, [unit, times]]) => text.replaceAll(token, JSON.stringify(unit.repeat(times)).slice(1, -1)), JSON.stringify(item.event))
+  const event = JSON.parse(filled
     .replaceAll("$ROOT", root.replaceAll("\\", "\\\\"))
     .replaceAll("$PRIMARY", primary.replaceAll("\\", "\\\\")))
   return { root, env, event }
@@ -139,7 +149,7 @@ async function run(item: Case, index: number): Promise<{ decision: string; text:
         if (asked.effect !== "allow") return { decision: asked.effect, text: asked.message ?? "" }
       }
       const edit = judgeEdit(env, paths, event.cwd)
-      return verdict(edit.deny.length ? edit : judgeEditContent(env, changes, event.cwd))
+      return verdict(edit.deny.length ? edit : judgeEditCall(env, event.tool_input, event.cwd))
     }
     default:
       return verdict(judgeShell(env, event.tool_input.command, event.cwd))
