@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import _paths  # noqa: F401
+from quenching.specs import members
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import deps, validate
 from quenching.specs.commands.cli import main
@@ -22,7 +23,7 @@ class DependencyCommands(unittest.TestCase):
                                                     wraps=self.backend.write_spec))
         self.enterContext(patch.object(deps, "open_backend", return_value=(self.backend, {})))
         self.enterContext(patch.object(validate, "open_backend", return_value=(self.backend, {})))
-        self.enterContext(patch.object(validate, "origin_url", return_value=None))
+        self.enterContext(patch.object(members, "origin_url", return_value=None))
 
     def call(self, *argv, as_json=True):
         stream = io.StringIO()
