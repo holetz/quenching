@@ -103,9 +103,9 @@ class Every(Judged):
                 self.config = {"people": PEOPLE}
 
     def test_a_triage_takes_the_action_of_each_field_it_sends(self):
-        """An accept also sets what it is given: owner and team are `scope`, the milestone is `plan`."""
+        """An accept also sets what it is given: the owner is `scope`, the milestone is `plan`."""
         sent = {"spec": "1", "decision": "accept"}
-        for field, action in (("owner", "scope"), ("team", "scope"), ("milestone", "plan")):
+        for field, action in (("owner", "scope"), ("milestone", "plan")):
             rest = [a for a in roles.ACTIONS if a != action]
             for who, portal in (("the host", self.hosted("ana", writes=rest)), ("the caller", self.hosted("ana", has=rest)),
                                 ("the role", self.hosted("ana"))):
@@ -120,6 +120,15 @@ class Every(Judged):
             self.ran.clear()
             status, said = self.ask(self.hosted("ana"), "/api/panels/revisao/triage", body={**sent, field: "x"}, Origin=ORIGIN)
             self.assertEqual((200, ["revisao/triage"]), (status, self.ran), said)
+
+    def test_the_team_of_an_accept_takes_the_triage_alone(self):
+        sent = {"spec": "1", "decision": "accept", "team": "core"}
+        for who, portal, status in (("triage", self.hosted("bruno", writes=["triage"], has=["triage"]), 200),
+                                    ("all but triage", self.hosted("ana", has=[a for a in roles.ACTIONS if a != "triage"]), 403)):
+            with self.subTest(has=who):
+                self.ran.clear()
+                answered, said = self.ask(portal, "/api/panels/revisao/triage", body=sent, Origin=ORIGIN)
+                self.assertEqual((status, ["revisao/triage"] if status == 200 else []), (answered, self.ran), said)
 
     def test_a_policy_nobody_could_read_refuses_everybody(self):
         self.config = {"people": PEOPLE, "policyUnread": {"code": "sp-role-policy-unread", "exit": 2, "message": "m",

@@ -120,8 +120,8 @@ refused.
 | `assign` | effort and contribution |
 | `triage` | accept, ask about or abandon a request |
 
-Accepting a request can also set its owner and its team, which takes `scope` too, and its milestone, which takes
-`plan`. Where the project declares teams, an accept always names one.
+Accepting a request names the team it goes to, and `triage` is enough for that. It can also set its owner, which takes
+`scope` too, and its milestone, which takes `plan` too. To change the team of an item already accepted takes `scope`.
 
 Start with none (leave `writes` out), look at the portal, then open one at a time. There is no name for all.
 

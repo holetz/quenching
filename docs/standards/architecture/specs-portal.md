@@ -1039,7 +1039,7 @@ policy, and each opens the writes that `Action` declares with it, in the panels:
 | `prioritize` | dates, milestones, objectives and their results |
 | `approve` | approve a spec, so that agents may build it |
 | `plan` | link a spec to an epic, a milestone or a project, and edit projects |
-| `scope` | owner and team |
+| `scope` | owner and team; the team of an accept is of `triage` |
 | `assign` | effort and contribution |
 | `triage` | accept, ask about or abandon a request |
 
@@ -1059,8 +1059,10 @@ open to nobody under a host, and its screen offers no form.
    read and any other role asked for (`sp-role-bad-override`).
 
 A write needs all of its names: its `action`, every `also`, and the one of `when` if the body has that field (a capture
-that also links a project needs `plan`). A triage that sends `owner` or `team` needs `scope`, and one that sends
-`milestone` needs `plan`: where the project declares teams, an accept sends one, so it needs `triage` and `scope`.
+that also links a project needs `plan`). A triage that sends `owner` needs `scope` too, and one that sends `milestone`
+needs `plan` too. One that sends `team` needs `triage` alone: where the project declares teams an accept has to name one,
+and choosing it is what a triage is. `revisao/triage` refuses an item that is out of triage (`409`), whose team is changed
+by the writes of `scope`.
 
 **The store opens for the verbs of the route and no other.** `Action.runs` lists them (`link add` and `record approved`
 by two words) and `store_loan.writing` lifts the read-only guard for those alone, in that request. A core write that

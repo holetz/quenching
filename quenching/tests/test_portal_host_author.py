@@ -85,7 +85,7 @@ class EveryWrite(Writes):
         note = w("revisao/message", {"kind": "spec", "id": self.story, "subject": "question", "text": "which one?"}, "bruno")
         w("revisao/message", {"kind": "spec", "id": self.story, "subject": "question", "text": "that one",
                               "reply": note["note"]})
-        w("revisao/triage", {"spec": asked, "decision": "accept", "type": "story", "team": "core"})      # a team takes `scope`
+        w("revisao/triage", {"spec": asked, "decision": "accept", "type": "story", "team": "core"}, "bruno")
 
         def okr():
             return self.good(portal, "/api/panels/okrs/okrs")["objectives"][0]
@@ -119,6 +119,25 @@ class EveryWrite(Writes):
         self.assertNotIn(self.server.user, raw.split())
         people = {n["author"] for n in self.ok_as_clone("specs", "notes")["notes"]}
         self.assertEqual({"ana", "bruno"}, people)
+
+
+class Triage(Writes):
+    def test_who_has_triage_alone_accepts_into_a_team_and_changes_no_team_after(self):
+        """`bruno` is a `dev`, who has `triage` by default and no `scope`."""
+        portal = self.open()
+        self.ok_as_clone("config", "set", "--layer", "branch", "specs.teams",
+                         json.dumps([{"id": "core", "name": "Core"}, {"id": "web", "name": "Web"}]))
+        asked = str(self.ok_as_clone("specs", "request", "--today", "By hand.", "--need", "One button.", "Export")["id"])
+        accept = {"spec": asked, "decision": "accept", "type": "story", "team": "core"}
+        for field, value in (("owner", "bruno"), ("milestone", "m-one")):
+            self.assertEqual(403, self.ask(portal, "/api/panels/revisao/triage", "bruno", {**accept, field: value})[0], field)
+        self.write(portal, "revisao/triage", accept, "bruno")
+        status, said = self.ask(portal, "/api/panels/revisao/triage", "bruno", {**accept, "team": "web"})
+        self.assertEqual((409, "sp-request-decided"), (status, said["code"]))
+        status, _ = self.ask(portal, "/api/panels/portfolio/epic-team", "bruno",
+                             {"specs": [asked], "team": "web", "shown": {asked: "core"}})
+        self.assertEqual(403, status)
+        self.assertEqual("core", self.ok_as_clone("specs", "status", asked)["team"])
 
 
 class Guard(Writes):
