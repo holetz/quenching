@@ -26,6 +26,20 @@ jobs:
     name: Light suite (part ${{ matrix.part }} of ${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The database of the tests of the Postgres store, of this job alone: its password guards nothing.
+    services:
+      postgres:
+        image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        env:
+          POSTGRES_PASSWORD: throwaway
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    # With REQUIRED, a database that is not there is a failure and not a skip.
+    env:
+      QUENCHING_TEST_PG: postgresql://postgres:throwaway@127.0.0.1:55432/postgres
+      QUENCHING_TEST_PG_REQUIRED: '1'
     strategy:
       fail-fast: false
       matrix:

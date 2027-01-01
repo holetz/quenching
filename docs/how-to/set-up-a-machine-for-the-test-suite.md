@@ -1,16 +1,16 @@
 ---
 type: how-to
 title: Set up a machine for the test suite
-description: Make a development machine's test runs cheap — what the suite already does with no step, and the optional per-OS changes that need or do not need admin.
+description: Make a development machine's test runs cheap — what the suite already does with no step, the optional per-OS changes that need or do not need admin, and the server the Postgres tests need.
 resource: scripts/verify_repo.sh
 tags:
   - how-to
   - tests
   - performance
-timestamp: 2026-11-06
+timestamp: 2027-01-01
 audience: human
 authority: current
-source: spec 2181 — the measured baseline and the temp-root matrix in its Design
+source: spec 2181 — the measured baseline and the temp-root matrix in its Design; spec 3375 — the Postgres tests
 maintainer: Israel Holetz
 ---
 
@@ -107,6 +107,29 @@ A RAM disk is not recommended on Windows: it needs a driver and admin rights, an
 most of the gain without either. Defender exclusions are blocked under Tamper Protection on managed
 machines, so do not plan around them; where you or your IT do want them, `cq doctor --antivirus`
 prints the exact paths and processes for this repository and applies nothing.
+
+## Run the Postgres tests
+
+The tests of the Postgres spec store (`test_specs_pg_*.py` and one case of
+`test_specs_store_equality.py`) need a server. Without one they skip, so a green local run proves nothing about
+that store; CI gives them a database and fails when it is missing. Two variables name a server:
+
+| Variable | Effect |
+| --- | --- |
+| `QUENCHING_TEST_PG_BIN` | a folder with `initdb`, `postgres` and `psql`, 16 or later: each test process starts a private server on the loopback and removes it at the end |
+| `QUENCHING_TEST_PG` | the address of a running server, `postgresql://user:password@host:port/database`, of a role that may create databases; each process creates one of its own and drops it |
+| `QUENCHING_TEST_PG_REQUIRED=1` | the tests fail instead of skipping when neither is set |
+
+With no root and no Docker, a wheel brings the three programs. Install it outside the repository:
+
+```bash
+uv venv ~/.cache/quenching-pg && uv pip install --python ~/.cache/quenching-pg pixeltable-pgserver==0.7.2
+export QUENCHING_TEST_PG_BIN="$(dirname "$(find ~/.cache/quenching-pg -name initdb -path '*bin*' | head -1)")"
+QUENCHING_TEST_PG_REQUIRED=1 python3 -m scripts.toolchain.test quenching/tests/test_specs_pg_shape.py
+```
+
+A server already installed is enough too: on Debian and Ubuntu the folder is `/usr/lib/postgresql/16/bin`. With
+`QUENCHING_TEST_PG` the `psql` comes from that folder, or from the `PATH`.
 
 ## Tune one run
 
