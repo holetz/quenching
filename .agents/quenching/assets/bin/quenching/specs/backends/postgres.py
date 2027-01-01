@@ -32,6 +32,10 @@ from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, U
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, BASE, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
                                            OPEN_STATE, PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log,
                                            _spec_id, _text_of, blob_id, closed_store, listed_milestones)
+from quenching.specs.parse import derive_info
+from quenching.specs.parse.epics import member_state, own_status, parse_items
+from quenching.specs.parse.fields import set_frontmatter_record
+from quenching.specs.parse.records import spec_item
 from quenching.specs.requests import pending_text
 
 MAX_ATTEMPTS = 5
@@ -483,6 +487,133 @@ class PostgresBackend(TreeBackend):
                         actualBlob=version, remedy=remedy)
 
     # -- what a write is ---------------------------------------------------------- #
+    # -- the card ------------------------------------------------------------------- #
+    def card(self):
+        if not self.repo_root:      # a host with no repository declares no card
+            return None
+        from quenching.specs import cards          # deferred: cards imports the trackers
+        client = cards.resolve_card_client(self.repo_root)
+        if client is not None:
+            client.in_database = True
+        return client
+
+    def _card_of(self, client, info: dict) -> int | None:
+        """Only a card the spec records as its own, by this provider. A number of this database says
+        nothing of a tracker: an issue that happens to have it is somebody else's."""
+        item = spec_item(info, self.name)
+        if not item or (client is not None and item["provider"] != client.provider):
+            return None
+        return item["number"]
+
+    def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
+                    card: int | None = None, push: bool | str = True) -> str:
+        """A new spec, then its card: created after the spec is written and recorded on it in a second
+        write, or, with `card=<n>`, the item adopted as the spec's card."""
+        if card is not None:
+            client = self.card()
+            if client is None:
+                raise _refusal("sp-card-none", "--card needs a card provider; none is configured")
+            text = set_frontmatter_record(text, "card", {"number": int(card), "provider": client.provider})
+        locator = super().create_spec(phase, text, spec_id, push)
+        if card is not None or spec_id is None:
+            new_id = int(locator.rsplit("/", 1)[1][:-3])
+            cards_of = self._adopt_card if card is not None else self._create_card
+            cards_of(new_id)
+        return locator
+
+    def _create_card(self, spec_id: int) -> None:
+        from quenching.specs import cards
+        client = number = None
+        try:
+            client = self.card()
+            if client is None:
+                return
+            number = client.create(cards.card_state(self._newest([spec_id])[0][spec_id]))
+            self.write_spec_now(spec_id, lambda info: set_frontmatter_record(
+                info["text"], "card", {"number": number, "provider": client.provider}))
+        except Exception as exc:    # the spec is written: nothing about its card undoes that
+            cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
+            if number is not None and cause.get("code") != "sp-pg-unanswered":  # it may be recorded
+                closed = client.close_orphan(number)
+                cause = {**cause, "message": f"{cause.get('message')}; the card #{number} "
+                         + ("was closed as not planned" if closed else "is an orphan to close by hand")}
+            cards.report([cards.card_refusal(spec_id, "created", cause, self.place).err])
+
+    def _adopt_card(self, spec_id: int) -> None:
+        from quenching.specs import cards
+        try:
+            info = self._newest([spec_id])[0][spec_id]
+            client = self.card()
+            client.update(cards.card_number(info), cards.card_state(info))
+        except Exception as exc:
+            cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
+            cards.report([cards.card_refusal(spec_id, "rewritten as a thin card", cause, self.place).err])
+
+    def _newest(self, ids: list[int], holding: list[int] = ()) -> tuple[dict[int, dict], dict, list[int]]:
+        """`(info of each, the index, the composites)` as everybody sees them now, read for a card:
+        `ids`, the open specs whose task rows list one of `holding`, and the members of all of them."""
+        self._last = None
+        state = self._current()
+        with self._working_on(state):
+            def derive(wanted) -> dict[int, dict]:
+                held = [(i, state.specs()[i][0]) for i in sorted(wanted) if i in state.specs()]
+                state.texts([f"{PHASE_DIRS[phase]}/{i}.md" for i, phase in held])
+                return {i: self._derive(state, i, phase, f"{PHASE_DIRS[phase]}/{i}.md") for i, phase in held}
+
+            holders = state._ask(
+                "select jsonb_agg(distinct t.spec) from quenching.spec_task t join quenching.spec s on "
+                "s.repository = t.repository and s.id = t.spec where t.repository = r.name and s.phase = "
+                "'plans' and t.member in (select jsonb_array_elements_text($2::jsonb))",
+                json.dumps([str(i) for i in holding])) if holding else []
+            docs = derive(set(ids) | set(holders))
+            members = {int(k) for info in docs.values() for i in parse_items(info)
+                       if (k := str(i["spec"])).isdigit() and str(int(k)) == k}
+            docs.update(derive(members - docs.keys()))
+            return docs, state.specs(), holders
+
+    def _follow_cards(self, written: list[tuple[int, str, str, str]]) -> None:
+        """The cards of one write that landed: `written` is `(id, its path before, its text before,
+        its text after)` of each document it changed. The same facts decide as on git. What the
+        card says is read again, so that of two processes the later one leaves the newest."""
+        from quenching.specs import cards
+
+        def facts(info: dict) -> tuple[bool, bool]:
+            status = own_status(info, member_state(info))
+            return status in ("in-progress", "ready", "unmerged"), status == "done"
+
+        def derive(spec_id: int, path: str, text: str) -> dict:
+            phase = "archive" if path.startswith(PHASE_DIRS["archive"] + "/") else "plans"
+            return derive_info(self._descriptor(spec_id, phase, path), text)
+
+        changed: dict[int, dict] = {}
+        moved: list[int] = []
+        for spec_id, path, before, after in written:
+            old, new = derive(spec_id, path, before), derive(spec_id, path, after)
+            turned = facts(old) != facts(new) or old["phase"] != new["phase"]
+            if turned:
+                moved.append(spec_id)
+            if turned or cards.lifecycle_key(old) != cards.lifecycle_key(new) or \
+                    parse_items(old) != parse_items(new):
+                changed[spec_id] = old
+        if not changed:
+            return
+        unresolved = client = None
+        try:
+            client = self.card()
+            if client is None:
+                return
+        except BackendRefusal as exc:
+            unresolved = exc.err
+        docs, index, holders = self._newest(list(changed), moved)
+        pairs = [(old, docs[i]) for i, old in changed.items() if i in docs]
+        # A reviewed or executing composite keeps its lane whatever its members do.
+        pairs += [(docs[i], docs[i]) for i in holders if i not in changed and i in docs
+                  and not docs[i]["frontmatter"].get("reviewed") and docs[i]["stage"] != "executing"]
+        pairs.sort(key=lambda pair: int(pair[1]["id"]))
+        cards.report(self._card_transitions(
+            pairs, unresolved, cards.member_rows([new for _, new in pairs], index, docs),
+            cards.member_rows([old for old, _ in pairs], index, {**docs, **changed})))
+
     def _land(self, apply, message, sync: bool = True, **how) -> dict[str, str]:
         """Every write is everybody's when it answers, so `sync` says nothing here."""
         for _ in self._laps("this write kept losing to others"):
@@ -494,17 +625,40 @@ class PostgresBackend(TreeBackend):
                         return {}
                     if not sync:        # what git checks when a write that waited is sent
                         self._guard_milestones(judged, changes)
+                    before = self._documents_before(judged, changes)
                     said = self._send(judged.expected(), self._encoded(changes))
             except _Moved:
                 said = {}
             self._last = None
             if "revision" in said:
+                try:
+                    self._follow_cards(before)
+                except Exception as exc:    # the write landed, whatever becomes of its cards
+                    from quenching.specs import cards
+                    cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
+                    cards.report([cards.card_refusal(spec_id, "updated", cause, self.place).err
+                                  for spec_id, *_ in before])
                 return {path: blob_id(value) for path, value in changes.items() if value is not None}
             if "state" in said:
                 if said["state"] is None:
                     raise self.no_repository()
                 raise _refusal("sp-pg-denied", f"the repository '{self.repository}' is marked "
                                f"`{said['state']}` in the database and takes no write; nothing was written")
+
+    def _documents_before(self, judged: _Judged, changes: dict) -> list[tuple[int, str, str, str]]:
+        """`(id, path, text before, text after)` of each document the write changes that was there,
+        as the snapshot of the write read it. A store with no repository writes no card."""
+        if not self.repo_root:
+            return []
+        out = []
+        held = judged.base.specs()
+        for path, text in changes.items():
+            spec_id = _spec_id(path)
+            if spec_id is None or text is None or spec_id not in held:
+                continue
+            old = f"{PHASE_DIRS[held[spec_id][0]]}/{spec_id}.md"
+            out.append((spec_id, path, judged.base.text(old), text))
+        return out
 
     def _send(self, read: dict, changes: dict) -> dict:
         """One call of `store_write`: `{"revision": n}` when it landed, and anything else when it did

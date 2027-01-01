@@ -28,6 +28,7 @@ from quenching.specs.backends.base import (STATED, BackendRefusal, SpecBackend, 
                                            check_artifact, require_store_writes, sections_of)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
+from quenching.specs.parse import board_state_of
 from quenching.specs.parse.epics import presentation_level
 from quenching.specs.requests import TRIAGE
 
@@ -256,6 +257,61 @@ class TreeBackend(SpecBackend):
     place, where, called = "the store", "in the store", "the store"
     #: Whether a write is everybody's when it answers. False: it waits in this clone for a sync.
     commits_at_once = False
+
+    # -- the card -------------------------------------------------------------- #
+    def card(self):
+        """The configured card client, or None when this store keeps no card."""
+        return None
+
+    def _card_of(self, client, info: dict) -> int | None:
+        """The number of the card to write for `info`, or None to write none. `client` is None when
+        the declared one could not be resolved."""
+        from quenching.specs import cards
+        return cards.card_number(info)
+
+    def read_card(self, number: int) -> dict:
+        """`{title, body, closed}` of an existing tracker item, for `new --card <n>`."""
+        client = self.card()
+        if client is None:
+            raise _refusal("sp-card-none", "no card provider is configured, so there is no "
+                           "issue or work item to adopt; set `card` in the branch config")
+        return client.read(int(number))
+
+    def _card_transitions(self, pairs: list[tuple[dict, dict]],
+                          unresolved: dict | None = None,
+                          member_states: dict[str, list[dict]] | None = None,
+                          old_states: dict[str, list[dict]] | None = None) -> list[dict]:
+        """One request per spec whose lifecycle facts changed — after the write reached everybody, so
+        a tracker failure never undoes the document and never turns the push into a failure: it
+        is returned, one `sp-card-failed` entry per spec, for the caller to report beside it.
+        `unresolved` is the refusal of a card client that could not be resolved: every
+        transition fails with it as its cause, and no request is made.
+
+        `member_states` maps a composite id to its member rows at the pushed commit and
+        `old_states` at the previous tip: a composite is also asked when its lane differs."""
+        from quenching.specs import cards
+        client = None if unresolved else self.card()
+        if client is None and not unresolved:
+            return []
+        failures = []
+        for old, new in pairs:
+            rows = (member_states or {}).get(str(new["id"]))
+            if cards.lifecycle_key(old, rows) == cards.lifecycle_key(new, rows) \
+                    and board_state_of(old, (old_states or {}).get(str(old["id"]))) \
+                    == board_state_of(new, rows):
+                continue
+            number = self._card_of(client, new)
+            if number is None:
+                continue
+            cause = unresolved
+            if client is not None:
+                try:
+                    client.update(number, cards.card_state(new, rows))
+                except BackendRefusal as exc:
+                    cause = exc.err
+            if cause:
+                failures.append(cards.card_refusal(new["id"], "updated", cause, self.place).err)
+        return failures
 
     def _view(self) -> Snapshot:
         """The state this process works on, its own unsent writes included."""

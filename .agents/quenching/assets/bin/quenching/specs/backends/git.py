@@ -373,47 +373,6 @@ class GitBackend(TreeBackend):
         from quenching.specs import cards          # deferred: cards imports the trackers
         return cards.resolve_card_client(self.repo_root)
 
-    def read_card(self, number: int) -> dict:
-        """`{title, body, closed}` of an existing tracker item, for `new --card <n>`."""
-        client = self.card()
-        if client is None:
-            raise _refusal("sp-card-none", "no card provider is configured, so there is no "
-                           "issue or work item to adopt; set `card` in the branch config")
-        return client.read(int(number))
-
-    def _card_transitions(self, pairs: list[tuple[dict, dict]],
-                          unresolved: dict | None = None,
-                          member_states: dict[str, list[dict]] | None = None,
-                          old_states: dict[str, list[dict]] | None = None) -> list[dict]:
-        """One request per spec whose lifecycle facts changed — after the store was pushed, so
-        a tracker failure never undoes the document and never turns the push into a failure: it
-        is returned, one `sp-card-failed` entry per spec, for the caller to report beside it.
-        `unresolved` is the refusal of a card client that could not be resolved: every
-        transition fails with it as its cause, and no request is made.
-
-        `member_states` maps a composite id to its member rows at the pushed commit and
-        `old_states` at the previous tip: a composite is also asked when its lane differs."""
-        from quenching.specs import cards
-        client = None if unresolved else self.card()
-        if client is None and not unresolved:
-            return []
-        failures = []
-        for old, new in pairs:
-            rows = (member_states or {}).get(str(new["id"]))
-            if cards.lifecycle_key(old, rows) == cards.lifecycle_key(new, rows) \
-                    and board_state_of(old, (old_states or {}).get(str(old["id"]))) \
-                    == board_state_of(new, rows):
-                continue
-            cause = unresolved
-            if client is not None:
-                try:
-                    client.update(cards.card_number(new), cards.card_state(new, rows))
-                except BackendRefusal as exc:
-                    cause = exc.err
-            if cause:
-                failures.append(cards.card_refusal(new["id"], "updated", cause).err)
-        return failures
-
     # -- transport ------------------------------------------------------------ #
     def _base(self) -> list[str]:
         if self.mirror_dir:
@@ -2390,8 +2349,7 @@ class GitBackend(TreeBackend):
         store searched for holders. Beyond them only their members are read, so the cost does
         not grow with the archive."""
         from quenching.specs import cards
-        from quenching.specs.parse.epics import (derive_composition, is_remote, member_state,
-                                                 own_status, parse_items)
+        from quenching.specs.parse.epics import member_state, own_status, parse_items
         unresolved = None
         try:
             if self.card() is None:
@@ -2480,25 +2438,10 @@ class GitBackend(TreeBackend):
         at_old = {**{sid: info for sid, info in at_new.items() if sid not in changed},
                   **old_docs}
 
-        def states(infos: list[dict], index: dict, docs: dict) -> dict[str, list[dict]]:
-            out: dict[str, list[dict]] = {}
-            ids = {str(sid): sid for sid in index}
-            for info in infos:
-                keys = [str(i["spec"]) for i in parse_items(info) if i["spec"]]
-                if not keys:
-                    continue
-                derived = derive_composition(info, {k: docs.get(ids.get(k)) for k in keys},
-                                             unreadable={k for k in keys
-                                                         if is_remote(k) or k not in ids})
-                out[str(info["id"])] = [{"id": i["spec"], "label": i["label"],
-                                         "title": i["title"], "status": i["status"]}
-                                        for i in derived["items"]]
-            return out
-
         pairs = sorted(pairs + [(info, info) for info in holders], key=lambda p: int(p[1]["id"]))
         return search_failures + self._card_transitions(
-            pairs, unresolved, states([p[1] for p in pairs], new_index, at_new),
-            states([p[0] for p in pairs], old_index, at_old))
+            pairs, unresolved, cards.member_rows([p[1] for p in pairs], new_index, at_new),
+            cards.member_rows([p[0] for p in pairs], old_index, at_old))
 
     def _naming(self, commit: str, ids: list[int]) -> list[int]:
         """The open documents of `commit` whose text may name one of `ids` as a spec item. It
