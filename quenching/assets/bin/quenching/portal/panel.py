@@ -73,6 +73,9 @@ _SAID = {code: said for codes, said in {
     ("sp-role-forbidden",):
         noted("o seu papel não permite esta ação: peça a quem tem o papel; o detalhe está no terminal "
               "do portal"),
+    ("sp-role-no-person",):
+        noted("você não tem um papel no diretório de pessoas deste projeto, e nada foi gravado: peça a quem cuida do "
+              "diretório; o detalhe está no terminal do portal"),
     ("sp-role-policy-unread", "sp-role-policy-malformed"):
         noted("a política de papéis não pôde ser lida e nada foi gravado: confira "
               "{file} e o acesso ao remoto; o detalhe está no terminal do "
@@ -497,15 +500,21 @@ class Action:
     `--read-only` still guard it, and an embedding host can grant it to nobody. `<extension>:<name>` is an action of an
     extension's own.
 
-    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`)."""
+    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`), and
+    `when` the ones it takes only with a field of the body: `{"project": "plan"}` for a form that links a project."""
 
     run: Run
     action: str = "capture"
     also: tuple[str, ...] = ()
+    when: Mapping[str, str] = field(default_factory=dict, hash=False)
+
+    def needs(self, body: Mapping[str, Any]) -> tuple[str, ...]:
+        """Every action this write takes with `body`."""
+        return tuple(dict.fromkeys((self.action, *self.also, *(a for name, a in self.when.items() if body.get(name)))))
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "also", tuple(self.also))      # judged again on every write
-        for extra in self.also:
+        for extra in (*self.also, *self.when.values()):
             if extra not in ACTIONS and not _OWN_ACTION.fullmatch(extra):
                 raise ValueError(f"a write's further action must be one of {', '.join(ACTIONS)}, not {extra!r}")
         if self.action and self.action not in ACTIONS and not _OWN_ACTION.fullmatch(self.action):

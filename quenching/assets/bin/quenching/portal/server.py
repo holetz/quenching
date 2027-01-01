@@ -428,13 +428,13 @@ class Portal:
             return "the portal was started with --read-only"
         return self.lender.writes_blocked() if self.lender is not None else ""
 
-    def _ungranted(self, write: Action, guest: bool) -> tuple[str, str] | None:
+    def _ungranted(self, write: Action, guest: bool, body: dict) -> tuple[str, str] | None:
         """`(code, why)` when the host did not give this person what a write takes. A write that names no action is
         given to nobody. One of the core takes every name it needs from the host and from the caller; an extension's
         that names an action of the role policy would write to the store outside them, and never runs here."""
         if self.caller_of is None:
             return None
-        caller, needed = _CALLER.get(), {write.action, *write.also}
+        caller, needed = _CALLER.get(), set(write.needs(body))
         if not guest:
             if not needed <= self.opened:
                 return "sp-portal-not-opened", "the host of this portal did not open this write"
@@ -938,7 +938,7 @@ class Portal:
             if closed[guest] and not guest:
                 continue
             for name, write in panel.writes().items():
-                if closed[guest] or self._ungranted(write, guest):
+                if closed[guest] or self._ungranted(write, guest, {}):
                     missing = [tr("ninguém: este portal só lê") if closed[guest]
                                else tr("quem o anfitrião do portal autorizar")]
                 else:
@@ -1088,12 +1088,13 @@ class Portal:
         if action is None:
             return _error(404, "sp-portal-not-found", f"no write {name} on panel {panel_id}")
         guest = isinstance(panel, Guest)
-        if refused := self._ungranted(action, guest):
+        if refused := self._ungranted(action, guest, data):
             return _error(403, *refused)
         warning = None
         _log.cache_clear()      # what this write is refused for is printed, said before or not
-        # a core write checks its further actions itself; an extension's has them checked here
-        for named in (action.action, *(action.also if guest else ())):
+        # a core write on this machine checks its further actions itself; under a host, and for an extension, they are
+        # checked here, before anything runs
+        for named in action.needs(data) if guest or self.caller_of is not None else (action.action,):
             if self.lender is None or named not in ACTIONS:
                 continue
             said, refusal = self.lender.guard(named, self.root)

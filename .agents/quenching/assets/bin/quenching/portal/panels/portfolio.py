@@ -553,7 +553,7 @@ class Portfolio(Panel):
                 "effort-project": lambda ctx, query: projetos.effort_totals(self._verb, ctx, query.get("id") or "")}
 
     def writes(self):
-        return {"milestone-new": Action(self.milestone_new, action="prioritize"),
+        return {"milestone-new": Action(self.milestone_new, action="prioritize", when={"project": "plan"}),
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
                 "milestone-owner": Action(self.milestone_owner, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),

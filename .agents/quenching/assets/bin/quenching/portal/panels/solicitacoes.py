@@ -85,11 +85,14 @@ class Solicitacoes(Panel):
 
     def _me(self, ctx: PortalContext) -> str:
         """Who a request sent from here is said to be by: the directory's name, else git's, never an e-mail."""
+        found = getattr(self.loan(), "person_name", None)
+        if ctx.caller is not None:      # a host names the person, and git's identity is the server's
+            shown = found(ctx.root, "", "", ctx.caller.person) if found and ctx.caller.person else ""
+            return "" if "@" in shown else shown
         configured = getattr(self.loan(), "configured_identity", None)
         if configured is None:
             return ""
         name, email = configured(ctx.root)
-        found = getattr(self.loan(), "person_name", None)
         shown = (found(ctx.root, name, email) if found else "") or name
         return "" if "@" in shown else shown
 
