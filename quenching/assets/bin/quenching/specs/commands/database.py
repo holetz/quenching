@@ -59,8 +59,8 @@ def read_database(psql: Psql, repository: str) -> dict:
                        for right in rights)
     out["denied"] = psql.ask(
         f"select coalesce(jsonb_agg(w.right_ || ' on quenching.' || w.table_), '[]') from (values {wanted}) "
-        "w(table_, right_) join pg_catalog.pg_tables t on t.schemaname = 'quenching' and t.tablename = w.table_ "
-        "where not has_table_privilege('quenching.' || w.table_, w.right_)")
+        "w(table_, right_) join pg_catalog.pg_class t on t.relnamespace = to_regnamespace('quenching') and "
+        "t.relname = w.table_ where not has_table_privilege(t.oid, w.right_)")
     try:
         last = psql.ask("select jsonb_build_object('step', s.step, 'writer', s.writer) from quenching.shape s "
                         "order by s.step desc limit 1")
