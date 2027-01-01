@@ -15,9 +15,10 @@ from test_specs_store_loan_write import Hosted
 from quenching.common import lent
 from quenching.portal import host
 from quenching.portal import panel as pm
-from quenching.specs import backends, store, store_loan
+from quenching.specs import backends, members, store, store_loan
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.pg_transport import Address
+from quenching.specs.commands import epic
 
 ORIGIN = "https://portal.example.com"
 PEOPLE = [{"id": "ana", "name": "Ana", "roles": ["po"]}, {"id": "bruno", "name": "Bruno", "roles": ["dev"]},
@@ -51,7 +52,10 @@ class HostedPg(PgRepo):
         self.clone = {"QUENCHING_USER_CONFIG": str(self.top / "user.json"), SECRET: os.environ.pop(SECRET),
                       "PATH": os.environ["PATH"]}
         for held in (mock.patch.dict(lent._LENT, {"portal.store": "quenching.specs.store_loan"}),
-                     mock.patch.dict(store._HOST_LOGINS), contextlib.redirect_stderr(io.StringIO())):
+                     mock.patch.dict(store._HOST_LOGINS),
+                     # what a server turns on for the rest of its process
+                     mock.patch.object(epic, "_DEFERRED", None), mock.patch.object(members, "_RENEWED", members._RENEWED),
+                     contextlib.redirect_stderr(io.StringIO())):
             self.said = held.__enter__()
             self.addCleanup(held.__exit__, None, None, None)
         forget()
