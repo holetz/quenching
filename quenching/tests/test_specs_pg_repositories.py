@@ -47,16 +47,53 @@ class Identity(unittest.TestCase):
     def test_a_relative_path_is_read_from_the_clone(self):
         self.assertEqual("/srv/git/widgets", origin_identity("../git/widgets.git", "/srv/clone"))
 
-    def test_only_an_ssh_alias_of_the_same_path_cannot_be_compared(self):
-        kept = "https://github.com/acme/widgets"
-        for url, verdict in (("git@github.com:acme/widgets", "same"), ("git@gh:acme/widgets", "alias"),
-                             ("git@github.com-work:acme/widgets", "alias"), ("git@gh:other/widgets", "other"),
-                             ("https://gh/acme/widgets", "other"), ("git@gitlab.com:acme/widgets", "other"),
-                             ("https://github.com/fork/widgets", "other"), ("", "unknown")):
+    def verdicts(self, verdict, kept, *urls):
+        for url in urls:
             with self.subTest(url):
                 self.assertEqual(verdict, compare_origins(kept, url))
+
+    def test_the_same_path_on_another_host_cannot_be_compared(self):
+        kept = "https://github.com/acme/widgets"
+        self.verdicts("alias", kept, "ssh://git@ssh.github.com:443/acme/widgets.git",
+                      "https://www.github.com/acme/widgets", "git@gitlab.com:acme/widgets", "https://gh/acme/widgets")
+        self.verdicts("alias", "https://gitlab.com/acme/widgets",
+                      "ssh://git@altssh.gitlab.com:443/acme/widgets.git")
+        self.verdicts("alias", "https://bitbucket.org/acme/widgets",
+                      "ssh://git@altssh.bitbucket.org:443/acme/widgets.git")
+
+    def test_a_path_below_a_prefix_is_the_same_path(self):
+        kept = "ssh://git.acme.io/acme/widgets"
+        self.verdicts("alias", kept, "https://git.acme.io/scm/acme/widgets.git",
+                      "https://git.acme.io/gitlab/acme/widgets", "https://ana@web.acme.io/a/b/acme/widgets")
+        self.verdicts("alias", "https://git.acme.io/scm/acme/widgets", "ssh://git@git.acme.io:7999/acme/widgets.git")
+
+    def test_an_ssh_alias_of_the_same_path_cannot_be_compared(self):
+        kept = "https://github.com/acme/widgets"
+        self.verdicts("alias", kept, "git@gh:acme/widgets", "git@github.com-work:acme/widgets")
         self.assertEqual("alias", compare_origins(origin_address("git@gh:acme/widgets"), kept))
+
+    def test_what_was_the_same_stays_silent(self):
+        kept = "https://github.com/acme/widgets"
+        self.verdicts("same", kept, "git@github.com:acme/widgets", "ssh://ana@github.com:22/acme/widgets",
+                      "https://GitHub.com/Acme/Widgets.git/")
         self.assertEqual("same", compare_origins(None, kept))
+        self.verdicts("unknown", kept, "")
+
+    def test_another_path_is_another_repository(self):
+        kept = "https://github.com/acme/widgets"
+        self.verdicts("other", kept, "https://github.com/other/widgets", "git@gh:other/widgets",
+                      "https://github.com/acme/gadgets", "https://github.com/fork/widgets",
+                      "https://www.github.com/widgets", "https://gitlab.com/group/widgets",
+                      "https://gitlab.com/xacme/widgets", "https://gitlab.com/acme/widgets/more", "/acme/widgets",
+                      "/srv/git/acme/widgets")
+
+    def test_a_local_path_and_an_azure_one_are_compared_whole(self):
+        self.verdicts("other", "/srv/git/acme/widgets", "/mnt/git/acme/widgets", "/acme/widgets",
+                      "https://github.com/acme/widgets", "https://github.com/srv/git/acme/widgets")
+        azure = "https://dev.azure.com/org/one/_git/widgets"
+        self.verdicts("other", azure, "https://dev.azure.com/org/two/_git/widgets",
+                      "git@myazure:v3/org/one/widgets", "https://gh/org/one/widgets")
+        self.verdicts("same", azure, "git@ssh.dev.azure.com:v3/org/one/widgets")
 
 
 class Repositories(PgRepo):
@@ -121,6 +158,20 @@ class Repositories(PgRepo):
         done = self.raw("specs", "new", "Two", "--json")
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertIn("no `origin`", done.stderr)
+
+    def test_another_door_of_the_host_writes_and_says_it(self):
+        for number, url in enumerate(("ssh://git@ssh.github.com:443/acme/widgets.git",
+                                      "https://www.github.com/acme/widgets",
+                                      "https://git.acme.io/scm/acme/widgets.git"), 1):
+            with self.subTest(url):
+                self.origin_is(url)
+                done = self.raw("specs", "new", f"Spec {number}", "--json")
+                self.assertEqual(0, done.returncode, done.stderr)
+                self.assertEqual(1, done.stderr.count("warning:"), done.stderr)
+                self.assertNotIn("an ssh alias", done.stderr)
+                code, said = self.cq("specs", "database", "status")
+                self.assertEqual(1, code, said)
+                self.assertNotIn("an ssh alias", " ".join(said["missing"]))
 
     def test_a_person_accepts_the_new_address(self):
         self.origin_is("https://gitlab.com/acme/widgets")

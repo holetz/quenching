@@ -149,9 +149,17 @@ In the second repository, write the same `host`, `port` and `database`, and its 
 Without `--share` it is refused, and the refusal names the repositories already there. Each one keeps its
 own ids, and a member `<owner>/<name>#<id>` of one is read from the other with no clone.
 
-A fork, or a clone of a repository that moved to another address, reads and does not write
-(`sp-pg-repository-origin`). Give a fork a `repository` of its own and register it as above. For a new
-address, or a new name, the person who prepares the database runs:
+A clone whose `origin` has another path than the one registered (a fork, a repository that moved to
+another owner or name) reads and does not write (`sp-pg-repository-origin`). Give a fork a `repository` of
+its own and register it as above.
+
+A clone whose `origin` has the same path on another host (`ssh.github.com` on 443, `www`, an ssh alias),
+or the same path with a prefix on one side (`/scm/acme/hh`), writes and gets one warning. Two different
+repositories with one path on two hosts get the warning too: give one of them another `repository`. An
+Azure Repos address and a local path are compared whole.
+
+To accept a new address, which also ends the warning, or to give a new name, the person who prepares the
+database runs:
 
 ```bash
 .agents/quenching/bin/cq specs database rename-repository <old> <new>          # shows what changes

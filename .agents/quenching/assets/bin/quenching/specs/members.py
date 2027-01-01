@@ -211,8 +211,7 @@ def origin_identity(url: str | None, base: str | None = None) -> str:
 
 
 def origin_address(url: str | None, base: str | None = None) -> str:
-    """The identity of `url` as `prepare` keeps it: it says whether the transport was ssh, which is
-    where a host may be an alias."""
+    """The identity of `url` as `prepare` keeps it, with whether the transport was ssh."""
     identity = origin_identity(url, base)
     if not identity:
         return ""
@@ -220,17 +219,17 @@ def origin_address(url: str | None, base: str | None = None) -> str:
     return f"{'ssh' if transport == 'ssh' else 'https'}://{identity}" if host else identity
 
 
-def _may_be_alias(url: str, base: str | None) -> bool:
-    """An ssh host that no domain name looks like: `work`, `github.com-work`."""
-    transport, host, _ = _origin_parts(url, base)
-    last = host.rpartition(".")[2]
-    return transport == "ssh" and bool(host) and ":" not in host and \
-        ("." not in host or ("-" in last and not last.startswith("xn--")))
+def _same_path(kept: str, seen: str) -> bool:
+    """One path, or one that ends in the other by whole parts, two or more of them: what a server serves
+    below a prefix over one transport and without it over another."""
+    short, long = sorted((kept.split("/"), seen.split("/")), key=len)
+    return short == long or (len(short) >= 2 and long[-len(short):] == short)
 
 
 def compare_origins(held: str | None, here: str | None, base: str | None = None) -> str:
-    """`same` (or nothing was kept to compare with), `unknown` (this clone has none), `alias` (only
-    the ssh host differs, and it cannot be compared) or `other`."""
+    """`same` (or nothing was kept to compare with), `unknown` (this clone has none), `alias` (the path
+    is the same and the host or a prefix of it is not: another address of the server, or another server)
+    or `other`. A local path and an address of Azure Repos are compared whole."""
     kept, seen = origin_identity(held), origin_identity(here, base)
     if not kept:
         return "same"
@@ -238,9 +237,9 @@ def compare_origins(held: str | None, here: str | None, base: str | None = None)
         return "unknown"
     if kept == seen:
         return "same"
-    if "dev.azure.com" not in (kept.split("/")[0], seen.split("/")[0]) and \
-            _origin_parts(held)[2].lstrip("/") == _origin_parts(here, base)[2].lstrip("/") and \
-            (_may_be_alias(held, None) or _may_be_alias(here, base)):
+    (_, kept_host, kept_path), (_, host, path) = _origin_parts(held), _origin_parts(here, base)
+    if kept_host and host and "dev.azure.com" not in (kept.split("/")[0], seen.split("/")[0]) and \
+            _same_path(kept_path.lstrip("/"), path.lstrip("/")):
         return "alias"
     return "other"
 

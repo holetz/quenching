@@ -273,10 +273,17 @@ path is read from the clone.
 | --- | --- | --- |
 | the same identity, or the database kept none | go on | go on |
 | none | go on, with a warning | go on |
-| the same path on an ssh host that is no domain name (`work`, `github.com-work`) | go on, with a warning | go on |
+| the same path on another host, or below a prefix on one side | go on, with a warning | go on |
 | any other | go on, with a warning | refused `sp-pg-repository-origin`, claims and `rebuild` included |
 
-Two ways out: register this clone under its own name (`prepare --share`), or accept the new address.
+**Only the path tells two repositories apart.** A server answers by more than one address
+(`ssh.github.com` on 443, `www`, an ssh alias), and no list of host names is kept. A path that ends in the
+other by whole parts, with two or more in common, is the same path: a server serves https below a prefix
+(`/scm/acme/hh`) and ssh without it. A fork on the same host has another path. The forms of Azure Repos
+keep their own identity, and a local path is compared whole. Two different repositories with one path on two
+hosts, in one database, therefore get the warning and not a refusal: give one of them another name.
+
+Two ways out of the refusal: register this clone under its own name (`prepare --share`), or accept the new address.
 
 **A rename is a person's.** `cq specs database rename-repository <old> <new>` shows the rows it moves, the
 `origin` it will keep and the specs of the database that cite `<old>#…`, which are not edited; `--write`

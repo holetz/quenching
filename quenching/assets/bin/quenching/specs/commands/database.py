@@ -111,7 +111,8 @@ def missing_lines(held: dict, repository: str, origin: str, base: str | None = N
         out.append(f"the repository was registered from {kept} and this clone has no `origin`: it cannot be told "
                    "whether this is the same repository" if verdict == "unknown" else
                    f"the repository was registered from {kept} and `origin` here is {seen}: "
-                   + ("an ssh alias cannot be compared" if verdict == "alias" else
+                   + ("they differ only in the host or in a prefix of the path, and cannot be compared"
+                      if verdict == "alias" else
                       "two repositories may be using one name, and this clone writes nothing"))
     return out
 
