@@ -101,6 +101,7 @@ class Checkout(unittest.TestCase):
         self.ignore("unrelated")
         self.refused("cq-config-checkout-undeclared")
 
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
     def test_a_tracked_symlink_to_a_file_outside_is_passed_over(self):
         theirs = self.base / "outside.json"
         self.declare(theirs, self.checkout("theirs"))
@@ -111,6 +112,7 @@ class Checkout(unittest.TestCase):
         git(self.repo, "rm", "-q", "--cached", ".agents/quenching.local.json")
         self.assertEqual(self.ask()[0], 0, "a link of the person's own, which git ignores")
 
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
     def test_a_tracked_symlinked_folder_is_passed_over(self):
         self.declare(self.base / "elsewhere" / "quenching.local.json", self.checkout("theirs"))
         self.local.parent.symlink_to(os.path.join("..", "elsewhere"), target_is_directory=True)
@@ -134,6 +136,7 @@ class Checkout(unittest.TestCase):
         git(self.repo, "rm", "-qrf", ".")
         self.refused("cq-config-checkout-undeclared")
 
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
     def test_a_link_from_outside_into_the_repository_is_inside_it(self):
         link = self.base / "link"
         link.symlink_to(self.checkout("target/vendor"), target_is_directory=True)
