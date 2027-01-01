@@ -893,6 +893,25 @@ class TheCeiling(SlotRepo):
         code, out = self.run_verb("acquire", branch="plan/2-y")
         self.assertEqual((0, str(slot)), (code, out.get("path")), out)
 
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs a folder this user cannot write")
+    def test_a_merged_holder_whose_files_cannot_be_moved_keeps_its_lock(self):
+        self.config({"min": 1, "max": 1})
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        self._leave_handoff(got["path"], "next.md", "slot\n")
+        _age_locks(self.main)
+        lock = slots.survey(self.main)["slots"][0]["locked"]
+        area = pathlib.Path(self.main, ".quenching")
+        area.mkdir(exist_ok=True)
+        area.chmod(0o500)
+        self.addCleanup(area.chmod, 0o700)
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, "git-worktree-slot-move-failed"), (code, out.get("code")), out)
+        self.assertEqual(str(area), out["folder"])
+        self.assertEqual(slots.survey(self.main)["slots"][0]["locked"], lock)
+        self.assertEqual(_git(got["path"], "branch", "--show-current").strip(), "plan/1-x")
+
     def _leave_bootstrap(self, path):
         info = _git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip()
         with open(info, "a", encoding="utf-8") as fh:

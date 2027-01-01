@@ -524,7 +524,8 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                         return slot
                     except OSError as exc:
                         # Nothing to take: a switch would overwrite what stayed.
-                        stuck = stuck or _move_refusal(slot, view["primary"], cap, exc)
+                        stuck = stuck or _move_refusal(slot, view["primary"], cap, exc,
+                                                       f"free slot {slot['n']}")
                 # Not taken: give it back to the pool still locked, so no cleanup can remove it.
                 _claim(cwd, slot["path"], reason, FREE_REASON)
         return None
@@ -582,14 +583,21 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: holder_state(slot["holder"]) == liveness.LIVE
                       or _unreferenced_head(slot["path"])):
+                try:
+                    # The previous spec's handoff goes to the primary checkout, never left for the
+                    # next spec and never discarded.
+                    slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
+                    slot["workarea"] = _move_workarea(slot["path"], view["primary"],
+                                                      slot["holder"].get("spec"))
+                    slot["bootstrap"] = _clear_bootstrap(slot["path"])
+                except OSError as exc:
+                    # Back to the holder whose files are still there.
+                    _claim(cwd, slot["path"], reason, slot["locked"])
+                    stuck = stuck or _move_refusal(slot, view["primary"], cap, exc,
+                                                   f"slot {slot['n']} of a merged spec")
+                    continue
                 freed.append({"path": slot["path"], "branch": slot["branch"],
                               "spec": slot["holder"].get("spec")})
-                # The previous spec's handoff goes to the primary checkout, never left for the
-                # next spec and never discarded.
-                slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
-                slot["workarea"] = _move_workarea(slot["path"], view["primary"],
-                                                  slot["holder"].get("spec"))
-                slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
     return None, False, failure or stuck
 
@@ -633,8 +641,8 @@ def _overwrite_refusal(slot: dict, cap: int, lost: list[str]) -> dict:
                        f"{', '.join(lost)} — nothing was changed; move them out and acquire again"}
 
 
-def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError) -> dict:
-    """The refusal of a free slot whose files could not be moved out of it: the folder the system
+def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError, kind: str) -> dict:
+    """The refusal of a slot whose files could not be moved out of it: the folder the system
     would not let us write (the nearest one that exists) and its reason."""
     folder = os.path.dirname(exc.filename) if isinstance(exc.filename, str) else ""
     while folder and not os.path.lexists(folder):
@@ -642,7 +650,7 @@ def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError) -> dict:
     folder = folder or primary
     return {"code": "git-worktree-slot-move-failed", "path": slot["path"], "slot": slot["n"],
             "max": cap, "folder": folder, "needsHuman": True,
-            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: its files could not "
+            "message": f"{kind} ({slot['path']}) was not taken: its files could not "
                        f"be moved, {folder} cannot be written ({exc}) — nothing was deleted; make "
                        "that folder writable and acquire again"}
 
