@@ -48,7 +48,7 @@ class Empty(PgRepo):
 
     def test_status_reads_and_prepare_shows_before_it_writes(self):
         code, said = self.cq("specs", "database", "status")
-        self.assertEqual((1, {"database": 0, "cq": 2}, False), (code, said["shape"], said["registered"]), said)
+        self.assertEqual((1, {"database": 0, "cq": 3}, False), (code, said["shape"], said["registered"]), said)
         self.assertIn("not prepared", said["missing"][0])
         self.assertEqual("sp-pg-unprepared", self.cq("specs", "list")[1]["code"])
         forget()
@@ -58,8 +58,40 @@ class Empty(PgRepo):
         self.assertEqual("0", self.shape_tables())
         self.assertNotIn(self.server.password, json.dumps([said, shown]))
 
+    def test_a_database_of_the_step_before_is_upgraded(self):
+        top = tempfile.TemporaryDirectory()
+        self.addCleanup(top.cleanup)
+        for step in (1, 2):
+            shutil.copy(postgres.shape_steps()[step], top.name)
+        role = f"daily_{uuid.uuid4().hex[:8]}"
+        self.server.run(f"create role {role} login password 'daily-secret'")
+        self.addCleanup(self.server.run, f"drop role {role}", False)
+        self.addCleanup(self.sql, f"drop owned by {role}")
+        with mock.patch.object(postgres, "SHAPE_DIR", pathlib.Path(top.name)):
+            self.assertEqual(0, self.run_here()[0])
+        # What `--grant` of that version gave: the tables it had.
+        self.sql(f"grant usage on schema quenching to {role}; "
+                 f"grant select, insert, update, delete on all tables in schema quenching to {role}")
+        forget()
+        code, said = self.run_here()
+        self.assertEqual((0, [3]), (code, said["steps"]), said)
+        # The role of before writes nothing until it is granted the new tables.
+        user = pathlib.Path(self.top, "user.json")
+        before = user.read_text()
+        user.write_text(before.replace(f'"user": "{self.server.user}"', f'"user": "{role}"'))
+        with mock.patch.dict("os.environ", {SECRET: "daily-secret"}):
+            self.assertEqual((2, "sp-pg-denied"),
+                             (lambda code, said: (code, said["code"]))(*self.cq("specs", "new", "Uma spec")))
+        user.write_text(before)
+        self.assertEqual("0", self.sql("select count(*) from quenching.spec"))
+        self.assertEqual(0, self.run_here(grant=role)[0])
+        user.write_text(before.replace(f'"user": "{self.server.user}"', f'"user": "{role}"'))
+        forget()
+        with mock.patch.dict("os.environ", {SECRET: "daily-secret"}):
+            self.ok("specs", "new", "Uma spec")
+
     def test_preparing_twice_changes_nothing_the_second_time(self):
-        self.assertEqual(([1, 2], True), (lambda done: (done["steps"], done["registers"]))(
+        self.assertEqual(([1, 2, 3], True), (lambda done: (done["steps"], done["registers"]))(
             self.ok("specs", "database", "prepare", "--write")))
         before = self.sql("select xmin, name, origin from quenching.repository")
         again = self.ok("specs", "database", "prepare", "--write")
@@ -99,9 +131,10 @@ class Empty(PgRepo):
             f"{second}\ninsert into quenching.shape (step, writer) values ({number}, '0.0.1');\n", encoding="utf-8")
         return mock.patch.object(postgres, "SHAPE_DIR", folder)
 
-    def run_here(self, **args):
+    def run_here(self, grant=None):
         said = Said()
-        code = cmd_database(argparse.Namespace(database_cmd="prepare", write=True, grant=None, json=True, **args),
+        code = cmd_database(argparse.Namespace(database_cmd="prepare", write=True, grant=grant, reader=None,
+                                               with_texts=False, json=True),
                             self.root, said)
         return code, said.obj
 
@@ -111,7 +144,7 @@ class Empty(PgRepo):
             code, said = self.run_here()
             self.assertEqual((2, "sp-pg-denied"), (code, said["code"]), said)
         self.assertEqual("", self.sql("select to_regclass('quenching.half')"))
-        self.assertEqual("2", self.sql("select max(step) from quenching.shape"))
+        self.assertEqual("3", self.sql("select max(step) from quenching.shape"))
         self.ok("specs", "new", "Uma spec")
 
     def test_an_older_shape_is_read_and_takes_no_write(self):

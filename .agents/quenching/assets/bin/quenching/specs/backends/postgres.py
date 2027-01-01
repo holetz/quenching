@@ -26,7 +26,8 @@ from quenching.common.output import shell_line
 from quenching.common.version import VERSION
 from quenching.specs import activity, claims, elements
 from quenching.specs.backends.base import STATED, BackendRefusal, require_store_writes, sections_of
-from quenching.specs.backends.pg_rows import derived_columns, merge_documents, split_document
+from quenching.specs.backends.pg_rows import (derived_columns, derived_event, derived_file, derived_links,
+                                                merge_documents, split_document)
 from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
 from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, BASE, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
@@ -52,6 +53,17 @@ _LOG_ROOTS = (activity.EVENTS_DIR, *LOG_DIRS.values())
 #: The steps of the shape, one file each.
 SHAPE_DIR = pathlib.Path(__file__).resolve().parents[4] / "specs" / "postgres"
 PREPARE = "cq specs database prepare --write"
+REBUILD = "cq specs database rebuild --write"
+#: The first step of the shape with the derived rows and the views.
+DERIVED_STEP = 3
+REBUILD_BATCH = 200
+#: The sources of derived rows of `$1`, of another `derived_by` than `$2`.
+_STALE = ("select jsonb_build_object("
+          "'specs', (select count(*) from quenching.spec where repository = $1 and derived_by is distinct from $2), "
+          "'files', (select count(*) from quenching.store_file where repository = $1 and derived_by is distinct "
+          "from $2), "
+          f"'events', (select count(*) from quenching.store_log where repository = $1 and path like "
+          f"'{activity.EVENTS_DIR}/%' and derived_by is distinct from $2))")
 #: `psql` says a table or a schema is not there.
 NO_SHAPE_STATES = ("42P01", "3F000")
 
@@ -753,11 +765,13 @@ class PostgresBackend(TreeBackend):
                 if value is None:
                     out["gone_logs"].append(path)
                 else:
-                    out["logs"].append({"path": path, "lines": [_line(raw) for raw in value.split(b"\n")[:-1]]})
+                    lines = [_line(raw) for raw in value.split(b"\n")[:-1]]
+                    out["logs"].append({"path": path, "lines": lines, **_derived_lines(path, [t for t, _ in lines])})
             elif value is None:
                 out["gone_files"].append(path)
             else:
-                out["files"].append({"path": path, "version": blob_id(value), "text": value})
+                out["files"].append({"path": path, "version": blob_id(value), "text": value,
+                                     "derived": {**derived_file(path, value), "derived_by": PRINT}})
         return out
 
     def _document(self, spec_id: int, path: str, text: str) -> dict:
@@ -766,8 +780,82 @@ class PostgresBackend(TreeBackend):
         columns, tasks, info = derived_columns(spec_id, phase, text)
         lean = {name: derive(info) for name, derive in LEAN_FIELDS.items()}
         return {"id": spec_id, "phase": phase, "version": blob_id(text), "head": head,
-                "sections": [list(section) for section in sections],
+                "sections": [list(section) for section in sections], "links": derived_links(info),
                 "derived": {**columns, "lean": lean, "derived_by": PRINT}, "tasks": tasks}
+
+    # -- the derived rows ----------------------------------------------------------- #
+    def stale(self) -> dict:
+        """`{specs, files, events}`: how many sources have no derived rows of this code."""
+        return self.psql.ask(_STALE, self.repository, PRINT)
+
+    def rebuild(self) -> dict:
+        """Derive every row of the repository again, in batches. The documents are only read. One written
+        meanwhile was derived by its own write, and its batch leaves it alone."""
+        require_store_writes()
+        if self.undecided:
+            raise BackendRefusal(self.undecided)
+        done = {"specs": 0, "files": 0, "events": 0}
+        for name, query, cursor, derive in self._sources():
+            last = None
+            while batch := self.psql.ask(query, self.repository, *cursor(last)):
+                self._send_derived({name: derive(batch)})
+                done["events" if name == "logs" else name] += len(batch)
+                last = batch[-1]
+        return done
+
+    def _sources(self):
+        """`(key of the batch, its query, the cursor after a row, its rows)` of each kind of source."""
+        size = REBUILD_BATCH
+        specs = ("select coalesce(jsonb_agg(jsonb_build_array(g.id, g.phase, g.text) order by g.id), '[]') from "
+                 "(select s.id, s.phase, s.head || coalesce((select string_agg(p.text, '' order by p.position) "
+                 "from quenching.spec_section p where p.repository = s.repository and p.spec = s.id), '') as text "
+                 "from quenching.spec s where s.repository = $1 and s.id > $2::integer order by s.id "
+                 f"limit {size}) g")
+        files = ("select coalesce(jsonb_agg(jsonb_build_array(g.path, g.version, g.text) order by g.path), '[]') "
+                 "from (select f.path, f.version, f.text from quenching.store_file f where f.repository = $1 and "
+                 f"f.path > $2 order by f.path limit {size}) g")
+        logs = ("select coalesce(jsonb_agg(jsonb_build_array(g.path, g.position, g.text) order by g.path, "
+                "g.position), '[]') from (select l.path, l.position, l.text from quenching.store_log l where "
+                f"l.repository = $1 and l.path like '{activity.EVENTS_DIR}/%' and (l.path, l.position) > "
+                f"($2, $3::integer) order by l.path, l.position limit {size}) g")
+
+        def documents(batch: list) -> list[dict]:
+            return [self._document(i, f"{PHASE_DIRS[phase]}/{i}.md", text) for i, phase, text in batch]
+
+        def held_files(batch: list) -> list[dict]:
+            return [{"path": path, "version": version,
+                     "derived": {**derived_file(path, text), "derived_by": PRINT}}
+                    for path, version, text in batch]
+
+        def lines(batch: list) -> list[dict]:
+            return [{"path": path, "from": position, **_derived_lines(path, [text])}
+                    for path, position, text in batch]
+
+        return (("specs", specs, lambda row: (str(row[0]) if row else "0",), documents),
+                ("files", files, lambda row: (row[0] if row else "",), held_files),
+                ("logs", logs, lambda row: (row[0], str(row[1])) if row else ("", "0"), lines))
+
+    def _send_derived(self, rows: dict) -> None:
+        """One batch of `store_rebuild`. It replaces what it writes, so a lost answer is sent again."""
+        unanswered = 0
+        for _ in self._laps("the rebuild kept losing to other writers"):
+            try:
+                said = self.psql.send("select quenching.store_rebuild($1, $2::jsonb)", self.repository,
+                                      json.dumps(rows, ensure_ascii=False))
+            except Unanswered as lost:
+                unanswered += 1
+                if unanswered > 1:
+                    raise BackendRefusal(lost.err) from None
+                continue
+            except BackendRefusal as refused:
+                if refused.err.get("sqlstate") in RETRY_STATES:
+                    continue
+                raise
+            if "state" in said:
+                if said["state"] is None:
+                    raise self.no_repository()
+                raise closed_store(said["state"], self.where)
+            return
 
     def _lean_rows(self, snapshot: _State) -> LeanCache:
         held = snapshot.lean()
@@ -1039,6 +1127,13 @@ def opened_notice(root: str) -> dict | None:
                 "message": "the configuration of the store was not read (milestones, objectives and "
                            f"roles included): {refusal.get('message')}"}
     return None
+
+
+def _derived_lines(path: str, texts: list[str | None]) -> dict:
+    """What `store_derive` takes of the lines `texts` of a file: nothing for one that is not of the feed."""
+    if activity.path_day(path) is None:
+        return {}
+    return {"derived_by": PRINT, "events": [None if text is None else derived_event(text) for text in texts]}
 
 
 def _line(raw: bytes) -> list[str | None]:
