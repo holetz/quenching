@@ -549,12 +549,10 @@ const NOT_ENV = String.raw`(?![^ \t]*\.[eE][nN][vV])${WORD}`
 const KEYS = String.raw`<\([ \t]*cut[ \t]+-s[ \t]+-d[ \t]*(?:=|'='|"=")[ \t]+-f[ \t]*1[ \t]+${WORD}[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)`
 const RG_OPTIONS = String.raw`(?:[ \t]+(?:-[niwFSosHIlc]+|-[jmdMABC][ \t]*\d+|--(?:threads|max-count|max-depth|max-columns` +
   String.raw`|after-context|before-context|context)(?:=|[ \t]+)\d+))*`
-const ENV_FOLDER = String.raw`(?!-)(?:[\w.@%+,:-]*/)*\.env(?:\.[\w.-]+)?/`
 const HARMLESS = new RegExp("^[ \\t]*(?:" + [
   String.raw`diff(?:[ \t]+-[abBiuwy]+)*[ \t]+${KEYS}[ \t]+${KEYS}`, // as chaves de dois arquivos
   String.raw`diff(?:[ \t]+-[abBiNrsw]+)*[ \t]+(?:-[abBiNrsw]*q[abBiNrsw]*|--brief)[ \t]+${WORD}[ \t]+${WORD}`, // só nomes
   String.raw`rg${RG_OPTIONS}[ \t]+${WORD}(?:[ \t]+${NOT_ENV})+`, // um texto em lugares nomeados; o `rg` pula os ocultos
-  String.raw`(?:[ef]?grep(?:[ \t]+-[rnilwFEoHhcs]+)*|rg${RG_OPTIONS})[ \t]+${WORD}[ \t]+${ENV_FOLDER}`, // uma pasta
 ].join("|") + ")[ \\t]*$")
 
 /** Um `.env` ou `.env.<x>` que não é modelo versionado; um glob no fim conta. */

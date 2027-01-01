@@ -25132,7 +25132,7 @@
    }
   },
   {
-   "name": "shell: printing a .env, a folder searched: allow",
+   "name": "shell: printing a .env, rg threads, a folder called .env: deny",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -25147,12 +25147,13 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "grep -rn foo .env/"
+     "command": "rg -j 4 '.env' .env/"
     },
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "deny",
+    "contains": "prints a `.env`"
    }
   },
   {

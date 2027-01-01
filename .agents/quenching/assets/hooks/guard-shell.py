@@ -104,12 +104,10 @@ NOT_ENV = rf"(?![^ \t]*\.[eE][nN][vV]){WORD}"
 KEYS = rf"""<\([ \t]*cut[ \t]+-s[ \t]+-d[ \t]*(?:=|'='|"=")[ \t]+-f[ \t]*1[ \t]+{WORD}[ \t]*(?:\|[ \t]*sort(?:[ \t]+-u)?[ \t]*)?\)"""
 RG_OPTIONS = (r"(?:[ \t]+(?:-[niwFSosHIlc]+|-[jmdMABC][ \t]*\d+|--(?:threads|max-count|max-depth|max-columns"
               r"|after-context|before-context|context)(?:=|[ \t]+)\d+))*")
-ENV_FOLDER = r"(?!-)(?:[\w.@%+,:-]*/)*\.env(?:\.[\w.-]+)?/"
 HARMLESS = re.compile("[ \t]*(?:" + "|".join((
     rf"diff(?:[ \t]+-[abBiuwy]+)*[ \t]+{KEYS}[ \t]+{KEYS}",  # the keys of two files
     rf"diff(?:[ \t]+-[abBiNrsw]+)*[ \t]+(?:-[abBiNrsw]*q[abBiNrsw]*|--brief)[ \t]+{WORD}[ \t]+{WORD}",  # names only
     rf"rg{RG_OPTIONS}[ \t]+{WORD}(?:[ \t]+{NOT_ENV})+",  # a text searched in named places; `rg` skips hidden files
-    rf"(?:[ef]?grep(?:[ \t]+-[rnilwFEoHhcs]+)*|rg{RG_OPTIONS})[ \t]+{WORD}[ \t]+{ENV_FOLDER}",  # one folder
 )) + ")[ \t]*", re.ASCII)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # the fallback of heredoc_at
