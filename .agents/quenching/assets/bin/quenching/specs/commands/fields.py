@@ -518,18 +518,18 @@ def _revoke_under_lease(args, root: str, backend, info: dict, reason: str, by: s
     """The record written, with the spec's lease held from before the read to after the push;
     raises `BackendRefusal`."""
     try:
-        store = claims.Store(root)
-        if store.scope != "remote":
+        store = claims.open_store(root)
+        if store.scope == "local":
             raise BackendRefusal(_unreachable("there is no `origin`"))
         me = claims.holder_of(claims.machine_id(root), claims.session_id())
         sha, lease = store.read(info["id"])
-        at = claims.now()
+        at = store.now()
         current = claims.view(lease, me, at) if sha else None
         if current and current["live"]:
             raise BackendRefusal(_started(f"{current['holder']} holds a live lease until "
                                           f"{current['expires']}"))
-        mine = store.make(claims.new_lease(info["id"], me, None, claims.REVOKE_MINUTES, at,
-                                           stage=claims.REVOKE_STAGE))
+        mine = claims.new_lease(info["id"], me, None, claims.REVOKE_MINUTES, at,
+                                stage=claims.REVOKE_STAGE)
         if not store.swap(info["id"], mine, sha):
             raise BackendRefusal(_started("another writer just took the lease"))
     except claims.ClaimError as refused:
@@ -552,7 +552,7 @@ def _revoke_under_lease(args, root: str, backend, info: dict, reason: str, by: s
         backend.write_spec_now(int(info["id"]), judge)
     finally:
         try:
-            store.swap(info["id"], None, mine)
+            store.swap(info["id"], None, mine.held)
         except claims.ClaimError as refused:
             print(f"warning: the revocation's lease stays until it expires: {refused}",
                   file=stderr())
@@ -604,10 +604,12 @@ def _revoking_refusal(root: str, info: dict) -> dict | None:
     that does not answer refuses nothing, as an unreserved build goes on."""
     if str(info["id"]).isdigit():
         try:
-            sha, lease = claims.Store(root).read(info["id"])
+            store = claims.open_store(root)
+            sha, lease = store.read(info["id"])
+            at = store.now()
         except claims.ClaimError:
             return None
-        if sha and claims.revoking(claims.view(lease, "", claims.now())):
+        if sha and claims.revoking(claims.view(lease, "", at)):
             return {"code": "sp-record-revoking",
                     "message": "the approval is being revoked now; read the spec again"}
     return None

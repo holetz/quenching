@@ -136,7 +136,12 @@ def _claims(cwd: str, remote: str) -> dict:
 
 
 def _claims_or_skipped(cwd: str, remote: str, probe: bool) -> dict:
-    """The reservation probe writes to the remote, so the default preflight does not run it."""
+    """The reservation probe writes to the remote, so the default preflight does not run it. A
+    repository on Postgres reserves there, and asks nothing of the remote."""
+    from quenching.common.config import find_repo_root
+    from quenching.specs import claims
+    if claims.in_database(find_repo_root(cwd) or cwd):
+        return _check("claims", "skipped", "the reservation is in the Postgres store, not on the remote")
     if not probe:
         return _check("claims", "skipped", "not probed: pass --probe-claims to create and delete "
                                            "one refs/quenching/claims/* ref on the remote")

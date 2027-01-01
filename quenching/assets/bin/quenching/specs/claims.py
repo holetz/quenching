@@ -1,12 +1,17 @@
-"""A build's reservation of a spec, visible to every machine that shares the `origin`.
+"""A build's reservation of a spec, visible to every machine that shares the store.
 
-The lease is the ref `refs/quenching/claims/<id>` on the remote. Its commit has no parent and a
+The rules of who holds, who may take and what is expired are here, once. `open_store` is the one door
+to where the leases are: `read`, `read_all`, `swap`, `drop_others` and `now` (with `heads`, which
+names them without reading them). A lease is a value (`Lease`); what `read` answers beside it is what
+`swap` takes to say which lease it expects there.
+
+With the git store the lease is the ref `refs/quenching/claims/<id>` on the remote. Its commit has no parent and a
 tree holding one `lease.json`; creating, replacing and deleting it are pushes with
 `--force-with-lease`, so the server compares and swaps and two machines can never both win. With
 no remote the same ref lives in the local repository and `git update-ref <ref> <new> <old>` is the
 compare-and-swap (`scope: local`).
 
-Pure git: nothing here opens the specs backend. Whether a spec is terminal is the caller's answer,
+Nothing here opens the specs backend of a git repository. Whether a spec is terminal is the caller's answer,
 passed in as `terminal`.
 """
 from __future__ import annotations
@@ -19,7 +24,7 @@ import secrets
 import tempfile
 import time
 
-from quenching.common.config import load_config, namespace
+from quenching.common.config import load_config, namespace, repository_document, store_declaration
 from quenching.common.git import _git_run
 from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL, NONE, current_session
 from quenching.common.output import shell_line
@@ -47,12 +52,21 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 class ClaimError(Exception):
-    """git could not answer: a refusal (exit 2), never a lost lease. `hook` is set when the
+    """The store could not answer: a refusal (exit 2), never a lost lease. `hook` is set when the
     `pre-push` hook refused the push: its name, exit code and the gate rules it named."""
 
-    def __init__(self, message: str, hook: dict | None = None):
+    def __init__(self, message: str, hook: dict | None = None, code: str | None = None):
         super().__init__(message)
         self.hook = hook
+        self.code = code
+
+
+class Lease(dict):
+    """A lease as a value: the fields of it, and `held`, what `swap` takes as `expected` to name
+    this very lease once it was read or written. `skew` is how far apart the clocks that write and
+    judge it may be."""
+    held: str | None = None
+    skew = SKEW
 
 
 def valid_id(spec_id: str) -> bool:
@@ -147,6 +161,26 @@ def machine_of(holder: str | None) -> str:
     return str(holder or "").partition(":")[0]
 
 
+def in_database(root: str) -> bool:
+    """Whether the repository declares that its store, and so its claims, are in Postgres."""
+    return store_declaration(repository_document(root)[0]) == "postgres"
+
+
+def open_store(root: str, remote: str = "origin"):
+    """The claims of the store the repository declares. A repository file that is gone is not a
+    choice of git: two places for claims would let two builds each believe it holds one."""
+    document, info, unreadable = repository_document(root)
+    if store_declaration(document) == "postgres":
+        from quenching.specs.backends.postgres import open_claims   # a git repository never loads it
+        return open_claims(root)
+    if unreadable or not info["present"]:
+        from quenching.specs.backends import lost_store            # deferred: the backends are heavy
+        if lost := lost_store(root, False):
+            said = unreadable or lost
+            raise ClaimError(said["message"], code=said["code"])
+    return Store(root, remote)
+
+
 class Store:
     """The claim refs of one repository: on `remote` when it is configured, else local."""
 
@@ -192,15 +226,22 @@ class Store:
         self._git("fetch", "--quiet", "--no-tags", "--", self.remote,
                   *(f"+{CLAIMS}{i}:{REMOTE_CLAIMS}{i}" for i in ids))
 
-    def lease(self, sha: str) -> dict:
+    def now(self) -> datetime.datetime:
+        """This machine's clock, which judges a lease of the git store."""
+        return now()
+
+    def lease(self, sha: str) -> Lease:
+        """The lease of the commit `sha`, empty when it cannot be read."""
         code, out, _ = _git_run(self.root, "cat-file", "blob", f"{sha}:{LEASE_FILE}")
-        if code != 0:
-            return {}
-        try:
-            value = json.loads(out)
-        except ValueError:
-            return {}
-        return value if isinstance(value, dict) else {}
+        value = None
+        if code == 0:
+            try:
+                value = json.loads(out)
+            except ValueError:
+                pass
+        lease = Lease(value if isinstance(value, dict) else {})
+        lease.held = sha
+        return lease
 
     def read(self, spec_id: str, me: str = "", own: bool = False) -> tuple[str | None, dict]:
         """The one lease that speaks for the spec. With more than one ref: a revocation under way,
@@ -257,14 +298,21 @@ class Store:
             raise ClaimError(f"git commit-tree failed: {err.strip()}")
         return sha.strip()
 
-    def swap(self, spec_id: str, new: str | None, expected: str | None) -> bool:
+    def swap(self, spec_id: str, new: dict | str | None, expected: str | None) -> bool:
         """Compare-and-swap the claim ref: True when it moved, False when another writer got
-        there first. `new=None` deletes; `expected=None` demands the ref be absent."""
+        there first. `new` is a lease, one read before going back as the commit it was, or a commit
+        `make` built; `new=None` deletes; `expected=None` demands the ref be absent."""
         require_store_writes()
+        made = new
+        if isinstance(new, dict):
+            made = getattr(new, "held", None) or self.make(new)
         try:
-            return self._swap_ref(self._picked.get(canonical(spec_id), str(spec_id)), new, expected)
+            moved = self._swap_ref(self._picked.get(canonical(spec_id), str(spec_id)), made, expected)
         finally:
             invalidate()  # won or lost, the claim refs moved: no cached snapshot is current
+        if moved and isinstance(new, Lease):
+            new.held = made
+        return moved
 
     def _swap_ref(self, name: str, new: str | None, expected: str | None) -> bool:
         ref = CLAIMS + name
@@ -313,7 +361,7 @@ def view(lease: dict, me: str, at: datetime.datetime, terminal: bool = False) ->
     """The lease as a caller reads it: `live` is unexpired (past the clock skew) on a spec that is
     not terminal; `mine` is the same machine."""
     expires = _parse(lease.get("expires"))
-    expired = expires is None or at > expires + SKEW
+    expired = expires is None or at > expires + getattr(lease, "skew", SKEW)
     return {"spec": lease.get("spec"), "holder": lease.get("holder"),
             "label": lease.get("label"), "stage": lease.get("stage"),
             "acquired": lease.get("acquired"), "renewed": lease.get("renewed"),
@@ -330,10 +378,10 @@ def revoking(current: dict | None) -> bool:
 
 def new_lease(spec_id: str, holder: str, label: str | None, minutes: int,
               at: datetime.datetime, acquired: str | None = None,
-              stage: str = "execute") -> dict:
-    lease = {"spec": str(spec_id), "holder": holder, "stage": stage,
-             "acquired": acquired or _stamp(at), "renewed": _stamp(at),
-             "expires": _stamp(at + datetime.timedelta(minutes=minutes))}
+              stage: str = "execute") -> Lease:
+    lease = Lease({"spec": str(spec_id), "holder": holder, "stage": stage,
+                   "acquired": acquired or _stamp(at), "renewed": _stamp(at),
+                   "expires": _stamp(at + datetime.timedelta(minutes=minutes))})
     if label:
         lease["label"] = label
     return lease
@@ -450,5 +498,5 @@ def reading(snap: dict, spec_id, terminal: bool = False) -> dict | None:
     lease = snap["leases"].get(canonical(spec_id))
     if lease is None:
         return None
-    v = view({**lease, "spec": str(spec_id)}, snap["me"], snap["at"], terminal)
+    v = view(lease, snap["me"], snap["at"], terminal)
     return {k: v[k] for k in ("holder", "label", "expires", "mine", "live")}
