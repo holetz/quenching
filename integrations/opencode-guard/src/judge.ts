@@ -650,7 +650,8 @@ function leaves(rel: string): boolean {
   return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)
 }
 
-const PUSH_ASK = "`git push` needs a person's confirmation: load `/quenching-git push`, or `/quenching-git pr-create` to open a PR."
+const PUSH_ASK = "`git push` needs a person's confirmation: load `/quenching-git push`, or `/quenching-git pr-create` to open a PR. " +
+  "A throwaway remote needs no push: `git clone --bare <work> <remote>` makes it and `git --git-dir=<remote> fetch <work> <branch>:<branch>` updates it."
 const LEASE_ASK = "a push over the remote branch needs a person's confirmation: load `/quenching-git push`."
 const RELEASE_ASK = "a release push needs a person's confirmation: load `/quenching-git release`."
 const DELETE_ASK = "deleting a branch needs a person's confirmation: load `/quenching-git cleanup`; never `-D`."
