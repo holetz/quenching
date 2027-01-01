@@ -91,10 +91,11 @@ def _postgres_findings(root: str) -> list[dict]:
                                                          path=CONFIG_FILE, remedy="run `cq specs database status`")]
     finally:
         psql.close()
+    user = address.named.get("user", held["user"])
     findings.append(_finding(
         "sp-pg-status", "info",
-        f"the database at {address.host}:{address.port}/{address.database} answers as {held['user']}: "
-        f"Postgres {held['server']}, shape {held['step']}", path=CONFIG_FILE, user=held["user"],
+        f"the database at {address.shown('host')}:{address.shown('port')}/{address.shown('database')} answers as "
+        f"{user}: Postgres {held['server']}, shape {held['step']}", path=CONFIG_FILE, user=user,
         shape=held["step"], server=held["server"], remedy="nothing to do"))
     for line in missing_lines(held, repository, without_credentials(origin_remote(root))):
         if err and not held["denied"]:
