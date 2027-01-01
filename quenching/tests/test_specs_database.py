@@ -48,7 +48,7 @@ class Empty(PgRepo):
 
     def test_status_reads_and_prepare_shows_before_it_writes(self):
         code, said = self.cq("specs", "database", "status")
-        self.assertEqual((1, {"database": 0, "cq": 2}, False), (code, said["shape"], said["registered"]), said)
+        self.assertEqual((1, {"database": 0, "cq": 3}, False), (code, said["shape"], said["registered"]), said)
         self.assertIn("not prepared", said["missing"][0])
         self.assertEqual("sp-pg-unprepared", self.cq("specs", "list")[1]["code"])
         forget()
@@ -59,7 +59,7 @@ class Empty(PgRepo):
         self.assertNotIn(self.server.password, json.dumps([said, shown]))
 
     def test_preparing_twice_changes_nothing_the_second_time(self):
-        self.assertEqual(([1, 2], True), (lambda done: (done["steps"], done["registers"]))(
+        self.assertEqual(([1, 2, 3], True), (lambda done: (done["steps"], done["registers"]))(
             self.ok("specs", "database", "prepare", "--write")))
         before = self.sql("select xmin, name, origin from quenching.repository")
         again = self.ok("specs", "database", "prepare", "--write")
@@ -101,7 +101,8 @@ class Empty(PgRepo):
 
     def run_here(self, **args):
         said = Said()
-        code = cmd_database(argparse.Namespace(database_cmd="prepare", write=True, grant=None, json=True, **args),
+        code = cmd_database(argparse.Namespace(database_cmd="prepare", write=True, grant=None, reader=None, with_texts=False,
+                                               json=True, **args),
                             self.root, said)
         return code, said.obj
 
@@ -111,7 +112,7 @@ class Empty(PgRepo):
             code, said = self.run_here()
             self.assertEqual((2, "sp-pg-denied"), (code, said["code"]), said)
         self.assertEqual("", self.sql("select to_regclass('quenching.half')"))
-        self.assertEqual("2", self.sql("select max(step) from quenching.shape"))
+        self.assertEqual("3", self.sql("select max(step) from quenching.shape"))
         self.ok("specs", "new", "Uma spec")
 
     def test_an_older_shape_is_read_and_takes_no_write(self):
