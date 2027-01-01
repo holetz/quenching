@@ -11,7 +11,7 @@ the pillar is part of the contract.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from importlib.util import find_spec
 
 from quenching.common.config import find_repo_root
@@ -21,15 +21,18 @@ from quenching.portal.extension import CONTRACT, Extension, HostRefused, Section
 from quenching.portal.help import Help, HelpEntry, HelpGroup, HelpPage, HelpSection
 from quenching.portal.panel import (Action, Caller, Card, CardRow, Event, InboxItem, Link, Metric, NotSetUp, Panel,
                                     PortalContext, Refused, Request, Search, SearchItem, Summary)
-from quenching.portal.server import STORE, Portal, make_server, respond, url_of
+from quenching.portal.server import STORE, Portal, StrictHeaders, make_server, respond, url_of
 from quenching.portal.settings import Setting, SettingField, SettingsSection, setting_values
 from quenching.portal.words import Words
 
 _LENDER = "quenching.specs.store_loan"      # what `cq` lends at dispatch; a host has no dispatch
 
 
-def _open(root: str):
+def _open(root: str, database: Callable[[], Mapping] | None = None):
     """`(root, store, lender)` of the repository at `root`, as `cq portal serve` opens it."""
+    if database is not None and not callable(database):
+        raise HostRefused("portal-bad-database", "`database` must be a function that answers the login of the store, and "
+                                                 "not the login itself")
     if borrow(STORE) is None and find_spec("quenching.specs") is not None:
         lend(STORE, _LENDER)
     lender = borrow(STORE)
@@ -38,7 +41,7 @@ def _open(root: str):
                                              "installed here", "`cq deploy --target . --modules quenching-specs --write`")
     root = find_repo_root(root)
     with unattended():
-        store, refusal = lender.open_store(root)
+        store, refusal = lender.open_store(root, **({} if database is None else {"database": database}))
     if refusal:
         raise HostRefused(refusal.get("code", "portal-no-store"), refusal.get("message", "the store did not open"),
                           refusal.get("remedy", ""))
@@ -52,17 +55,31 @@ def _start(root: str, store, lender) -> None:
 
 def embed(root: str, caller: Callable[[Request], Caller | None], *, extensions: Iterable[Extension] = (),
           core: Iterable[str] | None = None, read_only: bool = False, language: str | None = None,
-          writes: Iterable[str] = (), origin: str = "", name: str = "") -> Portal:
+          writes: Iterable[str] = (), origin: str = "", name: str = "",
+          database: Callable[[], Mapping] | None = None) -> Portal:
     """The portal of the project at `root` for a host that answers for the person of each request.
 
     `caller` is asked on every request, assets included, and answers None for one that may not enter; it may also raise
-    `Refused`. `core` names the core panels to keep (every one but Configuração and Deploy when omitted). The work
-    screens only read; `read_only` stops the extensions' own writes too. `language` (`pt-BR` or `en`) wins over the
+    `Refused`. `core` names the core panels to keep (every one but Configuração and Deploy when omitted). `read_only`
+    stops every write, the extensions' own too. `language` (`pt-BR` or `en`) wins over the
     `shared.portal.language` of the project.
 
-    `writes`, `origin` and `name` are accepted as before. No write of the core is left for a host: `rank` grants
-    nothing, and a declared `origin` still has to come on every POST."""
-    root, store, lender = _open(root)
+    `database` is how the host logs in to the Postgres store that the project declares, in place of the credential of
+    the user layer. It is called at each new login, never with a request in hand, and answers `{"user": …, "password":
+    …, "host": …}`: `host` names the server, or servers, the password may be sent to, and is left out only for one on
+    this machine; `rootCert` is the path of a certificate authority of your own. What it answers is kept nowhere, so a
+    token that expires is the host's to renew. With a Postgres store, `root` may be a folder with `.agents/` and no
+    `.git`.
+
+    The work screens only read unless the host names in `writes` what it opens, over a Postgres store: `capture`,
+    `prioritize`, `approve`, `plan`, `scope`, `assign`, `triage`. Nothing opens all of them, and `approve` lets agents
+    build. A write then takes four answers: the store, the host (here), the caller (`Caller.writes`) and the role of
+    `Caller.person` in the project's own policy. `origin`, the public address of the page, is needed as soon as one is
+    open, and every POST has to come from it. `rank` and `name` are accepted with no effect.
+
+    With a write open, every write, an extension's too, is refused (`sp-portal-unchecked-headers`) unless the request
+    was answered by `respond` in a handler with `StrictHeaders` before `BaseHTTPRequestHandler` in its bases."""
+    root, store, lender = _open(root, database)
     portal = Portal(root, caller=caller, extensions=extensions, core=core, read_only=read_only, store=store,
                     lender=lender, language=language, writes=writes, origin=origin, name=name)
     _start(root, store, lender)
@@ -83,5 +100,5 @@ def serve(root: str, *, host: str = "127.0.0.1", port: int = 0, extensions: Iter
 __all__ = ["CONTRACT", "Action", "Caller", "Card", "CardRow", "Event", "Extension", "Help", "HelpEntry", "HelpGroup",
            "HelpPage", "HelpSection", "HostRefused", "InboxItem", "Link",
            "Metric", "NotSetUp", "Panel", "Portal", "PortalContext", "Refused", "Request", "Search", "SearchItem",
-           "Section", "Setting", "SettingField", "SettingsSection", "Summary", "Words", "embed", "respond", "serve",
-           "setting_values", "url_of"]
+           "Section", "Setting", "SettingField", "SettingsSection", "StrictHeaders", "Summary", "Words", "embed", "respond",
+           "serve", "setting_values", "url_of"]

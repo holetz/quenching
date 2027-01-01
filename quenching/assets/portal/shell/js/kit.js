@@ -27,7 +27,7 @@ export {
 
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
-export const CONTRACT = "1.4";
+export const CONTRACT = "1.5";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {
@@ -111,6 +111,7 @@ export const REFUSALS = {
   "sp-portal-auth": tr("O remoto pede uma credencial, e o envio em segundo plano não pergunta: guarde-a num credential helper ou no agente ssh, ou envie com `cq specs push`."),
   "sp-portal-refused": tr("Um hook do remoto recusou o envio."),
   "sp-portal-no-caller": tr("A sua sessão terminou: abra o portal de novo pelo endereço de onde ele é servido."),
+  "sp-portal-not-opened": tr("Quem serve este portal não abriu esta escrita para ninguém."),
   "sp-portal-not-allowed": tr("Quem serve este portal não autorizou você a fazer isto."),
 };
 // A de papel vem do servidor quando ele a escreveu: é a frase que diz quem pode.
@@ -564,10 +565,14 @@ export function RoleNote({ data, writes }) {
   if (consulting()) return null;      // nesta tela ninguém grava, e não é o papel que o impede
   const held = (data && data.denied) || {};
   const who = new Map();
-  writes.forEach(([write, word]) => { if (held[write]) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });
-  if (!who.size) return null;
+  const host = tr("quem o anfitrião do portal autorizar");      // as palavras do servidor: não é o papel que o impede
+  const shut = [...new Set(writes.filter(([write]) => held[write] === host).map(([, word]) => word))].join(", ");
+  writes.forEach(([write, word]) => { if (held[write] && held[write] !== host) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });
+  if (!who.size && !shut) return null;
   const what = [...who].map(([roles, said]) => tr("{what} (quem pode: {who})", { what: said.join(", "), who: roles })).join("; ");
-  return html`<p class="note role-note" data-test="role-note">${tr("O seu papel não permite {what}.", { what })}</p>`;
+  return html`<p class="note role-note" data-test="role-note">${[
+    who.size ? tr("O seu papel não permite {what}.", { what }) : "",
+    shut ? tr("Quem serve este portal não abriu para você: {what}.", { what: shut }) : ""].filter(Boolean).join(" ")}</p>`;
 }
 
 // ---- estados -------------------------------------------------------------------------------------------------
@@ -619,6 +624,11 @@ export function Stale({ resource }) {
 export function NotRead({ reason, retry }) {
   return html`<div class="notice notice-stale" role="status" data-test="not-read"><p><strong>${tr("Não foi lido.")}</strong> ${tr("Motivo: {reason}", { reason })}</p>
     <button type="button" class="btn btn-small" onClick=${retry}>${tr("Ler de novo")}</button></div>`;
+}
+
+// O que esta tela não mostra porque o portal não tem o código do projeto, dito uma vez; "" não diz nada.
+export function NoCode({ text }) {
+  return text ? html`<p class="note" data-test="no-code">${text}</p>` : null;
 }
 
 // PRs que o provedor ainda não respondeu: enquanto isso as specs deles aparecem como não lidas.

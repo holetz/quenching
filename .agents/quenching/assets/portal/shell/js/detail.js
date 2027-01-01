@@ -3,7 +3,7 @@
 import {
   html, useState, useResource, ResourceView, NotRead, Card, Kpi, Tag, Pill, TypeTag, StepPill, SegBar, segmentWord,
   STEP_WORD, LEVEL_WORD, Dialog, FormDialog, NotesCard, EffortTotals, ProjectForm, LinkDialog, ApplyPick, RemoveDialog, STATE_WORD,
-  HEALTH, Markdown, inline, detailHref, dayMonth, may, RoleNote, Checking,
+  HEALTH, Markdown, inline, detailHref, dayMonth, may, RoleNote, Checking, NoCode,
   read, write, Notice, toNotice, Confirm, NoteForm, NoteCard, approveText, Malformed, TAB_SECTIONS, OVERVIEW,
   unreadOf, unreadNotes, Sections, Tasks, Links, OpenFindings, Findings, Steps, Okrs, SpecProjects, EffortCard,
   History, noteWrite, specWrites, Revoked, Decision, Trail, TabBar, stepOf, parts, Member, Feature, Teams,
@@ -190,7 +190,8 @@ function StoryFacts({ spec: s }) {
     <span>${tr("Criada {age}", { age: ago(s.age_days) })}</span>
     ${s.planned || s.schedule_unread ? html`<span data-test="planned">${tr("Previsão {date}", { date: html`<strong>${s.planned ? date(s.planned) : "—"}</strong>` })}</span>` : null}
     ${s.due ? html`<span data-test="due">${tr("Prazo que vale {date}", { date: html`<strong>${date(s.due)}</strong>` })}${s.due_via === "milestone" ? tr(", do marco mais próximo") : ""}</span>` : null}
-    ${unwritten ? html`<span data-test="unwritten">${unwritten}</span>` : null}</div>`;
+    ${unwritten ? html`<span data-test="unwritten">${unwritten}</span>` : null}</div>
+    <${NoCode} text=${s.no_code} />`;
 }
 
 // ---- o que a página de uma spec mostra, para qualquer nível --------------------------------------------------------

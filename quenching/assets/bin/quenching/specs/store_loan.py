@@ -10,20 +10,22 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
 from contextvars import ContextVar
 
-from quenching.common.config import find_repo_root, keeps_git_store, repository_document
+from quenching.common.config import find_repo_root, keeps_git_store, repository_document, store_declaration
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
 from quenching.common.output import PLAIN, own_streams, say
+from quenching.common.refusal import refusal_kind
 from quenching.common.remote import commit_base
 from quenching.specs import claims, directory, members, roles
-from quenching.specs.backends import open_backend, reset_listing_cache
+from quenching.specs.backends import forget_backend, open_backend, reset_listing_cache
 from quenching.specs.backends.base import (READ_ONLY_ENV, READING_ONLY, BackendRefusal, SpecBackend,
-                                          transport_read_only)
+                                          locked, transport_read_only)
 from quenching.specs.backends.git import GitBackend, origin_url
 from quenching.specs.commands import epic as epic_commands
 from quenching.specs.commands.epic import composition_view, defer_lookups, deferred_lookups
@@ -36,6 +38,7 @@ from quenching.specs.milestone_scope import read_infos, store_index
 from quenching.specs.parse import edit
 from quenching.specs.parse.epics import hold_blocked, member_state, parse_items
 from quenching.specs.parse.sections import OMITTED_LINE
+from quenching.specs.store import host_login
 
 # The store's listing, its derived documents and the page being read are kept by the process: one verb at a time.
 _STDIO = threading.RLock()
@@ -48,6 +51,8 @@ _READS = frozenset({"activity", "effort", "findings", "flow", "forecast", "list"
 _ANSWERS: dict = {}
 #: Who the request being served is for, where a host answers for people (`acting`): keys every kept answer.
 _CALLER: ContextVar[str | None] = ContextVar("quenching_loan_caller", default=None)
+#: The verbs the write being served declared (`writing`): the guard of `acting` is lifted for them alone.
+_OPEN: ContextVar[frozenset[str]] = ContextVar("quenching_loan_open", default=frozenset())
 _PAGE: tuple[str, tuple | None] | None = None      # (root, signature) while a page is read, `one_read`
 #: How many answers are kept, and how many bytes of them: the oldest goes first.
 MAX_ANSWERS, MAX_ANSWERS_BYTES = 512, 64_000_000
@@ -57,7 +62,8 @@ MAX_ANSWERS, MAX_ANSWERS_BYTES = 512, 64_000_000
 def acting(caller: str, person: str = ""):
     """The verbs run inside answer for `caller`, whom an embedding host vouches for: `person` is their id in
     `specs.people`, or "" when the directory does not know them, and the identity of the process answers nothing. No
-    kept answer passes between callers, whichever verb gave it, and nothing inside writes to the store."""
+    kept answer passes between callers, whichever verb gave it, and nothing inside writes to the store but the verbs of
+    a `writing`."""
     given = [(_CALLER, caller), (ACTING, person), (READING_ONLY, True)]
     held = [(var, var.set(value)) for var, value in given]
     try:
@@ -65,6 +71,25 @@ def acting(caller: str, person: str = ""):
     finally:
         for var, token in reversed(held):
             var.reset(token)
+
+
+@contextlib.contextmanager
+def writing(verbs):
+    """Inside `acting`, the store takes the writes of `verbs` and of no other: the names a route of the portal declares,
+    each as `_named` says it, over a store that commits at once. Who calls has judged the person; the store itself stops
+    what is not in the list."""
+    held = _OPEN.set(frozenset(verbs))
+    try:
+        yield
+    finally:
+        _OPEN.reset(held)
+
+
+def _named(argv: list[str]) -> str:
+    """The name of a call in the list of `writing`: the verb, with what tells a narrow write of it from every other,
+    the subverb of `link` and the record of `record`."""
+    at = {"link": 1, "record": 2}.get(argv[0] if argv else "")
+    return " ".join([*argv[:1], *(argv[at:at + 1] if at else ())])
 
 
 def _signature(root: str) -> tuple | None:
@@ -237,6 +262,15 @@ def _holds(root: str, ids: list[str]) -> int:
 
 
 def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dict]:
+    """`_verb`, and once more when a write of a hosted person lost a race (`refusal_kind`): it wrote nothing, and the
+    verb judges again over what the store holds now."""
+    code, payload = _verb(root, argv, stdin)
+    if code and _OPEN.get() and _named(argv) in _OPEN.get() and refusal_kind(payload) == "stale":
+        code, payload = _verb(root, argv, stdin)
+    return code, payload
+
+
+def _verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dict]:
     """`(exit, payload)` of `cq specs <argv> --json` on the store at `root`, run in this process
     the way the MCP server runs it: the same parser, role check and refusal codes as the CLI.
     Output that is not one JSON object is the refusal `sp-portal-verb`. `compositions <id>...`, `verdicts <id>...`,
@@ -267,6 +301,10 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 return 0, json.loads(kept[2])
         store = open_backend(root)[0] if reading else None
         plain = PLAIN.set(True)
+        # asked of the store of now: the one of the start may be another by this request
+        opened = not reading and ACTING.get() is not None and _named(argv) in _OPEN.get() \
+            and getattr(open_backend(root)[0], "commits_at_once", False)
+        guard = READING_ONLY.set(False) if opened else None
         try:
             if hasattr(store, "keep_derived"):      # a write derives every document it judges
                 store.keep_derived = True
@@ -281,6 +319,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:
+            if guard is not None:
+                READING_ONLY.reset(guard)
             PLAIN.reset(plain)
             if hasattr(store, "keep_derived"):
                 store.keep_derived = False
@@ -302,6 +342,17 @@ def commit_pages(root: str) -> str:
     return commit_base(origin_url(find_repo_root(root)) or "")
 
 
+def has_code(root: str) -> bool:
+    """Whether the project at `root` is a clone that git can read here: a host over a Postgres store may run in a
+    folder with only `.agents/`, or on a machine with no git."""
+    at = os.path.abspath(find_repo_root(root))
+    while not os.path.exists(os.path.join(at, ".git")):
+        at, below = os.path.dirname(at), at
+        if at == below:
+            return False
+    return shutil.which("git") is not None
+
+
 def agent_run() -> bool:
     """Whether this server runs inside an agent: then a note written here is an agent's and closes
     no question."""
@@ -315,8 +366,17 @@ def fetch(root: str) -> None:
         fetch_first(backend)
 
 
-def open_store(root: str):
-    """`(backend, refusal)`: the store of the repository at `root`, opened as `cq specs` opens it."""
+def open_store(root: str, database=None):
+    """`(backend, refusal)`: the store of the repository at `root`, opened as `cq specs` opens it, or with the
+    Postgres login that the function `database` answers at each connection. One given to a store that is no
+    Postgres is refused: the host believes its people read a database."""
+    if database is not None:
+        if store_declaration(repository_document(root)[0]) != "postgres":
+            return None, {"code": "sp-store-invalid", "exit": 2,
+                          "message": "the host gives a database credential, and the configuration of this project does "
+                                     "not declare a Postgres store; nothing was read"}
+        host_login(root, database)
+        forget_backend(root)
     return open_backend(root)
 
 
@@ -553,6 +613,12 @@ def writes_blocked() -> str:
     if SpecBackend.read_only or transport_read_only():
         return "the specs backend is read-only"
     return ""
+
+
+def store_locked() -> str:
+    """Why this process takes no write for anybody, or "": what `writes_blocked` says without the guard of the one
+    request being served (`acting`), which `writing` lifts for the verbs of a write that was judged."""
+    return "the specs backend is read-only" if locked() else ""
 
 
 def configured_identity(root: str) -> tuple[str, str]:

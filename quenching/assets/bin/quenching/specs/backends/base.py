@@ -264,9 +264,14 @@ RETRY_AFTER_CAP_S = 30.0
 READING_ONLY: ContextVar[bool] = ContextVar("quenching_reading_only", default=False)
 
 
+def locked() -> bool:
+    """Whether this process takes no write at all, whoever asks."""
+    return bool(SpecBackend.read_only) or os.environ.get(READ_ONLY_ENV, "") not in ("", "0")
+
+
 def transport_read_only() -> bool:
     """Whether the transport must refuse every call that is not a read."""
-    return bool(SpecBackend.read_only) or READING_ONLY.get() or os.environ.get(READ_ONLY_ENV, "") not in ("", "0")
+    return locked() or READING_ONLY.get()
 
 
 def read_only_refusal(tool: str, argv: tuple[str, ...]) -> BackendRefusal:

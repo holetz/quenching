@@ -17,6 +17,9 @@ Accepted on 2026-12-25 and not built yet: specs 3078, 3079 and 3080 own the work
 [specs-portal.md](../standards/architecture/specs-portal.md) stays the contract, with its fixed set of
 panels.
 
+Amended on 2027-01-01 by [ADR 0033](0033-a-host-may-open-writes.md): a remote person's write is confirmed by a store that
+commits at once, not by a push, and the role policy is access control there.
+
 ## Context
 
 - Epic 2689 ported the portal from bricksmith on 2026-12-21. Four days later the two had drifted: the

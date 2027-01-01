@@ -2769,12 +2769,16 @@ def lent_store(root: str) -> GitBackend | None:
 
 def origin_url(repo: str) -> str | None:
     """The `origin` URL of `repo`: the one this process already read, else one `remote get-url`.
-    A repository that had none is not asked again until its own `.git/config` changes."""
+    A repository that had none is not asked again until its own `.git/config` changes. A machine with no git has
+    none to say."""
     url = remembered_remote_url(repo, DEFAULT_REMOTE)
     if url is None and os.path.isdir(repo) and not remote_known_absent(repo, DEFAULT_REMOTE):
-        run = subprocess.run(["git", "-C", repo, "remote", "get-url", DEFAULT_REMOTE],
-                             capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=GIT_TIMEOUT_S, check=False)
+        try:
+            run = subprocess.run(["git", "-C", repo, "remote", "get-url", DEFAULT_REMOTE],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 timeout=GIT_TIMEOUT_S, check=False)
+        except FileNotFoundError:
+            return None
         url = run.stdout.strip() if run.returncode == 0 else ""
         remember_remote_url(repo, DEFAULT_REMOTE, url)
         if not url:
