@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts the core's panels behind loopback, token, Host/Origin, read-only and CSP gates, takes panels of the project only from a host, under a versioned contract, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py, quenching/assets/bin/quenching/common/language.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-30
+timestamp: 2027-01-01
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274/3276/3362; epics 1768/1810, D1-A (2026-10-30), 732-D4
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274/3276/3362/3380; epics 1768/1810, D1-A (2026-10-30), 732-D4
 maintainer: quenching
 ---
 
@@ -445,7 +445,7 @@ arrow keys, from 360 px to what leaves 600 px to the screen (960 at most), and i
 `portal-detail-width`: the number of pixels only, `SameSite=Strict`, on the portal's path. Up to 1100 px wide it covers
 the content, with no divider, and a dialog opened from it stays above it. The tables behind it follow the width of their
 container, not of the window. "Trocar" and "Definir" write through the existing verbs, after asking the role policy, and
-`owner` and `due` take `--expect`: a stale panel writes nothing. A hosted portal and `--read-only` offer none.
+`owner` and `due` take `--expect`: a stale panel writes nothing. `--read-only` offers none, and a host the ones it opened.
 
 **O grafo de um épico** (spec 3031), no fim da aba "Features e stories" do detalhe. O grafo tem uma onda por coluna: a largura do nó vai de 210 a 150 px conforme o
 espaço, e só abaixo disso ele rola, com um aviso. Uma aresta corre nos vãos, em faixa própria, e nunca cruza um nó que não
@@ -615,7 +615,7 @@ situations that need no forecast. The listings (Portfólio, Board and Gantt) tak
 project reaches.
 
 **Managing projects (spec 3255).** Every write is `project-set` or `place`, under `plan`; a hosted portal writes
-none of them. The Projeto screen lists the projects and creates, edits, pauses, concludes, reactivates,
+them only where the host opened `plan`. The Projeto screen lists the projects and creates, edits, pauses, concludes, reactivates,
 links, unlinks and removes them; its reads are `projects` and `project-form`, and its writes `project-new`,
 `project-edit`, `project-link` and `project-remove`. The board selects cards (checkbox and bar, as `epic-team`) or
 opens one card's dialog, and the spec detail has the same
@@ -737,8 +737,8 @@ requests and the open questions and decisions, never missing data, and the home 
 
 **A triage that refuses writes nothing and keeps the dialog.** The panel's `triage` (role `triage`) runs `cq specs
 triage`; a request another person already decided is a `409` (`sp-request-decided`), so a stale page acts on nothing.
-The dialog keeps what was typed and the row stays until the next read. `--read-only` and a host that answers for
-other people refuse it.
+The dialog keeps what was typed and the row stays until the next read. `--read-only` refuses it, and so does a host
+that did not open `triage`.
 
 **One question counts once** (spec 2876). An open question or decision note is in Decidir and in Triagem; each
 screen lists its own. The sums do not repeat it: the summary's `overlap` says how many of its `waiting` another panel
@@ -1013,28 +1013,77 @@ it: it matches that id exactly, and never a handle, so a login that equals someb
 shows or logs and keeps only as told below. An extension's write needs all its actions in `Caller.actions`
 (`403 sp-portal-not-allowed`), so one that names none is given to nobody; `denied` tells the screens.
 
-**An action of the core in `Caller.actions` is refused** (`500 sp-portal-core-action`), for every request of that caller.
-Ignored, a host that already sent `approve` would gain writes on the day the core takes them. Writes on the core will
-need a choice of their own that a host makes in `embed`: `Caller.actions` alone never turns
-them on, in this contract or in a later one.
+**An action of the core in `Caller.actions` is refused** (`500 sp-portal-core-action`), for every request of that caller:
+`actions` is of the extensions' writes alone. Writes of the core are a choice of their own, below.
 
-**The work screens only read** (`403 sp-read-only`), whatever the host allows. The refusal is made twice: by the
-server, for every write of a core panel, every role-policy action and `POST /api/send`, and under the store, where
-`store_loan.acting` turns on the transport's read-only guard for that request. No request of a caller sends the shared
-pending writes of the clone. Configuração and Deploy change the installation and are never served (`sp-portal-core`);
-`core` chooses among the others; the files of a screen that is not mounted are not served either. No answer names where
-the project is on disk.
+**Without a choice of the host the work screens only read** (`403 sp-read-only`). The refusal is made twice: by the
+server, for every write of a core panel and `POST /api/send`, and under the store, where `store_loan.acting` turns on
+the transport's read-only guard for that request. Configuração and Deploy change the installation and are never served
+(`sp-portal-core`); `core` chooses among the others; the files of a screen that is not mounted are not served either. No
+answer names where the project is on disk.
 
-### No write of the core is left for a host
+### A host opens writes of the core by name
 
-A host could once be given one write, the rank. The portal no longer ranks (spec 3263): the autopilot writes the order.
-So that a host and a repository written before keep working:
+A host names what it opens in `embed(..., writes=[…], origin=…)` and, in each `Caller.writes`, which of them that person
+has (spec 3380, [ADR 0033](../../decisions/0033-a-host-may-open-writes.md)). The names are the actions of the role
+policy, and each opens the writes that `Action` declares with it, in the panels:
 
-- `embed(..., writes=("rank",), origin=…, name=…)`, `Caller.writes={"rank"}` and `specs.hostWrites` are accepted and
-  grant nothing. Any other write name is still refused (`sp-portal-writes`, `sp-portal-core-write`).
-- A host that passes `writes` with an `origin` still has every `POST` checked against it (`403 sp-portal-bad-origin`),
-  absent included; a malformed `origin` refuses the start (`sp-portal-origin`).
-- `cq specs doctor` warns `sp-host-writes-no-effect` while `specs.hostWrites` lists a write.
+| Name | What it opens |
+| --- | --- |
+| `capture` | create a story, a note, a question or a decision, a message of a request |
+| `prioritize` | dates, milestones, objectives and their results |
+| `approve` | approve a spec, so that agents may build it |
+| `plan` | link a spec to an epic, a milestone or a project, and edit projects |
+| `scope` | owner and team |
+| `assign` | effort and contribution |
+| `triage` | accept, ask about or abandon a request |
+
+Nothing is open by default and there is no name for all of them. A write that names no action (`solicitacoes/send`) is
+open to nobody under a host, and its screen offers no form.
+
+**Four answers have to be yes**, and each is asked on every request, before anything runs:
+
+1. **The store commits at once.** Over the branch a write waits in the clone to be sent, for everybody together: a host
+   that opens one there does not start (`sp-portal-writes-store`).
+2. **The host opened it** (`403 sp-portal-not-opened`).
+3. **The caller has it** (`403 sp-portal-not-allowed`). A caller with none of the opened names gets a portal that only
+   reads.
+4. **The role of `Caller.person` takes it.** For the person of a host `roles.guard_action` is access control, not the
+   guard against mistakes it is on a machine: it reads the policy as `enforce` whatever its `mode` and `agents`, and
+   refuses an empty directory, a person who is not in it or has no role (`sp-role-no-person`), a policy that cannot be
+   read and any other role asked for (`sp-role-bad-override`).
+
+A write needs all of its names: its `action`, every `also`, and the one of `when` if the body has that field (a capture
+that also links a project needs `plan`).
+
+**The store opens for the verbs of the route and no other.** `Action.runs` lists them (`link add` and `record approved`
+by two words) and `store_loan.writing` lifts the read-only guard for those alone, in that request. A core write that
+lists none writes nothing under a host, and a verb outside the list is stopped by the store itself. A new write of a
+core panel declares its `runs`; the tests read the table from the panels.
+
+**`origin` is required as soon as one write is open** (`sp-portal-origin`), and every `POST` is checked against it
+(`403 sp-portal-bad-origin`), absent included.
+
+**The author is the person the host named**, in the event (`via: host`), in a note and in the history of an element.
+Nothing in the body, no variable of the process and no login of the database says who it is.
+
+**A race is judged again once**, by the kind `stale` of the refusal. A part that somebody else changed after the page
+read it is a `409` that says who wrote last to that spec and when.
+
+**What keeps working from before.** `rank` is accepted in both `writes` and grants nothing, and so are `name` and
+`specs.hostWrites`, of which `cq specs doctor` warns `sp-host-writes-no-effect`: writes open in the code of the host,
+never in a file of the repository. Any other name is refused (`sp-portal-writes`, `sp-portal-core-write`).
+
+### A host with no clone
+
+Over Postgres `root` may be a folder with `.agents/` and no `.git`. `embed(..., database=…)` is a function the host
+gives: it answers `{user, password, host, rootCert}` at each new login, in place of the credential of the user layer,
+with no request in hand. What it answers is kept, shown and logged nowhere. Without `host` the password goes to this
+machine alone. Over the branch it refuses the start (`sp-store-invalid`).
+
+What needs the code (the pages of the commits, the diffs, the branches, the worktrees) is said once, on the page of a
+spec, and a machine with no git raises nothing. The write of another person shows at the next request: the `revision`
+of the store is the signature of what is kept.
 
 **Nothing kept between requests passes from one person to another.** What an extension's panel answered (the answered
 forms, the summaries being computed) passes only between requests whose id, person, actions and credential are all the

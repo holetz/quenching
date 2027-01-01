@@ -87,8 +87,8 @@ default in code does not appear. The verb only reads: an unreadable layer is rep
 
 ## `specs.hostWrites` has no effect
 
-No write of the core is left for a host of the portal (spec 3263): the portal shows the order and the
-autopilot writes it. A declared `specs.hostWrites` is still read without error, grants nothing, and
+The portal no longer ranks (spec 3263): it shows the order and the autopilot writes it. A host opens the
+other writes in its own code (spec 3380), never in this file. A declared `specs.hostWrites` is still read without error, grants nothing, and
 `cq specs doctor` warns `sp-host-writes-no-effect`.
 
 ## The local layer and the key scopes
