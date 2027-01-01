@@ -437,10 +437,15 @@ def keeps_git_store(document: dict | None) -> bool:
     return store_declaration(document) in ("git", "undeclared")
 
 
+#: The names of the spec stores quenching opens: the store branch and a Postgres database. A test of
+#: one name alone is a test about that store (the branch's push, the database's login).
+OWN_STORES = ("git", "postgres")
+
+
 def keeps_own_store(document: dict | None) -> bool:
     """Whether a store quenching opens holds the specs of the repository, and with them their
-    configuration: the store branch or a Postgres database."""
-    return store_declaration(document) in ("git", "postgres", "undeclared")
+    configuration. Of a store already resolved, ask `name in OWN_STORES`."""
+    return store_declaration(document) in (*OWN_STORES, "undeclared")
 
 
 def declared_host(document: dict | None) -> str | None:
