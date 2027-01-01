@@ -24,6 +24,16 @@ assert.deepEqual(bulkProjects(all, null, ["1"]), []);
 """ , stubs=STUBS + line.removeprefix("export ") + "\n", own=OWN + ("heldThrough",))
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
+class EpicOutlookRequest(unittest.TestCase):
+    def test_the_epic_row_draws_the_request_to_copy_only_when_there_is_one(self):
+        run("portfolio.js", r"""
+const drawn = (command) => JSON.stringify(Outlook({outlook: {forecast_off: "Sem previsão", command}}));
+assert.match(drawn("/quenching-specs po x"), /\/quenching-specs po x/);
+assert.doesNotMatch(drawn(null), /quenching-specs/);
+""")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
 class BulkAddWithoutTheRead(unittest.TestCase):
     """A project is picked and `project-holding` is missing: "Adicionar" waits, so the choice is not sent away."""
 
