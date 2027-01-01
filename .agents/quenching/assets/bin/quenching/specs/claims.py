@@ -173,11 +173,13 @@ def open_store(root: str, remote: str = "origin"):
     if store_declaration(document) == "postgres":
         from quenching.specs.backends.postgres import open_claims   # a git repository never loads it
         return open_claims(root)
-    if unreadable or not info["present"]:
+    if unreadable or not info["present"] or info["unparseable"]:
         from quenching.specs.backends import lost_store            # deferred: the backends are heavy
         if lost := lost_store(root, False):
-            said = unreadable or lost
-            raise ClaimError(said["message"], code=said["code"])
+            message = lost["message"] if not info["present"] else (
+                "the repository's configuration cannot be read and its version in HEAD names another "
+                "store than git; nothing was claimed — repair the file")
+            raise ClaimError((unreadable or {}).get("message", message), code=lost["code"])
     return Store(root, remote)
 
 
@@ -447,17 +449,22 @@ def snapshot(root: str, remote: str = "origin", max_age: float = SNAPSHOT_TTL) -
     taken = _TAKEN.get(key)
     held = _SNAPSHOTS.get(key)
     if key in _KEPT and held is not None:
-        return {**held, "at": now()}
+        return {**held, "at": _at(held)}
     if key in _SNAPSHOTS and taken is not None:
         age = time.monotonic() - taken
         if age < SNAPSHOT_TTL:
             return _SNAPSHOTS[key]
         if age < max_age:
-            return {**_SNAPSHOTS[key], "at": now()}
+            return {**_SNAPSHOTS[key], "at": _at(_SNAPSHOTS[key])}
     snap = _read(root, remote, fetch=_KEPT.get(key) != _GENERATION)
     _SNAPSHOTS[key] = snap
     _TAKEN[key] = time.monotonic()
     return snap
+
+
+def _at(snap: dict) -> datetime.datetime:
+    """The present moment of the clock that judges `snap`."""
+    return now() + snap.get("ahead", datetime.timedelta(0))
 
 
 def _read(root: str, remote: str, fetch: bool) -> dict:
@@ -466,8 +473,11 @@ def _read(root: str, remote: str, fetch: bool) -> dict:
     snap = {"available": False, "scope": None, "me": me, "at": now(), "leases": {},
             "unreadable": []}
     try:
-        store = Store(root, remote)
-        if store.scope == "local":
+        store = open_store(root, remote)
+        if store.scope != "remote":
+            if store.scope == "store":
+                snap["at"] = store.now()
+                snap["ahead"] = snap["at"] - now()
             found = store.read_all()
         else:
             if fetch:

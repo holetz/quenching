@@ -48,7 +48,7 @@ class Empty(PgRepo):
 
     def test_status_reads_and_prepare_shows_before_it_writes(self):
         code, said = self.cq("specs", "database", "status")
-        self.assertEqual((1, {"database": 0, "cq": 1}, False), (code, said["shape"], said["registered"]), said)
+        self.assertEqual((1, {"database": 0, "cq": 2}, False), (code, said["shape"], said["registered"]), said)
         self.assertIn("not prepared", said["missing"][0])
         self.assertEqual("sp-pg-unprepared", self.cq("specs", "list")[1]["code"])
         forget()
@@ -59,7 +59,7 @@ class Empty(PgRepo):
         self.assertNotIn(self.server.password, json.dumps([said, shown]))
 
     def test_preparing_twice_changes_nothing_the_second_time(self):
-        self.assertEqual(([1], True), (lambda done: (done["steps"], done["registers"]))(
+        self.assertEqual(([1, 2], True), (lambda done: (done["steps"], done["registers"]))(
             self.ok("specs", "database", "prepare", "--write")))
         before = self.sql("select xmin, name, origin from quenching.repository")
         again = self.ok("specs", "database", "prepare", "--write")
@@ -89,13 +89,14 @@ class Empty(PgRepo):
                 self.assertNotEqual(0, daily.run(sql, check=False).returncode)
 
     def steps(self, second: str):
-        """The shape of this `cq` with a second step that runs `second`."""
+        """The shape of this `cq` with one step more, which runs `second`."""
         top = tempfile.TemporaryDirectory()
         self.addCleanup(top.cleanup)
         folder = pathlib.Path(top.name)
         shutil.copytree(postgres.SHAPE_DIR, folder, dirs_exist_ok=True)
-        (folder / "0002-more.sql").write_text(
-            second + "\ninsert into quenching.shape (step, writer) values (2, '0.0.1');\n", encoding="utf-8")
+        number = max(postgres.shape_steps()) + 1
+        (folder / f"{number:04d}-more.sql").write_text(
+            f"{second}\ninsert into quenching.shape (step, writer) values ({number}, '0.0.1');\n", encoding="utf-8")
         return mock.patch.object(postgres, "SHAPE_DIR", folder)
 
     def run_here(self, **args):
@@ -110,7 +111,7 @@ class Empty(PgRepo):
             code, said = self.run_here()
             self.assertEqual((2, "sp-pg-denied"), (code, said["code"]), said)
         self.assertEqual("", self.sql("select to_regclass('quenching.half')"))
-        self.assertEqual("1", self.sql("select max(step) from quenching.shape"))
+        self.assertEqual("2", self.sql("select max(step) from quenching.shape"))
         self.ok("specs", "new", "Uma spec")
 
     def test_an_older_shape_is_read_and_takes_no_write(self):

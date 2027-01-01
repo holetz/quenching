@@ -6,6 +6,7 @@ database, which compares what was read with what is there and lands everything o
 from __future__ import annotations
 
 import contextlib
+import datetime
 import functools
 import hashlib
 import json
@@ -23,8 +24,8 @@ from quenching.common.config import find_repo_root
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import shell_line
 from quenching.common.version import VERSION
-from quenching.specs import activity, elements
-from quenching.specs.backends.base import STATED, BackendRefusal, sections_of
+from quenching.specs import activity, claims, elements
+from quenching.specs.backends.base import STATED, BackendRefusal, require_store_writes, sections_of
 from quenching.specs.backends.pg_rows import derived_columns, merge_documents, split_document
 from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
 from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered
@@ -669,6 +670,154 @@ class PostgresBackend(TreeBackend):
         return err and {"code": "sp-store-read-refused", "refusal": err.get("code"),
                         "message": "the store read was refused, so what the store holds (configuration, "
                                    f"milestones, objectives) may be missing: {err.get('message')}"}
+
+
+def _utc(column: str) -> str:
+    """SQL for `column` written as a lease writes a moment."""
+    return f"to_char({column} at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')"
+
+
+#: The database's clock, to the second, as every claim statement reads it.
+_CLOCK = "date_trunc('second', clock_timestamp())"
+#: One claim row as the `jsonb` a lease is read from.
+_CLAIM = ("jsonb_build_object('spec', c.spec, 'holder', c.holder, 'label', c.label, 'stage', c.stage, "
+          f"'acquired', {_utc('c.acquired')}, 'renewed', {_utc('c.renewed')}, 'expires', {_utc('c.expires')}, "
+          "'version', c.version)")
+
+
+class _Lease(claims.Lease):
+    """A lease one clock writes and judges: no tolerance."""
+    skew = datetime.timedelta(0)
+
+
+def _lease(row: dict) -> _Lease:
+    held = row.pop("version")
+    lease = _Lease({key: value for key, value in row.items() if key != "label" or value})
+    lease.held = held
+    return lease
+
+
+class PostgresClaims:
+    """The claims of one repository, a row each (`claims.open_store`). What `read` answers beside a
+    lease is the version of its row."""
+
+    scope = "store"
+
+    def __init__(self, store: PostgresBackend) -> None:
+        self.store = store
+
+    def _ask(self, sql: str, *values: str):
+        try:
+            return self.store.psql.ask(sql, self.store.repository, *values)
+        except BackendRefusal as refused:
+            raise claims.ClaimError(refused.err["message"], code=refused.err.get("code")) from None
+
+    def now(self) -> datetime.datetime:
+        said = self._ask(f"select to_jsonb({_utc(_CLOCK)}) from (select $1::text) as unused")
+        return claims._parse(said)
+
+    def _rows(self, spec_id: str | None = None) -> dict[str, _Lease]:
+        where = "" if spec_id is None else " and c.spec = $2"
+        rows = self._ask(f"select coalesce(jsonb_agg({_CLAIM} order by c.spec), '[]') from quenching.claim c "
+                         f"where c.repository = $1{where}",
+                         *(() if spec_id is None else (claims.canonical(spec_id),)))
+        return {row["spec"]: _lease(row) for row in rows}
+
+    def heads(self, spec_id: str | None = None) -> dict[str, str]:
+        return {name: lease.held for name, lease in self._rows(spec_id).items()}
+
+    def read(self, spec_id: str, me: str = "", own: bool = False) -> tuple[str | None, dict]:
+        lease = self._rows(spec_id).get(claims.canonical(spec_id))
+        return (None, {}) if lease is None else (lease.held, lease)
+
+    def read_all(self) -> dict[str, tuple[str, dict]]:
+        return {name: (lease.held, lease) for name, lease in self._rows().items()}
+
+    def drop_others(self, spec_id: str) -> None:
+        """A spec has one row, so there is no other."""
+
+    def swap(self, spec_id: str, new: claims.Lease | None, expected: str | None) -> bool:
+        """Compare-and-swap the row: True when it was written, False when another writer got there
+        first. `new=None` deletes; `expected=None` demands there be no row. A lease read before
+        goes back with its own moments; one just made gets them from the database's clock."""
+        require_store_writes()
+        if self.store.undecided:
+            raise claims.ClaimError(self.store.undecided["message"], code=self.store.undecided["code"])
+        spec = claims.canonical(spec_id)
+        version = uuid.uuid4().hex
+        try:
+            written = self._send(spec, new, expected, version)
+        finally:
+            claims.invalidate()
+        if written is None:
+            self._refuse_closed()
+            return False
+        if new is not None:
+            new.update(written)
+            new.pop("version", None)
+            new.held = version
+            new.skew = _Lease.skew
+        return True
+
+    def _send(self, spec: str, new: claims.Lease | None, expected: str | None, version: str) -> dict | None:
+        """The row as written, `{}` once deleted, None when nothing matched."""
+        where = "c.repository = $1 and c.spec = $2"
+        if new is None:
+            sql = (f"delete from quenching.claim c where {where} and c.version = $3 "
+                   "returning jsonb_build_object()")
+            values = (spec, expected or "")
+        else:
+            whole = new.held is not None        # one read before keeps its moments
+            minutes = round((claims._parse(new["expires"]) - claims._parse(new["renewed"])).total_seconds() / 60)
+            values = (spec, new["holder"], new.get("label") or "", new["stage"], str(minutes), new["acquired"],
+                      new["renewed"] if whole else "", new["expires"] if whole else "", version)
+            renewed = "coalesce(nullif($8, '')::timestamptz, t.at)"
+            expires = "coalesce(nullif($9, '')::timestamptz, t.at + make_interval(mins => $6::integer))"
+            columns = "holder, label, stage, minutes, acquired, renewed, expires, version"
+            given = f"$3, nullif($4, ''), $5, $6::integer, $7::timestamptz, {renewed}, {expires}, $10"
+            open_ = f"r.name = $1 and r.state = '{OPEN_STATE}'"
+            clock = f"(select {_CLOCK} as at) t"
+            returning = f"returning {_CLAIM}"
+            if expected is None:
+                sql = (f"insert into quenching.claim as c (repository, spec, {columns}) select r.name, $2, "
+                       f"{given} from quenching.repository r, {clock} where {open_} on conflict do nothing "
+                       f"{returning}")
+            else:
+                sql = (f"update quenching.claim c set ({columns}) = row({given}) from quenching.repository r, "
+                       f"{clock} where {where} and c.version = $11 and {open_} {returning}")
+                values += (expected,)
+        try:
+            return self.store.psql.send(sql, self.store.repository, *values)
+        except Unanswered as lost:
+            held = self._rows(spec).get(spec)
+            if new is None and held is None:
+                return {}
+            if new is not None and held is not None and held.held == version:
+                return {**held, "version": version}
+            raise claims.ClaimError(f"{lost.err['message']}; whether the claim was written is not known",
+                                    code="sp-pg-unanswered") from None
+        except BackendRefusal as refused:
+            if refused.err.get("sqlstate") in RETRY_STATES:
+                return None
+            raise claims.ClaimError(refused.err["message"], code=refused.err.get("code")) from None
+
+    def _refuse_closed(self) -> None:
+        """A swap that matched nothing on a repository that takes no write did not lose a race."""
+        state = self._ask("select to_jsonb(r.state) from quenching.repository r where r.name = $1")
+        if state is None:
+            refused = self.store.no_repository().err
+        elif state != OPEN_STATE:
+            refused = closed_store(state, self.store.where).err
+        else:
+            return
+        raise claims.ClaimError(refused["message"], code=refused.get("code"))
+
+
+def open_claims(root: str) -> PostgresClaims:
+    store, refusal = open_postgres_backend(root)
+    if refusal:
+        raise claims.ClaimError(refusal["message"], code=refusal.get("code"))
+    return PostgresClaims(store)
 
 
 def _long_heading(err: dict, changes: dict) -> BackendRefusal:

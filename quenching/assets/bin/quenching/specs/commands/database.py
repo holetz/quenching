@@ -21,7 +21,8 @@ from quenching.specs.commands.output import Emitter
 #: What the daily role does to each table. The shape is read, and written only by who prepares.
 ROWS = {"shape": ("select",), "repository": ("select", "update"),
         **{table: ("select", "insert", "update", "delete")
-           for table in ("spec", "spec_section", "spec_task", "store_file", "store_log", "store_write")}}
+           for table in ("spec", "spec_section", "spec_task", "store_file", "store_log", "store_write",
+                        "claim")}}
 
 
 def literal(value: str) -> str:

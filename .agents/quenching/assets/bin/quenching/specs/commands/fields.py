@@ -519,7 +519,7 @@ def _revoke_under_lease(args, root: str, backend, info: dict, reason: str, by: s
     raises `BackendRefusal`."""
     try:
         store = claims.open_store(root)
-        if store.scope == "local":
+        if store.scope not in ("remote", "store"):
             raise BackendRefusal(_unreachable("there is no `origin`"))
         me = claims.holder_of(claims.machine_id(root), claims.session_id())
         sha, lease = store.read(info["id"])
