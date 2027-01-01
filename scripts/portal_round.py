@@ -4,6 +4,9 @@
     python3 scripts/portal_round.py serve
     uv run --no-project --with playwright python scripts/portal_round.py round '#/' '#/tarefas/board'
 
+`--step click:<data-test>` and `--step fill:<data-test>=<value>`, repeated, act on each route before its shot;
+`fill` on a select picks an option.
+
 The store is a git project with a local bare `origin` in a temporary directory, removed on exit.
 Playwright is no dependency of the repository: `round` imports it and says what is missing.
 Exit 0 clean, 1 with findings, 2 refusal.
@@ -27,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CQ = ROOT / "quenching" / "assets" / "bin" / "cq"
 THEMES = ("light", "dark")
 LANGUAGES = ("pt-BR", "en")
+# How long a step waits for its element, and what the last one fetched for before the shot.
+STEP_MS, SETTLE_MS = 5000, 500
 # The signals that end a run. Once the cleanup starts, none of them interrupts it.
 STOPS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name))
 SPECS = ("a story to look at on the board", "a second story with a longer title that has to wrap on a narrow screen")
@@ -178,7 +183,8 @@ def served():
         project, env = seed(Path(store.name))
         with _deferred():
             server = subprocess.Popen([sys.executable, str(CQ), "portal", "serve", "--port", "0", "--json"],
-                                      cwd=project, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+                                      cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                      text=True, encoding="utf-8")
         said = ""
         for line in server.stdout:
             said += line
@@ -237,6 +243,33 @@ def _widths(given: str) -> list[int]:
     return [int(width) for width in given.split(",")]
 
 
+def _step(given: str) -> tuple[str, str, str]:
+    verb, _, rest = given.partition(":")
+    name, equals, value = rest.partition("=")
+    if not name or (verb, equals) not in (("click", ""), ("fill", "=")):
+        raise argparse.ArgumentTypeError(f"{given!r} is neither click:<data-test> nor fill:<data-test>=<value>")
+    return verb, name, value
+
+
+def _act(page, steps: list[tuple[str, str, str]]) -> list[str]:
+    """Run the steps on the loaded page; the finding of the first one that cannot run, which ends them."""
+    for verb, name, value in steps:
+        target = page.locator(f'[data-test="{name}"]').first
+        try:
+            if verb == "click":
+                target.click(timeout=STEP_MS)
+            elif target.evaluate("element => element.tagName", timeout=STEP_MS) == "SELECT":
+                target.select_option(value, timeout=STEP_MS)  # by the option's value or label
+            else:
+                target.fill(value, timeout=STEP_MS)
+        except Exception as exc:  # playwright's own error classes, not imported here
+            return [f"step {verb}:{name}: {str(exc).splitlines()[0]}"]
+    if steps:
+        page.wait_for_timeout(SETTLE_MS)
+        page.evaluate("scrollTo(0, 0)")  # a click scrolls, and the full-page shot would show the sticky header midway
+    return []
+
+
 def cmd_round(args) -> int:
     sync_playwright = _playwright()
     out = Path(args.out).resolve()
@@ -263,6 +296,7 @@ def cmd_round(args) -> int:
                             page.goto("about:blank")  # a hash alone would not load the page again
                             wrong.clear()
                             page.goto(home + route, wait_until="networkidle")
+                            wrong.extend(_act(page, args.steps))
                             over = page.evaluate("document.documentElement.scrollWidth - innerWidth")
                             if over > 0:
                                 wrong.append(f"horizontal overflow: {over}px")
@@ -284,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
     serve.set_defaults(run=cmd_serve)
     around = modes.add_parser("round", help="open routes in both themes and languages at each width")
     around.add_argument("routes", nargs="+", help="hash routes, such as '#/' or '#/tarefas/board'")
+    around.add_argument("--step", dest="steps", action="append", default=[], type=_step, metavar="STEP",
+                        help="click:<data-test> or fill:<data-test>=<value> (a select too) before each shot; repeatable, in order")
     around.add_argument("--widths", default="1280,375", type=_widths, help="viewport widths (default: %(default)s)")
     around.add_argument("--out", default=str(ROOT / ".quenching" / "portal-round"), help="screenshot folder")
     around.add_argument("--browser", help="a Chromium to use instead of playwright's own")
