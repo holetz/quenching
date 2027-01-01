@@ -518,7 +518,9 @@ class TheAskForTheSend(unittest.TestCase):
             self.assertFalse(self.left("bootstrap", allow=[f"Bash({allow})"]), allow)
         for allow in ("cq bootstrap --check", "cq bootstrap --target x --write",
                       "cq bootstrap --write?", "cq bootstrap --check # --write", "cq bootstrap --check\n--write",
-                      "my-cq bootstrap --write", "npm run bootstrap"):
+                      "my-cq bootstrap --write", "npm run bootstrap",
+                      "cq bootstrap --root /home/x/R&D --write", "cq bootstrap --root=/a;b --write",
+                      "cq bootstrap --root /a|b --target x --write", "cq bootstrap * --root a&&b --write"):
             self.assertTrue(self.left("bootstrap", allow=[f"Bash({allow})"]), allow)
 
     def test_an_ask_or_a_deny_of_the_users_keeps_ours_beside_their_allow(self):
