@@ -2,12 +2,13 @@
 
 The guards `.claude/settings.json` hooks give Claude Code, for OpenCode. OpenCode does not run
 those hooks, so this plugin applies the same rules **in process**, through the V2 plugin API
-(`Plugin.define`, no subprocess).
+(`Plugin.define`; the one subprocess is `git`, to resolve the remote of a plain push).
 
 | Rule | Where it comes from | How the plugin applies it |
 | --- | --- | --- |
 | a forced push (`--force`/`-f`, `--mirror`, a `+` refspec), `gh pr merge --admin` or `az repos pr update|create --bypass-policy true`, a PR to the release branch from a work branch (`gh pr create` or `gh pr new --base`, `az repos pr create --target-branch`), `gh pr edit --base` to it from any branch | `guard-shell.py` | `tool.hook("execute.before")` throws the rule's message |
 | `git push` (a dry run and help aside) and `git branch -d`/`-D`/`--delete`, also inside `sh -c`, `env`, `xargs` and their like | `guard-shell.py` | **denied** with the flow and the `cq` call. The Claude Code hook asks a person instead; here the event carries no permission mode, so an `ask` cannot be told apart from one `--auto` approves |
+| a plain `git push` whose named remote pushes only to bare repositories on this disk that belong to no registered worktree | `guard-shell.py` | passes. Judged in `tool.hook("execute.before")` only, the one path that knows the command's directory; it starts `git`, the one rule of the plugin that does |
 | a raw `gh pr merge` or `az repos pr update --status completed`/`--auto-complete true`, a branch or subject outside the declared patterns, a loop left in the background | `guard-shell.py` | warned, never denied: the text goes to the session in the `quenching.warning` instruction entry, as do the other shell and `worktree_create` warnings of this table (a wide run has its own entry). The calls of one message add up, without repeats; the first call that passes in a later message removes the entry, or replaces it with its own warnings, so the same warning in calls in a row is announced once |
 | `git reset`, `git clean` or a `git stash` other than `list` and `show`, in a spec worker's session (the calling agent's name ends in `spec-runner`), wrapped or not | `guard-shell.py` | denied with the allowed way; a call that names no agent, or another one, is not refused |
 | an agent's `Co-Authored-By:` or `Generated with` in a commit or PR message | `deny-claude-coauthor.py` | denied, with its opt-out (`QUENCHING_ALLOW_AGENT_COAUTHOR=1`) |

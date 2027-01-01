@@ -5,6 +5,7 @@
  * só é tocado quando uma regra precisa do repositório.
  */
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { pushesOnlyHere } from "./local-push.ts"
 import { realPath, type Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
 import {
@@ -1847,6 +1848,8 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
  */
 export function judgeShell(
   env: Env, command: string, directory: string | null, project: string | null = null, worker = false,
+  /** Whether `directory` is where the command runs, not a guess: only then may a local push pass. */
+  known = false,
 ): Found {
   const found: Found = { deny: [], ask: [], warn: [] }
   if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
@@ -1873,6 +1876,9 @@ export function judgeShell(
     budget.deadline = null
     scope.reached = null
     readings.clear()
+  }
+  if (known && found.ask.includes(PUSH_ASK) && pushesOnlyHere(env.env, command, directory, project)) {
+    found.ask = found.ask.filter((reason) => reason !== PUSH_ASK)
   }
   return found
 }

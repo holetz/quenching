@@ -841,6 +841,16 @@ Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xa
 
 **`ask` only where a person can answer.** The hook asks when the input's `permission_mode` is `default` or `acceptEdits`, it carries no `agent_id` and `CLAUDE_CODE_ENTRYPOINT` is `cli`. Everything else is **denied**, with the same reason plus that a person can run the command in their own terminal: bypass, auto, don't-ask and plan modes, a subagent, a headless run, an SDK or IDE host, Copilot. No flag or variable lifts it, `QUENCHING_RELEASE=1` included. Measured on Claude Code 2.1.356: headless blocked an `ask` in every mode, and the interactive terminal prompted in default, acceptEdits, auto, don't-ask and bypass. The three last ones still deny, by the owner's rule, because other versions are reported to approve them in silence.
 
+**A plain push to a throwaway repository on the same disk passes** (spec 3354, decided 2027-01-01): a verifier or reviewer that builds a bare repository as its remote is not publishing. It passes only when all of this holds, and any doubt, an error or a spent 5 s budget keeps the answer of the table:
+
+- the command is only `cd <absolute path>`, `git [-C <path>] push [-u|-q|-v|--progress] <remote> [<ref>|<src>:<dst>]…` and `| tail`/`| head`, with no quote, variable, glob, wrapper or file redirection (`2>&1` and `/dev/null` pass);
+- no inherited `GIT_*` variable beyond the editor, pager, prompt and identity ones; the tool is a bash one, outside Windows;
+- `<remote>` is a configured name, and **every** address of `git remote get-url --push --all` is `/path` or `file:///path`, so `insteadOf`, `pushInsteadOf` and several `pushurl` are git's own reading;
+- each address is a bare repository with `objects/` and `refs/` of its own, no receive-side hook, and neither it nor a folder above it is a registered worktree or common git folder of the repository pushed from, of the call's directory or of the session's project;
+- the repository pushed from has no `pre-push` or `reference-transaction` hook (git-lfs uploads from `pre-push` to its own server), and neither `remote.<name>.receivepack|vcs|push|mirror` nor submodule recursion is set.
+
+A forced push, a lease, a deletion, `--tags`, a version ref and `send-pack` keep their answer. The allowance removes only the plain-push request, never a denial or a warning. It reads the configuration before the command runs and assumes the hook's environment and directory are the shell's: it prevents a needless question, and is no barrier against intent. The OpenCode twin applies it in `execute.before` alone, where the command's directory is known.
+
 **OpenCode always denies.** The permission event carries no mode, and `--auto` approves every permission that is not denied.
 
 `dispatch.py` forwards an `ask`: a `deny` of any body beats it, and it beats a notice. The deploy writes `guard-shell` no `if` (above), so a wrapped command reaches it. The verdicts are identical in `guard-shell.py` and in `judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both.

@@ -942,6 +942,8 @@
 
     ".agents/quenching/assets/opencode-guard/src/judge.ts": "source",
 
+    ".agents/quenching/assets/opencode-guard/src/local-push.ts": "source",
+
     ".agents/quenching/assets/opencode-guard/src/probe.ts": "source",
 
     ".agents/quenching/assets/opencode-guard/src/rules.ts": "source",
@@ -1703,6 +1705,8 @@
     ".opencode/plugins/quenching-guard/src/index.ts": "source",
 
     ".opencode/plugins/quenching-guard/src/judge.ts": "source",
+
+    ".opencode/plugins/quenching-guard/src/local-push.ts": "source",
 
     ".opencode/plugins/quenching-guard/src/probe.ts": "source",
 
