@@ -14,7 +14,6 @@ from quenching.common.output import say
 from quenching.portal import panel as pm
 from quenching.specs import backends, directory, roles, store_loan
 from quenching.specs.backends.base import READING_ONLY
-from quenching.specs.config import load_config
 
 
 class Writes(HostedPg):
@@ -52,29 +51,19 @@ class EveryWrite(Writes):
         feature = w("tarefas/child-new", {"parent": epic, "kind": "feature", "title": "A feature", "story": "Its first",
                                           "problem": "It hurts."})["spec"]
         w("portfolio/milestone-new", {"name": "M one", "due": "2027-03-01"})
-        # finding 20270101-846eb326: until its repair (spec 3403) a milestone kept in Postgres is not read back
-        read = bool(load_config(self.root)["milestones"])
-
-        def m(route, body):
-            if read:
-                return w(route, body)
-            self.wrote.add(route)
-            status, said = self.ask(portal, f"/api/panels/{route}", "ana", body)
-            self.assertIn(status, (400, 404, 409, 422), (route, said))
-        m("portfolio/milestone-date", {"milestone": "m-one", "due": "2027-04-01", "why": "later", "was": "2027-03-01"})
-        m("portfolio/milestone-owner", {"milestone": "m-one", "owner": "ana", "was": ""})
-        m("portfolio/milestone-link", {"milestone": "m-one", "spec": self.story})
-        m("tarefas/milestone-unlink", {"milestone": "m-one", "spec": self.story})
-        m("tarefas/milestone-link", {"milestone": "m-one", "spec": self.story})
-        m("portfolio/place", {"specs": [made], "milestones": ["m-one"], "projects": []})
-        if read:
-            w("portfolio/milestone-new", {"name": "M two", "due": "2027-03-01", "project": "alpha"})
+        w("portfolio/milestone-date", {"milestone": "m-one", "due": "2027-04-01", "why": "later", "was": "2027-03-01"})
+        w("portfolio/milestone-owner", {"milestone": "m-one", "owner": "ana", "was": ""})
+        w("portfolio/milestone-link", {"milestone": "m-one", "spec": self.story})
+        w("tarefas/milestone-unlink", {"milestone": "m-one", "spec": self.story})
+        w("tarefas/milestone-link", {"milestone": "m-one", "spec": self.story})
+        w("portfolio/place", {"specs": [made], "milestones": ["m-one"], "projects": []})
+        w("portfolio/milestone-new", {"name": "M two", "due": "2027-03-01", "project": "alpha"})
         w("portfolio/epic-team", {"specs": [epic], "team": "core", "shown": {epic: ""}})
         w("portfolio/owner", {"specs": [epic], "owner": "bruno", "shown": {epic: ""}})
         w("tarefas/owner", {"spec": self.story, "owner": "bruno", "was": ""})
         w("tarefas/due", {"spec": self.story, "due": "2027-05-01", "was": ""})
         w("tarefas/project-link", {"project": "alpha", "remove": [self.story]})
-        w("portfolio/project-link", {"project": "alpha", "remove": [made], **({"remove_milestones": ["m-two"]} if read else {})})
+        w("portfolio/project-link", {"project": "alpha", "remove": [made], "remove_milestones": ["m-two"]})
         was = {"name": "Alpha", "goal": "Go", "owner": None, "state": "active"}
         w("portfolio/project-edit", {"project": "alpha", "name": "Beta", "goal": "Go", "owner": "", "state": "active", "was": was})
         w("portfolio/project-remove", {"project": "alpha", "was": {**was, "name": "Beta"}})
@@ -85,7 +74,7 @@ class EveryWrite(Writes):
         note = w("revisao/message", {"kind": "spec", "id": self.story, "subject": "question", "text": "which one?"}, "bruno")
         w("revisao/message", {"kind": "spec", "id": self.story, "subject": "question", "text": "that one",
                               "reply": note["note"]})
-        w("revisao/triage", {"spec": asked, "decision": "accept", "type": "story", "team": "core"}, "bruno")
+        w("revisao/triage", {"spec": asked, "decision": "accept", "type": "story", "team": "core", "milestone": "m-one"})
 
         def okr():
             return self.good(portal, "/api/panels/okrs/okrs")["objectives"][0]
@@ -104,6 +93,10 @@ class EveryWrite(Writes):
         found = self.ok_as_clone("specs", "status", self.story)
         self.assertEqual(("bruno", "human"), (found["owner"], found["records"]["approved"]["by"]))
         self.assertEqual("2027-05-01", str(found["service"]["due"]))
+        milestone = self.ok_as_clone("specs", "milestones", "m-one")["milestone"]
+        self.assertEqual(("2027-04-01", "ana"), (str(milestone["due"]), milestone["owner"]))
+        for served in (self.story, made, asked):
+            self.assertEqual(["m-one"], self.ok_as_clone("specs", "status", served)["milestones"], served)
         listed = {str(s["id"]): s for s in self.ok_as_clone("specs", "list", "--full")["specs"]}
         self.assertLessEqual({made, child, feature, asked}, set(listed))
         hosted = [e for e in self.events() if e["via"] == "host"]

@@ -181,7 +181,6 @@ def seed(base: Path, login: dict | None = None) -> tuple[Path, dict]:
     _run(base, env, "git", "clone", "--quiet", str(origin), str(project))
     (project / ".agents").mkdir()
     ahead = {days: (datetime.date.today() + datetime.timedelta(days=days)).isoformat() for days in (7, 30)}
-    release = {"id": MILESTONE, "name": "the first release", "due": ahead[30]}
     if login:
         env |= {SECRET: login["password"]}
         if folder := os.environ.get("QUENCHING_TEST_PG_BIN"):
@@ -189,9 +188,8 @@ def seed(base: Path, login: dict | None = None) -> tuple[Path, dict]:
         (base / "user.json").write_text(json.dumps({"specs": {"credential": {"postgres": {
             "source": "env", "user": login["user"], "env": SECRET}}}}), encoding="utf-8")
         where = {name: login[name] for name in ("host", "port", "database")}
-        # The milestone is of the file: one written as an element is not read back from this store (spec 3403).
         _configure(project, LANGUAGES[0], {"store": {"postgres": {**where, "repository": REPOSITORY}},
-                                           "people": [PERSON], "milestones": [release]})
+                                           "people": [PERSON]})
     else:
         _configure(project, LANGUAGES[0])
     _run(project, env, "git", "add", ".agents")
@@ -202,8 +200,7 @@ def seed(base: Path, login: dict | None = None) -> tuple[Path, dict]:
     specs = [sys.executable, str(CQ), "specs"]
     for story in stories:
         _run(project, env, *specs, "link", "add", epic, story)
-    if not login:
-        _run(project, env, *specs, "milestone-set", MILESTONE, "--name", release["name"], "--due", release["due"])
+    _run(project, env, *specs, "milestone-set", MILESTONE, "--name", "the first release", "--due", ahead[30])
     for story in stories:
         _run(project, env, *specs, "milestone", story, MILESTONE)
     # Born proposed when an agent runs the seed and open when a person does: both hold the story.
