@@ -76,7 +76,7 @@ def database():
 portal = host.embed(ROOT, caller, database=database, writes=OPEN, origin="https://portal.example.com")
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(host.StrictHeaders, BaseHTTPRequestHandler):
     def _answer(self):
         host.respond(self, self.command, portal.handle)
 
@@ -99,7 +99,9 @@ refused.
 - **The identity comes from something the browser cannot write**: a signed session you check, or a header that your proxy
   sets. If it is a header, the proxy removes the one the browser sent, and nobody reaches the program but through the
   proxy.
-- **The proxy refuses a bare LF or CR in the headers.** They hide the name that the proxy adds after them.
+- **Keep `host.StrictHeaders` first in the bases of `Handler`.** It refuses a header line that a bare LF or CR ends
+  (`400 sp-portal-bad-header`): such a line hides the name that the proxy adds after it. Without it the
+  program does not see a bare LF. If you serve with something else than `BaseHTTPRequestHandler`, the proxy has to refuse them.
 - **The login maps to one id of `specs.people`**, exactly. Do not pass on a name the person typed.
 - **Each person gets only the names they should have** in `writes`. The role policy only takes away from them.
 
@@ -140,6 +142,7 @@ Leave those logins out of the server, or know what they reach.
 | `sp-portal-writes-store` at the start | the store is the branch: declare Postgres, or leave `writes` out |
 | `sp-portal-origin` at the start | give `origin`, as `https://host` with no path |
 | `sp-portal-bad-origin` | the page is served from another address than `origin` |
+| `sp-portal-bad-header` | a header line cannot be read, or a bare LF or CR ends it: look at the proxy or the client |
 | `sp-portal-no-caller` | `caller` answered `None` |
 | `sp-portal-not-opened` | the write needs a name that is not in `embed(writes=…)` |
 | `sp-portal-not-allowed` | the person does not have that name in `Caller.writes` |

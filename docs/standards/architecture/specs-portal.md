@@ -993,13 +993,14 @@ after it, a name the proxy added among them. `host.respond`, and so the loopback
 host with a server of its own refuses such a request itself. Only the header lines are judged: a multipart request is
 answered by its content type (415 on a write), and reaches a host's own upload handler given to `host.respond`.
 
-**The proxy refuses a bare LF and a bare CR in the headers.** Python ends a line at either one and leaves no trace of it.
-With a bare LF, `X-A: 1\nX-Who: ana\n\n` adds a header and then ends them all, so the name the proxy adds last is never
-read, and setting it always does not help. With a bare CR, `X-A: 1\rX-Who: ana` adds a header too. The core's own server
-reads the raw lines and refuses both (`400 sp-portal-bad-header`). `host.respond` gets the headers already read and cannot
-see a bare LF. Of a bare CR it sees only one that ends the headers, by what is left after them, and not even that one when
-the closing boundary of a multipart type follows it. A host with a server of its own refuses them there, or stands behind
-a proxy that does.
+**A bare LF or a bare CR in the headers is refused while they are read.** Python ends a line at either one and leaves no
+trace of it. With a bare LF, `X-A: 1\nX-Who: ana\n\n` adds a header and then ends them all, so the name the proxy adds
+last is never read, and setting it always does not help. With a bare CR, `X-A: 1\rX-Who: ana` adds a header too. The
+core's own server reads the raw lines and refuses both (`400 sp-portal-bad-header`), and so does a host whose handler
+has `host.StrictHeaders` before `BaseHTTPRequestHandler` in its bases. Without it `host.respond` gets the headers
+already read and cannot see a bare LF. Of a bare CR it sees only one that ends the headers, by what is left after them,
+and not even that one when the closing boundary of a multipart type follows it. A host with a server of another kind
+refuses them there, or stands behind a proxy that does.
 
 **A repeated header is the host's to settle.** `Portal.handle` takes one value for each name and refuses a name given in
 two spellings (`400 sp-portal-repeated-header`). `host.respond` joins the values of a repeated header, so a name that a

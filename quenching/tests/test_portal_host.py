@@ -332,7 +332,10 @@ class Wire(Case):
 
             def log_message(self, *args):
                 pass
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        return self.listening(Handler)
+
+    def listening(self, handler):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -393,6 +396,27 @@ class Wire(Case):
             with self.subTest(bad=bad):
                 self.assertEqual((400, "sp-portal-bad-header", True), self.say(port, *given, bad, b"Origin: http://evil"))
         self.assertEqual((200, None, False), self.say(port, *given))
+
+    def test_the_host_of_the_how_to_refuses_it_before_it_asks_who_is_calling(self):
+        """The handler is the one docs/how-to/host-the-portal.md gives, run as it is written there."""
+        page = (pathlib.Path(__file__).resolve().parents[2] / "docs/how-to/host-the-portal.md").read_text("utf-8")
+        handler = page[page.index("class Handler("):page.index("ThreadingHTTPServer((")]
+        asked = []
+
+        def who(request):
+            asked.append(request.headers["x-who"])
+            return self.people.get(asked[-1])
+        names = {"host": host, "BaseHTTPRequestHandler": BaseHTTPRequestHandler, "portal": self.make(caller=who)}
+        exec(handler, names)
+        names["Handler"].log_message = lambda *args: None
+        port = self.listening(names["Handler"])
+        for bad in (b"X-Who: ana\n\n", b"X-Who: ana\nX-B: 2", b"X-Who: ana\rX-B: 2", b"X-Who: ana\r\r"):
+            for method, body in ((b"GET", b""), (b"POST", b"{}")):
+                with self.subTest(bad=bad, method=method):
+                    self.assertEqual((400, "sp-portal-bad-header", True),
+                                     self.say(port, b"Content-Length: %d" % len(body), bad, b"X-Who: bia", method=method, body=body))
+        self.assertEqual([], asked)
+        self.assertEqual((200, None, False), self.say(port, b"X-Who: ana"))
 
     def test_loopback_refuses_a_repeated_host_or_origin(self):
         port, given = self.loopback()
