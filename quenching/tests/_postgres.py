@@ -9,12 +9,19 @@ its own, so two tests never share a row."""
 from __future__ import annotations
 
 import atexit
+import base64
+import contextlib
+import hashlib
+import hmac
 import os
 import pathlib
+import queue
 import shutil
 import socket
+import struct
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -127,3 +134,189 @@ def repository() -> str:
     name = f"r-{uuid.uuid4().hex[:12]}"
     server().run(f"insert into quenching.repository (name) values ({literal(name)})")
     return name
+
+
+# -- what stands between `psql` and the server ------------------------------------ #
+def _message(kind: bytes, body: bytes) -> bytes:
+    return kind + struct.pack("!i", len(body) + 4) + body
+
+
+class Wire:
+    """One connection of Postgres's protocol, a message at a time."""
+
+    def __init__(self, link: socket.socket) -> None:
+        self.link = link
+        self.source = link.makefile("rb")
+
+    def read(self) -> bytes:
+        """The next message whole; `EOFError` at the end."""
+        head = self.source.read(5)
+        if len(head) < 5:
+            raise EOFError
+        return head + self.source.read(struct.unpack("!i", head[1:])[0] - 4)
+
+    def startup(self) -> bytes:
+        """What a client says first, after it was told that there is no encryption here."""
+        while True:
+            head = self.source.read(4)
+            if len(head) < 4:
+                raise EOFError
+            body = self.source.read(struct.unpack("!i", head)[0] - 4)
+            if struct.unpack("!i", body[:4])[0] not in (80877103, 80877104):
+                return head + body
+            self.send(b"N")
+
+    def send(self, data: bytes) -> None:
+        self.link.sendall(data)
+
+    def close(self) -> None:
+        with contextlib.suppress(OSError):
+            self.link.shutdown(socket.SHUT_RDWR)
+        self.link.close()
+
+
+class _Between:
+    """Listens on the loopback and answers each client in a thread of its own."""
+
+    def __init__(self, at: Server) -> None:
+        self.at = at
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.server = replace(at, host="127.0.0.1", port=self.listener.getsockname()[1])
+        self.wires: list[Wire] = []
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                client = self._wire(self.listener.accept()[0])
+                threading.Thread(target=self._quietly, args=(self.serve, client), daemon=True).start()
+
+    def _wire(self, link: socket.socket) -> Wire:
+        self.wires.append(Wire(link))
+        return self.wires[-1]
+
+    @staticmethod
+    def _quietly(call, *given) -> None:
+        with contextlib.suppress(OSError, EOFError, ValueError):
+            call(*given)
+
+    def connected(self) -> Wire:
+        return self._wire(socket.create_connection((self.at.host, self.at.port)))
+
+    def serve(self, client: Wire) -> None:
+        raise NotImplementedError
+
+    def close(self) -> None:
+        self.listener.close()
+        for wire in self.wires:
+            wire.close()
+
+
+class Cut(_Between):
+    """Passes everything on, and cuts the connection at a statement that `plan` names.
+
+    `plan` is `[(text of the statement, how)]`, each used once, in order: `lost`, it never reaches the server;
+    `unheard`, the server does it and nobody hears the answer; `late`, it reaches the server only at `release`,
+    whose answer goes to `answers`."""
+
+    def __init__(self, at: Server) -> None:
+        super().__init__(at)
+        self.plan: list[tuple[str, str]] = []
+        self.release = threading.Event()
+        self.answers: queue.Queue = queue.Queue()
+
+    def serve(self, client: Wire) -> None:
+        server = self.connected()
+        server.send(client.startup())
+        threading.Thread(target=self._quietly, args=(self._back, client, server), daemon=True).start()
+        try:
+            while True:
+                message = client.read()
+                if self.plan and message[:1] == b"P" and self.plan[0][0].encode() in message:
+                    while message[-5:] != b"S\0\0\0\4":          # the whole statement, up to its Sync
+                        message += client.read()
+                    return self._cut(self.plan.pop(0)[1], client, server, message)
+                server.send(message)
+        finally:
+            client.close()
+
+    def _back(self, client: Wire, server: Wire) -> None:
+        said = b""
+        while True:
+            message = server.read()
+            if getattr(server, "deaf", False):
+                said += message
+                if message[:1] == b"Z":
+                    client.close()
+                    self.answers.put(said)
+            else:
+                client.send(message)
+
+    def _cut(self, how: str, client: Wire, server: Wire, statement: bytes) -> None:
+        server.deaf = True
+        if how == "lost":
+            server.close()
+        elif how == "unheard":
+            server.send(statement)
+            self.answers.put(self.answers.get(timeout=30))
+        else:
+            client.close()
+            self.release.wait(60)
+            server.send(statement)
+
+
+class Pooler(_Between):
+    """A pooler in transaction mode: a few logins of its own, and each transaction of a client goes to
+    whichever is free. So nothing a session would hold is there at the next statement."""
+
+    def __init__(self, at: Server, logins: int = 3) -> None:
+        super().__init__(at)
+        self.free: queue.Queue = queue.Queue()
+        for _ in range(logins):
+            self.free.put(self._login())
+
+    def serve(self, client: Wire) -> None:
+        client.startup()
+        status = b"".join(_message(b"S", name + b"\0" + value + b"\0") for name, value in (
+            (b"server_version", b"16.0"), (b"client_encoding", b"UTF8"), (b"standard_conforming_strings", b"on")))
+        client.send(_message(b"R", struct.pack("!i", 0)) + status + _message(b"K", bytes(8)) + _message(b"Z", b"I"))
+        while True:
+            message = client.read()
+            if message[:1] == b"X":
+                return client.close()
+            while message[-5:] != b"S\0\0\0\4" and message[:1] != b"Q":
+                message += client.read()
+            server = self.free.get(timeout=60)
+            server.send(message)
+            while True:
+                answer = server.read()
+                client.send(answer)
+                if answer[:1] == b"Z":
+                    break
+            self.free.put(server)
+
+    def _login(self) -> Wire:
+        """A session of its own, by the password (SCRAM) or by none."""
+        wire = self.connected()
+        names = b"".join(part.encode() + b"\0" for part in ("user", self.at.user, "database", self.at.database))
+        body = struct.pack("!i", 196608) + names + b"\0"
+        wire.send(struct.pack("!i", len(body) + 4) + body)
+        first, signed = "n=,r=" + uuid.uuid4().hex, b""
+        while (message := wire.read())[:1] != b"Z":
+            step = struct.unpack("!i", message[5:9])[0] if message[:1] == b"R" else 0
+            if message[:1] == b"E":
+                raise AssertionError(message[5:].replace(b"\0", b" ").decode())
+            if step == 10:
+                said = ("n,," + first).encode()
+                wire.send(_message(b"p", b"SCRAM-SHA-256\0" + struct.pack("!i", len(said)) + said))
+            elif step == 11:
+                asked = message[9:].decode()
+                held = dict(part.split("=", 1) for part in asked.split(","))
+                salted = hashlib.pbkdf2_hmac("sha256", self.at.password.encode(), base64.b64decode(held["s"]),
+                                             int(held["i"]))
+                key = hmac.digest(salted, b"Client Key", "sha256")
+                last = "c=biws,r=" + held["r"]
+                signed = hmac.digest(hashlib.sha256(key).digest(), f"{first},{asked},{last}".encode(), "sha256")
+                proof = base64.b64encode(bytes(a ^ b for a, b in zip(key, signed))).decode()
+                wire.send(_message(b"p", f"{last},p={proof}".encode()))
+        return wire
