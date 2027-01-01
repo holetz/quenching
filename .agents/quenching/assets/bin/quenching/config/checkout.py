@@ -40,7 +40,8 @@ def _declared(root: str) -> tuple[dict | None, list[str]]:
         if name not in block:
             continue
         if _committable(repo, read["path"]):
-            notes.append(f"{read['path']} is passed over: git does not ignore it, so it may have come with a clone")
+            notes.append(f"{read['path']} is passed over: git does not ignore it, so it may have come with a clone "
+                         "(if you wrote it, add it to .git/info/exclude)")
             continue
         return {"layer": layer, "path": read["path"], "value": block[name]}, notes
     return None, notes
