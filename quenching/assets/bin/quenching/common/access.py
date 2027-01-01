@@ -87,12 +87,14 @@ BOOTSTRAP_PATTERN = "*bootstrap*--write*"
 
 def _covers(rule: str, verb: str, command: str) -> bool:
     """Whether an `allow` names `verb` and covers the whole write `command`: the rule, with its `cq`
-    entry point rewritten, is matched against it. Only `*` is read as a wildcard, and a rule with a
-    comment or a second line covers nothing."""
+    entry point rewritten and `--root` taken out, is matched against it. Only `*` is read as a
+    wildcard, and a rule with a comment or a second line covers nothing."""
     if "#" in rule or "\n" in rule:
         return False
     text = re.sub(r":\*$", " *", rule.removeprefix("Bash(").removesuffix(")"))
-    text = re.sub(r"^(?:python3? )?(?:\S*[/\\])?cq(?:\.cmd)?(?= )", "cq", text)
+    text = re.sub(r"^(?:python3? )?(?:\S*[/\\])?cq(?:\.cmd)?(?: --root[= ]\S+)?(?= )", "cq", text)
+    # `--root` or any options at all before `--write` leave the write whole.
+    text = re.sub(r"bootstrap(?: --root[= ]\S+| \*)+(?= --write)", "bootstrap", text)
     text = text.replace("[", "[[]").replace("?", "[?]")
     # The final space is for a trailing ` *`, which also takes the command with nothing after it.
     return verb in text and any(fnmatch.fnmatchcase(f"{command}{end}", text) for end in ("", " "))

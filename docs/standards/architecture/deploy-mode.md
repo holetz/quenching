@@ -400,8 +400,9 @@ The `ask` follows the same care. Two things leave one out:
 
 - **An `allow` of the user's file that covers the whole write**, for the send
   (`cq specs finding-return --write`) as for the setup (`cq bootstrap --write`), with only `*` read as
-  a wildcard. One for every `cq` command, for the dry run, for a narrower write or for a forwarder does
-  not, and neither does a rule with a comment or a second line. A `deny` or an `ask` of the user's that
+  a wildcard; `--root`, and a `*` before `--write`, leave the write whole. One for every `cq` command,
+  for the dry run, for a narrower write or for a forwarder does not, and neither does a rule with a
+  comment or a second line. A `deny` or an `ask` of the user's that
   names the verb settles nothing and keeps the deploy's `ask`, since it leaves the other spellings
   open.
 - **An earlier `deny` that overlaps its pattern,** so that no `deny` becomes an `ask`. `*bootstrap*--write*`

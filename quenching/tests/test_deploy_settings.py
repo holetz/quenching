@@ -516,7 +516,7 @@ class TheAskForTheSend(unittest.TestCase):
     def test_only_an_allow_of_the_whole_write_settles_the_setup(self):
         for allow in ("cq bootstrap:*", "cq bootstrap --write", ".agents/quenching/bin/cq bootstrap *"):
             self.assertFalse(self.left("bootstrap", allow=[f"Bash({allow})"]), allow)
-        for allow in ("cq bootstrap --check", "cq bootstrap --target x --write", "cq --root /x bootstrap --write",
+        for allow in ("cq bootstrap --check", "cq bootstrap --target x --write",
                       "cq bootstrap --write?", "cq bootstrap --check # --write", "cq bootstrap --check\n--write",
                       "my-cq bootstrap --write", "npm run bootstrap"):
             self.assertTrue(self.left("bootstrap", allow=[f"Bash({allow})"]), allow)
