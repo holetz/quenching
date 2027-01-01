@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; spec 3375; spec 3376
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381
 maintainer: quenching
 ---
 
@@ -126,8 +126,9 @@ credential (`sp-credential-host`, refused before any connection).
 `cq specs database status` reads: the address with no secret, who is connected, the shape and what is
 missing. `prepare` prints the SQL it would run; `--write` runs it, each step in its own transaction, so a
 step that fails leaves the previous shape working, and registers the repository with the `origin` it saw.
-`--grant <role>` gives the daily role read and write on the rows and nothing on the shape. Both are CLI
-only: no agent grant reaches them. The configuration of the specs axis stays in the store, as the
+`--grant <role>` gives the daily role read and write on the rows and nothing on the shape; a step that adds a
+table needs it given again. Both are CLI
+only, as `rebuild` is: no agent grant reaches them. `--reader <role>` gives a role the views alone. The configuration of the specs axis stays in the store, as the
 branch's `quenching.json` does, so the same keys win over the file.
 
 **With the database out of reach.** Connecting waits 5 s, and one command does not try again.
@@ -153,6 +154,7 @@ A refused read never turns into an empty configuration, which would switch off a
 | `store_write` | a write by its id, and what became of it, for seven days | bookkeeping |
 | `claim` | the reservation of one spec (§Claims on a Postgres store) | truth |
 | `spec`: the other columns; `spec_task` | what the document declares, and its tasks and items | derived |
+| `spec_link`, `finding`, `element`, `event` | a member or `dependsOn`, a finding's file, an element's file, a line of the feed | derived |
 
 - **The parts are the document.** `head` and the sections in order are its bytes, and there is no second copy.
   They are cut by the splitter of the document (`section_spans`), never by another reading of the markdown.
@@ -161,6 +163,13 @@ A refused read never turns into an empty configuration, which would switch off a
   ignores the columns, derives the row in the cache of its machine, and never rewrites them on a read. A
   column holds what the document declares; what depends on the configuration or on another spec is
   calculated on read.
+- **The other derived rows are written the same way**, by `quenching.store_write` in the transaction of the
+  write. **Who may rely on them** is the views of `quenching_v1`
+  ([spec-store-views.md](../data-modeling/spec-store-views.md)); `cq` reads none of `spec_link`, `finding`,
+  `element` or `event`. Each source keeps the `derived_by` of the code that derived it, and
+  `cq specs database rebuild --write` derives every row again, in batches, from documents it only reads;
+  `doctor` asks for it (`sp-pg-derived-stale`). The step that adds them refuses an older writer, which
+  would leave a row behind with nothing to show it.
 - **A listing reads no document.** The rows come in one statement, with the sections `read_sections` asks for.
 
 **How a write lands.** One write is one call of `quenching.store_write(repository, id, read, changes)`, one

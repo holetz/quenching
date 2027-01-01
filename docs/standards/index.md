@@ -175,4 +175,9 @@ generate list). The **agent-facing pointer** for this home is [AGENTS.md](AGENTS
 | [spec-delegation.md](workflows/spec-delegation.md) | How an approved spec is delivered to the GitHub Copilot cloud agent — the facts the delegation requires (`approved`, `branch:`, the `github` project, a GitHub provider and the branch on `origin`), the briefing that carries the protocol and never the spec's body, the spec branch as the pull request's base, the setup workflow on the default branch, the `REVIEW.md` seed, and the records the delegation never writes |
 | [machine-guard.md](workflows/machine-guard.md) | Who is about to launch heavy work asks `cq config machine --wait` first; the answer is `ok`, `hold` or `unknown` from what the machine gives with no privilege, a wait that ends still held exits 75, nothing running is ever stopped, and CPU and memory pressure are shown and never hold until measured |
 
+### data-modeling/
+
+| Doc | Covers |
+| --- | --- |
+| [spec-store-views.md](data-modeling/spec-store-views.md) | The views of the schema quenching_v1 that a query or a dashboard may rely on, their columns, how a column is added or leaves, what they do not answer, and who reads them |
 <!-- END GENERATED -->

@@ -17,6 +17,8 @@ what you should observe at every step. If the plugin is new to you, take the
   flow recommends.
 - **[Keep the specs in Postgres](keep-specs-in-postgres.md)** — start a local server, declare the
   store and the login, prepare the database and capture the first spec in it.
+- **[Query the specs in SQL](query-specs-in-sql.md)** — give a dashboard a read-only role on the
+  views, upgrade and rebuild a database, and reach the views from Databricks.
 - **[Set up a machine for the test suite](set-up-a-machine-for-the-test-suite.md)** — confirm the
   temp root the gate chose, and make the optional per-OS changes that need, or do not need, admin.
 
