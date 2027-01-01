@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { guard } from "../src/guard.ts"
-import { changesOf, judgeCoauthor, judgeEditContent, judgeParts, judgeShell, verdict, writesMessage, FAST } from "../src/judge.ts"
+import { changesOf, judgeCoauthor, judgeEditCall, judgeEditContent, judgeParts, judgeShell, verdict, writesMessage, FAST } from "../src/judge.ts"
 
 /** Um disco que conta cada toque: a regra do dono é que o caminho sem casamento não toca em nada. */
 function counting(): { probe: Probe; touches: string[] } {
@@ -196,6 +196,20 @@ it("reads 20,000 hostile characters for a written message in under 0.2 s", () =>
     expect(performance.now() - began).toBeLessThan(200)
   }
 })
+
+it("reads a patch with 200,000 blanks of any kind in under 2 s of CPU", () => {
+  const { probe } = counting()
+  const env = { probe, rules: new RulesReader(probe), env: {} }
+  for (const [unit, before, after] of [["\n", "", ""], ["\r\n", "", ""], [" \n", "", ""], ["\r", "", ""], ["\u2028", "", ""], [" ", "", "x"],
+    ["***\n", "", ""], ["\n", "***", ""], [" ", "*** Add File: a", "b"]]) {
+    const patchText = `*** Begin Patch\n${before}${unit.repeat(200_000)}${after}`
+    const began = process.cpuUsage()
+    judgeEditCall(env, { patchText }, "/work/repo")
+    const spent = process.cpuUsage(began)
+    // uma leitura linear gasta milissegundos; a quadrática, vários segundos
+    expect((spent.user + spent.system) / 1000, JSON.stringify([before, unit])).toBeLessThan(2_000)
+  }
+}, 300_000)
 
 it("still finds gh pr behind -R and git's verb behind another git", () => {
   for (const text of ["gh -R o/r pr create", "gh.exe --repo=o/r pr edit 1", "git log git commit", "cq git x", "x -R)gh pr 1", "a --repo=gh pr create"]) {

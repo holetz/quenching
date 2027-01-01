@@ -4,6 +4,7 @@
  * casamento não lê arquivo nem inicia processo: o filtro rápido decide antes de tokenizar, e o disco
  * só é tocado quando uma regra precisa do repositório.
  */
+import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { realPath, type Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
@@ -2348,6 +2349,108 @@ export function inside(root: string, path: string): string | null {
   return rel.split(sep).join("/")
 }
 
+// --- a configuração do usuário (`guard-edits`) ---------------------------------------------------
+
+const USER_CONFIG_NAME = [".config", "quenching", "config.json"]
+/** Um cabeçalho de patch em qualquer espaçamento ou caixa: quem aplica pode ler um que `PATCH_FILE` não lê. Uma
+ * linha só termina em `\n`, como no Python, e os brancos do começo param nela: um `^\s*` lê a sequência de linhas
+ * em branco de novo a partir de cada uma. */
+const LOOSE_PATCH_FILE = /(?<![^\n])[^\S\n]*\*{3}\s*(?:(?:Add|Update|Delete)\s*File|Move\s*to)\s*:([^\n]*)/gi
+const USER_CONFIG_REASON =
+  "quenching: this is the person's own quenching configuration, which an agent's edit tools do not write. " +
+  "Use `cq config set --layer user <key> <value>` for a key an agent may write; any other key is the person's to write."
+
+const UNRESOLVED_REASON =
+  "quenching: a path of this call cannot be resolved, so it cannot be told apart from the person's own " +
+  "quenching configuration. Write the path again without a NUL or an unpaired surrogate, " +
+  "and split a call with very long or very many paths."
+/** Nenhum sistema de arquivos aceita um NUL, e um surrogate que chega do JSON a um caminho está sem par. */
+const UNRESOLVABLE = /[\0\p{Surrogate}]/u
+/** Cada pasta de um caminho é uma leitura de disco: os caracteres de um caminho, e os de todos, têm um teto. */
+const PATH_LIMIT = 4096
+const PATHS_LIMIT = 1 << 19
+
+/** Uma grafia só para comparar: `/` e sem caixa, o que cobre um sistema de arquivos que a ignora. */
+const folded = (path: string): string => path.split(sep).join("/").toLowerCase()
+
+/** O caminho como escrito e com os links seguidos, antes e depois de colapsar o `..`. Null: não se resolve. */
+function spellings(path: string): string[] | null {
+  const flat = resolve(path)
+  const real = realPath(path)
+  const found = [flat, real, path === flat ? real : realPath(flat)]
+  return found.every((item): item is string => item !== null) ? found.map(folded) : null
+}
+
+interface Name { tail: string; spelled: string[]; file: string | null }
+
+// Sem `join` nem `resolve`: eles colapsam o `..` antes de o link ser seguido.
+const underOf = (directory: string | null) => (item: string): string =>
+  isAbsolute(item) || directory === null ? item : directory + sep + item
+
+const homesOf = (env: Env): string[] =>
+  [...new Set([env.env.HOME, env.env.USERPROFILE, homedir()])].filter((home): home is string => !!home)
+
+/** Os caminhos que o arquivo da camada do usuário pode ter; `tail` só num `QUENCHING_USER_CONFIG` relativo. */
+function userConfigNames(env: Env, directory: string | null): Name[] {
+  const named = homesOf(env).map((home) => [home, ...USER_CONFIG_NAME].join(sep))
+  const xdg = env.env.XDG_CONFIG_HOME
+  if (xdg) named.push([xdg, ...USER_CONFIG_NAME.slice(1)].join(sep))
+  if (env.env.QUENCHING_USER_CONFIG) named.push(env.env.QUENCHING_USER_CONFIG)
+  return named.map((name) => {
+    const parts = isAbsolute(name) ? [] : folded(name).split("/").filter((part) => !["", ".", ".."].includes(part))
+    const full = underOf(directory)(name)
+    return { tail: parts.join("/"), spelled: spellings(full) ?? [], file: env.probe.identity?.(full) ?? null }
+  })
+}
+
+/**
+ * Se gravar `path` pode gravar o arquivo da camada do usuário, como `is_user_config` do `guard-edits.py`.
+ * Na dúvida, sim: um `QUENCHING_USER_CONFIG` relativo depende de onde o `cq` roda.
+ */
+function isUserConfig(env: Env, path: string, directory: string | null, names: Name[]): boolean {
+  const given = [...new Set([path, path.trim()])]
+  const written = [...given, ...given.flatMap((item) => (/^~(?=$|[\\/])/.test(item) ? homesOf(env).map((home) => home + item.slice(1)) : []))]
+    .filter((item) => item).map(underOf(directory))
+  const spelled: string[] = []
+  for (const item of written) {
+    const own = spellings(item)
+    if (own === null) return true
+    spelled.push(...own)
+  }
+  let files: Set<string> | null = null
+  return names.some((name) => {
+    if (name.tail && spelled.some((item) => item === name.tail || item.endsWith("/" + name.tail))) return true
+    if (name.spelled.some((item) => spelled.includes(item))) return true
+    if (!name.file) return false
+    files ??= new Set(written.map((item) => env.probe.identity?.(item)).filter((item): item is string => !!item))
+    return files.has(name.file)
+  })
+}
+
+/** A regra da configuração do usuário sobre os caminhos de uma chamada que as outras regras deixam passar. */
+export function judgeUserConfig(env: Env, given: string[], directory: string | null): Found {
+  const deny = (reason: string): Found => ({ deny: [reason], ask: [], warn: [] })
+  const paths = [...new Set(given)]
+  const total = paths.reduce((sum, path) => sum + (directory ?? "").length + path.length, 0)
+  if (total > PATHS_LIMIT || paths.some((path) => path.length > PATH_LIMIT || UNRESOLVABLE.test(path))) return deny(UNRESOLVED_REASON)
+  const names = paths.length ? userConfigNames(env, directory) : []
+  return paths.some((path) => isUserConfig(env, path, directory, names)) ? deny(USER_CONFIG_REASON) : { deny: [], ask: [], warn: [] }
+}
+
+/**
+ * Uma chamada de edição pelo `input`: as regras de conteúdo e, só no que elas deixam passar, a da
+ * configuração do usuário, que assim só acrescenta uma recusa.
+ */
+export function judgeEditCall(env: Env, input: unknown, directory: string | null): Found {
+  const changes = changesOf(input)
+  const found = judgeEditContent(env, changes, directory)
+  if (found.deny.length) return found
+  const patch = isArgs(input) ? (firstOf(input, PATCH_KEYS) ?? "") : ""
+  const loose = [...patch.matchAll(LOOSE_PATCH_FILE)].map((header) => header[1].trim())
+  const personal = judgeUserConfig(env, [...changes.map(([path]) => path), ...loose], directory)
+  return personal.deny.length ? personal : found
+}
+
 /** `guard-edits`: um caminho na superfície gerada que o deploy escreve não se edita à mão. */
 export function judgeEdit(env: Env, paths: string[], directory: string | null): Found {
   const found: Found = { deny: [], ask: [], warn: [] }
@@ -2381,7 +2484,8 @@ const OLD_KEYS = ["old_string", "oldString", "old_str"]
 const NEW_KEYS = ["new_string", "newString", "new_str"]
 const FRAGMENT_KEYS = ["code", "newCode", "insert_text", ...NEW_KEYS]
 const PATCH_KEYS = ["input", "patch", "patchText"]
-const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)[ \t\r]*$/
+// Guloso até o último caractere que não é branco: um `.+?` é quadrático numa sequência longa de brancos.
+const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.*[^ \t\r\u2028\u2029]|.)[ \t\r]*$/
 const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*\r?$/m
 
 type Args = Record<string, unknown>

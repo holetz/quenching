@@ -5,7 +5,7 @@
 import { homedir, hostname } from "node:os"
 import { basename, dirname, extname, join } from "node:path"
 import {
-  changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, judgeTestRun, repository, testRun,
+  currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditCall, judgeShell, judgeTestRun, judgeUserConfig, repository, testRun,
   testScopes, verdict,
   NOBODY, WORKER_AGENT, type Env, type Found,
 } from "./judge.ts"
@@ -475,6 +475,7 @@ export function guard(
         if (edited.some((path) => escapesToPrimary(event.sessionID, path) || holderInPrimary(event.sessionID, path))) {
           found.deny.push(PRIMARY_REASON)
         }
+        if (!found.deny.length) found = merge(found, judgeUserConfig(env, edited, directoryOf(event, base)))
       }
       if (!found) return
       const refused = refusal(verdict(found))
@@ -492,9 +493,7 @@ export function guard(
       }
       if (SHELL_TOOL.test(event.tool)) return shellCall(event)
       if (!EDIT_TOOL.test(event.tool)) return
-      const changes = changesOf(event.input)
-      if (!changes.length) return
-      const { decision, text } = verdict(judgeEditContent(env, changes, base))
+      const { decision, text } = verdict(judgeEditCall(env, event.input, base))
       if (decision === "deny") throw new Error(text)
     },
     shell(event) {
