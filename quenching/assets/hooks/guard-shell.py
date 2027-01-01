@@ -30,6 +30,9 @@ Asks before (`ask`; denied where no one can answer, `can_ask`):
 * `git push` that publishes, a `--force-with-lease` one and a remote branch deletion included;
 * `git branch -d`/`-D`/`--delete`.
 
+Denies, in a spec worker's session only (`WORKER_AGENT` against the event's `agent_type`; no name,
+no refusal): `git reset`, `git clean` and a `git stash` other than `list` or `show`, wrapped or not.
+
 These two are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xargs`, `sudo`
 and their like, where a forced push is denied.
 
@@ -1643,6 +1646,16 @@ POWERSHELLS = ("pwsh", "powershell")
 RUNNERS = ("xargs", "nice", "stdbuf", "setsid", "ionice", "doas")
 SEARCHERS = ("grep", "egrep", "fgrep", "rg", "ag", "ack")  # `xargs grep git push` pushes nothing
 NESTING = 4  # how deep `sh -c` inside `sh -c` is read
+WORKER_AGENT = re.compile(r"(?:^|[:_-])spec-runner$")  # the worker's agent name, as a client spells it
+WORKER_REASONS = {
+    "reset": "a spec worker never runs `git reset`, which drops a merge in progress: leave the index as it "
+             "is and commit your own paths with `git_write(verb=\"commit\")`; fix a mistake with a new commit.",
+    "clean": "a spec worker never runs `git clean`: list what is there with `git status --porcelain "
+             "--untracked-files=all` and remove your own files by name.",
+    "stash": "a spec worker never writes the stash, which every worktree shares: set work aside with a WIP "
+             "commit under the task's own subject (`git stash list` and `show` pass).",
+}
+_worker = False  # set by `decide` for the one event it judges
 
 
 def inner_text(name: str, args: list[str]) -> str | None:
@@ -1683,6 +1696,8 @@ def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
     if not call:
         return
     subcommand, args, _ = call
+    if _worker and subcommand in WORKER_REASONS and not (subcommand == "stash" and args[:1] in (["list"], ["show"])):
+        found["deny"].append(WORKER_REASONS[subcommand])
     if subcommand == "update-ref":
         if any(a in ("-d", "--delete") for a in args) and any(a.startswith("refs/heads/") for a in args):
             found["warn"].append(Ask(DELETE_ASK))
@@ -3057,6 +3072,7 @@ def can_ask(raw: str) -> bool:
 
 
 def decide(raw: str) -> dict:
+    global _worker
     try:
         command, directory = event_of(raw)
         # the quick filter reads the command with its continuations joined, never the event's JSON:
@@ -3064,6 +3080,7 @@ def decide(raw: str) -> dict:
         if not command or not (FAST.search(CONTINUATION.sub("", command)) or FAST.search(command)
                                or FAST.search(command.replace("\r", ""))):
             return {}
+        _worker = bool(WORKER_AGENT.search(str(json.loads(raw).get("agent_type") or "")))
         found = judge(command, directory)
     except (ValueError, AttributeError):
         return {}
