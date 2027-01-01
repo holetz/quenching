@@ -133,9 +133,9 @@ def hidden_config(repo_root: str) -> str | None:
     return next(filter(something_at, paths), None)
 
 
-def lost_config(root: str) -> tuple[str, dict, str] | None:
-    """`(name, document, restore)` of a configuration `HEAD` tracks from `root` up to the top of its
-    repository: its path from the top, what `HEAD` holds and the command that brings it back. Ask it
+def tracked_config(root: str) -> tuple[str, str] | None:
+    """`(name, restore)` of a configuration `HEAD` tracks from `root` up to the top of its
+    repository, whatever it holds: its path from the top and the command that brings it back. Ask it
     only with no file to read: it costs git processes."""
     parts = _git(root, "rev-parse", "--show-prefix").strip().split("/")[:-1]
     paths = ["".join(f"{part}/" for part in parts[:depth]) + name
@@ -145,17 +145,23 @@ def lost_config(root: str) -> tuple[str, dict, str] | None:
     name = next((path for path in paths if path in held), None)
     if not name:
         return None
+    # `:/` is the git top: right from any folder, with no path of this machine; `--source=HEAD`
+    # brings back a deletion already staged, and the last flag a path a sparse checkout leaves out.
+    return name, shell_line(["git", "restore", "--ignore-skip-worktree-bits", "--source=HEAD",
+                             "--staged", "--worktree", "--", f":/{name}"])
+
+
+def lost_config(root: str) -> tuple[str, dict, str] | None:
+    """`(name, document, restore)` of `tracked_config`, for the readers that judge by what `HEAD`
+    holds: None when that is not an object they can read."""
+    if not (tracked := tracked_config(root)):
+        return None
+    name, restore = tracked
     try:
         document = json.loads(_git(root, "cat-file", "blob", f"HEAD:{name}"))
     except (ValueError, RecursionError):
         return None
-    if not isinstance(document, dict):
-        return None
-    # `:/` is the git top: right from any folder, with no path of this machine; `--source=HEAD`
-    # brings back a deletion already staged, and the last flag a path a sparse checkout leaves out.
-    restore = shell_line(["git", "restore", "--ignore-skip-worktree-bits", "--source=HEAD",
-                          "--staged", "--worktree", "--", f":/{name}"])
-    return name, document, restore
+    return (name, document, restore) if isinstance(document, dict) else None
 
 
 def passed_over_config(root: str) -> tuple[str, str | None] | None:

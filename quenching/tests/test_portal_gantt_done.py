@@ -12,6 +12,7 @@ from _bare_store import BareStore
 from test_portal_gantt_bars import check
 from test_portal_portfolio import CAPTURED, StoreCase
 from test_specs_epics import archive
+from quenching.specs.parse.fields import set_frontmatter_key
 from quenching.specs.commands import epic as epic_cmd
 from quenching.specs.commands import read as read_cmd
 
@@ -75,6 +76,131 @@ const open = spec("2", {team: "T", team_id: "t"});
 const data = (items) => ({items, epics: [{id: "7", title: "E"}], milestones: [{id: "m", name: "M", due: "2026-03-01",
   stories: Object.keys(items), done: false, totals: {total: 2, remaining: 1, done: 1}}]});
 """
+
+
+class SubEpics(Fixture):
+    """A spec of a closed sub-epic belongs to the nearest open epic above it."""
+
+    def add(self, title, level="story", members=(), closed=False):
+        tasks = "".join(f"- [ ] S{n} x — spec: #{m}\n" for n, m in enumerate(members, 1))
+        head = f"title: {title}\ndate: 2026-01-01\nlevel: {level}\n"
+        if closed:
+            head += f"reviewed:\n  date: {(TODAY - datetime.timedelta(days=2)).isoformat()}\n"
+        self.backend.create_spec("plans", f"---\n{head}---\n\n## Tasks\n\n{tasks}")
+        spec = str(self.backend.list_specs("plans")[-1]["id"])
+        if closed:
+            archive(self.backend, int(spec))
+        return spec
+
+    def drawn(self):
+        """The panel with the concluded shown, and its items."""
+        data = self.panel.gantt(self.ctx, {"done": "1"})
+        return data, data["items"]
+
+    def grouped(self, data, epic):
+        check(f"""
+const data = {json.dumps(data)};
+const rows = (key) => groupsOf(data, "epicos", {{}}).find((g) => g.key === key).rows.map((r) => r.item.id);
+assert.ok(rows({json.dumps(epic[0])}).includes({json.dumps(epic[1])}), "not under its epic");
+const loose = groupsOf(data, "epicos", {{}}).find((g) => g.key === "none");
+assert.ok(!loose || !loose.rows.some((r) => r.item.id === {json.dumps(epic[1])}), "drawn outside every epic");
+""")
+
+    def test_a_story_of_a_closed_sub_epic_is_drawn_under_the_open_epic(self):
+        story = self.add("Story", closed=True)
+        below = self.add("Sub", "epic", [story], closed=True)
+        top = self.add("Top", "epic", [below])
+        data, items = self.drawn()
+        self.assertEqual(([below], [top]), (items[story]["epics"], items[story]["under"]))
+        if shutil.which("node"):
+            self.grouped(data, (top, story))
+
+    def test_the_walk_goes_up_two_closed_levels_and_through_a_feature(self):
+        story = self.add("Story")
+        feature = self.add("Feature", "feature", [story])
+        low = self.add("Low", "epic", [feature], closed=True)
+        middle = self.add("Middle", "epic", [low], closed=True)
+        top = self.add("Top", "epic", [middle])
+        data, items = self.drawn()
+        self.assertEqual([top], items[feature]["under"])
+        if shutil.which("node"):
+            self.grouped(data, (top, feature))
+
+    def test_an_open_sub_epic_keeps_its_own_specs(self):
+        story = self.add("Story")
+        below = self.add("Sub", "epic", [story])
+        self.add("Top", "epic", [below])
+        _data, items = self.drawn()
+        self.assertEqual([below], items[story]["epics"])
+        self.assertNotIn("under", items[story])
+
+    def test_a_closed_epic_with_no_parent_or_in_a_cycle_ends_the_walk(self):
+        story = self.add("Story")
+        alone = self.add("Alone", "epic", [story], closed=True)
+        other = self.add("Other")
+        first = self.add("First", "epic", [other], closed=True)
+        second = self.add("Second", "epic", [first], closed=True)
+        info, _ = self.backend.read_spec(int(first))
+        self.backend.write_spec(info, info["text"].replace("spec: #" + other, "spec: #" + other
+                                                           + f"\n- [ ] S2 y — spec: #{second}"))
+        _data, items = self.drawn()
+        self.assertEqual([alone], items[story]["epics"])
+        self.assertEqual([first], items[other]["epics"])
+        self.assertNotIn("under", {**items[story], **items[other]})
+
+    def test_an_abandoned_sub_epic_brings_nothing_to_the_epic_above(self):
+        story, alone = self.add("Story"), self.add("Alone")
+        gone = self.add("Gone", "epic", [story, alone])
+        top = self.add("Top", "epic", [gone])
+        other = self.add("Other", "epic", [story])
+        info, _ = self.backend.read_spec(int(gone))
+        self.backend.write_spec(info, set_frontmatter_key(info["text"], "outcome", "abandoned"))
+        info, _ = self.backend.read_spec(int(gone))
+        self.backend.move_spec(info, "archive")
+        data, items = self.drawn()
+        self.assertNotIn(top, items[story]["epics"] + items[story]["in_epics"])
+        self.assertIn(other, items[story]["epics"])
+        self.assertEqual([gone], items[alone]["epics"])
+        self.assertNotIn("under", {**items[story], **items[alone]})
+
+    def counted_over(self):
+        """An open epic with an open story, over a closed one with three delivered stories."""
+        story = self.add("Open")
+        self.cli("start", story, "2026-01-05")
+        done = [self.add(f"Done {n}", closed=True) for n in range(3)]
+        below = self.add("Sub", "epic", done, closed=True)
+        return story, done, below, self.add("Top", "epic", [story, below])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_a_line_from_below_changes_no_number_of_the_epic(self):
+        story, done, _below, top = self.counted_over()
+        data, _items = self.drawn()
+        check(f"""
+const data = {json.dumps(data)}, top = {json.dumps(top)}, done = {json.dumps(done)};
+const of = (d, filters = {{}}) => groupsOf(d, "epicos", filters).find((g) => g.key === top);
+const numbers = ({{ rows, chosen, ...g }}) => g;
+const before = structuredClone(data);
+Object.values(before.items).forEach((i) => delete i.under);
+assert.deepEqual(numbers(of(data)), numbers(of(before)));
+assert.equal(of(data).bar.share, 0);
+assert.match(of(data).sub, /^1 story · 0%$/);
+assert.deepEqual(of(before).rows.map((r) => r.item.id), [{json.dumps(story)}]);
+assert.deepEqual(of(data).rows.map((r) => r.item.id).sort(), [{json.dumps(story)}, ...done].sort());
+assert.deepEqual(of(data, {{ epic: top }}).rows.length, 4, "the filter that picks the group keeps its lines");
+assert.deepEqual(of(data, {{ q: "Done 1" }}).rows.map((r) => r.item.id), [done[1]], "the others pick lines");
+""")
+
+    def test_a_filter_of_project_adds_the_epic_above_after_the_others(self):
+        story = self.add("Story", closed=True)
+        below = self.add("Sub", "epic", [story], closed=True)
+        top = self.add("Top", "epic", [below])
+        own = self.add("Own")
+        other = self.add("Other", "epic", [own])
+        with mock.patch("quenching.portal.panels.projetos.scope", return_value={story, own}):
+            data, _items = self.drawn()
+        self.assertEqual([other, top], [e["id"] for e in data["epics"]])
+        if shutil.which("node"):
+            self.grouped(data, (top, story))
 
 
 class PullRequests(Fixture):

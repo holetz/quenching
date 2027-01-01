@@ -11,7 +11,7 @@ import re
 
 from quenching.common.output import caller_root, root_arg, say as print, stdin
 from quenching.specs.backends import open_backend
-from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.base import STATED, BackendRefusal
 from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
 from quenching.specs.commands.task import _find_task, add_files_refusal
 from quenching.specs.config import load_config
@@ -517,6 +517,7 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     way_back = {}
     if not unchanged:
         way_back = _mark_removed(backend, info, new_text, results)
+        info[STATED] = tuple(headings)
         backend.write_spec(info, new_text)
     # A task appended to an approved spec is grown scope.
     before = {t["id"] for t in info["tasks"]}
