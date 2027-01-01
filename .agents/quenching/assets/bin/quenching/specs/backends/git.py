@@ -39,7 +39,7 @@ from urllib.parse import unquote, urlsplit
 
 from quenching.common import identity
 from quenching.common import git as common_git
-from quenching.common.git import environ_snapshot, network_command, time_left, unattended_env
+from quenching.common.git import network_command, time_left, unattended_env
 from quenching.common.output import flag_value, mcp_call, printable, root_arg, say as print, shell_line, stderr
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
@@ -390,7 +390,7 @@ class GitBackend(TreeBackend):
         run_git = common_git.run_network if network else functools.partial(subprocess.run, capture_output=True)
         try:
             run = run_git([*self._base(), *argv], input=stdin, timeout=limit,
-                          env=unattended_env(self._base(), argv, environ_snapshot() if env is None else env))
+                          env=unattended_env(self._base(), argv, env))
         except subprocess.TimeoutExpired as exc:
             if not network:
                 return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
@@ -491,7 +491,7 @@ class GitBackend(TreeBackend):
             if not self.remote_url:
                 run = subprocess.run(["git", "-C", self.repo_root, "remote", "get-url", self.remote],
                                      capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                     timeout=GIT_TIMEOUT_S, env=environ_snapshot())
+                                     timeout=GIT_TIMEOUT_S)
                 self.remote_url = run.stdout.strip() if run.returncode == 0 else ""
                 remember_remote_url(self.repo_root, self.remote, self.remote_url)
             if not self.remote_url:
@@ -501,7 +501,7 @@ class GitBackend(TreeBackend):
         if not os.path.isdir(self.mirror_dir):
             os.makedirs(os.path.dirname(self.mirror_dir) or ".", exist_ok=True)
             subprocess.run(["git", "init", "--quiet", "--bare", self.mirror_dir],
-                           capture_output=True, timeout=GIT_TIMEOUT_S, check=False, env=environ_snapshot())
+                           capture_output=True, timeout=GIT_TIMEOUT_S, check=False)
         return self.remote_url
 
     def _fetch(self, resolve: bool = True, timeout: int | None = None) -> str | None:
@@ -2665,7 +2665,7 @@ class GitBackend(TreeBackend):
         tree = self._write_trees(listing)
         commit = self._git_ok("creating the commit", "commit-tree", tree,
                               *[arg for p in parents for arg in ("-p", p)], "-m", message,
-                              env={**environ_snapshot(), "GIT_AUTHOR_DATE": author_date}
+                              env={**os.environ, "GIT_AUTHOR_DATE": author_date}
                               if author_date else None).decode().strip()
         self._trees[commit] = tree      # a commit never changes: its tree and parent are known
         self._parents[commit] = parents[0] if parents else None
@@ -2834,7 +2834,7 @@ def _ask_store_branch(repo: str) -> bool | None:
         with common_git.unattended():
             code = common_git.run_network(
                 ["git", *ask], timeout=BRANCH_ASK_S if left is None else min(BRANCH_ASK_S, left),
-                cwd=repo, env=unattended_env(["git"], ask, environ_snapshot(), repo)).returncode
+                cwd=repo, env=unattended_env(["git"], ask, None, repo)).returncode
     except (OSError, subprocess.SubprocessError):
         return None
     return {0: True, 2: False}.get(code)
