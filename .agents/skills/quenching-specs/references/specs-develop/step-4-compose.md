@@ -34,7 +34,7 @@ out, the verifier fails the branch for scope.
 `## Impact` the headroom in tokens (4 characters each): an agent's `agentBudget` less its
 `agentTokens`, on the tightest harness; a specs flow's `budget` less `tokens`. Another command body
 has lint's 12 KiB (`sk-body-size`). Text that does not fit is shortened or paid for by a cut, under
-the same budget.
+the same budget. An agent with no `agentBudget` has no ceiling and takes no headroom line.
 
 **Human attention.** The `effort` read shows a default. Record nothing, except when the tasks name
 an action outside the system (a credential, an account, a purchase, a manual deploy: `act` above 0)

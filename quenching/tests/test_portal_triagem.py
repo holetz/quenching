@@ -95,6 +95,38 @@ assert.deepEqual([posted[0][1].type, posted[0][1].team, posted[0][1].owner, post
 assert.match(words(), /Solicitação 1 aceita para Core\\./);
 """)
 
+    def test_an_accept_with_no_team_chosen_asks_for_it_and_sends_nothing(self):
+        self.draw("""
+routes["/api/panels/revisao/options"] = [{ types: [["story", "Story"]], teams: [["web", "Web"]], people: [], milestones: [] }];
+routes["/api/panels/revisao/triage"] = [{ spec: "1", action: "accepted" }];
+await decide("accept");
+assert.match(words(), /Time Escolha o time/);
+assert.doesNotMatch(words(), /Escolha o time\\./);
+await send();
+assert.match(words(), /Escolha o time\\./);
+assert.equal(posted.length, 0);
+const team = by("triage-team")[0];
+team.value = "web";
+const [type, run] = team.on.change || team.on.input;
+run.call(team, { type, target: team });
+await rest();
+assert.doesNotMatch(words(), /Escolha o time\\./);
+await send();
+assert.equal(posted[0][1].team, "web");
+assert.match(words(), /Solicitação 1 aceita para Web\\./);
+""")
+
+    def test_an_accept_with_no_teams_declared_is_sent_without_one(self):
+        self.draw("""
+routes["/api/panels/revisao/options"] = [{ types: [["story", "Story"]], teams: [], people: [], milestones: [] }];
+routes["/api/panels/revisao/triage"] = [{ spec: "1", action: "accepted" }];
+await decide("accept");
+assert.equal(by("triage-team").length, 0);
+await send();
+assert.equal(posted[0][1].team, "");
+assert.match(words(), /Solicitação 1 aceita\\./);
+""")
+
     def test_an_open_choice_is_answered_with_the_command_and_nothing_is_sent(self):
         self.draw("""
 await tab("questions");

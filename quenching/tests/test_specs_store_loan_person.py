@@ -71,9 +71,8 @@ class Notes(Kept, Store):
 class Trail(Kept, Store):
     """A write of the store made while a host answers for a person, in a process that runs as Ana."""
 
-    def write(self, person, host="Portal"):
+    def write(self, person):
         backend = GitBackend(self.a)
-        backend.host_name = host
         token = directory.ACTING.set(person)
         try:
             info = backend.read_spec(1)[0]
@@ -83,10 +82,9 @@ class Trail(Kept, Store):
         finally:
             directory.ACTING.reset(token)
 
-    def test_the_event_and_the_history_name_the_person_of_the_request_and_the_host(self):
+    def test_the_event_and_the_history_name_the_person_of_the_request(self):
         event, author = self.write("bruno")
-        self.assertEqual(("bruno", "host", "Portal", "bruno"),
-                         (event["actor"], event["via"], event["host"], author))
+        self.assertEqual(("bruno", "host", "bruno"), (event["actor"], event["via"], author))
 
     def test_a_person_the_directory_does_not_know_is_nobody_and_never_the_process(self):
         for person in ("", "nobody"):
@@ -106,12 +104,11 @@ class Trail(Kept, Store):
         self.assertEqual(["bruno", "ana", "bruno"], seen)
         self.assertEqual("ana", backend.author(), "outside a request the process answers again")
 
-    def test_a_write_outside_a_request_names_no_host(self):
+    def test_a_write_outside_a_request_is_the_process_person(self):
         backend = GitBackend(self.a)
         info = backend.read_spec(1)[0]
         backend.write_spec(info, info["text"] + "\n<!-- mine -->\n")
-        event = backend.list_events()[0][-1]
-        self.assertEqual(("ana", False), (event["actor"], "host" in event))
+        self.assertEqual("ana", backend.list_events()[0][-1]["actor"])
 
     def test_an_unreadable_or_empty_directory_has_no_reader_under_a_host(self):
         unread = {"people": [{"id": "ana", "name": "Ana"}], "policyUnread": {"code": "sp-role-policy-unread"}}

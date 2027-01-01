@@ -189,6 +189,22 @@ class PortalRound(unittest.TestCase):
                         os.kill(pid, signal.SIGKILL)
                 os.waitpid(shell, 0)
 
+    def test_a_command_of_the_seed_never_reads_the_callers_stdin(self):
+        script = ("import os, pathlib, sys; sys.path.insert(0, sys.argv[1]); from scripts import portal_round; "
+                  "print(portal_round._run(pathlib.Path.cwd(), dict(os.environ), sys.executable, '-c', "
+                  "'import sys; print(len(sys.stdin.read()))'))")
+        root = pathlib.Path(portal_round.__file__).parents[1]
+        caller = subprocess.Popen([sys.executable, "-c", script, str(root)], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        try:
+            self.assertEqual(0, caller.wait(timeout=30), "the child waits on the caller's open stdin")
+            self.assertEqual("0", caller.stdout.read().strip())
+        finally:
+            caller.kill()
+            caller.wait()
+            caller.stdin.close()
+            caller.stdout.close()
+
     def test_round_without_playwright_refuses_and_names_it(self):
         said = io.StringIO()
         with mock.patch.dict(sys.modules, {"playwright": None, "playwright.sync_api": None}), \

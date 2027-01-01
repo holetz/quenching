@@ -88,4 +88,6 @@ succeeded with its remote facts, or its refusal/failure is reported and no bypas
   upstreams and bare force requests before any push.
 - `--force-with-lease` is for the proven local-rebase case, after showing the expected remote SHA and
   receiving a fresh confirmation.
+- A push inside a script the command runs counts as the command: this flow's refusals and confirmation
+  bind it, though no guard reads the file.
 - Success is the push command's own result.
