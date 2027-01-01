@@ -932,6 +932,214 @@ class TheCeiling(SlotRepo):
         code, out = self.run_verb("acquire", branch="plan/2-y")
         self.assertEqual((0, got["path"]), (code, out.get("path")), out)
 
+    def _released_slot(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        return pathlib.Path(got["path"])
+
+    def _exclude(self, path, text):
+        info = _git(str(path), "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+        with open(info.strip(), "a", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def _refused_and_kept(self, kept):
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, "git-worktree-slot-would-overwrite"), (code, out.get("code")), out)
+        self.assertEqual("mine\n", kept.read_text(encoding="utf-8"))
+        return out["files"]
+
+    def test_a_file_of_a_repository_nested_in_the_slot_is_not_overwritten(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._branch_tracking("vendor/x/a.txt")
+        self._exclude(slot, "vendor/\n")
+        nested = slot / "vendor" / "x"
+        nested.mkdir(parents=True)
+        _git(str(nested), "init", "-q")
+        (nested / "a.txt").write_text("mine\n", encoding="utf-8")
+        self.assertEqual(["vendor/x/"], self._refused_and_kept(nested / "a.txt"))
+        _code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertIn("move vendor/x/ out of the slot", out["message"])
+        self.assertNotIn("worktreeSlots.max", out["message"])
+        nested.rename(pathlib.Path(self.base, "aside"))
+        self._taken(slot)
+
+    def test_a_folder_that_becomes_a_file_keeps_the_repository_inside_it(self):
+        self.config({"min": 1, "max": 1})
+        self._commit_main({"d/x": "x\n"})
+        _git(self.main, "switch", "-q", "-c", "plan/2-y")
+        _git(self.main, "rm", "-q", "-r", "d")
+        pathlib.Path(self.main, "d").write_text("file\n", encoding="utf-8")
+        _git(self.main, "add", "d")
+        _git(self.main, "commit", "-q", "-m", "a file now")
+        _git(self.main, "switch", "-q", "main")
+        slot = self._released_slot()
+        self._exclude(slot, "d/v/\n")
+        (slot / "d" / "v").mkdir()
+        _git(str(slot / "d" / "v"), "init", "-q")
+        (slot / "d" / "v" / "m").write_text("mine\n", encoding="utf-8")
+        self.assertEqual(["d/v/"], self._refused_and_kept(slot / "d" / "v" / "m"))
+
+    def _commit_main(self, files):
+        for name, text in files.items():
+            target = pathlib.Path(self.main, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            _git(self.main, "add", name)
+        _git(self.main, "commit", "-q", "-m", "files")
+        _git(self.main, "push", "-q", "origin", "main")
+
+    def _slot_with_submodule(self, as_folder, initialised=True):
+        """`main` holds the submodule `sub`; `plan/2-y` turns it into a file, or a folder with
+        `a.txt`. Returns the released slot, with the submodule checked out when `initialised`."""
+        source = os.path.join(self.base, "sub-source")
+        _git(self.base, "init", "-q", "-b", "main", source)
+        pathlib.Path(source, "a.txt").write_text("sub\n", encoding="utf-8")
+        _git(source, "add", "a.txt")
+        _git(source, "commit", "-q", "-m", "sub")
+        allow = ("-c", "protocol.file.allow=always")
+        _git(self.main, *allow, "submodule", "--quiet", "add", source, "sub")
+        _git(self.main, "commit", "-q", "-m", "a submodule")
+        _git(self.main, "push", "-q", "origin", "main")
+        _git(self.main, "switch", "-q", "-c", "plan/2-y")
+        _git(self.main, "rm", "-q", "--cached", "sub")
+        shutil.rmtree(os.path.join(self.main, "sub"))
+        name = "sub/new.txt" if as_folder == "new" else "sub/a.txt" if as_folder else "sub"
+        target = pathlib.Path(self.main, name)
+        target.parent.mkdir(exist_ok=True)
+        target.write_text("branch\n", encoding="utf-8")
+        _git(self.main, "add", name)
+        _git(self.main, "commit", "-q", "-m", "no more a submodule")
+        _git(self.main, "switch", "-q", "main")
+        _git(self.main, *allow, "submodule", "--quiet", "update", "--init")
+        slot = self._released_slot()
+        if initialised:
+            _git(str(slot), *allow, "submodule", "--quiet", "update", "--init")
+        return slot
+
+    def _exclude_in_submodule(self, slot):
+        self._exclude(slot / "sub", "mine.txt\n")
+        (slot / "sub" / "mine.txt").write_text("mine\n", encoding="utf-8")
+
+    def test_a_submodule_that_becomes_a_file_keeps_the_ignored_file_inside_it(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._slot_with_submodule(as_folder=False)
+        self._exclude_in_submodule(slot)
+        self.assertEqual(["sub/"], self._refused_and_kept(slot / "sub" / "mine.txt"))
+
+    def test_a_submodule_that_becomes_a_folder_keeps_the_slot(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._slot_with_submodule(as_folder=True)
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, "git-worktree-slot-would-overwrite"), (code, out.get("code")), out)
+        self.assertEqual("sub\n", (slot / "sub" / "a.txt").read_text(encoding="utf-8"))
+
+    def test_a_submodule_with_nothing_of_the_person_keeps_the_slot_until_there_is_room(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._slot_with_submodule(as_folder=False)
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, ["sub/"]), (code, out.get("files")), out)
+        self.assertIn("raise `shared.worktreeSlots.max`", out["message"])
+        self.assertNotIn("out of the slot", out["message"])
+        self.config({"min": 1, "max": 2})
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((0, True), (code, out.get("created")), out)
+        self.assertNotEqual(str(slot), out["path"])
+
+    def test_a_submodule_never_initialised_keeps_the_file_in_its_folder(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._slot_with_submodule(as_folder=False, initialised=False)
+        (slot / "sub" / "mine.txt").write_text("mine\n", encoding="utf-8")
+        self.assertEqual(["sub/"], self._refused_and_kept(slot / "sub" / "mine.txt"))
+
+    def test_a_submodule_never_initialised_that_becomes_a_folder_keeps_the_same_file(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._slot_with_submodule(as_folder=True, initialised=False)
+        (slot / "sub" / "a.txt").write_text("mine\n", encoding="utf-8")
+        self.assertEqual(["sub/"], self._refused_and_kept(slot / "sub" / "a.txt"))
+
+    def test_a_submodule_the_branch_does_not_touch_does_not_keep_the_slot(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._slot_with_submodule(as_folder=False)
+        _git(self.main, "branch", "plan/3-z", "main")
+        code, out = self.run_verb("acquire", branch="plan/3-z")
+        self.assertEqual((0, str(slot)), (code, out.get("path")), out)
+
+    @unittest.skipIf(os.name == "nt", "needs symbolic links")
+    def test_an_ignored_link_the_branch_tracks_keeps_the_slot(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._branch_tracking("local.env", "conf/a.txt")
+        os.symlink("elsewhere", slot / "local.env")
+        os.symlink("elsewhere", slot / "conf")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, ["conf", "local.env"]), (code, out.get("files")), out)
+        self.assertTrue((slot / "local.env").is_symlink())
+
+    def test_a_nested_repository_the_branch_does_not_touch_does_not_keep_the_slot(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._branch_tracking("local.env")
+        self._exclude(slot, "vendor/\n")
+        (slot / "vendor").mkdir()
+        _git(str(slot / "vendor"), "init", "-q")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((0, str(slot)), (code, out.get("path")), out)
+
+    def _released_over(self, before, change):
+        """`main` holds `before`; `plan/2-y` is `main` after `change(main)`. Returns the released slot."""
+        self._commit_main(before)
+        _git(self.main, "switch", "-q", "-c", "plan/2-y")
+        change(self.main)
+        _git(self.main, "add", "-A", "--", ".", ":!.agents")
+        _git(self.main, "commit", "-q", "-m", "changed")
+        _git(self.main, "switch", "-q", "main")
+        return self._released_slot()
+
+    def _taken(self, slot):
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((0, str(slot)), (code, out.get("path")), out)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs a file system that takes any byte")
+    def test_a_tracked_name_that_is_not_utf_8_does_not_keep_the_slot(self):
+        def to_a_file(main):
+            shutil.rmtree(os.path.join(main, "d"))
+            pathlib.Path(main, "d").write_text("file\n", encoding="utf-8")
+
+        self._taken(self._released_over({"d/caf\udce9.txt": "x\n"}, to_a_file))
+
+    def test_a_tracked_file_renamed_by_case_alone_does_not_keep_the_slot(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._released_over({"Readme.txt": "x\n"}, lambda main: os.rename(
+            os.path.join(main, "Readme.txt"), os.path.join(main, "README.txt")))
+        _git(self.main, "config", "core.ignorecase", "true")
+        real = os.path.lexists
+
+        def any_case(path):
+            folder, name = os.path.split(os.fspath(path))
+            return real(path) or os.path.isdir(folder) and name.lower() in map(str.lower, os.listdir(folder))
+
+        with mock.patch.object(slots.os.path, "lexists", any_case):
+            self._taken(slot)
+
+    def test_a_submodule_replaced_by_a_folder_of_other_names_keeps_the_slot(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._slot_with_submodule(as_folder="new")
+        self._exclude_in_submodule(slot)
+        self.assertEqual(["sub/"], self._refused_and_kept(slot / "sub" / "mine.txt"))
+
+    def test_a_clean_submodule_replaced_by_a_folder_keeps_the_slot(self):
+        self.config({"min": 1, "max": 1})
+        self._slot_with_submodule(as_folder="new")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, ["sub/"]), (code, out.get("files")), out)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs a file system that takes any byte")
+    def test_an_ignored_file_whose_name_is_not_utf_8_is_not_overwritten(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._branch_tracking("caf\udce9.env")
+        self._exclude(slot, "*.env\n")
+        (slot / "caf\udce9.env").write_text("mine\n", encoding="utf-8")
+        files = self._refused_and_kept(slot / "caf\udce9.env")
+        self.assertEqual(['"caf\\351.env"'], files)
+
     def _leave_bootstrap(self, path):
         info = _git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip()
         with open(info, "a", encoding="utf-8") as fh:

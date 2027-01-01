@@ -27,7 +27,7 @@ import time
 from collections.abc import Callable
 
 from quenching.common.config import load_config, namespace
-from quenching.common.git import _git_run, real_git_path
+from quenching.common.git import _git_run, path_text, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
 from quenching.common.links import _is_link as _is_dir_link, _linked_part
@@ -517,8 +517,10 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
         for slot in candidates:
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: _unreferenced_head(slot["path"])):
-                lost = _overwritten(slot["path"], view["primary"], incoming)
-                if lost:
+                changes = _switch_changes(slot["path"], incoming)
+                if held := _repositories_touched(slot["path"], changes):
+                    stuck = stuck or _repository_refusal(slot, cap, held)
+                elif lost := _overwritten(slot["path"], view["primary"], changes):
                     stuck = stuck or _overwrite_refusal(slot, cap, lost)
                 elif _dirty(slot["path"]) is False:
                     try:
@@ -608,35 +610,90 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
     return None, False, failure or stuck
 
 
-def _overwritten(path: str, primary: str, incoming: str | None) -> list[str]:
-    """The ignored files of the free slot at `path` that switching to `incoming` would replace:
-    only a path the switch ADDS can be on disk there untracked. A regenerable one is no loss, and
-    neither is one under the work area, which is moved out before the switch."""
-    code, out, _err = _git_run(path, *SAFE, "diff", "--no-renames", "--name-only", "-z",
-                               "--diff-filter=A", "HEAD", incoming) if incoming else (1, "", "")
+def _switch_changes(path: str, incoming: str | None) -> list[tuple[str, str, str]]:
+    """`(old mode, status, path)` of each path that differs between `HEAD` of the slot at `path` and
+    `incoming`, the names raw."""
+    code, out, _err = _git_run(path, *SAFE, "diff", "--no-renames", "--raw", "-z",
+                               "--ignore-submodules=none", "HEAD", incoming,
+                               raw=True) if incoming else (1, "", "")
     if code != 0:
         return []
-    # What stands in the way of each added path: a file at it or above it, or a folder at it,
-    # whose whole content goes.
-    found: set[str] = set()
-    for name in filter(None, out.split("\0")):
+    # `:<old mode> <new mode> <old> <new> <status>`, then the path.
+    fields = out.split("\0")
+    return [(meta[1:7], meta[-1], name) for meta, name in zip(fields[0::2], fields[1::2])]
+
+
+def _repositories_touched(path: str, changes: list[tuple[str, str, str]]) -> dict[str, bool]:
+    """`{folder: is a submodule}` of the submodules of `HEAD` and the nested repositories on disk
+    that a change is at, above or under. What they hold is never read: git says nothing of it from
+    here, and a submodule never initialised has no repository to ask."""
+    found: dict[str, bool] = {}
+    for mode, _status, name in changes:
+        if mode == "160000":    # a change above or under a submodule removes it, which is listed too
+            found[name] = True
+            continue
         parts = name.split("/")
         for end in range(1, len(parts) + 1):
             full = os.path.join(path, *parts[:end])
-            if _is_link(full) or not os.path.lexists(full):
+            if _is_link(full) or not os.path.isdir(full):
                 break
-            if end == len(parts) or not os.path.isdir(full):
+            if os.path.lexists(os.path.join(full, ".git")):
+                found["/".join(parts[:end])] = False
+                break
+        else:
+            # A folder where the branch puts something else: all it holds would go.
+            for folder, names, files in os.walk(full):
+                if ".git" in names or ".git" in files:
+                    found[os.path.relpath(folder, path).replace(os.sep, "/")] = False
+                    names.clear()
+    return found
+
+
+def _overwritten(path: str, primary: str, changes: list[tuple[str, str, str]]) -> list[str]:
+    """The ignored files of the free slot at `path` that a switch making `changes` would replace:
+    only a path the switch ADDS can be on disk there untracked. A regenerable one is no loss, and
+    neither is one under the work area, which is moved out before the switch, or a shared link."""
+    from quenching.git.worktree import _declared_paths
+
+    # What stands in the way of each added path: a file or a link at it or above it, or a folder at
+    # it, whose whole content goes.
+    found: set[str] = set()
+    for _mode, status, name in changes:
+        parts = name.split("/") if status == "A" else []
+        for end in range(1, len(parts) + 1):
+            full = os.path.join(path, *parts[:end])
+            if not os.path.lexists(full):
+                break
+            if end == len(parts) or _is_link(full) or not os.path.isdir(full):
                 found.add("/".join(parts[:end]))
                 break
     if not found:
         return []
     # Of those, only what HEAD does not track: the slot is clean, so that is ignored content.
     code, out, _err = _git_run(path, *SAFE, "--literal-pathspecs", "ls-files", "-z", "--others",
-                               "--", *sorted(found))
-    areas = _area_names(primary)
-    return [e for e in undeclared(path, list(filter(None, out.split("\0"))),
-                                  declared_regenerable(load_config(primary)))
-            if not _collected(e, areas)]
+                               "--", *sorted(found), raw=True)
+    config, areas = load_config(primary), _area_names(primary)
+    shared = {p.replace(os.sep, "/").strip("/") for p in _declared_paths(config)}
+    return [path_text(e) for e in undeclared(path, list(filter(None, out.split("\0"))),
+                                             declared_regenerable(config))
+            if not _collected(e, areas)
+            and not (e in shared and _is_link(os.path.join(path, e)))]
+
+
+def _repository_refusal(slot: dict, cap: int, held: dict[str, bool]) -> dict:
+    """The refusal of a free slot where the branch changes a submodule or a nested repository."""
+    named = {path_text(f"{folder}/"): submodule for folder, submodule in sorted(held.items())}
+    nested = [name for name, submodule in named.items() if not submodule]
+    frees = [f"move {', '.join(nested)} out of the slot"] if nested else []
+    if len(nested) < len(named):
+        frees.append("raise `shared.worktreeSlots.max`, so that another slot is cut: a slot keeps "
+                     "its submodules")
+    return {"code": "git-worktree-slot-would-overwrite", "path": slot["path"], "slot": slot["n"],
+            "max": cap, "files": list(named), "needsHuman": True,
+            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: the branch changes a "
+                       f"submodule or a nested repository of it, and the switch could delete a file "
+                       f"there: {', '.join(named)} — nothing was changed; {', and '.join(frees)}, "
+                       f"and acquire again"}
 
 
 def _overwrite_refusal(slot: dict, cap: int, lost: list[str]) -> dict:
