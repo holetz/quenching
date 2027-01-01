@@ -178,10 +178,10 @@ class TheConfig(unittest.TestCase):
                          codes(cfg["directoryIssues"]))
 
     def test_the_branch_store_replaces_the_repository_value(self):
-        from quenching.specs.backends import git as git_mod
+        from quenching.specs import backends as backends_mod
         with tempfile.TemporaryDirectory() as tmp:
             root = write_repo(tmp, {"people": [ANA]}, backend="git")
-            with mock.patch.object(git_mod, "branch_config",
+            with mock.patch.object(backends_mod, "branch_config",
                                    return_value={"people": [BIA], "teams": [TEAM]}):
                 cfg = load_config(root)
         self.assertEqual([BIA], cfg["people"])

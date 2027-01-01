@@ -18,6 +18,7 @@ from quenching.specs import elements
 from quenching.specs import finding_return as model
 from quenching.specs import findings
 from quenching.specs.backends import git as git_mod
+from quenching.specs.backends import tree as tree_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import NO_FETCH_ENV, GitBackend
 
@@ -82,7 +83,7 @@ class Returns(GitStoreFixture):
     # -- the stores -- #
     def plant(self, *held, path=None, sync=True):
         """Findings as somebody's hand would leave them: the leak gate does not judge them."""
-        with mock.patch.object(git_mod, "guard_store_write", lambda text, *_: text):
+        with mock.patch.object(tree_mod, "guard_store_write", lambda text, *_: text):
             for one in held:
                 GitBackend(path or self.a).update_element(
                     "finding", one["id"], lambda *_, one=one: (one, None), sync=sync)
@@ -445,7 +446,7 @@ class WhatIsThere(Returns):
     def raw(self, path, text):
         """One file of quenching's branch, written past the store."""
         backend = GitBackend(self.seat)
-        with mock.patch.object(git_mod, "guard_store_write", lambda said, *_: said):
+        with mock.patch.object(tree_mod, "guard_store_write", lambda said, *_: said):
             backend._store(lambda snapshot: ({path: text}, None), "by hand")
 
     def test_a_closed_one_of_quenching_changes_nothing(self):

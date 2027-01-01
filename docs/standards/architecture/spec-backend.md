@@ -4,10 +4,10 @@ title: Spec backend interface
 description: The one spec store is a git branch holding the canonical documents, with an optional tracker card beside each, written at lifecycle transitions; how a repository that still names a tracker is refused, five document primitives, one ID identity and one refusal boundary, and what the reader of an old tracker store relies on until it leaves
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/legacy/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-12-27
+timestamp: 2027-01-01
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374
 maintainer: quenching
 ---
 
@@ -41,8 +41,8 @@ The eight verbs are shared code layered on those five.
 **Artifacts are a capability beside the documents, never a sixth primitive.** A spec can carry a
 text that is not its document — the handoff a session writes for the next one — and the store keeps
 it under `specs/artifacts/<id>/`. `list_artifacts`, `read_artifact`, `write_artifact` and
-`remove_artifact` sit on the base class refusing `sp-artifact-unsupported`, and only the git store
-implements them. Nothing derives a stage, a gate or an ID from an artifact, which is exactly why it
+`remove_artifact` sit on the base class refusing `sp-artifact-unsupported`, and every store of ours
+answers them; the reader of an old tracker store does not. Nothing derives a stage, a gate or an ID from an artifact, which is exactly why it
 does not join the five.
 
 **This is what makes "every backend behaves identically" a property of the code rather than a
@@ -54,6 +54,44 @@ picks the spec, `derive_info` derives everything, and both are pure and shared.
 
 A corollary worth stating: **a backend that starts deriving anything is broken**, even if its answer
 happens to be right today.
+
+## What a store has to answer
+
+**The rules of the store are written once, in `TreeBackend` (`specs/backends/tree.py`)**: specs,
+artifacts, elements, findings, repairs, notes, configuration, and the events of a write. To a rule the
+store is a set of paths, each holding one text. A transport inherits from it and answers how those paths
+are read and how a change lands. Two do: `GitBackend`, and the fake `MemoryBackend`.
+
+| Name | Answers |
+| --- | --- |
+| `_view()` | a snapshot of the state this process works on, its unsent writes included |
+| `_held()`, `_fresh(spec_id)` | a snapshot of what it has with nobody asked (`held_config`), and of what everybody sees now (`read_spec_fetched`, `fetch_now`); both default to `_view()` |
+| a `Snapshot` | `paths(prefix, deep)`, `version(path)`, and in one batch each `texts(paths)`, `raws(paths)` for the bytes of a log, and `readable(paths)`, with None for one nobody can read. It never changes under its reader, and remembers what was read |
+| `_land(apply, message, sync)` | runs `apply(snapshot)` and makes its changes the store's, all or none, again when another writer came first; refuses a race it lost for good. Without `sync` the write may wait in this clone |
+| `_merge(path, read, mine, current)` | the text to write when the document moved after it was read; None, the default, refuses the write |
+| `_reserve()` | the next id, unique for every clone, or 0 when `_land` allocates it with the document |
+| `_writer()`, `_signature()` | the token of who writes, and the name and e-mail this machine signs with |
+| `read_sections(headings, phase)` | `{id: {heading: text}}`; the default reads the documents, and a store that holds sections apart overrides it |
+| `commits_at_once` | whether a write is everybody's when it answers: false on git, true on the fake |
+
+- **Ask by prefix and depth.** The open specs are one level under `specs/`, which is also the prefix of
+  everything else, so a prefix alone brings every path to find a few.
+- **`version` is the git blob id of the text, on every store**, calculated with no git. It names the
+  content and is no counter: the cache of the listing, the index of the findings and the events of a
+  write are keyed by it.
+- **The guards stay above the transport.** `_store` checks the write lock and the names, and records the
+  events, before it calls `_land`; each rule passes its text through the leak guard. A transport
+  overrides `_land`, never `_store`.
+- **Ask a store what it holds, never what it is called.** `holds_elements` says whether it has what
+  stands beside the documents. `test_specs_store_seam.py` lists, with a reason each, the files that may
+  import from `backends.git` or compare with the name of a store, and refuses any other.
+- **The configuration is asked of the store the repository's file declares** (`declared_store`), never
+  through `open_backend`: that one may ask a tracker, which loads the configuration again.
+- **Every store runs the same cases.** `quenching/tests/_store_cases.py` is the one list, and a new store
+  joins `test_specs_store_equality.py`.
+
+**What stays git's alone**: cards after a push, `cq specs push`, the read-only mirror of a sibling
+repository, the finding sent to another repository, and the branch name `cq git` protects.
 
 ## The shared layer never derives a repository path from provider configuration
 

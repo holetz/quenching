@@ -1408,7 +1408,7 @@ through the client. It is judged by the role action `approve`.
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
 history is no trail. The git store records its own **append-only events** in the tree, written by
-its one write path (`GitBackend._store`): every write that changes a spec document lands its events
+its one write path (`TreeBackend._store`): every write that changes a spec document lands its events
 in the same commit, so no command logs anything and no new verb can forget to.
 
 - **Where.** `specs/events/<YYYY-MM-DD>/<writer>.jsonl`, one JSON object per line. `writer` is a

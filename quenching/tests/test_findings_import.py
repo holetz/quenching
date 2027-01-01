@@ -18,9 +18,9 @@ from quenching.specs import findings_import as model
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.parse.sections import parse_sections
 from quenching.specs.parse.text import body_after_frontmatter
+from _bare_store import BareStore
 
 SECTION = """- a defect in `src/a.py`: it breaks
   on the second run
@@ -217,7 +217,7 @@ class Backlog(Store):
 
     def test_a_store_that_is_not_git_cannot_know(self):
         with mock.patch("quenching.specs.commands.findings.open_backend",
-                        return_value=(MemoryBackend(), None)):
+                        return_value=(BareStore(), None)):
             self.refused("sp-element-unsupported", "findings-backlog")
         self.refused("sp-import-invalid", "findings-backlog", "--cap", "0")
 
@@ -331,7 +331,7 @@ class Moving(Store):
         self.refused("sp-import-building", "findings-move", str(claimed))
         self.assertEqual(before, [self.text(old), self.text(claimed)])
         with mock.patch("quenching.specs.commands.findings.open_backend",
-                        return_value=(MemoryBackend(), None)):
+                        return_value=(BareStore(), None)):
             self.refused("sp-element-unsupported", "findings-move", str(old))
 
 class UpgradeAction(Store):

@@ -14,9 +14,8 @@ from quenching.common.io import write_text
 from quenching.specs import requests as request_model
 from quenching.specs import claims
 from quenching.specs.areas import resolve_person, scope_matches, spec_scope
-from quenching.specs.backends import open_backend
+from quenching.specs.backends import declared_store, open_backend
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import open_git_backend
 from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
@@ -375,7 +374,7 @@ def _no_fetch_refusal(args, root: str, backend) -> dict | None:
     if backend is None:
         if not keeps_git_store(repository_document(root)[0]):
             return None             # refused by the open, which asks nobody
-        backend = open_git_backend(root)[0]
+        backend = declared_store(root)[0]
     if backend is not None and not backend.has_local_ref():
         return {"code": "sp-no-local-ref", "exit": 2,
                 "message": f"--no-fetch reads the local ref '{backend.tracking_ref}', which does not "
@@ -540,7 +539,7 @@ def _notes(backend, spec_id) -> dict:
 def _steps(backend, spec_id) -> dict:
     """`{steps: [...]}`, or `{}`: the human steps the spec waits for (`proposed`, `open`) and the
     closed ones with what came of them. The module is imported only when the store holds a step."""
-    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    read = getattr(backend, "read_elements", None)     # never raises; a tracker reader has none
     if not read or not (any(read("step")) or backend.element_refusals.get("step")):
         return {}
     from quenching.specs.commands.steps import steps_of, unread_note
@@ -570,7 +569,7 @@ def _open_block(info: dict, inherited: dict) -> dict:
 def _objectives(backend, cfg: dict) -> dict:
     """`{objectives: n}`, or `{}` with none: a flow reads `okrs` only when the key is there. An
     element git cannot give or read keeps the key, so `okrs` is run and says why."""
-    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    read = getattr(backend, "read_elements", None)     # never raises; a tracker reader has none
     held, unreadable = read("okr") if read else ([], [])
     declared = cfg.get("okrs")
     declared = declared if isinstance(declared, list) else []

@@ -4,7 +4,7 @@ A note is `{id, at, author, agent, subject, target, refs, text, replyTo, by?}`; 
 `{kind: spec|milestone|project, id}`. A read mark is `{id, at, note, reader, agent}`: a note is unread
 for a reader who has no mark of it, so a note that arrives late is still new; their own note, or
 their answer given in the chat, is never unread for them (`is_unread`). Both are lines of
-the store's append-only logs (`GitBackend.append_log`); a note is never edited or deleted.
+the store's append-only logs (`TreeBackend.append_log`); a note is never edited or deleted.
 
 A `question` or a `decision` stays open until a person replies to it, and that reply is not itself
 open: a mark does not close it,

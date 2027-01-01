@@ -23,8 +23,8 @@ from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands.cli import main
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.parse.deps import schedule
+from _bare_store import BareStore
 
 PERSON = {"QUENCHING_AGENT": "0"}
 AGENT = {"QUENCHING_AGENT": "1"}
@@ -199,7 +199,7 @@ class Verbs(VerbFixture):
     def test_a_store_that_is_not_git_refuses_the_write_and_says_why(self):
         path = self._repo("b", {}, backend="github")
         with mock.patch("quenching.specs.commands.steps.open_backend",
-                        return_value=(MemoryBackend(), None)):
+                        return_value=(BareStore(), None)):
             code, said = self.cli("step-set", "s1", "--name", "n", root=path)
         self.assertEqual((2, "sp-element-unsupported"), (code, said["code"]), said)
 

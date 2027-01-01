@@ -13,7 +13,7 @@ from quenching.specs import elements
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.memory import MemoryBackend
+from _bare_store import BareStore
 
 F1, F2 = "20261226-00000001", "20261226-00000002"
 OPEN, CLOSED = elements.finding_paths(F1)
@@ -271,7 +271,7 @@ class Elsewhere(Findings):
     def test_a_store_that_is_not_git_refuses(self):
         for call in (lambda b: b.list_findings(), lambda b: b.update_finding(F1, lambda *_: None)):
             with self.assertRaises(BackendRefusal) as caught:
-                call(MemoryBackend())
+                call(BareStore())
             self.assertEqual("sp-element-unsupported", caught.exception.err["code"])
 
     def test_a_background_fetch_reads_again_only_the_kinds_that_stand_refused(self):

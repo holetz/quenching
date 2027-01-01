@@ -44,8 +44,7 @@ def okr_hint(args, backend, root: str, info: dict) -> dict:
     """`{"okrHint": …}` for the answer of a write of `## Outcome`, or `{}`. The write already
     landed, so nothing here may fail it."""
     try:
-        # Only the git store holds contributions.
-        if backend.name != "git" or not is_agent_run():
+        if not backend.holds_elements or not is_agent_run():
             return {}
         from quenching.specs.okrs import with_elements   # only an agent's close pays for it
         held, _ = backend.read_elements("okr")

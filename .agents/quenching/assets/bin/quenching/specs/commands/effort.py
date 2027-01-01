@@ -126,7 +126,7 @@ def _held_history(backend, infos: dict | None = None) -> tuple[list[dict], dict]
             return made
         # Documents handed in were read before the key: kept only if they are what it names.
         if complete and infos is not None:
-            complete = {(str(i["id"]), i.get("_git_blob")) for i in archived} \
+            complete = {(str(i["id"]), i.get("_version")) for i in archived} \
                 == {(str(spec_id), blob) for spec_id, blob in key[0]}
         try:
             complete = complete and _history_key(backend) == key
@@ -470,7 +470,7 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
     try:
         notes = notes_model.parse_notes(backend.read_log("notes"))
     except BackendRefusal:
-        notes = []      # only the git store holds notes
+        notes = []      # this store holds no notes
     from quenching.specs.members import open_blocks
     listed = backend.list_specs("plans")
     held = {str(s["id"]): s for s in listed}

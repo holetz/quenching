@@ -28,6 +28,7 @@ from quenching.specs import backends as backends_mod
 from quenching.common.output import shell_line
 from quenching.specs import config as config_mod
 from quenching.specs.backends import git as git_mod
+from quenching.specs.backends import tree as tree_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import COUNTER_PATH, GitBackend
 from quenching.specs.backends.memory import MemoryBackend
@@ -149,7 +150,7 @@ class LeanListCache(GitStoreFixture):
         for _ in range(3):
             backend.create_spec("plans", canonical._case_doc())
         cold = backend.list_specs(lean=True)
-        with mock.patch.object(git_mod, "derive_info",
+        with mock.patch.object(tree_mod, "derive_info",
                                side_effect=AssertionError("derived on a warm listing")), \
                 mock.patch.object(GitBackend, "_texts",
                                   side_effect=AssertionError("read text on a warm listing")):
@@ -163,7 +164,7 @@ class LeanListCache(GitStoreFixture):
         backend.create_spec("plans", canonical._case_doc())
         cold = backend.list_specs(lean=True)
         path = os.path.join(backend._lean_cache_dir(), "quenching-specs-lean-cache.json")
-        for name in git_mod._LEAN_FIELDS:
+        for name in tree_mod.LEAN_FIELDS:
             with self.subTest(missing=name):
                 data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
                 for row in data["rows"].values():

@@ -33,6 +33,7 @@ from quenching.specs.commands import context as context_mod
 from quenching.specs.commands import doctor as doctor_mod
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
+from _bare_store import BareStore
 from test_portal_marcos import in_another_day
 from test_specs_git_backend import GitStoreFixture, _sh
 
@@ -433,7 +434,7 @@ class TheCapacityLeft(unittest.TestCase):
 
 class TheStoreRead(unittest.TestCase):
     def test_a_store_without_a_feed_reads_only_the_records(self):
-        backend = MemoryBackend()
+        backend = BareStore()
         backend.create_spec("plans", "---\ntitle: one\ndate: 2026-11-01\n---\n\n# one\n\n"
                                      "## Problem\n\nx\n")
         store = fc.read_store(backend)
@@ -448,8 +449,8 @@ def doc(title: str, *, date: str = "2026-10-01", **fm) -> str:
     return "---\n" + "\n".join(lines) + f"\n---\n\n# {title}\n\n## Problem\n\nx\n"
 
 
-class FeedBackend(MemoryBackend):
-    """A memory store that also holds an activity feed."""
+class FeedBackend(BareStore):
+    """A bare store that also holds an activity feed."""
 
     def __init__(self):
         super().__init__()

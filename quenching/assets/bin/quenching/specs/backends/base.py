@@ -39,6 +39,10 @@ class SpecBackend:
     # embedding that must only read; the portal honours it beside its own `--read-only`.
     read_only = False
 
+    #: Whether the store holds what stands beside the documents: elements, findings, repairs, notes
+    #: and the activity feed. Who needs one of them asks this, and never what the store is called.
+    holds_elements = False
+
     def write_blocker(self) -> str | None:
         """Why a write would be refused, asked without writing; None when nothing says so. A
         caller that cannot undo its own earlier step asks this first."""
@@ -71,6 +75,13 @@ class SpecBackend:
             out[str(spec_id)] = info
         return out
 
+    def read_sections(self, headings: list[str], phase: str | None = None) -> dict[int, dict[str, str]]:
+        """`id -> {heading: text}` of the specs `list_specs(phase)` answers. A heading a spec does not
+        have is left out of its row, and an empty section is "". The default reads the documents; a
+        store that holds sections apart overrides it."""
+        held = self.read_specs([row["id"] for row in self.list_specs(phase)])
+        return {int(i): sections_of(info["text"], headings) for i, info in held.items() if info}
+
     def relist(self) -> None:
         """Drop the listing held in memory and read it once more, so the reads that follow see
         what another process wrote and cost no request of their own."""
@@ -79,12 +90,19 @@ class SpecBackend:
             invalidate()
         self.list_specs()
 
+    def restore_command(self, version: str | None) -> str | None:
+        """The command that prints the text a document had at `version`, where the store still has it
+        after a write; None where it does not."""
+        return None
+
     def write_spec(self, info: dict, text: str) -> None:
         """Replace one spec's whole document with `text`."""
         raise NotImplementedError
 
-    def create_spec(self, phase: str, text: str) -> str:
-        """Store a new spec and return the locator a report can show a human."""
+    def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
+                    push: bool | str = True) -> str:
+        """Store a new spec and return the locator a report can show a human. `push` says how much
+        of it may wait for a sync, on a store that has one."""
         raise NotImplementedError
 
     def move_spec(self, info: dict, dest_phase: str) -> str:
@@ -93,8 +111,8 @@ class SpecBackend:
 
     # ARTIFACTS ARE A CAPABILITY, NOT A SIXTH PRIMITIVE. They are not part of the canonical
     # document, so they do not join the five above. A store that cannot host them refuses
-    # here instead of pretending, and the CLI turns that refusal into exit 2; the git store
-    # is the only backend that implements the four below.
+    # here instead of pretending, and the CLI turns that refusal into exit 2; the readers of the
+    # old tracker stores implement none of the four below.
     def list_artifacts(self, spec_id: str | int | None = None) -> list[dict]:
         """`[{spec, name, path, bytes}]` for one spec's artifacts, or the standalone ones
         when `spec_id` is None."""
@@ -110,7 +128,7 @@ class SpecBackend:
     def remove_artifact(self, spec_id: str | int | None, name: str) -> str:
         raise BackendRefusal(artifact_unsupported(self.name))
 
-    # -- elements (`quenching.specs.elements`; only the git store holds them) -- #
+    # -- elements (`quenching.specs.elements`), where `holds_elements` ---------- #
     def list_elements(self, kind: str) -> tuple[list[dict], list[str]]:
         """`(elements, unreadable ids)` of one kind."""
         raise BackendRefusal(elements_unsupported(self.name))
@@ -124,7 +142,7 @@ class SpecBackend:
         """Write any number of elements and the configuration, as `change` returns them."""
         raise BackendRefusal(elements_unsupported(self.name))
 
-    # -- findings (`quenching.specs.findings`; only the git store holds them) -- #
+    # -- findings (`quenching.specs.findings`), where `holds_elements` ---------- #
     def list_findings(self, closed: bool = False, ident: str | None = None,
                       spec: int | None = None, most: int | None = None,
                       before_log: bool = False, log: bool = False, held: bool = False) -> dict:
@@ -147,7 +165,7 @@ class SpecBackend:
         """`update_finding` over several findings in one write."""
         raise BackendRefusal(elements_unsupported(self.name))
 
-    # -- the append-only logs of notes and read marks (only the git store) ----- #
+    # -- the append-only logs of notes and read marks, where `holds_elements` --- #
     def read_log(self, kind: str) -> list[str]:
         """The text of every file of one log, `notes` or `reads`."""
         raise BackendRefusal(notes_unsupported(self.name))
@@ -156,7 +174,7 @@ class SpecBackend:
         """Append the rows `rows(writer)` returns to this clone's file of one log."""
         raise BackendRefusal(notes_unsupported(self.name))
 
-    # -- the activity feed (only the git store records one) -------------------- #
+    # -- the activity feed, where `holds_elements` ------------------------------ #
     def kept(self, name: str, key, make, always: bool = False):
         """`make()`, or what it made last time under `name` for the same `key`, on a store that
         keeps what a long-lived reader derives from it. `key` is the content it was made from
@@ -192,6 +210,15 @@ class SpecBackend:
     # nothing, and this interface stays five.
 
 
+def sections_of(text: str, headings: list[str]) -> dict[str, str]:
+    """`heading -> text` of the sections of one document, those of `headings` it has, as `section`
+    prints them."""
+    from quenching.specs.parse.sections import parse_sections   # this module is imported by `parse`'s users
+    from quenching.specs.parse.text import body_after_frontmatter, section_text
+    held = parse_sections(body_after_frontmatter(text), compute_filled=False)
+    return {h: section_text(h, held[h]["body"]) for h in headings if h in held}
+
+
 class BackendRefusal(Exception):
     """An external backend's call that failed, carried to the CLI boundary as a
     ready-to-emit refusal. Shared by `github` and `azure-boards`.
@@ -209,6 +236,8 @@ class BackendRefusal(Exception):
 
 
 READ_ONLY_ENV = "QUENCHING_SPECS_READ_ONLY"
+#: Reads answer from what this machine already has, and ask no other.
+NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 RETRY_AFTER_CAP_S = 30.0
 
 

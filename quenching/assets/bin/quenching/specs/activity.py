@@ -1,7 +1,7 @@
 """The management activity feed — append-only events kept inside the spec store.
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
-history is no trail. The store's one write path (`GitBackend._store`) therefore records its own
+history is no trail. The store's one write path (`TreeBackend._store`) therefore records its own
 events, derived from what each write changes, under
 
     specs/events/<YYYY-MM-DD>/<writer>.jsonl

@@ -118,10 +118,9 @@ class TheConfig(unittest.TestCase):
         self.assertNotIn("iterations", cfg)
 
     def test_the_branch_store_replaces_the_repository_value(self):
-        from quenching.specs.backends import git as git_mod
         with tempfile.TemporaryDirectory() as tmp:
             root = write_repo(tmp, {"milestones": [R1]}, backend="git")
-            with mock.patch.object(git_mod, "branch_config",
+            with mock.patch.object(backends_mod, "branch_config",
                                    return_value={"teams": [DOCS], "milestones": [R0]}):
                 cfg = load_config(root)
         self.assertEqual((["r0"], [], False), ([m["id"] for m in cfg["milestones"]],

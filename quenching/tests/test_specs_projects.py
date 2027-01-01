@@ -25,6 +25,7 @@ from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import build_parser
 from quenching.specs.commands.migrate import migrate
+from _bare_store import BareStore
 
 
 def _write(backend, sync=True, ident="p1", **changes):
@@ -369,7 +370,7 @@ class Verbs(VerbFixture):
     def test_a_store_that_is_not_git_refuses_the_write_and_says_why(self):
         path = self._repo("b", {}, backend="github")
         with mock.patch("quenching.specs.commands.projects.open_backend",
-                        return_value=(MemoryBackend(), None)):
+                        return_value=(BareStore(), None)):
             code, said = self.cli("project-set", "p1", "--name", "n", root=path)
         self.assertEqual((2, "sp-element-unsupported"), (code, said["code"]), said)
         self.assertIn("git store", said["message"])
@@ -679,7 +680,7 @@ class Place(VerbFixture):
                                 batch=json.dumps([{"spec": self.two, "project": "p1"}]))
         self.assertFalse(failed, said)
         with mock.patch("quenching.specs.commands.plan.open_backend",
-                        return_value=(MemoryBackend(), None)):
+                        return_value=(BareStore(), None)):
             status, said = self.place({"spec": self.two, "project": "p1"})
         self.assertEqual((2, "sp-place-unsupported"), (status, said["code"]), said)
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-from quenching.common.output import caller_root, root_arg, say as print, shell_line, stdin
+from quenching.common.output import caller_root, root_arg, say as print, stdin
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
@@ -318,19 +318,19 @@ def _filled_body(info: dict, heading: str) -> str:
     return section_text(heading, info["sections"][heading]["body"])
 
 
-def _mark_removed(info: dict, new_text: str, results: list[dict]) -> dict:
+def _mark_removed(backend, info: dict, new_text: str, results: list[dict]) -> dict:
     """Adds `removed` to each row of a write that dropped lines and answers the way back: the
-    `restore` command for the whole document on a git store, else each row's old text."""
+    `restore` command for the whole document where the store keeps one, else each row's old text."""
     after = derive_info(info, new_text)
-    blob, way_back = info.get("_git_blob"), {}
+    restore, way_back = backend.restore_command(info.get("_version")), {}
     for row in results:
         old = _filled_body(info, row["heading"])
         gone = removed_line_count(old, _filled_body(after, row["heading"]))
         if not gone:
             continue
         row["removed"] = gone
-        if blob:
-            way_back["restore"] = shell_line(["git", "cat-file", "-p", blob])
+        if restore:
+            way_back["restore"] = restore
         else:
             row["previous"] = old
     return way_back
@@ -516,7 +516,7 @@ def cmd_section(args, root: str, out: Emitter) -> int:
             return out.emit_err(args.json, masked)
     way_back = {}
     if not unchanged:
-        way_back = _mark_removed(info, new_text, results)
+        way_back = _mark_removed(backend, info, new_text, results)
         backend.write_spec(info, new_text)
     # A task appended to an approved spec is grown scope.
     before = {t["id"] for t in info["tasks"]}
@@ -628,7 +628,7 @@ def _open_findings(backend, spec: int) -> dict:
     newest `TAKEN_SHOWN`, and in `takenMore` how many are left out, which `list` gives. One closed
     before the log, with this spec as proof, is among them. Read each time and never stored; of the
     log, only the files shown are read. `{}` on a store with no registry: it has no count, not a 0."""
-    if backend.name != "git":
+    if not backend.holds_elements:
         return {}
     from quenching.specs import findings
     held = {"list": f"cq specs findings --spec {spec}"}

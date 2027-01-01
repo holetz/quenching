@@ -27,8 +27,8 @@ from quenching.specs.commands.activity import cmd_activity
 from quenching.specs.commands.output import Emitter
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs import store_loan as _store_loan  # noqa: F401  — takes `open_backend` by name
+from _bare_store import BareStore
 import _preimport
 
 _preimport.command_modules()  # before `backends.open_backend` is patched
@@ -259,7 +259,7 @@ class Recording(GitStoreFixture):
 
     def test_a_backend_without_a_store_refuses_the_feed(self):
         with self.assertRaises(BackendRefusal) as caught:
-            MemoryBackend().list_events()
+            BareStore().list_events()
         self.assertEqual("sp-activity-unsupported", caught.exception.err["code"])
 
 

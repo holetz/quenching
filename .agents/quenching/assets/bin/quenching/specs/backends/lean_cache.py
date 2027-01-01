@@ -28,7 +28,8 @@ def _fingerprint() -> str:
                  *(os.path.join(_PARSE_DIR, n) for n in sorted(os.listdir(_PARSE_DIR))
                    if n.endswith(".py")),
                  _schema.__file__,
-                 os.path.join(_SPECS_DIR, "backends", "git.py"),  # declares the row's fields
+                 os.path.join(_SPECS_DIR, "backends", "tree.py"),    # declares the row's fields
+                 os.path.join(_SPECS_DIR, "backends", "git.py"),     # names what a row is read from
                  os.path.join(_COMMON_DIR, "frontmatter.py"),
                  os.path.join(_COMMON_DIR, "text.py")]:
         try:

@@ -15,9 +15,12 @@ from quenching.common.config import (CONFIG_FILE, TRACKER_STORES, alias_remedy, 
                                      enclosing_repository, load_config, posix_path,
                                      store_declaration)
 from quenching.common.git import deadline, unattended
+from quenching.common.io import loads_noting_duplicates
 from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
-from quenching.specs.backends.git import STORE_BRANCH, GitBackend, lent_store, open_git_backend
+from quenching.specs.backends.git import (DEFAULT_REMOTE, STORE_BRANCH, GitBackend, lent_store,
+                                          open_git_backend, opened_store)
+from quenching.specs.backends.tree import TreeBackend
 
 
 _BACKEND_CACHE: dict[str, SpecBackend] = {}
@@ -212,3 +215,70 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
     remember_opening_file(root, cfg)
     _BACKEND_CACHE[root] = store
     return store, {}
+
+
+# -- what the configuration loaders read of the store ------------------------------- #
+def declared_store(root: str) -> tuple[TreeBackend | None, dict]:
+    """The store the repository keeps its configuration in, or a refusal, for whoever asked
+    `keeps_git_store` of the repository's file first. Unlike `open_backend` it never asks a tracker
+    whether specs were left there: that question loads the configuration, which would come back here
+    without end. A second kind of store is chosen here, from the same file."""
+    return open_git_backend(root)
+
+
+def branch_config(root: str) -> dict:
+    """The branch's specs-axis configuration for the config loader; {} when unreadable, and a
+    refused read is kept for `refused_read`."""
+    backend, err = declared_store(root)
+    if err or backend is None:
+        return {}
+    try:
+        return backend.read_config()
+    except BackendRefusal as refused:
+        backend.read_refusal = refused.err
+        return {}
+
+
+def held_config(root: str) -> tuple[dict, dict | None]:
+    """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
+    for a configuration that could not be read, which a write must not take for an empty one. Its
+    message names no absolute path of this machine."""
+    backend, _ = declared_store(root)
+    if backend is None:
+        why = f"the git store needs a '{DEFAULT_REMOTE}' remote, and this repository has none"
+        again = "add the remote and run it again"
+    else:
+        try:
+            return backend.held_config(), None
+        except BackendRefusal as refused:
+            why = backend.shown_refusal(refused.err["message"])
+            again = "run it again"
+    return {}, {"code": "sp-role-policy-unread", "exit": 2,
+                "message": "the role policy could not be read from the store branch, so nothing "
+                           f"was written; {again}: {why}"}
+
+
+def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
+    """`(elements, unreadable ids)` for the config loader; empty when unreadable, and a refused
+    read is kept for `refused_read`."""
+    backend, err = declared_store(root)
+    if err or backend is None:
+        return [], []
+    return backend.read_elements(kind)
+
+
+def store_duplicates(root: str) -> list[str]:
+    """The repeated keys of the `quenching.json` this process last read from the store branch."""
+    backend = declared_store(root)[0]
+    text = backend.config_read if backend else None
+    try:
+        return loads_noting_duplicates(text)[1] if text else []
+    except ValueError:
+        return []
+
+
+def refused_read(root: str) -> dict | None:
+    """The `read_notice` of the repository's store, when this process opened one and a read of it
+    stands refused until the remote answers after it (`_lift_refusal`); None otherwise."""
+    backend = opened_store(root)
+    return backend.read_notice() if backend else None

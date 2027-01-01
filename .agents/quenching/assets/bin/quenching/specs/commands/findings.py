@@ -202,7 +202,7 @@ def _question(args) -> dict | None:
 def cmd_finding_new(args, root: str, out: Emitter) -> int:
     from quenching.common.version import VERSION
     backend = _store(root)
-    if backend.name != "git":
+    if not backend.holds_elements:
         raise BackendRefusal(elements_unsupported(backend.name))
     at = activity.stamp(activity.now_utc())
     item = model.new({
@@ -335,7 +335,7 @@ def cmd_finding_set(args, root: str, out: Emitter) -> int:
         raise model.refuse("sp-scope-conflict", "several findings go with `--spec`, `--repair`, "
                            "`--resolve` or `--dismiss`; any other move takes one id and `--from`")
     backend = _store(root)
-    if backend.name != "git":
+    if not backend.holds_elements:
         raise BackendRefusal(elements_unsupported(backend.name))
     flag, asked_question = moves[0], _question(args)
     proof, given, error = model.proof_of(args.proof), None, None

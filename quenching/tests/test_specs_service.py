@@ -106,11 +106,11 @@ class TheConfig(unittest.TestCase):
         self.assertEqual((POLICY, []), (cfg["classesOfService"], cfg["serviceIssues"]))
 
     def test_the_branch_store_replaces_the_repository_value(self):
-        from quenching.specs.backends import git as git_mod
+        from quenching.specs import backends as backends_mod
         with tempfile.TemporaryDirectory() as tmp:
             root = write_repo(tmp, {"classesOfService": {"expedite": {"wipLimit": 5}}},
                               backend="git")
-            with mock.patch.object(git_mod, "branch_config", return_value={
+            with mock.patch.object(backends_mod, "branch_config", return_value={
                     "classesOfService": {"expedite": {"wipLimit": 0}}}):
                 cfg = load_config(root)
         self.assertEqual(0, cfg["classesOfService"]["expedite"]["wipLimit"])

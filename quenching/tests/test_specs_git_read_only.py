@@ -21,7 +21,7 @@ from quenching.git import preflight, window
 from quenching.mcp import catalog
 from quenching.specs import claims, mcp as specs_mcp
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
-from quenching.specs.backends import git as git_mod
+from quenching.specs.backends import tree as tree_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import agent_time, cli
 
@@ -231,7 +231,7 @@ class ReadOnlyStore(GitStoreFixture):
         self.assertEqual(0, code, said)
         note = json.loads(said)["note"]["id"]
         GitBackend(self.path).push()
-        with mock.patch.object(git_mod, "guard_store_write", lambda text, *_: text):
+        with mock.patch.object(tree_mod, "guard_store_write", lambda text, *_: text):
             info, _ = GitBackend(self.path).read_spec(2)
             GitBackend(self.path).write_spec(info, info["text"] + f"\n{self.path}/README.md\n")
         GitBackend(self.path).push()

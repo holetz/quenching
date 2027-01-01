@@ -34,7 +34,7 @@ class EffectiveConfig(unittest.TestCase):
         (self.repo / ".claude" / "quenching.json").write_text(json.dumps(doc))
 
     def _rows(self, branch=None):
-        with mock.patch("quenching.specs.backends.git.branch_config",
+        with mock.patch("quenching.specs.backends.branch_config",
                         return_value=branch or {}):
             payload = effective(str(self.repo))
         return {row["key"]: row for row in payload["values"]}, payload
