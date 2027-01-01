@@ -415,8 +415,8 @@ export function guard(
 
   // --- a shell: o comando cru, em `execute.before` ----------------------------------------------
 
-  const judge = (command: string, cwd: string, worker = false): Found =>
-    merge(judgeShell(env, command, cwd, base, worker), judgeCoauthor(env, command, cwd))
+  const judge = (command: string, cwd: string, worker = false, known = false): Found =>
+    merge(judgeShell(env, command, cwd, base, worker, known), judgeCoauthor(env, command, cwd))
   // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
   const refusal = ({ decision, text }: ReturnType<typeof verdict>): string | null =>
     decision === "deny" ? text : decision === "ask" ? `${text} ${NOBODY}` : null
@@ -442,7 +442,8 @@ export function guard(
     const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown }
     const command = asText(input.command)
     if (!command) return
-    const found = judge(command, workdirOf(input, base), WORKER_AGENT.test(event.agent ?? ""))
+    // The one path that knows the command as written and its directory; PowerShell reads the text otherwise.
+    const found = judge(command, workdirOf(input, base), WORKER_AGENT.test(event.agent ?? ""), !/pwsh|powershell/i.test(event.tool))
     const refused = refusal(verdict(found))
     if (refused !== null) {
       void begin(event.sessionID)
