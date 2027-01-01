@@ -137,6 +137,27 @@ def open_layer(root: str, name: str) -> Layer:
     return Layer(name, path, text, document, _version(text), json.loads(json.dumps(document)))
 
 
+#: Where the credential of each tool comes from and which hosts it may go to: a person's to write, in the user layer.
+CREDENTIAL = "specs.credential"
+
+
+def _credential(document: dict):
+    specs = document.get("specs")
+    return specs.get("credential") if isinstance(specs, dict) else None
+
+
+def _agents_credential(key: str) -> dict | None:
+    """The refusal of a write of the credential in an agent's run, or None for a person."""
+    from quenching.specs.roles import is_agent_run   # deferred: the specs pillar is heavy
+    if not is_agent_run():
+        return None
+    return {"code": "cq-config-role-agent", "key": key,
+            "message": f"{key} says where your credential comes from and where it may be sent, and an agent's run "
+                       "does not change it",
+            "remedy": f"a person runs `cq config set` or `cq config unset` of {key} with `--layer user`, in a "
+                      "terminal of theirs, with no agent"}
+
+
 def barred(key: str, layer: str, unset: bool, known: Key | None) -> dict | None:
     """The refusal of a layer the key is not written in. `unset` stays open where a declaration may already be."""
     if key in ROLE_KEYS:
@@ -145,6 +166,9 @@ def barred(key: str, layer: str, unset: bool, known: Key | None) -> dict | None:
             return {"code": "cq-config-role-agent", "key": key,
                     "message": f"{key} says who may write what, and an agent's run does not change it",
                     "remedy": "a person runs it in a terminal of theirs, with no agent"}
+    if layer == "user" and (key == "specs" or key == CREDENTIAL or key.startswith(CREDENTIAL + ".")) \
+            and (why := _agents_credential(key)):
+        return why
     if layer == "branch" and key in ELEMENTS:
         return {"code": "cq-config-elements", "key": key,
                 "message": f"on the store branch each entry of {key} has a file and a history of its own",
@@ -212,6 +236,10 @@ def save(root: str, layer: Layer) -> None:
         except BackendRefusal as refused:
             raise Refused(refused.err) from None
         return
+    # every door that writes the user layer passes here, one that did not ask `barred` included
+    if layer.name == "user" and _credential(layer.document) != _credential(layer.before) \
+            and (why := _agents_credential(CREDENTIAL)):
+        raise Refused(why)
     now = open_layer(root, layer.name)
     if now.version != layer.version:
         raise changed
