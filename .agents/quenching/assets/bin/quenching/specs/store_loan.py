@@ -76,7 +76,8 @@ def acting(caller: str, person: str = ""):
 @contextlib.contextmanager
 def writing(verbs):
     """Inside `acting`, the store takes the writes of `verbs` and of no other: the names a route of the portal declares,
-    each as `_named` says it. Who calls has judged the person; the store itself stops what is not in the list."""
+    each as `_named` says it, over a store that commits at once. Who calls has judged the person; the store itself stops
+    what is not in the list."""
     held = _OPEN.set(frozenset(verbs))
     try:
         yield
@@ -300,7 +301,9 @@ def _verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, di
                 return 0, json.loads(kept[2])
         store = open_backend(root)[0] if reading else None
         plain = PLAIN.set(True)
-        opened = not reading and ACTING.get() is not None and _named(argv) in _OPEN.get()
+        # asked of the store of now: the one of the start may be another by this request
+        opened = not reading and ACTING.get() is not None and _named(argv) in _OPEN.get() \
+            and getattr(open_backend(root)[0], "commits_at_once", False)
         guard = READING_ONLY.set(False) if opened else None
         try:
             if hasattr(store, "keep_derived"):      # a write derives every document it judges
