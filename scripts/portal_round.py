@@ -326,7 +326,8 @@ def cmd_host(args) -> int:
         person = host.Caller("round", person=PERSON["id"], writes=writes)
         portal = host.embed(os.getcwd(), lambda request: person, database=lambda: login, writes=writes, origin=url)
         print(json.dumps({"url": f"{url}/"}, indent=1), flush=True)
-        server.serve_forever()
+        with contextlib.suppress(KeyboardInterrupt):
+            server.serve_forever()
     return 0
 
 

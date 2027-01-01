@@ -3,7 +3,7 @@
 // outro. Uma linha abre o painel de detalhe, que nesta tela só lê.
 import {
   html, useState, useRef, useResource, ResourceView, Page, Card, Pill, Segmented, Select, SearchField, Notice, Checking,
-  api, detailHref, dayMonth, useSendKey, UNSURE, STEP_WORD, tr,
+  api, detailHref, dayMonth, useSendKey, allowed, UNSURE, STEP_WORD, tr,
 } from "/static/js/kit.js";
 
 const BASE = "/api/panels/solicitacoes";
@@ -119,7 +119,8 @@ export default function Solicitacoes({ tick }) {
       lead=${tr("Peça uma melhoria, uma correção ou um dado novo. O PO ou um desenvolvedor analisa cada pedido e responde aqui.")}>
     <${ResourceView} resource=${{ ...res, data: res.data || last.current }}>${(d) => html`<${Checking} n=${d.checking} />
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
-      <${Form} data=${d} onSent=${sent} />
+      ${allowed(d, "solicitacoes/send") ? html`<${Form} data=${d} onSent=${sent} />`
+        : html`<p class="note" data-test="request-closed">${tr("Este portal não recebe solicitações: peça a quem o serve.")}</p>`}
       <${Table} data=${d} filters=${filters} onFilter=${(change) => setFilters((old) => ({ ...old, ...change }))} />
       <code class="command" data-test="view-cli">${d.cli}</code>`}<//><//>`;
 }
