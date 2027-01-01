@@ -92,6 +92,43 @@ VALUE_LETTERS = {"grep": "efmABCdD", "rg": "efgmABCtT", "sed": "ef", "awk": "Ffv
 PATTERN_OPTIONS = ("--regexp", "--file", "--expression")
 VALUE_OPTIONS = (*PATTERN_OPTIONS, "--include", "--exclude", "--exclude-dir", "--glob", "--max-count",
                  "--after-context", "--before-context", "--context")
+# The letters and long options that take a value, read from GNU grep, ripgrep and GNU diff: an option
+# listed here and taking none would hide a file operand. `ag`, `ack` and the others keep the lists above.
+GNU_GREPS = ("grep", "egrep", "fgrep")
+TABLE_LETTERS = {"gnugrep": "defmABCDX", "rg": "defgjmrtABCEMT", "diff": "xCDFILSUWX"}
+GREP_VALUE_OPTIONS = (*VALUE_OPTIONS[:2], "--after-context", "--before-context", "--binary-files", "--context",
+                      "--devices", "--directories", "--exclude", "--exclude-dir", "--exclude-from",
+                      "--group-separator", "--include", "--label", "--max-count")
+LONG_VALUES = {"gnugrep": GREP_VALUE_OPTIONS, "rg": (
+    "--after-context", "--before-context", "--color", "--colors", "--context", "--context-separator",
+    "--dfa-size-limit", "--encoding", "--engine", "--field-context-separator", "--field-match-separator",
+    "--file", "--generate", "--glob", "--hostname-bin", "--hyperlink-format", "--iglob", "--ignore-file",
+    "--max-columns", "--max-count", "--max-depth", "--max-filesize", "--maxdepth", "--path-separator", "--pre",
+    "--pre-glob", "--regex-size-limit", "--regexp", "--replace", "--sort", "--sortr", "--threads", "--type",
+    "--type-add", "--type-clear", "--type-not")}
+# Every long option of GNU grep, which also takes any prefix that names only one of them.
+GREP_OPTIONS = (*GREP_VALUE_OPTIONS, "--basic-regexp", "--binary", "--byte-offset", "--color", "--colour", "--count",
+                "--dereference-recursive", "--extended-regexp", "--files-with-matches", "--files-without-match",
+                "--fixed-regexp", "--fixed-strings", "--help", "--ignore-case", "--initial-tab", "--invert-match",
+                "--line-buffered", "--line-number", "--line-regexp", "--no-filename", "--no-group-separator",
+                "--no-ignore-case", "--no-messages", "--null", "--null-data", "--only-matching", "--perl-regexp",
+                "--quiet", "--recursive", "--silent", "--text", "--version", "--with-filename", "--word-regexp")
+# `--from-file` and `--to-file` stay out of the values: the file each names is compared, as an operand is.
+LONG_VALUES["diff"] = ("--changed-group-format", "--exclude", "--exclude-from", "--horizon-lines", "--ifdef",
+                       "--ignore-matching-lines", "--label", "--line-format", "--new-group-format",
+                       "--new-line-format", "--old-group-format", "--old-line-format", "--palette",
+                       "--show-function-line", "--starting-file", "--tabsize", "--unchanged-group-format",
+                       "--unchanged-line-format", "--width")
+DIFF_OPTIONS = (*LONG_VALUES["diff"], "--binary", "--brief", "--color", "--context", "--ed", "--expand-tabs",
+                "--from-file", "--help", "--ignore-all-space", "--ignore-blank-lines", "--ignore-case",
+                "--ignore-file-name-case", "--ignore-space-change", "--ignore-tab-expansion",
+                "--ignore-trailing-space", "--initial-tab", "--left-column", "--minimal", "--new-file",
+                "--no-dereference", "--no-ignore-file-name-case", "--normal", "--paginate", "--rcs", "--recursive",
+                "--report-identical-files", "--show-c-function", "--side-by-side", "--speed-large-files",
+                "--strip-trailing-cr", "--suppress-blank-empty", "--suppress-common-lines", "--text", "--to-file",
+                "--unidirectional-new-file", "--unified", "--version")
+# The programs that take any prefix naming only one of their long options, each with all of them.
+ABBREVIATED = {"gnugrep": set(GREP_OPTIONS), "diff": set(DIFF_OPTIONS)}
 NAMES_ONLY = {"--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"}
 ENV_REASON = ("this prints a `.env` file, and what it shows stays in the session history: list the keys only "
               "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`.")
@@ -1715,6 +1752,8 @@ def shows_no_value(name: str, args: list[str], short: set, long: set) -> bool:
 
 def prints_env(words: list[str]) -> bool:
     """Whether the segment, redirections included, shows the values of a `.env` file."""
+    # a program inside `<(` prints on its own, whatever the one around does with its options
+    readings = (False,) if any("<(" in word or ">(" in word for word in words) else (False, True)
     kept, inputs, hidden, index = [], [], False, 0
     while index < len(words):
         word = words[index]
@@ -1734,7 +1773,17 @@ def prints_env(words: list[str]) -> bool:
     name = program(words[0]) if words else ""
     if hidden or name not in PRINTERS:
         return False
-    args, family = words[1:], PATTERN_FIRST.get(name)
+    # refused only where the short lists and the tables both read a file: a table never adds a refusal
+    return all(shows_env(name, words[1:], inputs, tables) for tables in readings)
+
+
+def shows_env(name: str, args: list[str], inputs: list[str], tables: bool) -> bool:
+    """Whether a printer shows a `.env` among its operands or `inputs`, its options read by the short
+    lists or by the tables of its own program."""
+    family = PATTERN_FIRST.get(name)
+    table = ("gnugrep" if name in GNU_GREPS else name) if tables else ""
+    letters = TABLE_LETTERS.get(table, VALUE_LETTERS.get(family, ""))
+    longs, known = LONG_VALUES.get(table, VALUE_OPTIONS), ABBREVIATED.get(table, ())
     files, short, long, given, skip, options = [], set(), set(), False, False, True
     for arg in args:
         if skip:
@@ -1743,19 +1792,21 @@ def prints_env(words: list[str]) -> bool:
             options = False
         elif options and arg.startswith("--"):
             option, equals, _ = arg.partition("=")
+            named = [full for full in known if full.startswith(option)]
+            option = named[0] if len(named) == 1 else option
             long.add(option)
             given = given or option in PATTERN_OPTIONS
-            skip = not equals and option in VALUE_OPTIONS
+            skip = not equals and option in longs
         elif options and len(arg) > 1 and arg.startswith("-"):
             for position, letter in enumerate(arg[1:], 1):
                 short.add(letter)
-                if letter in VALUE_LETTERS.get(family, ""):
+                if letter in letters:
                     given = given or letter in "ef"
                     skip = position == len(arg) - 1
                     break
         else:
             files.append(arg)
-    if shows_no_value(name, args, short, long):
+    if shows_no_value(name, args, short, long) or table == "diff" and ("q" in short or "--brief" in long):
         return False
     if family and not given:
         files = files[1:]
