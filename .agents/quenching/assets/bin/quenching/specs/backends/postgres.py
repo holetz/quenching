@@ -30,10 +30,10 @@ from quenching.specs.backends.base import (STATED, BackendRefusal, require_store
 from quenching.specs.backends.pg_rows import (derived_columns, derived_event, derived_file, derived_links,
                                                 merge_documents, split_document)
 from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
-from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered
+from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered, run_script
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, BASE, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
-                                           OPEN_STATE, PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log,
-                                           _spec_id, _text_of, blob_id, closed_store, listed_milestones)
+                                           MOVED_PATH, OPEN_STATE, PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log,
+                                           _spec_id, _text_of, blob_id, closed_store, listed_milestones, read_mark)
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.epics import member_state, own_status, parse_items
 from quenching.specs.parse.fields import set_frontmatter_record
@@ -42,6 +42,8 @@ from quenching.specs.requests import pending_text
 
 MAX_ATTEMPTS = 5
 RACE_S = 10         # past its attempts, a command that other writers keep beating goes on this long
+PART_BYTES = 8_000_000  # of text in one call of a store that is written whole
+LARGEST_ID = 2 ** 31 - 1
 INDEXED_BYTES = 2000  # a heading no longer than this is never what the index refuses
 HEADING_INDEX = "spec_section_pkey"     # the key that holds a heading, which takes some 2,600 bytes of one
 #: The public methods that read, each over one revision from its first statement to its last.
@@ -49,7 +51,7 @@ READS = ("list_specs", "read_spec", "documents", "read_specs", "archive_key", "r
          "fetch_now", "read_spec_fetched", "import_conflicts", "migration_record", "list_artifacts",
          "read_artifact", "write_artifact", "remove_artifact", "list_elements", "read_elements",
          "list_findings", "near_findings", "end_findings", "read_spec_artifacts", "read_log", "read_config",
-         "held_config", "events_key", "list_events", "author")
+         "held_config", "events_key", "list_events", "author", "read_whole")
 _LOG_ROOTS = (activity.EVENTS_DIR, *LOG_DIRS.values())
 #: The steps of the shape, one file each.
 SHAPE_DIR = pathlib.Path(__file__).resolve().parents[4] / "specs" / "postgres"
@@ -120,6 +122,7 @@ class _State(Snapshot):
         self.state = self
         self.revision: int | None = None
         self.next_id = 1
+        self.standing = OPEN_STATE
         self._specs: dict[int, tuple[str, str]] | None = None           # id -> (phase, version)
         self._lean: dict[str, dict] | None = None                       # the rows a listing may trust
         self._files: dict[str, str] | None = None                       # path -> version
@@ -132,11 +135,12 @@ class _State(Snapshot):
         """The `jsonb` array `rows` answers about repository `r`. With `moved` it must be of the
         revision this snapshot already saw."""
         said = self.store.psql.ask(
-            "select jsonb_build_object('revision', r.revision, 'next', r.next_id, 'rows', "
+            "select jsonb_build_object('revision', r.revision, 'next', r.next_id, 'state', r.state, 'rows', "
             f"coalesce(({rows}), '[]'::jsonb)) from quenching.repository r where r.name = $1",
             self.store.repository, *values)
         if said is None:
             raise self.store.no_repository()
+        self.standing = said["state"]
         if self.revision is None:
             self.revision, self.next_id = said["revision"], said["next"]
         elif moved and said["revision"] != self.revision:
@@ -433,8 +437,8 @@ class PostgresBackend(TreeBackend):
             raise refused
         if held["state"] is None:
             raise self.no_repository()
-        if held["state"] != OPEN_STATE:
-            raise closed_store(held["state"], self.where)
+        if held["state"] != OPEN_STATE and self.heeds_mark:
+            raise closed_store(held["state"], self.where, self._mark()[2])
         if held["step"] < max(shape_steps()):
             self.undecided = {"code": "sp-pg-shape-old", "exit": 2, "step": held["step"], "remedy": PREPARE,
                               "message": f"the database is at shape {held['step']}, older than this `cq` "
@@ -493,6 +497,98 @@ class PostgresBackend(TreeBackend):
                                       "written"}
         return other
 
+    # -- the store whole ---------------------------------------------------------- #
+    def _mark(self) -> tuple[str, int, dict]:
+        """`(state, revision, mark)`. The mark is the file `moved.json`, which no open store has."""
+        said = self.psql.ask(
+            "select jsonb_build_object('state', r.state, 'revision', r.revision, 'mark', (select f.text from "
+            "quenching.store_file f where f.repository = r.name and f.path = $2)) from quenching.repository r "
+            "where r.name = $1", self.repository, MOVED_PATH)
+        if said is None:
+            raise self.no_repository()
+        return said["state"], said["revision"], read_mark(said["mark"])
+
+    def _standing(self):
+        state, revision, mark = self._mark()
+        view = self._view().ensure()
+        if view.revision != revision:
+            raise _Moved()
+        return state, mark, (state, revision), view
+
+    def _put_once(self, at, changes: dict[str, bytes | None], said: str) -> bool:
+        """One transaction, which starts by comparing the state and the revision under the lock of a write."""
+        state = read_mark((changes.get(MOVED_PATH) or b"{}").decode("utf-8")).get("state", OPEN_STATE)
+        name, parts, ident = _literal(self.repository), list(self._parts(changes)), str(uuid.uuid4())
+        counter = f", next_id = {int(changes[COUNTER_PATH] or 1)}" if COUNTER_PATH in changes else ""
+        script = [
+            "set local standard_conforming_strings = on;",
+            f"do $move$ begin update quenching.repository set state = '{OPEN_STATE}'{counter} where name = {name} and "
+            f"state = {_literal(at[0])} and revision = {int(at[1])}; if not found then raise exception "
+            "'the store moved'; end if; end $move$;",
+            *(f"select quenching.store_write({name}, gen_random_uuid(), '{{}}', "
+              f"{_literal(json.dumps(part, ensure_ascii=False))});" for part in parts),
+            f"select quenching.store_write({name}, '{ident}', '{{}}', '{{}}');",
+            f"update quenching.repository set state = {_literal(state)} where name = {name};"]
+        try:
+            run_script(self.psql.address, "\n".join(script) + "\n")
+            return True
+        except BackendRefusal as refused:
+            # Whatever the script said, the id of its last write says whether it landed.
+            if "revision" in self._ask_landed(ident, refused):
+                return True
+            if self._mark()[:2] != tuple(at):
+                return False
+            if _heading_refused(refused):
+                raise _long_heading(refused.err, {"specs": [d for part in parts for d in part["specs"]]}) from None
+            raise
+        finally:
+            self._last = None
+
+    def _parts(self, changes: dict[str, bytes | None]) -> Iterator[dict]:
+        """`changes` as `store_write` takes them, in calls of some megabytes: what goes away first, so
+        that a file of lines is written anew."""
+        gone = {path: None for path, raw in changes.items()
+                if path != COUNTER_PATH and (raw is None or _is_line_file(path))}
+        if gone:
+            yield self._encoded(gone)
+        part: dict[str, str | bytes] = {}
+        size = 0
+        for path, raw in changes.items():
+            if raw is None or path == COUNTER_PATH:
+                continue
+            part[path] = raw if _is_line_file(path) else raw.decode("utf-8")
+            size += len(raw)
+            if size >= PART_BYTES:
+                yield self._encoded(part)
+                part, size = {}, 0
+        if part:
+            yield self._encoded(part)
+
+    def _unheld(self, files: dict[str, bytes]) -> list[tuple[str, str]]:
+        found = []
+        for path, raw in sorted(files.items()):
+            spec_id = _spec_id(path)
+            if b"\0" in raw:
+                why = "it holds a NUL character"
+            elif _is_line_file(path):
+                why = "" if raw.endswith(b"\n") else "its last line has no end, or it is empty"
+            elif path == COUNTER_PATH:
+                number = raw.strip()
+                plain = number.isdigit() and raw == b"%d\n" % int(number)
+                why = "" if plain and 1 < int(number) <= LARGEST_ID else "it is not a number on a line of its own"
+            elif not _is_utf8(raw):
+                why = "it is not UTF-8 text"
+            elif spec_id is None:
+                why = ""
+            elif path not in [f"{folder}/{spec_id}.md" for folder in PHASE_DIRS.values()] or spec_id > LARGEST_ID:
+                why = "its name is not the id of a spec"
+            else:
+                open_, archived = (f"{PHASE_DIRS[phase]}/{spec_id}.md" for phase in ("plans", "archive"))
+                why = "the spec is both open and archived" if path == archived and open_ in files else ""
+            if why:
+                found.append((path, why))
+        return found
+
     # -- one revision ------------------------------------------------------------- #
     def _current(self) -> _State:
         """The snapshot of now: the last one while the repository has not moved."""
@@ -522,11 +618,16 @@ class PostgresBackend(TreeBackend):
         if getattr(self._here, "state", None) is not None:
             return read()
         for _ in self._laps("the store kept changing while it was read"):
-            with self._working_on(self._current()):
+            with self._working_on(self._current()) as state:
                 try:
-                    return read()
+                    said = read()
                 except _Moved:
                     self._last = None
+                    continue
+            if state.standing != OPEN_STATE and self.heeds_mark:    # it moved while this process held it open
+                self.met_closed = True
+                raise closed_store(state.standing, self.where, self._mark()[2])
+            return said
 
     @staticmethod
     def _laps(what: str) -> Iterator[int]:
@@ -721,6 +822,7 @@ class PostgresBackend(TreeBackend):
             if "state" in said:
                 if said["state"] is None:
                     raise self.no_repository()
+                self.met_closed = True
                 raise _refusal("sp-pg-denied", f"the repository '{self.repository}' is marked "
                                f"`{said['state']}` in the database and takes no write; nothing was written")
 
@@ -751,7 +853,7 @@ class PostgresBackend(TreeBackend):
         except BackendRefusal as refused:
             if refused.err.get("sqlstate") in RETRY_STATES:
                 return {}
-            if HEADING_INDEX in refused.err["message"]:
+            if _heading_refused(refused):
                 raise _long_heading(refused.err, changes) from None
             raise
 
@@ -800,7 +902,7 @@ class PostgresBackend(TreeBackend):
                 if refused.err.get("sqlstate") not in RETRY_STATES:
                     raise
 
-    def _ask_landed(self, ident: str, lost: Unanswered) -> dict:
+    def _ask_landed(self, ident: str, lost: BackendRefusal) -> dict:
         for _ in range(2):
             try:
                 return self.psql.send("select quenching.store_asked($1, $2::uuid)", self.repository, ident)
@@ -982,6 +1084,18 @@ class PostgresBackend(TreeBackend):
                                    f"milestones, objectives) may be missing: {err.get('message')}"}
 
 
+def _literal(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _is_utf8(raw: bytes) -> bool:
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
 def _utc(column: str) -> str:
     """SQL for `column` written as a lease writes a moment."""
     return f"to_char({column} at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')"
@@ -1130,6 +1244,11 @@ def open_claims(root: str) -> PostgresClaims:
     return PostgresClaims(store)
 
 
+def _heading_refused(refused: BackendRefusal) -> bool:
+    """A heading over a page of the index is refused without the name of the index."""
+    return any(said in refused.err["message"] for said in (HEADING_INDEX, "index row requires"))
+
+
 def _long_heading(err: dict, changes: dict) -> BackendRefusal:
     """The database's refusal of a heading too long for its key, said by the heading: git takes any. It does
     not say which, so every one of a size that the index may refuse is named."""
@@ -1176,10 +1295,26 @@ def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
     return _OPENED[key]
 
 
+def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
+    """The Postgres store for who moves a store: an instance of its own, which reads a closed one too."""
+    from quenching.specs.store import postgres_address
+    address, repository, refusal = postgres_address(root)
+    if refusal:
+        return None, refusal
+    store = PostgresBackend(address, repository, find_repo_root(root))
+    store.heeds_mark = False
+    try:
+        store.opens()
+    except BackendRefusal as refused:
+        store.close()
+        return None, refused.err
+    return store, {}
+
+
 def forget_failures() -> None:
     """Let the next command try again: a long-lived process outlives a database that was away."""
     for key, (store, _) in list(_OPENED.items()):
-        if store is None or store.undecided or store.judge_again:
+        if store is None or store.undecided or store.judge_again or store.met_closed:
             del _OPENED[key]
 
 

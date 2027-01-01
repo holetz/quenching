@@ -58,12 +58,13 @@ def _element_command(verb: str, ident: str | None) -> str:
 
 def _postgres_findings(root: str) -> list[dict]:
     """Whether the database answers, as whom, with which shape and what is missing, and the branch
-    nothing marked as moved beside it."""
+    beside it: nothing marked it as moved, or somebody wrote there after the move."""
     from quenching.common.config import origin_remote
     from quenching.common.remote import without_credentials
     from quenching.specs.backends import unmarked_branch
     from quenching.specs.backends.postgres import DERIVED_STEP, REBUILD
     from quenching.specs.commands.database import missing_lines, read_database
+    from quenching.specs.commands.move_store import named, written_late
     from quenching.specs.store import postgres_address
 
     findings = []
@@ -73,6 +74,15 @@ def _postgres_findings(root: str) -> list[dict]:
             "the repository names the Postgres store and still has a `quenching` branch that nothing "
             "marks as moved: what is only there is not read, and an older clone may still write it",
             path=CONFIG_FILE, remedy="check that its specs are in the database before you delete the branch"))
+    late, ref = written_late(root)
+    if late:
+        findings.append(_finding(
+            "sp-store-late-writes", "warn",
+            f"{len(late)} file(s) of the `quenching` branch changed after its specs moved to the database, by a `cq` "
+            f"that does not know the mark: {named(late)}. Nothing reads them there", path=CONFIG_FILE, paths=late,
+            remedy=f"upgrade that clone; read each with `{shell_line(['git', 'show', f'{ref}:{late[0]}'])}`, take what "
+                   "is worth keeping to the database by the ordinary verbs, and then delete the branch on the "
+                   "remote, or protect it against every push"))
     address, repository, refusal = postgres_address(root)
     if refusal:
         return [*findings, _finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,
