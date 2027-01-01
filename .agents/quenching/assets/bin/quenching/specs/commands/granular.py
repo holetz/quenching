@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-from quenching.common.output import caller_root, root_arg, say as print, shell_line, stdin
+from quenching.common.output import caller_root, root_arg, say as print, stdin
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
