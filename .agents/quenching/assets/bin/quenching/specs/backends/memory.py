@@ -1,144 +1,136 @@
-"""The `memory` backend — specs in a dict, the other side of the equivalence check.
-
-Moved verbatim out of the pre-refactor specs script."""
+"""The `memory` backend: the spec store in a dict, the other side of the equivalence check."""
 from __future__ import annotations
 
-from quenching.common.leak import guard_store_name, guard_store_write
-from quenching.specs import requests as request_model
-from quenching.specs.requests import TRIAGE
-from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
-                                           check_artifact)
-from quenching.specs.backends.tree import blob_id
-from quenching.specs.parse.epics import presentation_level
-from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
+import threading
+from collections.abc import MutableMapping
+
+from quenching.specs.backends.tree import (ARTIFACTS_DIR, PHASE_DIRS, Snapshot, TreeBackend, blob_id,
+                                           index_of)
 
 
-class MemoryBackend(SpecBackend):
+class _Files(Snapshot):
+    """One state of the fake: a dict that is replaced by a write, never changed."""
+
+    def __init__(self, files: dict[str, str | bytes]) -> None:
+        self.files = self.state = files
+
+    def paths(self, prefix: str = "", deep: bool = True) -> list[str]:
+        start = len(prefix)
+        return sorted(path for path in self.files
+                      if path.startswith(prefix) and (deep or "/" not in path[start:]))
+
+    def version(self, path: str) -> str | None:
+        held = self.files.get(path)
+        return None if held is None else blob_id(held)
+
+    def texts(self, paths: list[str]) -> dict[str, str]:
+        return {path: held.decode("utf-8") if isinstance(held := self.files[path], bytes) else held
+                for path in paths}
+
+    def raws(self, paths: list[str]) -> dict[str, bytes]:
+        return {path: held if isinstance(held := self.files[path], bytes) else held.encode("utf-8")
+                for path in paths}
+
+    def readable(self, paths: list[str]) -> dict[str, str | None]:
+        out: dict[str, str | None] = {}
+        for path in paths:
+            try:
+                out[path] = self.text(path)
+            except UnicodeDecodeError:
+                out[path] = None
+        return out
+
+
+class _Docs(MutableMapping):
+    """`id -> (phase, text)` over the files of a fake: how a test plants a document, or reads one,
+    with no rule of the store in the way."""
+
+    def __init__(self, store: MemoryBackend) -> None:
+        self._store = store
+
+    def _held(self) -> dict[int, tuple[str, str]]:
+        view = self._store._view()
+        return {i: (phase, view.text(path)) for i, (phase, path) in index_of(view.files).items()}
+
+    def __getitem__(self, spec_id: int) -> tuple[str, str]:
+        return self._held()[spec_id]
+
+    def __setitem__(self, spec_id: int, doc: tuple[str, str]) -> None:
+        phase, text = doc
+        self._store._replace({**{f"{d}/{spec_id}.md": None for d in PHASE_DIRS.values()},
+                              f"{PHASE_DIRS[phase]}/{spec_id}.md": text})
+
+    def __delitem__(self, spec_id: int) -> None:
+        self._store._replace({index_of(self._store._view().files)[spec_id][1]: None})
+
+    def __iter__(self):
+        return iter(self._held())
+
+    def __len__(self) -> int:
+        return len(self._held())
+
+    def __eq__(self, other) -> bool:
+        return self._held() == (other._held() if isinstance(other, _Docs) else other)
+
+    def __repr__(self) -> str:
+        return repr(self._held())
+
+    def __deepcopy__(self, memo) -> dict[int, tuple[str, str]]:
+        return self._held()
+
+
+class MemoryBackend(TreeBackend):
     """Specs in a dict. No disk, no network, no repository to stage.
 
-    This exists to be the OTHER side of the selftest's equality: the canonical case list runs
-    against the provider backends and against this, and the two must agree. A backend that
-    shares nothing with the filesystem but the interface is the only honest way to prove the
-    interface is what the CLI depends on — if a command reaches around it to a path, this backend is where
-    that shows up, immediately and without a fixture.
+    This exists to be the OTHER side of the equality of the stores: one list of cases runs over the
+    git store and over this one, and the two must agree. It inherits every rule of the store
+    (`TreeBackend`) and gives only what a transport gives, so a rule that reaches around the contract
+    to git is where it shows up, immediately and without a fixture.
 
     It is deliberately NOT a cache and never reachable from the config: nothing a human can
     declare selects it, because a store that forgets on exit must never be somewhere real
     work can land."""
 
     name = "memory"
+    place, where, called = "the memory store", "in the memory store", "the memory store"
+    commits_at_once = True
 
     def __init__(self) -> None:
-        # Native ID -> (phase, document). The fake allocates integer IDs so it exercises the
-        # same interface as the provider backends without inventing a filename.
-        self.docs: dict[int, tuple[str, str]] = {}
-        # (owner, name) -> text. `owner` is the spec id as a string, or `_handoffs`.
-        self.artifacts: dict[tuple[str, str], str] = {}
-        self._next_id = 1
+        super().__init__()
+        self._snapshot = _Files({})
+        self._writing = threading.RLock()
 
-    def _descriptor(self, spec_id: int) -> dict:
-        phase, _ = self.docs[spec_id]
-        return {"id": spec_id, "phase": phase, "folder": phase, "legacy": False,
-                "path": f"memory://{phase}/{spec_id}"}
+    @property
+    def docs(self) -> _Docs:
+        return _Docs(self)
 
-    def list_specs(self, phase: str | None = None, lean: bool = False,
-                   requests: bool = False) -> list[dict]:
-        rows = []
-        for spec_id in self.docs:
-            if phase is not None and self.docs[spec_id][0] != phase:
-                continue
-            if not requests and self.docs[spec_id][0] == "plans" \
-                    and request_model.pending_text(self.docs[spec_id][1]):
-                continue
-            descriptor = self._descriptor(spec_id)
-            if lean:
-                info = derive_info(descriptor, self.docs[spec_id][1])
-                descriptor.update({
-                    "title": info["frontmatter"].get("title", ""),
-                    "state": "closed" if descriptor["phase"] == "archive" else "open",
-                    "records": derive_labels(info),
-                    "epic": info["frontmatter"].get("epic"),
-                    "workItemType": info["frontmatter"].get("workItemType"),
-                    "level": presentation_level(info),
-                })
-            rows.append(descriptor)
-        return sorted(rows, key=lambda r: (PHASES.index(r["phase"]), r["id"]))
+    @docs.setter
+    def docs(self, docs: dict[int, tuple[str, str]]) -> None:
+        with self._writing:
+            self.docs.clear()
+            self.docs.update(docs)
 
-    def read_spec(self, spec_id: str | int) -> tuple[dict | None, dict]:
-        spec, err = resolve_one(self.list_specs(requests=True), spec_id)
-        if err:
-            return None, err
-        text = self.docs[spec["id"]][1]
-        return {**derive_info(spec, text), "_version": blob_id(text)}, {}
+    def _view(self) -> _Files:
+        return self._snapshot
 
-    def write_spec(self, info: dict, text: str) -> None:
-        phase, held = self.docs[info["id"]]
-        if held != text and not info.get(TRIAGE) and request_model.pending_text(held):
-            raise BackendRefusal(request_model.refusal(info["id"]))
-        self.docs[info["id"]] = (phase, guard_store_write(text, None, held, BackendRefusal))
+    def _replace(self, changes: dict[str, str | bytes | None]) -> None:
+        with self._writing:
+            files = {**self._snapshot.files, **changes}
+            self._snapshot = _Files({path: held for path, held in files.items() if held is not None})
 
-    def rewrite_specs(self, judge) -> None:
-        docs = {str(i): derive_info(self._descriptor(i), text) for i, (_, text) in self.docs.items()}
-        texts = {i: guard_store_write(text, None, docs[i]["text"], BackendRefusal)
-                 for i, text in judge(docs).items()}
-        for spec_id, text in texts.items():
-            if request_model.pending_text(docs[spec_id]["text"]):
-                raise BackendRefusal(request_model.refusal(int(spec_id)))
-            self.docs[int(spec_id)] = (self.docs[int(spec_id)][0], text)
+    def _land(self, apply, message, sync: bool = True, **how) -> dict[str, str]:
+        """One writer at a time, so no race is ever lost."""
+        with self._writing:
+            changes, _ = apply(self._snapshot)
+            if changes:
+                self._replace(changes)
+        return {path: blob_id(held) for path, held in changes.items() if held is not None}
 
-    def create_spec(self, phase: str, text: str) -> str:
-        text = guard_store_write(text, None, None, BackendRefusal)
-        spec_id = self._next_id
-        self._next_id += 1
-        self.docs[spec_id] = (phase, text)
-        return f"memory://{phase}/{spec_id}"
+    def _writer(self) -> str:
+        return "0" * 12
 
-    def move_spec(self, info: dict, dest_phase: str) -> str:
-        _, text = self.docs[info["id"]]
-        if request_model.pending_text(text):
-            raise BackendRefusal(request_model.refusal(info["id"]))
-        self.docs[info["id"]] = (dest_phase, text)
-        return f"memory://{dest_phase}/{info['id']}"
-
-    # -- the artifact capability ------------------------------------------------ #
-    def _owner(self, spec_id) -> str:
-        """The owner key, refusing an id this store does not hold: an attached artifact with
-        no spec to attach to is a typo, never a standalone one."""
-        owner = artifact_owner(spec_id)
-        if owner != "_handoffs" and not any(str(i) == owner for i in self.docs):
-            raise BackendRefusal({"code": "sp-unknown-id", "exit": 2,
-                                  "message": f"no spec with id '{spec_id}' to attach the "
-                                             "artifact to"})
-        return owner
-
-    def list_artifacts(self, spec_id: str | int | None = None) -> list[dict]:
-        owner = self._owner(spec_id)
-        rows = [{"spec": None if owner == "_handoffs" else int(owner), "name": name,
-                 "path": f"memory://artifacts/{owner}/{name}"}
-                for (held, name) in self.artifacts if held == owner]
-        return sorted(rows, key=lambda row: row["name"])
-
-    def read_artifact(self, spec_id: str | int | None, name: str) -> str:
-        owner = self._owner(spec_id)
-        if (owner, name) not in self.artifacts:
-            raise BackendRefusal({"code": "sp-artifact-unknown", "exit": 2,
-                                  "message": f"no artifact '{name}' for {owner} in the "
-                                             "memory store"})
-        return self.artifacts[(owner, name)]
-
-    def write_artifact(self, spec_id: str | int | None, name: str, text: str) -> str:
-        owner = self._owner(spec_id)
-        if (owner, name) not in self.artifacts:
-            guard_store_name(name, None, BackendRefusal)
-        check_artifact(name, text)
-        self.artifacts[(owner, name)] = guard_store_write(
-            text, None, self.artifacts.get((owner, name)), BackendRefusal)
-        return f"memory://artifacts/{owner}/{name}"
-
-    def remove_artifact(self, spec_id: str | int | None, name: str) -> str:
-        owner = self._owner(spec_id)
-        if self.artifacts.pop((owner, name), None) is None:
-            raise BackendRefusal({"code": "sp-artifact-unknown", "exit": 2,
-                                  "message": f"no artifact '{name}' for {owner} in the "
-                                             "memory store"})
-        return f"memory://artifacts/{owner}/{name}"
+    def _locator(self, path: str) -> str:
+        for phase, phase_dir in PHASE_DIRS.items():
+            if path.startswith(phase_dir + "/") and path[len(phase_dir) + 1:-3].isdigit():
+                return f"memory://{phase}/{path[len(phase_dir) + 1:-3]}"
+        return "memory://" + path.replace(ARTIFACTS_DIR, "artifacts", 1)

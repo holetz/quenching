@@ -18,8 +18,8 @@ from quenching.common import git as common_git
 from quenching.specs import findings as model
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
+from _bare_store import BareStore
 
 WORD = ("--by", "human-in-context")
 SEEN = "9817bd515"
@@ -430,7 +430,7 @@ class TwoClones(Verbs):
 class Elsewhere(Verbs):
     def test_a_store_that_is_not_git_refuses_the_three(self):
         with mock.patch("quenching.specs.commands.findings.open_backend",
-                        return_value=(MemoryBackend(), {})):
+                        return_value=(BareStore(), {})):
             for argv in (("findings",), ("findings", "--count"), self.argv("a"),
                          ("finding-set", "x", "--reopen", "again")):
                 self.refused("sp-element-unsupported", *argv)

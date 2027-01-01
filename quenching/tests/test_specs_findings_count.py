@@ -12,8 +12,8 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 import test_specs_findings as findings_test
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.granular import _open_findings
+from _bare_store import BareStore
 
 
 class Count(findings_test.Verbs):
@@ -52,7 +52,7 @@ class Count(findings_test.Verbs):
         self.assertEqual([], [c for c in elements.call_args_list if "finding" in str(c.args[1:])])
 
     def test_a_store_with_no_registry_has_no_count(self):
-        self.assertEqual({}, _open_findings(MemoryBackend.__new__(MemoryBackend), 1))
+        self.assertEqual({}, _open_findings(BareStore(), 1))
 
 
 if __name__ == "__main__":

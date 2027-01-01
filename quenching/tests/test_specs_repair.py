@@ -14,6 +14,7 @@ from quenching.specs import repair as model
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import artifacts
+from _bare_store import BareStore
 
 WORK = "feat/2-repair"
 REPRO = ("--repro-command", "run it", "--repro-output", "it broke")
@@ -125,7 +126,7 @@ class Writing(Repair):
 
     def test_a_store_that_is_not_git_holds_no_repair(self):
         with mock.patch("quenching.specs.commands.repair.open_backend",
-                        return_value=(findings_test.MemoryBackend(), {})):
+                        return_value=(BareStore(), {})):
             self.refused("sp-artifact-unsupported", "repair-set", "2", "--open", self.finding)
 
     def test_the_mcp_answers_the_same(self):

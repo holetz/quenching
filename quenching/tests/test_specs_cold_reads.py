@@ -11,9 +11,9 @@ from unittest.mock import patch
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.next import _next_front
 from quenching.specs.commands.output import Emitter
+from _bare_store import BareStore
 from test_specs_git_backend import GitStoreFixture
 from test_specs_promote_gate import _document
 
@@ -74,7 +74,7 @@ class ArchiveStaysUnread(GitStoreFixture):
 
 class UnreadableCandidate(unittest.TestCase):
     def test_the_front_keeps_the_refusal_of_a_spec_it_cannot_read(self):
-        backend = MemoryBackend()
+        backend = BareStore()
         for _ in range(2):
             backend.create_spec("plans", _document("- [ ] 1.1 Open\n"))
         real = backend.read_spec

@@ -25,8 +25,8 @@ import test_specs_runset as runset_cases
 from test_specs_milestone_scope import doc
 from quenching.specs.commands.next import (TABLE_COLUMNS, _cell, _order_key,
                                            _resolve_columns, _state, _table_row, _work_ref)
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.output import Emitter
+from _bare_store import BareStore
 from test_specs_promote_gate import _document
 
 next_module = importlib.import_module("quenching.specs.commands.next")
@@ -46,7 +46,7 @@ class ClaimedFront(unittest.TestCase):
     """`next --front` leaves out what another machine is building, and says so."""
 
     def setUp(self):
-        self.backend = MemoryBackend()
+        self.backend = BareStore()
         for _ in range(2):
             self.backend.create_spec("plans", _document("- [ ] 1.1 Open\n"))
         p = patch.object(next_module, "open_backend", return_value=(self.backend, {}))
@@ -99,7 +99,7 @@ class ReadVerbs(unittest.TestCase):
     """`list --lean` and `status --json` carry `claim` from the snapshot."""
 
     def setUp(self):
-        self.backend = MemoryBackend()
+        self.backend = BareStore()
         self.backend.create_spec("plans", _document("- [ ] 1.1 Open\n"))
         read = importlib.import_module("quenching.specs.commands.read")
         self.read = read
@@ -133,7 +133,7 @@ class ReadVerbs(unittest.TestCase):
 
 class PostMergeNext(unittest.TestCase):
     def setUp(self):
-        self.backend = MemoryBackend()
+        self.backend = BareStore()
         text = _document("- [x] 1.1 Done\n").replace(
             "date: 2026-08-11\n",
             "date: 2026-08-11\nbranch:\n  base: main\n  work: plan/1-x\n", 1)

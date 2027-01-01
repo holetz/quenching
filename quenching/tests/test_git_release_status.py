@@ -284,7 +284,7 @@ class ReleaseOfTwo(Release):
         self.flow.back_merge()
 
     def tested(self) -> None:
-        self.store.artifacts[("90", "test-cost.json")] = '{"version": 1, "tests": []}'
+        self.store.write_artifact(90, "test-cost.json", '{"version": 1, "tests": []}')
         self.release("testCost: {verdict: pass, by: human, actual: 40}\n")
 
     def tested_and_archived(self) -> None:
@@ -352,7 +352,7 @@ class TheWay(ReleaseOfTwo):
         self.promotion_branch(11)
         self.assertIsNone(self.signal(self.status("90"), "test")["branch"])
         self.promotion_branch(11, 12)
-        self.store.artifacts[("90", "test-cost.json")] = '{"version": 1, "tests": []}'
+        self.store.write_artifact(90, "test-cost.json", '{"version": 1, "tests": []}')
         self.release("testCost: {verdict: pass, by: human, estimated: 42}\n")
         payload = self.status("90")
         self.assertEqual("test", payload["next"])

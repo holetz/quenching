@@ -27,6 +27,7 @@ from quenching.specs.commands.migrate import migrate
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli as cli_mod
 from quenching.specs.commands.cli import build_parser, main
+from _bare_store import BareStore
 
 MEASURE = {"id": "tempo", "name": "Tempo de espera", "kind": "measure", "unit": "min/mês",
            "direction": "down", "combine": "sum", "baseline": 400, "target": 100,
@@ -315,7 +316,7 @@ class Verbs(VerbFixture):
     def test_a_store_that_is_not_git_refuses_the_write_and_says_why(self):
         path = self._repo("b", {}, backend="github")
         with mock.patch("quenching.specs.commands.okrs.open_backend",
-                        return_value=(MemoryBackend(), None)):
+                        return_value=(BareStore(), None)):
             code, obj = self.cli("okr-set", "o1", "--name", "n", root=path)
         self.assertEqual((2, "sp-element-unsupported"), (code, obj["code"]), obj)
         self.assertIn("only the git store", obj["message"])

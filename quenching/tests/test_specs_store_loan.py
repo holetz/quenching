@@ -473,7 +473,7 @@ class DerivedOnce(GitStoreFixture):
         backends_mod._BACKEND_CACHE[self.root] = self.backend
         store_loan._ANSWERS.clear()
         self.addCleanup(store_loan._ANSWERS.clear)
-        counted = mock.patch("quenching.specs.backends.git.derive_info", side_effect=git_mod.derive_info)
+        counted = mock.patch("quenching.specs.backends.tree.derive_info", side_effect=git_mod.derive_info)
         self.derived = counted.start()
         self.addCleanup(counted.stop)
 

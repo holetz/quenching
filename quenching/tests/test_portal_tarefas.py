@@ -32,9 +32,9 @@ from quenching.specs import effort, claims, roles, store_loan
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import _STORES
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
+from _bare_store import BareStore
 
 TOKEN, PORT = "t0ken", 4321
 AUTH = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN}
@@ -83,7 +83,7 @@ class StoreCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         subprocess.run(["git", "init", "-q", tmp], check=True)
         self.root = find_repo_root(os.path.realpath(tmp))
-        self.backend = MemoryBackend()
+        self.backend = BareStore()
         backends_mod._BACKEND_CACHE.clear()
         backends_mod._BACKEND_CACHE[self.root] = self.backend
         self.addCleanup(backends_mod._BACKEND_CACHE.clear)
