@@ -129,6 +129,25 @@ class Meanwhile(MoveRepo):
                 self.assertIn(f"meanwhile {self.written}".encode(), self.whole(to).files["specs/1.md"])
                 self.assertEqual({left: "moved", to: "open"}, self.states())
 
+    def test_a_write_of_an_older_cq_on_the_branch_that_is_coming_back_is_kept(self):
+        self.move("postgres", "--write")
+        whole, left = TreeBackend.put_once, [2]
+
+        def put_once(store, held, mark, files=None):
+            if not left[0]:
+                raise KeyboardInterrupt
+            left[0] -= 1
+            return whole(store, held, mark, files)
+        with mock.patch.object(TreeBackend, "put_once", put_once), self.assertRaises(KeyboardInterrupt):
+            self.move("git", "--write")
+        self.assertEqual({"git": "receiving", "postgres": "moved"}, self.states())
+        with self.opened("git") as store:
+            held = store.read_whole()
+            self.assertTrue(store.put_once(held, held.mark, {**held.files, "specs/9.md": b"late\n"}))
+        self.move("git", "--write")
+        self.assertEqual({"git": "open", "postgres": "moved"}, self.states())
+        self.assertEqual(b"late\n", self.whole("git").files["specs/9.md"])
+
     def test_two_moves_at_once_end_in_one_store(self):
         before = self.whole("git").files
         with self.after_each_copy(lambda: self.move("postgres", "--write"), 1):

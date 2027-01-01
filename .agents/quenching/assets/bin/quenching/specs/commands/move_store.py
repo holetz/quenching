@@ -210,7 +210,7 @@ class Move:
         """Refuse while something of this clone or of a build would be left behind."""
         if waits := unsent(self.stores["git"]):
             remedy = shell_line(["cq", "specs", "push"]) if self.left == "git" and held.state == OPEN_STATE else \
-                shell_line(["cq", "specs", "move-store", "--carry"])
+                shell_line(["cq", "specs", "move-store", "--carry", "--write"])
             first = ""
             if self.left == "git" and store_declaration(repository_document(self.root)[0]) == "postgres":
                 first = 'set `"backend": "git"` in the repository\'s file while you '     # a push asks the file
@@ -255,7 +255,8 @@ class Move:
                 raise refuse("sp-move-destination-lost", f"{NAMES[self.left]} says its specs moved to "
                              f"{NAMES[self.to]}, which does not hold them; nothing was written — restore it, or look "
                              f"at the store it was moved to on {held.mark.get('at')}")
-            if prints(there.files) != listed(held.mark) and (late := late_writes(held)):
+            report["ready"] = self._is_copy(held, there)
+            if not report["ready"] and (late := late_writes(held)):
                 raise refuse("sp-move-late-writes", f"{NAMES[self.left]} was written after it was left: "
                              f"{named(late)}, and {NAMES[self.to]} does not hold what it held then; nothing was "
                              "written", paths=late)
@@ -269,6 +270,12 @@ class Move:
         self.guard(held)
         self.destination.judge(there, with_counter(held.files))
         return report
+
+    def _is_copy(self, held: Whole, there: Whole) -> bool:
+        """Whether the closed destination may open as it is, once the source was left. What an older `cq` wrote
+        on the branch since then was written on the store that comes into force, and goes with it."""
+        left = listed(held.mark)
+        return left is not None and (prints(there.files) == left or self.to == "git" and listed(there.mark) == left)
 
     def _judge_arrived(self, held: Whole, there: Whole) -> None:
         """An open destination is the one the specs went to only when it has every spec that was left."""
@@ -313,7 +320,7 @@ class Move:
             held, there = seen["held"], seen["there"]
             if seen["stage"] == "name":
                 return seen
-            if seen["stage"] == "open" and prints(there.files) == listed(held.mark):
+            if seen.get("ready"):
                 back = there
             elif (back := self.copy(held, there)) is None:
                 continue

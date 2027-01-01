@@ -56,6 +56,15 @@ class Copy(PgRepo):
         last = self.branch.read_whole()
         self.assertEqual(("open", {}, first.versions), (last.state, last.mark, last.versions))
 
+    def test_a_remote_that_takes_no_rewrite_gets_one_commit_more_and_keeps_the_lease(self):
+        self.git("config", "receive.denyNonFastForwards", "true", cwd=self.origin)
+        self.assertTrue(self.branch.put_once(self.branch.read_whole(), None, ODD))
+        held = self.branch.read_whole()
+        self.assertTrue(self.branch.put_once(held, MARK))
+        self.assertEqual("2", self.git("rev-list", "--count", "quenching", cwd=self.origin))
+        self.assertFalse(self.branch.put_once(held, None, {}), "written over a newer tip")
+        self.assertEqual((MARK, ODD), (self.branch.read_whole().mark, self.branch.read_whole().files))
+
     def test_what_was_there_is_replaced_and_the_counter_with_it(self):
         self.assertTrue(self.database.put_once(self.database.read_whole(), MARK, ODD))
         fewer = {"specs/archive/1.md": ODD["specs/1.md"],
