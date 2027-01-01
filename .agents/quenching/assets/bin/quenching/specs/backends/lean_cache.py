@@ -31,6 +31,7 @@ def _fingerprint() -> str:
                  os.path.join(_SPECS_DIR, "backends", "tree.py"),    # declares the row's fields
                  os.path.join(_SPECS_DIR, "backends", "git.py"),     # names what a row is read from
                  os.path.join(_SPECS_DIR, "backends", "pg_rows.py"),     # the columns beside the row
+                 *(os.path.join(_SPECS_DIR, n) for n in ("activity.py", "elements.py", "findings.py")),
                  os.path.join(_COMMON_DIR, "frontmatter.py"),
                  os.path.join(_COMMON_DIR, "text.py")]:
         try:
