@@ -11,8 +11,8 @@ The store is a set of paths, each holding one text:
     .migration.json        where the specs were moved from, with a hash per id (`migrate --to git`)
 
 `TreeBackend` holds what a store does with them, once: a rule reads a `Snapshot` and hands `_store`
-a function from a snapshot to the paths it changes. A transport inherits from it and answers the
-contract, which docs/standards/architecture/spec-backend.md names under "What a store has to answer"."""
+a function from a snapshot to the paths it changes. A transport inherits from it and answers
+the methods of its first part."""
 from __future__ import annotations
 
 import hashlib
