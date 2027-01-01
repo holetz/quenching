@@ -523,7 +523,95 @@ function judgeSwitch(env: Env, subcommand: string, args: string[], directory: st
 
 const SECRET_PROGRAMS = ["cp", "ln", "rsync", "install", "mv"]
 const SECRET = /^\.env(\..+)?$/
-const SECRET_TEMPLATES = [".example", ".sample", ".template", ".dist"]
+const SECRET_TEMPLATES = [".example", ".defaults", ".sample", ".template", ".dist"]
+// O que imprime o texto de um arquivo que recebe; os nomes do PowerShell incluídos.
+const PRINTERS = ["cat", "tac", "nl", "head", "tail", "less", "more", "bat", "batcat", "rev", "sort", "uniq",
+  "paste", "column", "fold", "diff", "od", "xxd", "hexdump", "strings", "base64", "cut", "tee",
+  "grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "mawk",
+  "get-content", "gc", "type", "select-string", "sls"]
+// O primeiro operando destes é um padrão ou um script, não um arquivo, salvo quando uma opção o deu.
+const PATTERN_FIRST = new Map([["grep", "grep"], ["egrep", "grep"], ["fgrep", "grep"], ["ag", "grep"], ["ack", "grep"],
+  ["rg", "rg"], ["sed", "sed"], ["awk", "awk"], ["gawk", "awk"], ["mawk", "awk"]])
+const VALUE_LETTERS: Record<string, string> = { grep: "efmABCdD", rg: "efgmABCtT", sed: "ef", awk: "Ffv" }
+const PATTERN_OPTIONS = ["--regexp", "--file", "--expression"]
+const VALUE_OPTIONS = [...PATTERN_OPTIONS, "--include", "--exclude", "--exclude-dir", "--glob", "--max-count",
+  "--after-context", "--before-context", "--context"]
+const NAMES_ONLY = ["--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"]
+const ENV_REASON = "this prints a `.env` file, and what it shows stays in the session history: list the keys only " +
+  "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`."
+
+/** Um `.env` ou `.env.<x>` que não é modelo versionado; um glob no fim conta. */
+function envFile(path: string): boolean {
+  const name = basename(path).replace(/\*+$/, "")
+  return SECRET.test(name) && !SECRET_TEMPLATES.some((end) => name.endsWith(end))
+}
+
+function showsNoValue(name: string, args: string[], short: Set<string>, long: Set<string>): boolean {
+  const family = PATTERN_FIRST.get(name)
+  if (family === "grep" || family === "rg") {
+    return [...(family === "rg" ? "qcl" : "qclL")].some((letter) => short.has(letter)) || NAMES_ONLY.some((o) => long.has(o))
+  }
+  if (family === "sed") return short.has("i") || long.has("--in-place")
+  if (name === "select-string" || name === "sls") return args.some((arg) => arg.toLowerCase() === "-quiet")
+  if (name !== "cut") return false
+  const line = args.join(" ") // as chaves: o primeiro campo de `=`, e nenhuma opção que o inverta
+  return /(^| )(-d ?=|--delimiter==)( |$)/.test(line) && /(^| )(-f ?1|--fields=1)( |$)/.test(line) &&
+    args.every((arg) => !arg.startsWith("-") || /^(?:-s|--only-delimited|-d=?|--delimiter==|-f1?|--fields=1)$/.test(arg))
+}
+
+/** Se o segmento, redirecionamentos incluídos, mostra os valores de um arquivo `.env`. */
+function printsEnv(input: string[]): boolean {
+  const kept: string[] = []
+  const inputs: string[] = []
+  let hidden = false
+  for (let index = 0; index < input.length;) {
+    const word = input[index++]
+    if (!(/^[<>&|]+$/.test(word) && /[<>]/.test(word))) {
+      kept.push(word)
+      continue
+    }
+    const descriptor = kept.length && /^\d+$/.test(kept[kept.length - 1]) ? kept.pop()! : ""
+    const target = input[index++] ?? ""
+    if (word === "<" || word === "<>") inputs.push(target)
+    else if ([">", ">>", "&>", "&>>", ">|"].includes(word) && (descriptor === "" || descriptor === "1") &&
+      !["/dev/stdout", "/dev/stderr", "/dev/tty"].includes(target)) hidden = true
+  }
+  const words = commandWords(kept)
+  const name = words.length ? program(words[0]) : ""
+  if (hidden || !PRINTERS.includes(name)) return false
+  const args = words.slice(1)
+  const family = PATTERN_FIRST.get(name)
+  let files: string[] = []
+  const short = new Set<string>()
+  const long = new Set<string>()
+  let given = false
+  let skip = false
+  let options = true
+  for (const arg of args) {
+    if (skip) skip = false
+    else if (options && arg === "--") options = false
+    else if (options && arg.startsWith("--")) {
+      const option = arg.split("=")[0]
+      long.add(option)
+      given ||= PATTERN_OPTIONS.includes(option)
+      skip = !arg.includes("=") && VALUE_OPTIONS.includes(option)
+    } else if (options && arg.length > 1 && arg.startsWith("-")) {
+      for (let position = 1; position < arg.length; position++) {
+        const letter = arg[position]
+        short.add(letter)
+        if ((VALUE_LETTERS[family ?? ""] ?? "").includes(letter)) {
+          given ||= letter === "e" || letter === "f"
+          skip = position === arg.length - 1
+          break
+        }
+      }
+    } else files.push(arg)
+  }
+  if (showsNoValue(name, args, short, long)) return false
+  if (family && !given) files = files.slice(1)
+  if (name === "tee") files = [] // os operandos dele são escritos
+  return [...files, ...inputs].some(envFile)
+}
 
 /** Avisa a cópia ou o link de um `.env*` para fora do checkout; destino ou fonte que o texto não fixa passa. */
 function copiesSecret(env: Env, words: string[], directory: string | null, found: Found): void {
@@ -886,7 +974,8 @@ const WORKER_REASONS = new Map([
 ])
 
 function judgeConsent(input: string[], found: Found, depth = 0): void {
-  let words = commandWords(input, true, false)
+  if (printsEnv(input)) found.deny.push(ENV_REASON)
+  let words = commandWords(withoutRedirects(input), true, false)
   if (words.length && (words[0].startsWith("-") || RUNNERS.includes(program(words[0])))) {
     const runs = ["git", "eval", "cmd", ...SHELLS, ...POWERSHELLS]
     let at = words.findIndex((word, index) => index > 0 && runs.includes(program(word)))
@@ -904,7 +993,7 @@ function judgeConsent(input: string[], found: Found, depth = 0): void {
     } catch {
       tokens = parts.tolerantTokens(text, false)
     }
-    for (const segment of segments(tokens)) judgeConsent(withoutRedirects(segment), found, depth + 1)
+    for (const segment of segments(tokens)) judgeConsent(segment, found, depth + 1)
     return
   }
   const call = gitCall(["git", ...words.slice(1)], null)
@@ -2036,7 +2125,7 @@ function judgeTokens(env: Env, tokens: string[], directory: string | null, found
     if (step.follows) continue
     const words = commandWords(stripped)
     judgeCommand(env, words, where, found)
-    judgeConsent(stripped, found)
+    judgeConsent(raw, found)
     judgeWrapped(env, stripped, where, found)
     if (words[0]?.startsWith("-") && !waitsForHome()) judgeBehindEnv(env, stripped, where, found)
   }

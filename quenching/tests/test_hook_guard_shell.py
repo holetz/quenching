@@ -1034,7 +1034,7 @@ class SecretCopies(Repository):
         for command in ("cp .env.example .env", "cp .env.sample /tmp/x", "cp .env .env.bak",
                         "cp .env sub/dir/.env", f"cp .env {self.root}/other", "cp config.json /tmp",
                         'echo "cp .env /tmp"', "git commit -m 'cp .env /tmp'",
-                        "cat <<'EOF'\ncp .env /tmp\nEOF", "cp .env $DEST", "cat .env",
+                        "cat <<'EOF'\ncp .env /tmp\nEOF", "cp .env $DEST", "ls .env",
                         "git add .env.example"):
             with self.subTest(command=command):
                 self.assertSilent(command)
