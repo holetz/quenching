@@ -79,6 +79,24 @@ def late_writes(held: Whole) -> list[str]:
     return [] if left is None else differing(left, prints(held.files))
 
 
+def written_late(root: str) -> tuple[list[str], str]:
+    """`(paths, the ref that holds them)` of what reached the branch after its specs moved; no paths for a
+    branch that is not marked as left, or that nobody can read now."""
+    store, refusal = open_git_to_move(root)
+    if refusal:
+        return [], ""
+    try:
+        held = store.read_whole(texts=False)
+        if held.state != MOVED_STATE or (left := listed(held.mark)) is None:
+            return [], ""
+        now = {path: version for path, version in held.versions.items() if path != COUNTER_PATH}
+        if any(len(version) != 40 for version in now.values()):    # a repository with another hash
+            now = prints(store.read_whole().files)
+        return differing(left, now), store.tracking_ref
+    except BackendRefusal:
+        return [], ""
+
+
 def with_counter(files: dict[str, bytes]) -> dict[str, bytes]:
     """`files` with a counter above every id. The branch works it out from its specs when it has none;
     a database gives the number it holds, which would be the id of a spec that is there."""
