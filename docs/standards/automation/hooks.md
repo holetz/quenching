@@ -847,6 +847,7 @@ Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xa
 - no inherited `GIT_*` variable beyond the editor, pager, prompt and identity ones; the tool is a bash one, outside Windows;
 - `<remote>` is a configured name, and **every** address of `git remote get-url --push --all` is `/path` or `file:///path`, so `insteadOf`, `pushInsteadOf` and several `pushurl` are git's own reading;
 - each address is a bare repository with `objects/` and `refs/` of its own, no receive-side hook, and neither it nor a folder above it is a registered worktree or common git folder of the repository pushed from, of the call's directory or of the session's project;
+- neither side declares a hook in its configuration (`hook.*`);
 - the repository pushed from has no `pre-push` or `reference-transaction` hook (git-lfs uploads from `pre-push` to its own server), and neither `remote.<name>.receivepack|vcs|push|mirror` nor submodule recursion is set.
 
 A forced push, a lease, a deletion, `--tags`, a version ref and `send-pack` keep their answer. The allowance removes only the plain-push request, never a denial or a warning. It reads the configuration before the command runs and assumes the hook's environment and directory are the shell's: it prevents a needless question, and is no barrier against intent. The OpenCode twin applies it in `execute.before` alone, where the command's directory is known.

@@ -133,7 +133,7 @@ function throwaway(git: Git, address: string, guarded: string[]): boolean {
     [".git", "commondir", "worktrees"].some((name) => entry(inside(name)))) return false
   const config = localConfig(git, `--git-dir=${real}`)
   if (config === null || config.get("core.bare")?.toLowerCase() !== "true" || config.has("core.worktree") ||
-    config.has("core.alternaterefscommand")) return false
+    config.has("core.alternaterefscommand") || configuredHooks(config)) return false
   const hooks = config.get("core.hookspath")
   if (hooks !== undefined && !hooks.startsWith("/")) return false
   if (RECEIVE_HOOKS.some((name) => entry(join(hooks ?? inside("hooks"), name)))) return false
@@ -147,11 +147,14 @@ function throwaway(git: Git, address: string, guarded: string[]): boolean {
   }
 }
 
+/** A hook declared in the configuration (`hook.<name>.command`), which has no file to find. */
+const configuredHooks = (config: Config): boolean => [...config.keys()].some((key) => key.startsWith("hook."))
+
 /** Whether the repository pushed from runs no hook of its own on a push. */
 function sendsQuietly(git: Git, place: string, config: Config): boolean {
   const common = git("-C", place, "rev-parse", "--git-common-dir")
   const hooks = config.get("core.hookspath")
-  if (common === null || (hooks !== undefined && !hooks.startsWith("/"))) return false
+  if (common === null || (hooks !== undefined && !hooks.startsWith("/")) || configuredHooks(config)) return false
   const folder = hooks ?? `${under(place, common.replace(/\n$/, ""))}/hooks`
   return !SEND_HOOKS.some((name) => entry(join(folder, name)))
 }

@@ -142,6 +142,11 @@ describe.skipIf(process.platform === "win32")("a push to a throwaway repository 
       config(work, "--unset", key)
     }
     passes("git push origin main")
+    for (const where of [work, bare]) {
+      config(where, "hook.mirror.command", "sh mirror.sh")
+      held("git push origin main")
+      config(where, "--unset", "hook.mirror.command")
+    }
   })
 
   it("asks when the command changes what is read, wraps the push or expands", () => {

@@ -3270,7 +3270,7 @@ def throwaway(deadline: float, address: str, protected: list) -> bool:
         return False
     config = local_config(deadline, "--git-dir=" + real)
     if config is None or config.get("core.bare", "").lower() != "true" or "core.worktree" in config \
-            or "core.alternaterefscommand" in config:
+            or "core.alternaterefscommand" in config or configured_hooks(config):
         return False
     hooks = config.get("core.hookspath")
     if hooks is not None and not hooks.startswith("/"):
@@ -3287,11 +3287,16 @@ def throwaway(deadline: float, address: str, protected: list) -> bool:
         folder = os.path.dirname(folder)
 
 
+def configured_hooks(config: dict) -> bool:
+    """A hook declared in the configuration (`hook.<name>.command`), which has no file to find."""
+    return any(key.startswith("hook.") for key in config)
+
+
 def sends_quietly(deadline: float, place: str, config: dict) -> bool:
     """Whether the repository pushed from runs no hook of its own on a push."""
     common = local_git(deadline, "-C", place, "rev-parse", "--git-common-dir")
     hooks = config.get("core.hookspath")
-    if common is None or hooks is not None and not hooks.startswith("/"):
+    if common is None or hooks is not None and not hooks.startswith("/") or configured_hooks(config):
         return False
     folder = hooks or os.path.join(place, common.removesuffix("\n"), "hooks")
     return not any(os.path.lexists(os.path.join(folder, name)) for name in SEND_HOOKS)

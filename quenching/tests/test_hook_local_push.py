@@ -170,6 +170,11 @@ class LocalPush(unittest.TestCase):
             hook.unlink()
         self.config("core.hooksPath", "relative")
         self.held("git push origin main")
+        self.config("--unset", "core.hooksPath")
+        for where in (self.work, self.bare):
+            self.config("hook.mirror.command", "sh mirror.sh", where=where)
+            self.held("git push origin main")
+            self.config("--unset", "hook.mirror.command", where=where)
 
     def test_a_symlinked_working_directory(self):
         project = self.protected()
