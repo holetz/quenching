@@ -88,5 +88,29 @@ class Writes(Portal):
         self.assertEqual(before, dict(os.environ))
 
 
+class ATestOfAnotherFileThatSends(unittest.TestCase):
+    """The case the repair review found: a real portal that sends, in a file that had its own writes."""
+
+    CASE = ("test_specs_lost_config.AStoreNobodyDeclared"
+            ".test_beside_the_store_branch_every_write_goes_to_the_branch")
+
+    def test_it_never_writes_the_environment_beside_a_send(self):
+        beside = []
+
+        def watched(real):
+            def write(*args):
+                if scheduled():
+                    beside.append(args[0])
+                return real(*args)
+            return write
+
+        result = unittest.TestResult()
+        with mock.patch.object(os, "putenv", watched(os.putenv)), \
+                mock.patch.object(os, "unsetenv", watched(os.unsetenv)):
+            unittest.defaultTestLoader.loadTestsFromName(self.CASE).run(result)     # its cleanups included
+        self.assertEqual((1, [], []), (result.testsRun, result.errors, result.failures))
+        self.assertEqual(0, len(beside))
+
+
 if __name__ == "__main__":
     unittest.main()

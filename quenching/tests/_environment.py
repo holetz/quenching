@@ -17,7 +17,8 @@ def _sends():
             and isinstance(getattr(thread.function, "__self__", None), store_loan._Sender)]
 
 
-def _working() -> bool:
+def working() -> bool:
+    """Whether a send, a store refresh or a PR lookup is scheduled or running."""
     lookups = epic.deferred_lookups()
     return bool(_sends() or any(thread.is_alive() for thread in list(store_loan._REFRESHES.values()))
                 or lookups and lookups._asking)
@@ -26,7 +27,7 @@ def _working() -> bool:
 def settle(limit: float = 30):
     """Wait until every send, store refresh and PR lookup ended."""
     end = time.monotonic() + limit
-    while _working():
+    while working():
         if time.monotonic() >= end:
             raise AssertionError("a thread that may start a program never ended")
         time.sleep(0.02)
