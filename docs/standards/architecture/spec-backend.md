@@ -68,7 +68,7 @@ are read and how a change lands. Three do: `GitBackend`, `PostgresBackend`, and 
 | `_held()`, `_fresh(spec_id)` | a snapshot of what it has with nobody asked (`held_config`), and of what everybody sees now (`read_spec_fetched`, `fetch_now`); both default to `_view()` |
 | a `Snapshot` | `paths(prefix, deep)`, `version(path)`, and in one batch each `texts(paths)`, `raws(paths)` for the bytes of a log, and `readable(paths)`, with None for one nobody can read. It never changes under its reader, and remembers what was read |
 | `_land(apply, message, sync)` | runs `apply(snapshot)` and makes its changes the store's, all or none, again when another writer came first; refuses a race it lost for good. Without `sync` the write may wait in this clone |
-| `_merge(path, read, mine, current)` | the text to write when the document moved after it was read; None, the default, refuses the write |
+| `_merge(path, read, mine, current, stated)` | the text to write when the document moved after it was read, `stated` being the sections the write says, changed or not; None, the default, refuses the write |
 | `_stale(…)` | the refusal of a document that moved and that `_merge` could not join |
 | `_lean_rows(snapshot)` | where the rows of a lean listing are kept; the default is the cache of this machine |
 | `_reserve()` | the next id, unique for every clone, or 0 when `_land` allocates it with the document |
@@ -172,6 +172,11 @@ transaction that lands everything or nothing, and it is everybody's when it answ
 - **Two writers of different sections of a spec both land**, joined by `merge_documents`. The same section, a
   change of what comes before the sections on either side, and a join that would be cut back into other
   sections refuse with `sp-pg-stale-write`, which names the spec and the section.
+  A section the command states (`info[STATED]`) counts as changed even when its words did not. The blank
+  lines at a section's end are nobody's. A new section goes after the nearest one before it that stands; with
+  none, it goes first when nothing is there, and refuses when something is.
+- **The text a write was read at is kept apart from the command's** (`info[BASE]`), on every store: a join
+  starts from it and the leak gate judges against it, so a command that edits `info["text"]` hides nothing.
 - **A snapshot is of one `revision`.** A read that sees two starts again.
 - **What git checks when it sends is checked in the write**: a spec that newly cites a milestone nobody
   declares refuses (`sp-milestone-gone`).
