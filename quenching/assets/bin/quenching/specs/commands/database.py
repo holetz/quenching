@@ -357,6 +357,11 @@ def _rename(args, root: str, out: Emitter, address: Address, repository: str) ->
                                 if held["state"] is None else
                                 {"code": "sp-pg-denied", "exit": 2, "message": f"the repository `{old}` is marked "
                                  f"`{held['state']}` and is not renamed. Nothing was written"})
+        # The same name writes `origin` alone, which the daily role could: it is who prepares that decides.
+        if args.write and not psql.ask("select to_jsonb(has_table_privilege('quenching.repository', 'insert'))"):
+            return out.emit_err(args.json, {"code": "sp-pg-denied", "exit": 2, "message":
+                                            "a rename takes the login that prepares the database. Nothing was "
+                                            "written"})
         taken = new != old and psql.ask("select to_jsonb(count(*)) from quenching.repository r where "
                                         "lower(r.name) = $1 and r.name <> $2", new, old)
         if taken:

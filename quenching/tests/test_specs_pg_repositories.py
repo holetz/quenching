@@ -184,11 +184,13 @@ class Repositories(PgRepo):
         held["specs"]["credential"]["postgres"]["user"] = role
         user.write_text(json.dumps(held))
         forget()
+        self.git("remote", "set-url", "origin", "https://github.com/fork/widgets")
         with mock.patch.dict("os.environ", {SECRET: "daily-secret"}):
-            code, said = self.cq("specs", "database", "rename-repository", "acme/widgets", "acme/tools", "--write")
-        self.assertEqual((2, "sp-pg-denied"), (code, said["code"]), said)
-        self.assertEqual("acme/widgets|1", self.sql("select (select name from quenching.repository), "
-                                                    "(select count(*) from quenching.spec)"))
+            for new in ("acme/tools", "acme/widgets"):
+                code, said = self.cq("specs", "database", "rename-repository", "acme/widgets", new, "--write")
+                self.assertEqual((2, "sp-pg-denied"), (code, said["code"]), said)
+        self.assertEqual("acme/widgets|ssh://github.com/acme/widgets|1", self.sql(
+            "select name, origin, (select count(*) from quenching.spec) from quenching.repository"))
 
 
 if __name__ == "__main__":
