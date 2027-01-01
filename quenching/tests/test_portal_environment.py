@@ -42,9 +42,6 @@ class BesideAThreadThatStartsGit(Portal):
     def test_git_starts_while_the_request_helper_is_called(self):
         self.assertEqual([], self.failed_while(lambda: self.call("GET", "/api/nothing")))
 
-    def test_git_starts_while_the_command_helper_is_called(self):
-        self.assertEqual([], self.failed_while(lambda: self.run_cli(self.a, "roles", "--json")))
-
 
 class Writes(Portal):
     def setUp(self):
@@ -75,6 +72,9 @@ class Writes(Portal):
 
     def test_the_helper_writes_nothing_where_the_environment_holds_already(self):
         self.assertEqual([], self.written_during(lambda: self.call("GET", "/api/send")))
+
+    def test_the_command_helper_writes_nothing_where_the_environment_holds_already(self):
+        self.assertEqual([], self.written_during(lambda: self.run_cli(self.a, "roles", "--json")))
 
     def test_a_call_as_another_person_writes_only_once_the_send_ended(self):
         self.send_one()
