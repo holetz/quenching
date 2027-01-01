@@ -78,9 +78,9 @@ def key_of(key: str, extra: Mapping[str, Key] | None = None) -> Key | None:
 def _store(root: str):
     """`(backend, specs namespace)` of the store branch, or a refusal: a namespace that could not be read is never taken
     for an empty one."""
-    from quenching.specs.backends.git import held_config, open_git_backend   # deferred: the specs pillar is heavy
+    from quenching.specs.backends import declared_store, held_config   # deferred: the specs pillar is heavy
     document, _, _ = repository_document(root)
-    backend = open_git_backend(root)[0] if keeps_git_store(document) else None
+    backend = declared_store(root)[0] if keeps_git_store(document) else None
     if backend is None or not hasattr(backend, "update_config"):
         raise Refused({"code": "cq-config-no-branch", "message": "this repository keeps no configuration on a store branch",
                        "remedy": "write it with --layer project"})

@@ -283,6 +283,14 @@ class TreeBackend(SpecBackend):
         """A folder of this machine for what is derived from the store, or None for no such cache."""
         return None
 
+    def read_notice(self) -> dict | None:
+        """The refused read that still stands, as a command shows it, or None."""
+        return None
+
+    def shown_refusal(self, message: str) -> str:
+        """A refusal's message with nothing that is only this machine's."""
+        return message
+
     def _land_new(self, apply, message, push: bool | str, unreserved: str | None) -> None:
         """Land a creation: sent at once when `push` is True. `unreserved`: why `_reserve` could not
         give an id of its own."""

@@ -692,5 +692,21 @@ class APolicyInAPersonsOwnFile(Hosted):
                               effective(self.path)["warnings"])
 
 
+class TheReadersOfTheConfiguration(Hosted):
+    """An undeclared Azure repository whose remote has no store."""
+    ORIGIN = AZURE
+
+    def test_they_answer_and_ask_no_tracker(self):
+        self.file({})
+        self.assertEqual({}, backends_mod.branch_config(self.path))
+        self.assertEqual(({}, None), backends_mod.held_config(self.path))
+        self.assertEqual(([], []), backends_mod.branch_elements(self.path, "milestone"))
+        self.assertEqual([], backends_mod.store_duplicates(self.path))
+        self.assertIsNone(backends_mod.refused_read(self.path))
+        self.assertEqual(([], {}), (self.asked, backends_mod._ANSWERS))
+        backends_mod.open_backend(self.path)        # the one that does ask, so the silence is theirs
+        self.assertEqual([self.path], list(backends_mod._ANSWERS))
+
+
 if __name__ == "__main__":
     unittest.main()

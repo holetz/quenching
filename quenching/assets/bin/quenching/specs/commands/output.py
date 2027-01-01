@@ -64,7 +64,7 @@ class _HeldStdout:
     def release(self) -> None:
         """Pass what was held on, saying a refused store read and local paths replaced in the stored
         document; from here on nothing is held."""
-        from quenching.specs.backends.git import refused_read
+        from quenching.specs.backends import refused_read
         self.released = True
         text, refused = self.held.getvalue(), refused_read(self.root)
         said = {}

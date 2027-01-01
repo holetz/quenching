@@ -230,6 +230,8 @@ class BackendRefusal(Exception):
 
 
 READ_ONLY_ENV = "QUENCHING_SPECS_READ_ONLY"
+#: Reads answer from what this machine already has, and ask no other.
+NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 RETRY_AFTER_CAP_S = 30.0
 
 

@@ -12,9 +12,8 @@ from quenching.common.output import flag_value, say as print, shell_line
 from quenching.config.schema import unknown_leaves
 from quenching.common.doctor import configuration_warnings
 from quenching.common.io import duplicate_keys_message
-from quenching.specs.backends import open_backend
+from quenching.specs.backends import open_backend, store_duplicates
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import store_duplicates
 from quenching.specs.cards import card_choice
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.commands.validate import _finding

@@ -51,7 +51,7 @@ def _branch_layer(root: str, repository: dict) -> tuple[dict, dict]:
             "unparseable": None, "applies": keeps_git_store(repository)}
     if not info["applies"]:
         return {}, info
-    from quenching.specs.backends.git import branch_config, branch_elements  # deferred: git imports parse
+    from quenching.specs.backends import branch_config, branch_elements  # deferred: git imports parse
     from quenching.specs.config import BRANCH_CONFIG_KEYS
     from quenching.specs.elements import unite
     values = branch_config(root)
@@ -137,7 +137,7 @@ def effective(root: str, repository: dict | None = None) -> dict:
         for leaf, given in registry_leaves({key: value}):
             rows[leaf] = {"key": leaf, "value": given, "source": layer}
     if branch_info["applies"]:
-        from quenching.specs.backends.git import refused_read
+        from quenching.specs.backends import refused_read
         refused = refused_read(root)
         if refused:
             warnings.append(refused["message"])

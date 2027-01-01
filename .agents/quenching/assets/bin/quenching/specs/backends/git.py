@@ -43,7 +43,6 @@ from quenching.common.git import network_command, time_left, unattended_env
 from quenching.common.output import flag_value, mcp_call, printable, root_arg, say as print, shell_line, stderr
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
-from quenching.common.io import loads_noting_duplicates
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
 from quenching.common.leak import (DenylistRefused, declared_denylist, guard_store_name,
@@ -54,7 +53,7 @@ from quenching.common.remote import without_credentials
 from quenching.common.turn import turn
 from quenching.specs import requests as request_model
 from quenching.specs.requests import TRIAGE
-from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
+from quenching.specs.backends.base import (NO_FETCH_ENV, BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact, require_store_writes)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
@@ -89,7 +88,6 @@ GIT_NO_ANSWER = 127   # git did not run, or ran past the timeout
 #: The one limit on a whole `specs new`, over every network command it runs.
 CREATE_DEADLINE_S = 30
 _OUT_OF_TIME = "the time limit for creating a spec ran out before the remote answered"
-NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 PENDING_PREFIX = "refs/quenching/pending/"
 #: Where the writes of one request of a host wait for their one push. No sync of the clone reads or sends it.
 HOST_PENDING_PREFIX = "refs/quenching/pending-host/"
@@ -2857,6 +2855,11 @@ def origin_url(repo: str) -> str | None:
     return url or None
 
 
+def opened_store(root: str) -> GitBackend | None:
+    """The store this process already opened for the repository at `root`, or None."""
+    return _STORES.get((os.path.abspath(find_repo_root(root)), ""))
+
+
 def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBackend | None, dict]:
     """The `git` store for this repository — one instance per repository and process, so the
     config loader and the commands share the one fetch."""
@@ -2908,57 +2911,6 @@ def _ask_store_branch(repo: str) -> bool | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return {0: True, 2: False}.get(code)
-
-
-def held_config(root: str) -> tuple[dict, dict | None]:
-    """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
-    for a configuration that could not be read, which a write must not take for an empty one. Its
-    message names no absolute path of this machine."""
-    backend, _ = open_git_backend(root)
-    if backend is None:
-        why = f"the git store needs a '{DEFAULT_REMOTE}' remote, and this repository has none"
-        again = "add the remote and run it again"
-    else:
-        try:
-            return backend.held_config(), None             # type: ignore[union-attr]
-        except BackendRefusal as refused:
-            why = backend.shown_refusal(refused.err["message"])     # type: ignore[union-attr]
-            again = "run it again"
-    return {}, {"code": "sp-role-policy-unread", "exit": 2,
-                "message": "the role policy could not be read from the store branch, so nothing "
-                           f"was written; {again}: {why}"}
-
-
-def store_duplicates(root: str) -> list[str]:
-    """The repeated keys of the `quenching.json` this process last read from the store branch."""
-    backend = open_git_backend(root)[0]
-    text = backend.config_read if backend else None        # type: ignore[union-attr]
-    try:
-        return loads_noting_duplicates(text)[1] if text else []
-    except ValueError:
-        return []
-
-
-def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
-    """`(elements, unreadable ids)` for the config loader; empty when unreadable, and a refused
-    read is kept for `refused_read`."""
-    backend, err = open_git_backend(root)
-    if err or backend is None:
-        return [], []
-    return backend.read_elements(kind)                     # type: ignore[union-attr]
-
-
-def branch_config(root: str) -> dict:
-    """The branch's specs-axis configuration for the config loader; {} when unreadable, and a
-    refused read is kept for `refused_read`."""
-    backend, err = open_git_backend(root)
-    if err or backend is None:
-        return {}
-    try:
-        return backend.read_config()                       # type: ignore[union-attr]
-    except BackendRefusal as refused:
-        backend.read_refusal = refused.err                 # type: ignore[union-attr]
-        return {}
 
 
 def refused_read(root: str) -> dict | None:

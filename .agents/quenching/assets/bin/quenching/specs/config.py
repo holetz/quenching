@@ -154,12 +154,12 @@ def detect_provider(root: str) -> tuple[str | None, str | None]:
 def _store_values(out: dict, root: str) -> dict:
     """What the store branch declares; `out["configUnread"]` says it could not be read. A repository
     that declares no store and has no remote is not told of one: no store opens there."""
-    from quenching.specs.backends.git import (branch_config, held_config,   # deferred: git imports parse
-                                              origin_url)
+    from quenching.specs.backends import (branch_config, declared_store,   # deferred: backends imports config
+                                          held_config)
     values = branch_config(root)
     if not values:                      # empty, or unreadable: only the second stops a write
         values, unread = held_config(root)
-        if unread and (out["backendDeclared"] or origin_url(find_repo_root(root))):
+        if unread and (out["backendDeclared"] or declared_store(root)[0] is not None):
             out["configUnread"] = unread
     return values
 
@@ -428,7 +428,7 @@ def _repeated_role(envelope: dict, own: dict, branch: dict, root: str,
         return [f"{space}.{key}" for key in ROLE_KEYS for space in ("specs", "shared")
                 if not any(key in layer for layer in without)]
     if git_store:
-        from quenching.specs.backends.git import store_duplicates   # deferred, like branch_config
+        from quenching.specs.backends import store_duplicates   # deferred, like branch_config
         if twice := repeated_key(store_duplicates(root), *named()):
             return STORE_CONFIG, twice
     if twice := repeated_key(envelope["duplicateKeys"], *named(branch)):
@@ -670,7 +670,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     out["iterationsDeclared"] = iterations_leftover(values)
     held, unreadable = [], []
     if out["backend"] == "git":
-        from quenching.specs.backends.git import branch_elements   # deferred, like branch_config
+        from quenching.specs.backends import branch_elements   # deferred, like branch_config
         held, unreadable = branch_elements(root, "milestone")
     united, element_issues = with_elements(values, held, unreadable)
     out["milestones"], out["planIssues"] = read_milestones(united, out["teams"])
@@ -679,7 +679,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     out["okrs"] = values["okrs"] if values.get("okrs") is not None else []
     out["projects"] = values["projects"] if values.get("projects") is not None else []
     if out["backend"] == "git":
-        from quenching.specs.backends.git import refused_read
+        from quenching.specs.backends import refused_read
         refused = refused_read(root)
         if refused:
             out["planIssues"].append({
