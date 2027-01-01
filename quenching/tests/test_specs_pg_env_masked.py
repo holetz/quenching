@@ -68,6 +68,12 @@ class EnvMasked(PgRepo):
         # `served` repeats what the person wrote, and this command is refused by no credential.
         self.assertIn(f"env:{HELD}", self.said(os.environ[HELD]))
 
+    def test_a_name_added_from_the_refusal_is_not_resolved_in_the_next_one(self):
+        os.environ[HELD] = "tok-77aa41c09e.invalid"
+        self.person(host=[f"env:{HELD}"])               # what a person wrote by running the command
+        self.declare(host="evil.example.net")
+        self.said(os.environ[HELD])
+
     def test_a_port_read_from_a_variable_is_not_shown_when_nothing_answers(self):
         os.environ.update({HELD: "1", "QUENCHING_TEST_NAMED": self.server.host})
         self.declare(host="env:QUENCHING_TEST_NAMED", port=f"env:{HELD}")

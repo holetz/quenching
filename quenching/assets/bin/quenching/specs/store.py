@@ -204,7 +204,7 @@ def _foreign_host(host: str, login: dict, declared: str) -> dict:
         return {}
     shown = declared if declared.startswith(_ENV) else host.replace(login["password"], "***")
     served = "this machine alone" if written is None else \
-        ", ".join(f"`{h}`" for h, _ in written) or "no host"
+        ", ".join(f"`{raw}`" for _, raw in written) or "no host"       # a name added from a refusal is the repository's
     command = shell_line(["cq", "config", "set", "--layer", "user", "specs.credential.postgres.host",
                           json.dumps([*(raw for _, raw in written or ()), shown])])
     return _refusal(
