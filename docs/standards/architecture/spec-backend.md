@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381/3382
 maintainer: quenching
 ---
 
@@ -249,6 +249,38 @@ newest. A new spec gets its card after it is written, and records its number. **
 `card` record names, of the declared provider, is written**: a number of this database says nothing of the
 tracker's. A failure is a warning and `cardFailures` beside the success, and never undoes the write. The
 card points at `cq specs show <id>`.
+
+## Several repositories in one database
+
+A database holds the specs of several repositories, each with its own ids, configuration, claims and
+history. **The database is the boundary of access**: who connects reads every repository in it, so a
+repository that needs its own uses another database. `prepare` refuses to add a repository beside others
+without `--share` (`sp-pg-shared`, which names them), and one that differs from another in case alone
+(`sp-pg-repository-case`).
+
+**A repository is its declared name**, `specs.store.postgres.repository`, which is the key of every row.
+Nothing is derived from `origin` while working. A write takes the name once for the whole call, and every
+row it touches takes it from there: a change has no place to name another repository.
+
+**A copied file is caught by the `origin`.** `prepare` keeps the identity of the `origin` it saw: host and
+path, lower-cased, with no user, credential, query, port or `.git`, after `insteadOf`, so ssh and https are
+one and no token reaches a shared database. The forms of Azure Repos are one too, and a relative local
+path is read from the clone.
+
+| The clone's `origin` | Reads | Writes |
+| --- | --- | --- |
+| the same identity, or the database kept none | go on | go on |
+| none | go on, with a warning | go on |
+| the same path on an ssh host that is no domain name (`work`, `github.com-work`) | go on, with a warning | go on |
+| any other | go on, with a warning | refused `sp-pg-repository-origin`, claims and `rebuild` included |
+
+Two ways out: register this clone under its own name (`prepare --share`), or accept the new address.
+
+**A rename is a person's.** `cq specs database rename-repository <old> <new>` shows the rows it moves, the
+`origin` it will keep and the specs of the database that cite `<old>#…`, which are not edited; `--write`
+applies it in one transaction that copies every row to the new name and removes the old one, under the
+lock of a write. The same name twice keeps the `origin` of this clone. It takes the login that prepares:
+the daily role may not add a row of `repository`. Each clone then writes the new name in its file.
 
 ## A store that moved, and a file that is gone
 
