@@ -106,6 +106,21 @@ def refusals_of_a_document(b: Bench):
     return said
 
 
+def a_refused_write_leaves_nothing(b: Bench):
+    """A text that no store can hold (half of a surrogate pair) refuses, and what was there stays."""
+    t, s = b.test, b.store
+    s.write_config({"k": "held"})
+    s.write_artifact(None, "a.md", "held")
+    s.create_spec("plans", document("One"))
+    for call in (lambda: s.write_config({"k": "\udcff"}), lambda: s.write_artifact(None, "a.md", "\udcff"),
+                 lambda: s.write_spec(b.info(1), document("One", "\udcff")),
+                 lambda: s.create_spec("plans", document("Two", "\udcff"))):
+        with t.assertRaises(UnicodeEncodeError):
+            call()
+    return b.said([s.read_config(), s.read_artifact(None, "a.md"), b.info(1)["text"], _rows(s),
+                   [e["kind"] for e in s.list_events()[0]]])
+
+
 def an_archive_with_its_outcome(b: Bench):
     """One write moves the spec and says how it ended, only over what was read."""
     t, s = b.test, b.store
@@ -345,7 +360,7 @@ def the_newest_state(b: Bench):
     return [b.info(1)["text"], b.refused("sp-unknown-id", lambda: s.write_spec_now(5, lambda i: ""))]
 
 
-CASES = (documents, refusals_of_a_document, an_archive_with_its_outcome, pending_requests, imports, sections,
-         chosen_sections, artifacts,
+CASES = (documents, refusals_of_a_document, a_refused_write_leaves_nothing, an_archive_with_its_outcome,
+         pending_requests, imports, sections, chosen_sections, artifacts,
          an_artifact_with_its_document, element_writes, a_batch_is_whole_or_nothing, findings,
          a_repair_takes_its_findings, notes, events, configuration, the_newest_state)
