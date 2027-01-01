@@ -91,7 +91,7 @@ class Opening(PgRepo):
         self.assertEqual("git", open_backend(self.root)[0].name)
 
     def test_nothing_waits_to_be_sent(self):
-        self.assertEqual({"ok": True, "skipped": "the Postgres store holds every write as it lands"},
+        self.assertEqual({"ok": True, "skipped": "every write is already saved", "saved": True},
                          sync_store(self.root))
         self.assertEqual([], self.ok("specs", "push")["sent"])
 

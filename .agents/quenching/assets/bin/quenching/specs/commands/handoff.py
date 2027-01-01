@@ -52,6 +52,7 @@ WORDS = {
            "owned": "Ele pertence à spec {spec}; siga com `/quenching-specs execute {spec}`.",
            "orphan": "nenhuma spec está atrelada; pergunte o que fazer.",
            "unsent": f"não enviado — {CQ} specs push",
+           "saved": "salvo no store — não há o que enviar",
            "local": "só local — este repositório não tem store git de specs"},
     "en": {"paste": "Paste into a new session:",
            "read": "Read the handoff at {locator} before acting: `{command}`.",
@@ -59,6 +60,7 @@ WORDS = {
            "owned": "It belongs to spec {spec}; continue with `/quenching-specs execute {spec}`.",
            "orphan": "no spec is attached; ask what to do.",
            "unsent": f"not sent — {CQ} specs push",
+           "saved": "saved in the store — there is nothing to push",
            "local": "local only — this repository has no git specs store"},
 }
 
@@ -363,7 +365,8 @@ def missing_sections(text: str) -> list[str]:
     return [need for need in REQUIRED if not any(h.startswith(need) for h in heads)]
 
 
-def direction(lang: str, locator: str, command: str | None, spec, sent: bool, local: bool) -> dict:
+def direction(lang: str, locator: str, command: str | None, spec, sent: bool, local: bool,
+              saved: bool = False) -> dict:
     """The block the next session starts from: locator, the command that reads it, the prompt."""
     w = WORDS[lang]
     first = w["read_local"].format(locator=locator) if local \
@@ -372,6 +375,8 @@ def direction(lang: str, locator: str, command: str | None, spec, sent: bool, lo
     lines = ["## Handoff", "", locator, "", w["paste"], "", f"    {first}", f"    {second}"]
     if local:
         lines += ["", w["local"]]
+    elif saved:
+        lines += ["", w["saved"]]
     elif not sent:
         lines += ["", w["unsent"]]
     return {"prompt": f"{first} {second}", "block": "\n".join(lines)}
@@ -421,6 +426,7 @@ def _write(args, root: str, out: Emitter) -> int:
     spec, spec_unread = (int(raw_spec) if raw_spec.isdigit() else raw_spec, None) if raw_spec \
         else _spec_for(backend, _branch(root))
     local, sent, reason, message = backend is None, False, None, None
+    saved = False                # written where everybody reads it: nothing was pushed, or has to be
     locator = None
     if backend is not None:
         try:
@@ -445,19 +451,22 @@ def _write(args, root: str, out: Emitter) -> int:
     else:
         command = f"{CQ} specs artifact read" + (f" --spec {spec}" if spec is not None else "") \
             + f" --name {name}"
-        if args.push and hasattr(backend, "push"):
+        if backend.commits_at_once:
+            saved = True
+        elif args.push and hasattr(backend, "push"):
             try:
                 backend.push()
                 sent = True
             except BackendRefusal as refusal:
                 reason = refusal.err.get("code")
                 message = f"{refusal.err.get('message')} — send it with `{CQ} specs push`"
-    shown = direction(lang, locator, command, spec, sent, local)
+    shown = direction(lang, locator, command, spec, sent, local, saved)
     said = [s for s in (message, spec_unread) if s]
     if said:
         shown["block"] = "\n\n".join([shown["block"], *said])
     obj = {"ok": True, "spec": spec, "name": name, "locator": locator, "read": command,
            "sent": sent, "local": local, "reason": reason, "message": message, **shown,
+           **({"saved": True} if saved else {}),
            **({"specUnread": spec_unread} if spec_unread else {})}
     out.emit(args.json, obj, shown["block"])
     return 0
