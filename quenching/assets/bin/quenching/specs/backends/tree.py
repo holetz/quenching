@@ -267,6 +267,10 @@ class TreeBackend(SpecBackend):
         `read`, or None to refuse the write."""
         return None
 
+    def _lean_rows(self, snapshot: Snapshot) -> LeanCache:
+        """Where the rows of a lean listing are kept, by phase and version."""
+        return LeanCache(self._lean_cache_dir())
+
     def _stale(self, spec_id: int, info: dict, mine: str, current: str, version: str | None) -> BackendRefusal:
         """The refusal of a write over a document that moved since `info` was read, and that `_merge` could not
         join."""
@@ -422,10 +426,9 @@ class TreeBackend(SpecBackend):
                    requests: bool = False) -> list[dict]:
         """A pending request is left out unless `requests` asks for it (spec 3361)."""
         snapshot = self._view()
+        cache = self._lean_rows(snapshot) if lean else None
         index = self._read_index(snapshot)
-        cache = None
-        if lean:
-            cache = LeanCache(self._lean_cache_dir())
+        if cache is not None:
             # Only what the cache has not derived yet is read: a warm listing loads no text.
             cold = [path for spec_phase, path in index.values()
                     if phase in (None, spec_phase)

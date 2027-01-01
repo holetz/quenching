@@ -6,8 +6,14 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from quenching.specs.parse import derive_info
+from quenching.specs.parse.epics import presentation_level
+from quenching.specs.parse.records import spec_records
 from quenching.specs.parse.sections import section_spans
+from quenching.specs.parse.tasks import spec_progress
 from quenching.specs.parse.text import body_after_frontmatter, split_lines
+
+_STATES = {" ": "open", "x": "done", "!": "blocked"}
 
 
 class Section(NamedTuple):
@@ -34,6 +40,27 @@ def split_document(text: str) -> tuple[str, list[Section]]:
         seen[heading] = repeat + 1
         sections.append(Section(heading, repeat, "".join(lines[start:end])))
     return text[:len(text) - len(body)] + "".join(lines[:first]), sections
+
+
+def derived_columns(spec_id: int, phase: str, text: str) -> tuple[dict, list[dict], dict]:
+    """`(columns, rows of tasks, info)` of a document: what it declares, and nothing that the configuration or
+    another spec decides. They are for a query to filter by; the document stays the truth."""
+    info = derive_info({"id": spec_id, "phase": phase, "folder": phase, "legacy": False, "path": ""}, text)
+    fm = info["frontmatter"]
+    done, _blocked, total = spec_progress(info)
+    columns = {name: _word(fm.get(key)) for name, key in (
+        ("title", "title"), ("type", "workItemType"), ("team", "team"), ("area", "area"), ("owner", "owner"))}
+    columns.update(stage=info["stage"], level=presentation_level(info), captured=_word(info["date"]),
+                   records={name: held for name, held in spec_records(fm).items() if held},
+                   tasks_done=done, tasks_total=total)
+    tasks = [{"label": item["label"] or item["id"], "wave": item["section"], "state": _STATES[item["state"]],
+              "text": item["text"], "files": item["files"], "after": item["after"], "member": _word(item["spec"])}
+             for item in sorted([*info["tasks"], *info["links"]], key=lambda item: item["index"])]
+    return columns, tasks, info
+
+
+def _word(value: object) -> str | None:
+    return None if value is None or value == "" else str(value)
 
 
 #: What a writer changed beside the sections, as a refusal names it.

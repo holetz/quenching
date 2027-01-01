@@ -21,10 +21,11 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import shell_line
 from quenching.specs import activity, elements
 from quenching.specs.backends.base import BackendRefusal, sections_of
-from quenching.specs.backends.pg_rows import merge_documents, split_document
+from quenching.specs.backends.pg_rows import derived_columns, merge_documents, split_document
+from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
 from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered
-from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
-                                           SPECS_DIR, Snapshot, TreeBackend, _is_log, _spec_id, _text_of, blob_id,
+from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
+                                           PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log, _spec_id, _text_of, blob_id,
                                            listed_milestones)
 from quenching.specs.requests import pending_text
 
@@ -66,6 +67,7 @@ class _State(Snapshot):
         self.revision: int | None = None
         self.next_id = 1
         self._specs: dict[int, tuple[str, str]] | None = None           # id -> (phase, version)
+        self._lean: dict[str, dict] | None = None                       # the rows a listing may trust
         self._files: dict[str, str] | None = None                       # path -> version
         self._logs: dict[str, tuple[int, int]] | None = None            # path -> (lines, last revision)
         self._one: dict[str, str | None] = {}                           # version of a file asked for alone
@@ -100,6 +102,30 @@ class _State(Snapshot):
                              "from quenching.spec s where s.repository = r.name")
             self._specs = {i: (phase, version) for i, phase, version in rows}
         return self._specs
+
+    def lean(self) -> dict[str, dict]:
+        """`lean_key -> row` of the listing, of the documents this `cq` or an equal one derived."""
+        if self._lean is None:
+            self.listing()
+        return self._lean
+
+    def listing(self, headings: list[str] | None = None, phase: str | None = None) -> list:
+        """The index and its rows in one statement: `[id, phase, head, {heading: text}]` of each spec, the last
+        two only with `headings`. The head comes where nothing else says whether it is a pending request."""
+        sections = head = "null"
+        values = [PRINT]
+        if headings is not None:
+            values += [json.dumps(headings), phase or ""]
+            head = "case when s.phase = 'plans' and s.derived_by is distinct from $2 then s.head end"
+            sections = ("case when $4 in ('', s.phase) then (select jsonb_object_agg(p.heading, p.text) from "
+                        "quenching.spec_section p where p.repository = s.repository and p.spec = s.id and "
+                        "p.repeat = 0 and p.heading in (select jsonb_array_elements_text($3::jsonb))) end")
+        rows = self._ask("select jsonb_agg(jsonb_build_array(s.id, s.phase, s.version, case when s.derived_by = $2 "
+                         f"then s.lean end, {head}, {sections}) order by s.id) from quenching.spec s "
+                         "where s.repository = r.name", *values)
+        self._specs = {i: (held, version) for i, held, version, *_ in rows}
+        self._lean = {lean_key(held, version): lean for _, held, version, lean, *_ in rows if lean is not None}
+        return [(i, held, head, text) for i, held, _, _, head, text in rows]
 
     def files(self) -> dict[str, str]:
         if self._files is None:
@@ -515,19 +541,32 @@ class PostgresBackend(TreeBackend):
     def _document(self, spec_id: int, path: str, text: str) -> dict:
         head, sections = split_document(text)
         phase = "archive" if path.startswith(PHASE_DIRS["archive"] + "/") else "plans"
+        columns, tasks, info = derived_columns(spec_id, phase, text)
+        lean = {name: derive(info) for name, derive in LEAN_FIELDS.items()}
         return {"id": spec_id, "phase": phase, "version": blob_id(text), "head": head,
-                "sections": [list(section) for section in sections], "derived": {}, "tasks": []}
+                "sections": [list(section) for section in sections],
+                "derived": {**columns, "lean": lean, "derived_by": PRINT}, "tasks": tasks}
+
+    def _lean_rows(self, snapshot: _State) -> LeanCache:
+        held = snapshot.lean()
+        return HeldRows(self._lean_cache_dir(), held, len(held) == len(snapshot.specs()))
 
     def read_sections(self, headings: list[str], phase: str | None = None) -> dict[int, dict[str, str]]:
-        """One statement, which reads the sections asked for and the head of each document."""
-        rows = self.over_one_revision(lambda: self._view()._ask(
-            "select jsonb_agg(jsonb_build_array(s.id, s.phase, s.head, (select jsonb_object_agg(p.heading, p.text) "
-            "from quenching.spec_section p where p.repository = s.repository and p.spec = s.id and p.repeat = 0 "
-            "and p.heading in (select jsonb_array_elements_text($2::jsonb)))) order by s.id) "
-            "from quenching.spec s where s.repository = r.name and s.phase = coalesce(nullif($3, ''), s.phase)",
-            json.dumps(headings), phase or ""))
-        return {i: {h: sections_of(held[h], [h])[h] for h in headings if h in (held or {})}
-                for i, where, head, held in rows if where == "archive" or not pending_text(head)}
+        """One statement, which brings no other section."""
+        out = {}
+
+        def read() -> None:
+            state = self._view()
+            rows = state.listing(headings, phase)
+            for i, held, head, sections in rows:
+                if phase not in (None, held):
+                    continue
+                lean = state.lean().get(lean_key(held, state.specs()[i][1]))
+                if held == "plans" and (lean["pendingRequest"] if lean else pending_text(head)):
+                    continue
+                out[i] = {h: sections_of(sections[h], [h])[h] for h in headings if h in (sections or {})}
+        self.over_one_revision(read)
+        return out
 
     # -- this machine ------------------------------------------------------------- #
     def _locator(self, path: str) -> str:
