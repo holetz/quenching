@@ -428,7 +428,7 @@ def _retire_slot(cwd: str, path: str, primary: str, write: bool = True,
     with `write=False`, would go), else why it stays. Only a clean slot whose HEAD a ref reaches,
     with no undeclared ignored content and no process in it, goes, through `git worktree remove`
     without `--force`. A check that cannot be made keeps the slot; `failed` receives `path` when
-    every check passed and git refused the removal."""
+    every check passed and its files could not be moved or git refused the removal."""
     if _dirty(path) is not False:
         return "uncommitted changes, or git status failed"
     left = _ignored_left(path, primary)
@@ -445,9 +445,15 @@ def _retire_slot(cwd: str, path: str, primary: str, write: bool = True,
         return "a process is running inside it"
     if not write:
         return None
-    _move_handoffs(path, primary)
-    _move_workarea(path, primary, None)
-    cleared = _clear_bootstrap(path)
+    try:
+        _move_handoffs(path, primary)
+        _move_workarea(path, primary, None)
+        cleared = _clear_bootstrap(path)
+    except OSError as exc:
+        if failed is not None:
+            failed.append(path)
+        return (f"its files could not be moved, {_unwritable(exc, primary)} cannot be written "
+                f"({exc}); make that folder writable and run it again")
     _unlink_shared(path, primary)
     _unlock(cwd, path)
     code, _out, err = _git_run(cwd, *SAFE, "worktree", "remove", "--", path)
@@ -511,7 +517,10 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
         for slot in candidates:
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: _unreferenced_head(slot["path"])):
-                if _dirty(slot["path"]) is False:
+                lost = _overwritten(slot["path"], view["primary"], incoming)
+                if lost:
+                    stuck = stuck or _overwrite_refusal(slot, cap, lost)
+                elif _dirty(slot["path"]) is False:
                     try:
                         slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
                         slot["bootstrap"] = _clear_bootstrap(slot["path"])
@@ -521,7 +530,8 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                         return slot
                     except OSError as exc:
                         # Nothing to take: a switch would overwrite what stayed.
-                        stuck = stuck or _move_refusal(slot, view["primary"], cap, exc)
+                        stuck = stuck or _move_refusal(slot, view["primary"], cap, exc,
+                                                       f"free slot {slot['n']}")
                 # Not taken: give it back to the pool still locked, so no cleanup can remove it.
                 _claim(cwd, slot["path"], reason, FREE_REASON)
         return None
@@ -579,28 +589,79 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: holder_state(slot["holder"]) == liveness.LIVE
                       or _unreferenced_head(slot["path"])):
+                try:
+                    # The previous spec's handoff goes to the primary checkout, never left for the
+                    # next spec and never discarded.
+                    slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
+                    slot["workarea"] = _move_workarea(slot["path"], view["primary"],
+                                                      slot["holder"].get("spec"))
+                    slot["bootstrap"] = _clear_bootstrap(slot["path"])
+                except OSError as exc:
+                    # Back to the holder whose files are still there.
+                    _claim(cwd, slot["path"], reason, slot["locked"])
+                    stuck = stuck or _move_refusal(slot, view["primary"], cap, exc,
+                                                   f"slot {slot['n']} of a merged spec")
+                    continue
                 freed.append({"path": slot["path"], "branch": slot["branch"],
                               "spec": slot["holder"].get("spec")})
-                # The previous spec's handoff goes to the primary checkout, never left for the
-                # next spec and never discarded.
-                slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
-                slot["workarea"] = _move_workarea(slot["path"], view["primary"],
-                                                  slot["holder"].get("spec"))
-                slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
     return None, False, failure or stuck
 
 
-def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError) -> dict:
-    """The refusal of a free slot whose files could not be moved out of it: the folder the system
-    would not let us write (the nearest one that exists) and its reason."""
+def _overwritten(path: str, primary: str, incoming: str | None) -> list[str]:
+    """The ignored files of the free slot at `path` that switching to `incoming` would replace:
+    only a path the switch ADDS can be on disk there untracked. A regenerable one is no loss, and
+    neither is one under the work area, which is moved out before the switch."""
+    code, out, _err = _git_run(path, *SAFE, "diff", "--no-renames", "--name-only", "-z",
+                               "--diff-filter=A", "HEAD", incoming) if incoming else (1, "", "")
+    if code != 0:
+        return []
+    # What stands in the way of each added path: a file at it or above it, or a folder at it,
+    # whose whole content goes.
+    found: set[str] = set()
+    for name in filter(None, out.split("\0")):
+        parts = name.split("/")
+        for end in range(1, len(parts) + 1):
+            full = os.path.join(path, *parts[:end])
+            if _is_link(full) or not os.path.lexists(full):
+                break
+            if end == len(parts) or not os.path.isdir(full):
+                found.add("/".join(parts[:end]))
+                break
+    if not found:
+        return []
+    # Of those, only what HEAD does not track: the slot is clean, so that is ignored content.
+    code, out, _err = _git_run(path, *SAFE, "--literal-pathspecs", "ls-files", "-z", "--others",
+                               "--", *sorted(found))
+    areas = _area_names(primary)
+    return [e for e in undeclared(path, list(filter(None, out.split("\0"))),
+                                  declared_regenerable(load_config(primary)))
+            if not _collected(e, areas)]
+
+
+def _overwrite_refusal(slot: dict, cap: int, lost: list[str]) -> dict:
+    """The refusal of a free slot the branch would write over."""
+    return {"code": "git-worktree-slot-would-overwrite", "path": slot["path"], "slot": slot["n"],
+            "max": cap, "files": lost, "needsHuman": True,
+            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: the branch tracks "
+                       f"ignored files it holds, which the switch would overwrite: "
+                       f"{', '.join(lost)} — nothing was changed; move them out and acquire again"}
+
+
+def _unwritable(exc: OSError, primary: str) -> str:
+    """The folder the system would not let us write: the nearest one of `exc` that exists."""
     folder = os.path.dirname(exc.filename) if isinstance(exc.filename, str) else ""
     while folder and not os.path.lexists(folder):
         folder = os.path.dirname(folder)
-    folder = folder or primary
+    return folder or primary
+
+
+def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError, kind: str) -> dict:
+    """The refusal of a slot whose files could not be moved out of it."""
+    folder = _unwritable(exc, primary)
     return {"code": "git-worktree-slot-move-failed", "path": slot["path"], "slot": slot["n"],
             "max": cap, "folder": folder, "needsHuman": True,
-            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: its files could not "
+            "message": f"{kind} ({slot['path']}) was not taken: its files could not "
                        f"be moved, {folder} cannot be written ({exc}) — nothing was deleted; make "
                        "that folder writable and acquire again"}
 
@@ -1500,8 +1561,9 @@ def release(args) -> int:
 
 def migrate(args) -> int:
     """Retire the free sibling slots of a repository whose slots now go inside it. A dry run
-    unless `--write`; a held slot is never touched, and nothing is ever moved. Exit 1 when git
-    refused the removal of a slot the dry run gives as retirable (`failed` on its `kept` entry)."""
+    unless `--write`; a held slot is never touched, and no slot is ever moved. Exit 1 when the
+    files could not be moved out, or git refused the removal, of a slot the dry run gives as
+    retirable (`failed` on its `kept` entry)."""
     view = survey(os.getcwd())
     where = location(view["primary"])
     write = bool(getattr(args, "write", False))

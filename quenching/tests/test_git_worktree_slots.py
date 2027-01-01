@@ -849,6 +849,89 @@ class TheCeiling(SlotRepo):
                          .read_text(encoding="utf-8"), "slot\n")
         self.assertEqual(slots.survey(self.main)["slots"][0]["state"], "free")
 
+    def _branch_tracking(self, *names):
+        """A local branch `plan/2-y` that tracks `names`, and a released slot that ignores them."""
+        _git(self.main, "switch", "-q", "-c", "plan/2-y")
+        for name in names:
+            target = pathlib.Path(self.main, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("tracked\n", encoding="utf-8")
+            _git(self.main, "add", "-f", name)
+        _git(self.main, "commit", "-q", "-m", "tracks them")
+        _git(self.main, "switch", "-q", "main")
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        info = _git(got["path"], "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+        with open(info.strip(), "a", encoding="utf-8") as fh:
+            fh.write("local.env\n/conf\n__pycache__/\n")
+        return pathlib.Path(got["path"])
+
+    def test_an_ignored_file_the_branch_tracks_keeps_the_slot_and_the_file(self):
+        self.config({"min": 1, "max": 1})
+        slot = self._branch_tracking("local.env", "conf/a.txt")
+        (slot / "local.env").write_text("mine\n", encoding="utf-8")
+        (slot / "conf").write_text("mine too\n", encoding="utf-8")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, "git-worktree-slot-would-overwrite"), (code, out.get("code")), out)
+        self.assertEqual(["conf", "local.env"], out["files"])
+        self.assertEqual((slot / "local.env").read_text(encoding="utf-8"), "mine\n")
+        self.assertEqual((slot / "conf").read_text(encoding="utf-8"), "mine too\n")
+        self.assertEqual(slots.survey(self.main)["slots"][0]["state"], "free")
+
+    def test_a_slot_that_would_overwrite_is_passed_over_while_the_pool_has_room(self):
+        slot = self._branch_tracking("local.env")
+        (slot / "local.env").write_text("mine\n", encoding="utf-8")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual(code, 0, out)
+        self.assertNotEqual(out["path"], str(slot))
+        self.assertEqual((slot / "local.env").read_text(encoding="utf-8"), "mine\n")
+
+    def test_a_regenerable_file_the_branch_tracks_does_not_keep_the_slot(self):
+        slot = self._branch_tracking("__pycache__/a.pyc")
+        (slot / "__pycache__").mkdir()
+        (slot / "__pycache__" / "a.pyc").write_text("cache\n", encoding="utf-8")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((0, str(slot)), (code, out.get("path")), out)
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs a folder this user cannot write")
+    def test_a_merged_holder_whose_files_cannot_be_moved_keeps_its_lock(self):
+        self.config({"min": 1, "max": 1})
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        self._leave_handoff(got["path"], "next.md", "slot\n")
+        _age_locks(self.main)
+        lock = slots.survey(self.main)["slots"][0]["locked"]
+        area = pathlib.Path(self.main, ".quenching")
+        area.mkdir(exist_ok=True)
+        area.chmod(0o500)
+        self.addCleanup(area.chmod, 0o700)
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((2, "git-worktree-slot-move-failed"), (code, out.get("code")), out)
+        self.assertEqual(str(area), out["folder"])
+        self.assertEqual(slots.survey(self.main)["slots"][0]["locked"], lock)
+        self.assertEqual(_git(got["path"], "branch", "--show-current").strip(), "plan/1-x")
+
+    def test_tracked_paths_that_change_between_file_and_folder_do_not_keep_the_slot(self):
+        pathlib.Path(self.main, "a").write_text("file\n", encoding="utf-8")
+        pathlib.Path(self.main, "b").mkdir()
+        pathlib.Path(self.main, "b", "x").write_text("in folder\n", encoding="utf-8")
+        _git(self.main, "add", "a", "b/x")
+        _git(self.main, "commit", "-q", "-m", "a file and a folder")
+        _git(self.main, "push", "-q", "origin", "main")
+        _git(self.main, "switch", "-q", "-c", "plan/2-y")
+        _git(self.main, "rm", "-q", "-r", "a", "b")
+        pathlib.Path(self.main, "a").mkdir()
+        pathlib.Path(self.main, "a", "x").write_text("now a folder\n", encoding="utf-8")
+        pathlib.Path(self.main, "b").write_text("now a file\n", encoding="utf-8")
+        _git(self.main, "add", "a/x", "b")
+        _git(self.main, "commit", "-q", "-m", "swapped")
+        _git(self.main, "switch", "-q", "main")
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((0, got["path"]), (code, out.get("path")), out)
+
     def _leave_bootstrap(self, path):
         info = _git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip()
         with open(info, "a", encoding="utf-8") as fh:
