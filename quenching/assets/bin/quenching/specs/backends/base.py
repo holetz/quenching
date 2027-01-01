@@ -227,6 +227,13 @@ def sections_of(text: str, headings: list[str]) -> dict[str, str]:
     return {h: section_text(h, held[h]["body"]) for h in headings if h in held}
 
 
+def unread_notice(refusal: dict) -> dict:
+    """The one line of a store that did not open, for a command that answers from the files."""
+    return {"code": "sp-store-read-refused", "refusal": refusal.get("code"),
+            "message": "the configuration of the store was not read (milestones, objectives and roles "
+                       f"included): {refusal.get('message')}"}
+
+
 class BackendRefusal(Exception):
     """An external backend's call that failed, carried to the CLI boundary as a
     ready-to-emit refusal. Shared by `github` and `azure-boards`.

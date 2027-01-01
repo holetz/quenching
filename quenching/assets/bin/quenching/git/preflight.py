@@ -29,7 +29,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from quenching.common.config import (azure_repository, declared_flow, find_repo_root,
+from quenching.common.config import (OWN_STORES, azure_repository, declared_flow, find_repo_root,
                                       origin_remote)
 from quenching.common.config import load_config as load_envelope
 from quenching.common.git import git_timeout_s, origin_head_branch, timeout_message
@@ -145,6 +145,10 @@ def _claims_or_skipped(cwd: str, remote: str, probe: bool) -> dict:
     if not probe:
         return _check("claims", "skipped", "not probed: pass --probe-claims to create and delete "
                                            "one refs/quenching/claims/* ref on the remote")
+    try:
+        claims.open_store(find_repo_root(cwd) or cwd, remote)
+    except claims.ClaimError as refused:        # no reservation would go to the remote either
+        return _check("claims", "skipped", f"not probed: {refused}")
     return _claims(cwd, remote)
 
 
@@ -190,7 +194,7 @@ def _store(cwd: str, remote: str, backend: str) -> dict:
 
 
 def _types(backend: str) -> dict:
-    if backend in ("git", "postgres"):
+    if backend in OWN_STORES:
         return _check("types", "skipped", f"the {backend} store has no type catalog")
     return _check("types", "unknown", f"backend {backend} catalog is not probed")
 

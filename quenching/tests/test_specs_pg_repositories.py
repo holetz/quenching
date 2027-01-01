@@ -15,6 +15,7 @@ from _pg_repo import CQ, SECRET, PgRepo, forget
 
 from quenching.specs import backends
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.postgres import shape_steps
 from quenching.specs.members import compare_origins, origin_address, origin_identity
 
 DOCUMENT = "---\ntitle: One\ndate: 2026-01-02\n---\n\n# One\n\n## Problem\n\nx\n"
@@ -47,16 +48,80 @@ class Identity(unittest.TestCase):
     def test_a_relative_path_is_read_from_the_clone(self):
         self.assertEqual("/srv/git/widgets", origin_identity("../git/widgets.git", "/srv/clone"))
 
-    def test_only_an_ssh_alias_of_the_same_path_cannot_be_compared(self):
-        kept = "https://github.com/acme/widgets"
-        for url, verdict in (("git@github.com:acme/widgets", "same"), ("git@gh:acme/widgets", "alias"),
-                             ("git@github.com-work:acme/widgets", "alias"), ("git@gh:other/widgets", "other"),
-                             ("https://gh/acme/widgets", "other"), ("git@gitlab.com:acme/widgets", "other"),
-                             ("https://github.com/fork/widgets", "other"), ("", "unknown")):
+    def verdicts(self, verdict, kept, *urls):
+        for url in urls:
             with self.subTest(url):
                 self.assertEqual(verdict, compare_origins(kept, url))
+
+    def test_the_same_path_on_another_host_cannot_be_compared(self):
+        kept = "https://github.com/acme/widgets"
+        self.verdicts("alias", kept, "ssh://git@ssh.github.com:443/acme/widgets.git",
+                      "https://www.github.com/acme/widgets", "git@gitlab.com:acme/widgets", "https://gh/acme/widgets")
+        self.verdicts("alias", "https://gitlab.com/acme/widgets",
+                      "ssh://git@altssh.gitlab.com:443/acme/widgets.git")
+        self.verdicts("alias", "https://bitbucket.org/acme/widgets",
+                      "ssh://git@altssh.bitbucket.org:443/acme/widgets.git")
+
+    def test_a_path_below_a_prefix_is_the_same_path(self):
+        kept = "ssh://git.acme.io/acme/widgets"
+        self.verdicts("alias", kept, "https://git.acme.io/scm/acme/widgets.git",
+                      "https://git.acme.io/gitlab/acme/widgets", "https://ana@web.acme.io/a/b/acme/widgets")
+        self.verdicts("alias", "https://git.acme.io/scm/acme/widgets", "ssh://git@git.acme.io:7999/acme/widgets.git")
+        self.verdicts("alias", "http://git.acme.io/scm/acme/widgets", "ssh://git.acme.io/acme/widgets")
+
+    def test_an_ssh_alias_of_the_same_path_cannot_be_compared(self):
+        kept = "https://github.com/acme/widgets"
+        self.verdicts("alias", kept, "git@gh:acme/widgets", "git@github.com-work:acme/widgets")
         self.assertEqual("alias", compare_origins(origin_address("git@gh:acme/widgets"), kept))
+
+    def test_what_was_the_same_stays_silent(self):
+        kept = "https://github.com/acme/widgets"
+        self.verdicts("same", kept, "git@github.com:acme/widgets", "ssh://ana@github.com:22/acme/widgets",
+                      "https://GitHub.com/Acme/Widgets.git/")
         self.assertEqual("same", compare_origins(None, kept))
+        self.verdicts("unknown", kept, "")
+
+    def test_another_path_is_another_repository(self):
+        kept = "https://github.com/acme/widgets"
+        self.verdicts("other", kept, "https://github.com/other/widgets", "git@gh:other/widgets",
+                      "https://github.com/acme/gadgets", "https://github.com/fork/widgets",
+                      "https://www.github.com/widgets", "https://gitlab.com/group/widgets",
+                      "https://gitlab.com/xacme/widgets", "https://gitlab.com/acme/widgets/more", "/acme/widgets",
+                      "/srv/git/acme/widgets")
+
+    def test_a_local_path_and_an_azure_one_are_compared_whole(self):
+        self.verdicts("other", "/srv/git/acme/widgets", "/mnt/git/acme/widgets", "/acme/widgets",
+                      "https://github.com/acme/widgets", "https://github.com/srv/git/acme/widgets")
+        azure = "https://dev.azure.com/org/one/_git/widgets"
+        self.verdicts("other", azure, "https://dev.azure.com/org/two/_git/widgets",
+                      "git@myazure:v3/org/one/widgets", "https://gh/org/one/widgets")
+        self.verdicts("same", azure, "git@ssh.dev.azure.com:v3/org/one/widgets")
+
+    def registered(self, verdict, *pairs):
+        """Each `(registered, here)`, the first one kept as `prepare` keeps it."""
+        for kept, url in pairs:
+            with self.subTest(kept=kept, here=url):
+                self.assertEqual(verdict, compare_origins(origin_address(kept), url))
+
+    def test_a_longer_path_over_one_transport_is_another_repository(self):
+        at = "@"
+        self.registered("other", ("https://gitlab.com/acme/widgets", "https://gitlab.com/group/acme/widgets.git"),
+                        (f"ssh://git{at}gitlab.com/group/acme/widgets.git", f"git{at}gitlab.com:acme/widgets.git"),
+                        ("http://gitlab.com/acme/widgets", "https://gitlab.com/group/acme/widgets"),
+                        ("git://git.acme.io/scm/acme/widgets", "ssh://git.acme.io/acme/widgets"),
+                        ("ssh://git.acme.io/acme/widgets", "git://git.acme.io/scm/acme/widgets"))
+    def test_an_address_of_azure_that_cannot_be_read_is_compared_whole(self):
+        at = "@"
+        self.registered("other", (f"ssh://one{at}one.visualstudio.com:22/proj/_ssh/widgets",
+                                  f"ssh://two{at}two.visualstudio.com:22/proj/_ssh/widgets"),
+                        ("https://dev.azure.com/org/widgets", "https://gh/org/widgets"),
+                        ("https://gh/org/widgets", "git://ssh.dev.azure.com/org/widgets"))
+
+    def test_a_file_address_with_a_host_is_a_local_path(self):
+        self.registered("other", ("file://localhost/srv/git/acme/widgets.git", "https://github.com/acme/widgets"),
+                        ("https://github.com/acme/widgets", "file://localhost/acme/widgets"),
+                        ("file://server/acme/widgets", "file://other/acme/widgets"))
+        self.registered("same", ("file://localhost/srv/git/acme/widgets", "file://localhost/srv/git/acme/widgets"))
 
 
 class Repositories(PgRepo):
@@ -121,6 +186,20 @@ class Repositories(PgRepo):
         done = self.raw("specs", "new", "Two", "--json")
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertIn("no `origin`", done.stderr)
+
+    def test_another_door_of_the_host_writes_and_says_it(self):
+        for number, url in enumerate(("ssh://git@ssh.github.com:443/acme/widgets.git",
+                                      "https://www.github.com/acme/widgets",
+                                      "https://git.acme.io/scm/acme/widgets.git"), 1):
+            with self.subTest(url):
+                self.origin_is(url)
+                done = self.raw("specs", "new", f"Spec {number}", "--json")
+                self.assertEqual(0, done.returncode, done.stderr)
+                self.assertEqual(1, done.stderr.count("warning:"), done.stderr)
+                self.assertNotIn("an ssh alias", done.stderr)
+                code, said = self.cq("specs", "database", "status")
+                self.assertEqual(1, code, said)
+                self.assertNotIn("an ssh alias", " ".join(said["missing"]))
 
     def test_a_person_accepts_the_new_address(self):
         self.origin_is("https://gitlab.com/acme/widgets")
@@ -219,6 +298,44 @@ class Repositories(PgRepo):
         self.ok("specs", "database", "rename-repository", "Acme/Widgets", "acme/second", "--write")
         self.ok("specs", "database", "prepare", "--write")
         self.assertEqual("acme/second,acme/widgets|4", self.sql(held))
+
+    def twins_at_shape(self, step: int) -> None:
+        """The database as the `cq` of shape `step` left it, with two names that differ in case alone."""
+        self.sql("drop schema if exists quenching_v1 cascade; drop schema quenching cascade")
+        for number, path in shape_steps().items():
+            if number <= step:
+                self.sql(path.read_text(encoding="utf-8"))
+        for repository, count in (("Acme/T", 1), ("acme/t", 2)):
+            self.sql(f"insert into quenching.repository (name, next_id) values ('{repository}', {count + 1})")
+            for number in range(1, count + 1):
+                self.sql("insert into quenching.spec (repository, id, phase, version, head) values "
+                         f"('{repository}', {number}, 'plans', 'x', '{DOCUMENT}')")
+
+    def leave_the_twins_from(self, step: int) -> None:
+        self.twins_at_shape(step)
+        code, said = self.cq("specs", "database", "prepare", "--write")
+        self.assertEqual((2, "sp-pg-repository-case"), (code, said["code"]), said)
+        held = "select string_agg(repository || '=' || n, ',' order by repository collate \"C\") from (select " \
+               "repository, count(*) as n from quenching.spec group by repository) c"
+        self.assertEqual("Acme/T=1,acme/t=2", self.sql(held))
+        self.ok("specs", "database", "rename-repository", "Acme/T", "acme/t-old", "--write")
+        self.assertEqual("acme/t=2,acme/t-old=1", self.sql(held))
+        clones = [self.clone(name) for name in ("acme/t", "acme/t-old")]
+        code, said = self.cq("specs", "database", "prepare", "--write", cwd=clones[0])
+        self.assertEqual(0, code, said)
+        for clone in clones:
+            code, said = self.cq("specs", "new", "After", cwd=clone)
+            self.assertEqual(0, code, said)
+        self.assertEqual("acme/t=3,acme/t-old=2", self.sql(held))
+
+    def test_the_way_out_works_from_shape_1(self):
+        self.leave_the_twins_from(1)
+
+    def test_the_way_out_works_from_shape_2(self):
+        self.leave_the_twins_from(2)
+
+    def test_the_way_out_works_from_shape_3(self):
+        self.leave_the_twins_from(3)
 
     def test_a_rename_in_case_alone(self):
         self.sql("update quenching.repository set name = 'Acme/Widgets'")

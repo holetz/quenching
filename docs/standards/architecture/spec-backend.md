@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381/3382
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381/3382/3407
 maintainer: quenching
 ---
 
@@ -135,12 +135,14 @@ branch's `quenching.json` does, so the same keys win over the file.
 
 | Command | Answer |
 | --- | --- |
-| reads or writes a spec, a finding or a note | refused, `sp-pg-unreachable`, with the way out |
+| a `cq specs` verb whose answer is what the store holds, or that writes it: specs, findings, notes, claims, `teams`, `people`, `areas`, `milestones` and the like | refused with the code of the reason (`sp-pg-*`, `sp-store-*`, `sp-credential-*`), with the way out |
 | `cq git push`, `pr create`, `pr merge` | refused before the code is published: a stamp or a card would be lost |
-| `cq git state`, `cq git conventions`, `cq config check`, `cq config show` | answers from the files, and says in one line that the configuration of the store was not read |
+| `cq git state`, `cq git conventions`, `cq config check`, `cq config show`, `cq specs config` | answers from the files, and says in one line that the configuration of the store was not read |
 | a hook or a guard | never opens the database |
 
 A refused read never turns into an empty configuration, which would switch off a card or a gate in silence.
+The notice comes from the store the file names: a branch that `doctor` opened beside a Postgres store says
+nothing for it.
 
 **What is the truth and what is derived.** Every table has the repository in its key.
 
@@ -273,10 +275,20 @@ path is read from the clone.
 | --- | --- | --- |
 | the same identity, or the database kept none | go on | go on |
 | none | go on, with a warning | go on |
-| the same path on an ssh host that is no domain name (`work`, `github.com-work`) | go on, with a warning | go on |
+| the same path on another host, or below a prefix between http(s) and ssh | go on, with a warning | go on |
 | any other | go on, with a warning | refused `sp-pg-repository-origin`, claims and `rebuild` included |
 
-Two ways out: register this clone under its own name (`prepare --share`), or accept the new address.
+**Only the path tells two repositories apart.** A server answers by more than one address
+(`ssh.github.com` on 443, `www`, an ssh alias), and no list of host names is kept. A path that ends in the
+other by whole parts, with two or more in common, is the same path when one address is http or https and
+the other is ssh: a server serves https below a prefix (`/scm/acme/hh`) and ssh without it. With one
+transport on both sides a longer path is another repository, as a nested group is. A fork on the same host
+has another path. An address of Azure Repos, told by its host alone (`dev.azure.com`, `ssh.dev.azure.com`,
+any `visualstudio.com`), is compared whole, and so are a local path and a `file:` address, with a host in it
+or not. Two different repositories with one path on two
+hosts, in one database, therefore get the warning and not a refusal: give one of them another name.
+
+Two ways out of the refusal: register this clone under its own name (`prepare --share`), or accept the new address.
 
 **A rename is a person's.** `cq specs database rename-repository <old> <new>` shows the rows it moves, the
 `origin` it will keep and the specs of the database that cite `<old>#…`, which are not edited; `--write`
@@ -294,8 +306,11 @@ that would put those writes over the mark refuses, and they stay in the clone.
 
 **A missing file is not a choice of git.** With `.agents/quenching.json` gone from the working tree while
 `HEAD` names another store, every spec command refuses `sp-store-config-lost`, naming the file to restore.
-A code branch older than the key cannot be told apart. A process that already holds a store open goes on
-writing there. `cq specs doctor` warns of a `quenching` branch with no mark beside a Postgres store
+A code branch older than the key cannot be told apart. `cq specs doctor` gives the refusal as an error, and
+`cq git preflight --probe-claims` writes no probe on `origin` then. A process that already holds a store open
+goes on writing there, and while the file is gone or cannot be read it answers the configuration and the
+role policy from that store too; the writes the policy guards are refused while the file is there and cannot
+be read. A file that can be read decides. `cq specs doctor` also warns of a `quenching` branch with no mark beside a Postgres store
 (`sp-store-branch-unmarked`).
 
 Neither guard of `.specs/` lets a hand write that folder where the store is git or Postgres.

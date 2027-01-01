@@ -8,7 +8,7 @@ from __future__ import annotations
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter
 from quenching.specs.legacy.probe import tracker_store
-from quenching.specs.proven_no import names_git, on_known_forge, prove_no, refuse_unreadable
+from quenching.specs.proven_no import names_own_store, on_known_forge, prove_no, refuse_unreadable
 
 SAID = {
     "declared": "the configuration names {provider} as the store of the specs",
@@ -16,6 +16,7 @@ SAID = {
     "git": "the configuration names the git store",
     "migrated": "the `quenching` branch records that the specs were moved to it",
     "none": "no spec was found in a tracker",
+    "postgres": "the configuration names the Postgres store",
 }
 
 
@@ -25,7 +26,7 @@ def cmd_tracker_store(args, root: str, out: Emitter) -> int:
         answer = tracker_store(root)
         if not answer["inUse"]:
             nothing_left = answer["reason"] == "none"       # the tracker of a known forge was asked
-            prove_no(root, declares=names_git, tracker_empty=lambda: nothing_left,
+            prove_no(root, declares=names_own_store, tracker_empty=lambda: nothing_left,
                      owes_nothing=lambda store: store.migration_record() is not None
                      or nothing_left and on_known_forge(root))
     except BackendRefusal as refused:
