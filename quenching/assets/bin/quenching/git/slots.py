@@ -428,7 +428,7 @@ def _retire_slot(cwd: str, path: str, primary: str, write: bool = True,
     with `write=False`, would go), else why it stays. Only a clean slot whose HEAD a ref reaches,
     with no undeclared ignored content and no process in it, goes, through `git worktree remove`
     without `--force`. A check that cannot be made keeps the slot; `failed` receives `path` when
-    every check passed and git refused the removal."""
+    every check passed and its files could not be moved or git refused the removal."""
     if _dirty(path) is not False:
         return "uncommitted changes, or git status failed"
     left = _ignored_left(path, primary)
@@ -445,9 +445,15 @@ def _retire_slot(cwd: str, path: str, primary: str, write: bool = True,
         return "a process is running inside it"
     if not write:
         return None
-    _move_handoffs(path, primary)
-    _move_workarea(path, primary, None)
-    cleared = _clear_bootstrap(path)
+    try:
+        _move_handoffs(path, primary)
+        _move_workarea(path, primary, None)
+        cleared = _clear_bootstrap(path)
+    except OSError as exc:
+        if failed is not None:
+            failed.append(path)
+        return (f"its files could not be moved, {_unwritable(exc, primary)} cannot be written "
+                f"({exc}); make that folder writable and run it again")
     _unlink_shared(path, primary)
     _unlock(cwd, path)
     code, _out, err = _git_run(cwd, *SAFE, "worktree", "remove", "--", path)
@@ -641,13 +647,17 @@ def _overwrite_refusal(slot: dict, cap: int, lost: list[str]) -> dict:
                        f"{', '.join(lost)} — nothing was changed; move them out and acquire again"}
 
 
-def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError, kind: str) -> dict:
-    """The refusal of a slot whose files could not be moved out of it: the folder the system
-    would not let us write (the nearest one that exists) and its reason."""
+def _unwritable(exc: OSError, primary: str) -> str:
+    """The folder the system would not let us write: the nearest one of `exc` that exists."""
     folder = os.path.dirname(exc.filename) if isinstance(exc.filename, str) else ""
     while folder and not os.path.lexists(folder):
         folder = os.path.dirname(folder)
-    folder = folder or primary
+    return folder or primary
+
+
+def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError, kind: str) -> dict:
+    """The refusal of a slot whose files could not be moved out of it."""
+    folder = _unwritable(exc, primary)
     return {"code": "git-worktree-slot-move-failed", "path": slot["path"], "slot": slot["n"],
             "max": cap, "folder": folder, "needsHuman": True,
             "message": f"{kind} ({slot['path']}) was not taken: its files could not "
@@ -1550,8 +1560,8 @@ def release(args) -> int:
 
 def migrate(args) -> int:
     """Retire the free sibling slots of a repository whose slots now go inside it. A dry run
-    unless `--write`; a held slot is never touched, and nothing is ever moved. Exit 1 when git
-    refused the removal of a slot the dry run gives as retirable (`failed` on its `kept` entry)."""
+    unless `--write`; a held slot is never touched, and no slot is ever moved. Exit 1 when the
+    files could not be moved out, or git refused the removal, of a slot the dry run gives as retirable (`failed` on its `kept` entry)."""
     view = survey(os.getcwd())
     where = location(view["primary"])
     write = bool(getattr(args, "write", False))

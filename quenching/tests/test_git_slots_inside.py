@@ -144,6 +144,26 @@ class Retirement(InsideRepo):
         self.assertIn("uncommitted", reasons[3])
         self.assertTrue(all(os.path.isdir(self.beside(n)) for n in (1, 2, 3)))
 
+    @needs_proc
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs a folder this user cannot write")
+    def test_migrate_keeps_a_slot_whose_files_cannot_be_moved_and_names_the_folder(self):
+        self.pool(1)
+        self.inside()
+        with open(os.path.join(self.main, ".git", "info", "exclude"), "a") as fh:
+            fh.write(".quenching/\n")
+        note = pathlib.Path(self.beside(1), ".quenching", "handoff", "next.md")
+        note.parent.mkdir(parents=True)
+        note.write_text("mine\n")
+        area = pathlib.Path(self.main, ".quenching")
+        area.mkdir(exist_ok=True)
+        area.chmod(0o500)
+        self.addCleanup(area.chmod, 0o700)
+        code, payload = self.run_verb("migrate", write=True)
+        self.assertEqual((1, []), (code, payload["retired"]), payload)
+        self.assertIn(str(area), payload["kept"][0]["reason"])
+        self.assertEqual("mine\n", note.read_text())
+        self.assertEqual("free", slots.survey(self.main)["slots"][0]["state"])
+
     def test_migrate_does_nothing_under_sibling(self):
         self.pool(1)
         _code, payload = self.run_verb("migrate", write=True)
