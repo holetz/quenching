@@ -34,6 +34,24 @@ def _get(url: str, path: str, cookie: str = "") -> tuple[int, str, bytes]:
         connection.close()
 
 
+def light_seed(base: pathlib.Path) -> tuple[pathlib.Path, dict]:
+    """A store `serve` starts over, with no spec in it, for the tests that only signal the run: the full seed
+    takes dozens of `cq` processes."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env |= {"XDG_CACHE_HOME": str(base / "cache"), "LOCALAPPDATA": str(base / "cache"),
+            "QUENCHING_USER_CONFIG": str(base / "user.json")}
+    project, origin = base / "project", base / "origin.git"
+    portal_round._run(base, env, "git", "init", "--quiet", "--bare", str(origin))
+    portal_round._run(base, env, "git", "clone", "--quiet", str(origin), str(project))
+    (project / ".agents").mkdir()
+    portal_round._configure(project, "en")
+    return project, env
+
+
+# `serve` over the light store, in a process of its own: this file run with the argument `serve`.
+SERVE = [sys.executable, __file__, "serve"]
+
+
 class PortalRound(unittest.TestCase):
     def test_serve_seeds_a_store_the_portal_reads_and_removes_it_after(self):
         with portal_round.served() as (project, payload):
@@ -55,7 +73,7 @@ class PortalRound(unittest.TestCase):
         """`(exit code or None while it runs, the store is still there)` after `signum` reaches `serve`,
         alone or with its `group`; with `again`, that signal follows every 5 ms until it exits."""
         before = (lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)) if ignored else None
-        served = subprocess.Popen([sys.executable, portal_round.__file__, "serve"], stdout=subprocess.PIPE,
+        served = subprocess.Popen(SERVE, stdout=subprocess.PIPE,
                                   text=True, encoding="utf-8", start_new_session=True, preexec_fn=before)
         try:
             project = None
@@ -125,7 +143,8 @@ class PortalRound(unittest.TestCase):
             os.kill(os.getpid(), signal.SIGTERM)
             real(folder)
 
-        with mock.patch.object(tempfile.TemporaryDirectory, "cleanup", signalled_cleanup):
+        with mock.patch.object(portal_round, "seed", light_seed), \
+                mock.patch.object(tempfile.TemporaryDirectory, "cleanup", signalled_cleanup):
             try:
                 with portal_round.served() as (project, _):
                     pass
@@ -172,7 +191,7 @@ class PortalRound(unittest.TestCase):
             if shell == 0:
                 os.execvpe("bash", ["bash", "--norc", "-i"], env)
             try:
-                os.write(terminal, f"'{sys.executable}' '{portal_round.__file__}' serve\n".encode())
+                os.write(terminal, (" ".join(f"'{part}'" for part in SERVE) + "\n").encode())
                 said, deadline = b"", time.monotonic() + 60
                 while b"Ctrl-C to stop" not in said and time.monotonic() < deadline:
                     if select.select([terminal], [], [], 1)[0]:
@@ -249,4 +268,7 @@ class PortalRound(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["serve"]:
+        portal_round.seed = light_seed
+        sys.exit(portal_round.main())
     unittest.main()
