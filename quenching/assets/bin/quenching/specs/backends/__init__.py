@@ -20,7 +20,7 @@ from quenching.common.git import deadline, unattended
 from quenching.common.io import loads_noting_duplicates
 from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
-from quenching.specs.backends.git import (DEFAULT_REMOTE, STORE_BRANCH, GitBackend, lent_store,
+from quenching.specs.backends.git import (DEFAULT_REMOTE, STORE_BRANCH, GitBackend, has_store_branch, lent_store,
                                           open_git_backend, opened_store)
 from quenching.specs.backends.tree import TreeBackend
 
@@ -198,6 +198,20 @@ def _ask_tracker(root: str, envelope: dict, store: GitBackend) -> dict:
                              f'there, declare `"backend": "git"` in {name}'}
     _ANSWERS[root] = time.monotonic(), refusal
     return refusal
+
+
+def unmarked_branch(root: str) -> bool:
+    """Whether the repository still has a store branch that nothing marks as moved."""
+    if not has_store_branch(root):
+        return False
+    store, err = open_git_backend(root)
+    if err:
+        return False
+    try:
+        store.list_specs()
+    except BackendRefusal:              # marked, or a branch nobody can read
+        return False
+    return True
 
 
 def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend | None, dict]:

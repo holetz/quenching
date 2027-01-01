@@ -79,7 +79,7 @@ def _declared(root: str) -> tuple[Address | None, str, dict]:
     return address, repository, refusal
 
 
-def _missing(held: dict, repository: str, origin: str) -> list[str]:
+def missing_lines(held: dict, repository: str, origin: str) -> list[str]:
     known = max(shape_steps())
     if not held["schema"]:
         return [f"the shape is not prepared: `{PREPARE}`"]
@@ -103,7 +103,7 @@ def _status(args, root: str, out: Emitter, address: Address, repository: str) ->
     finally:
         psql.close()
     origin = without_credentials(origin_remote(root))
-    missing = _missing(held, repository, origin)
+    missing = missing_lines(held, repository, origin)
     if held["step"] and (refused := too_old_refusal(held["step"], held["writer"])):
         missing = [refused.err["message"]]
     where = {"host": address.host, "port": address.port, "database": address.database,
