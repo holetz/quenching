@@ -94,16 +94,21 @@ def leak_hooks(root: str) -> dict:
 
 def declared_controls(root: str) -> tuple[dict, str | None]:
     """`(declared, unreadable)`: each control, `None` (unknown) while the file cannot be read."""
-    shared = namespace(load_config(root, detect_provider_info=False), "shared")
-    git = shared.get("git") if isinstance(shared.get("git"), dict) else {}
-    identity = shared.get("gitIdentity")
+    config = load_config(root, detect_provider_info=False)
+    shared = [namespace(config, "shared")]
+    # A lost file leaves `rules.json` judging by what `HEAD` declares.
+    if not config["present"] and (held := lost_config(find_repo_root(root))):
+        if isinstance(held[1].get("shared"), dict):
+            shared.append(held[1]["shared"])
+    gits = [block["git"] for block in shared if isinstance(block.get("git"), dict)]
     mode, _, unreadable = leak_mode(root)
     # The identity check refuses over a file the one read hides, so nothing here is known either.
     if not unreadable and (passed := passed_over_config(root)):
         unreadable = f"{passed[1] or config_name(passed[0])} cannot be read ({UNREADABLE})"
-    declared = {"protectBranches": git.get("protectBranches") is True,
-                "subjectPatterns": bool(git.get("subjectPatterns")),
-                "gitIdentity": isinstance(identity, dict) and "allowedEmails" in identity,
+    declared = {"protectBranches": any(git.get("protectBranches") is True for git in gits),
+                "subjectPatterns": any(git.get("subjectPatterns") for git in gits),
+                "gitIdentity": any(isinstance(block.get("gitIdentity"), dict)
+                                   and "allowedEmails" in block["gitIdentity"] for block in shared),
                 "leakCheck": mode == "block"}
     return (dict.fromkeys(declared) if unreadable else declared), unreadable
 
