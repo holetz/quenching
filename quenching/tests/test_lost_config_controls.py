@@ -133,6 +133,41 @@ class Doctor(Repository):
         self.assertEqual({None}, set(declared.values()))
         self.assertIn(".claude", unreadable)
 
+    def test_the_controls_head_declares_stay_declared(self):
+        self.committed({"shared": {**IDENTITY["shared"],
+                                   "git": {"protectBranches": True, "subjectPatterns": ["^a: "]}}})
+        self.lose()
+        declared, unreadable = governance.declared_controls(self.root)
+        self.assertIsNone(unreadable)
+        self.assertEqual((True, True, True), (declared["protectBranches"], declared["subjectPatterns"],
+                                              declared["gitIdentity"]))
+
+
+class Deploy(Repository):
+    def deploy(self, *argv, target=None):
+        return self.cq("deploy", "--target", target or self.root, "--json", *argv)
+
+    def test_a_deploy_over_the_lost_file_writes_nothing_and_names_the_restore(self):
+        self.committed({"shared": {"git": {"protectBranches": True}}})
+        self.lose()
+        for argv in ((), ("--write",), ("--write", "--force")):
+            done = self.deploy(*argv)
+            self.assertEqual(2, done.returncode, done.stdout + done.stderr)
+            self.assertIn("ct-deploy-config-lost", done.stdout)
+            self.assertIn("git restore", done.stdout)
+        self.assertEqual(([".agents", ".git"], []),
+                         (sorted(os.listdir(self.root)), os.listdir(os.path.join(self.root, ".agents"))))
+
+    def test_a_committed_deletion_and_a_folder_above_do_not_refuse(self):
+        self.committed({"shared": {"git": {"protectBranches": True}}})
+        self.write("sub/main.py", "")
+        self.lose()
+        done = self.deploy(target=os.path.join(self.root, "sub"))
+        self.assertNotIn("ct-deploy-config-lost", done.stdout)
+        self.git("rm", "--quiet", NAME)
+        self.git("commit", "--quiet", "--no-verify", "-m", "drop")
+        self.assertNotIn("ct-deploy-config-lost", self.deploy().stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

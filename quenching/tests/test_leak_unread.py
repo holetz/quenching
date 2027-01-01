@@ -330,6 +330,15 @@ class Names(Repo):
             leak.scan_staged(str(self.root), self.pats)
         self.assert_one_line(raised.exception.stderr)
 
+    def test_a_secret_in_the_name_of_an_unreadable_blob_is_masked(self):
+        self.stage(f"{KEY}.txt", b"gone\n")
+        sha = self.git("rev-parse", f":{KEY}.txt")
+        (self.root / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            leak.scan_staged(str(self.root), self.pats)
+        self.assertNotIn(KEY, raised.exception.stderr)
+        self.assertIn("***.txt", raised.exception.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
