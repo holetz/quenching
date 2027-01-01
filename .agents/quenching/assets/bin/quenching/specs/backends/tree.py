@@ -50,7 +50,7 @@ def closed_store(state: str | None, where: str) -> BackendRefusal:
     return BackendRefusal({
         "code": "sp-store-moved", "exit": 2, "state": state,
         "message": f"the store {where} is {said}: its specs moved, or are being moved, to another store, so "
-                   "no spec was read or written here. Take the `.agents/quenching.json` that names the new "
+                   "no spec was read or written here. Take the project configuration that names the new "
                    "store, or update `cq` when it does not know the mark; writes this clone has not sent are kept"})
 RECORD_PATH = ".migration.json"
 LOCATOR_PREFIX = "quenching:"
