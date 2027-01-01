@@ -291,7 +291,9 @@ can say).
 
 `"backend": "postgres"` keeps the specs in a Postgres database instead of the branch; a repository
 has one store. A person prepares the database with `cq specs database prepare --write`, and
-`cq specs database status` says what it holds. `cq specs move-store --to postgres` and `--to git` move
+`cq specs database status` says what it holds. One database may hold several repositories
+(`prepare --share`), and `cq specs database rename-repository` renames one.
+`cq specs move-store --to postgres` and `--to git` move
 every spec between the two (a dry run unless `--write`): every byte is compared before the store that is
 left is closed, and a run that stopped is finished by the next one.
 

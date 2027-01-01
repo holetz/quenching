@@ -6,7 +6,7 @@ specs. `doctor`'s contract is to reach the end and report, never to refuse."""
 from __future__ import annotations
 
 import json
-from quenching.common.config import (STORE_KEY_IGNORED, config_name, repository_document,
+from quenching.common.config import (OWN_STORES, STORE_KEY_IGNORED, config_name, repository_document,
                                      store_declaration)
 from quenching.common.output import flag_value, say as print, shell_line
 from quenching.config.schema import unknown_leaves
@@ -62,6 +62,7 @@ def _postgres_findings(root: str) -> list[dict]:
     from quenching.common.config import origin_remote
     from quenching.common.remote import without_credentials
     from quenching.specs.backends import unmarked_branch
+    from quenching.specs.backends.postgres import DERIVED_STEP, REBUILD
     from quenching.specs.commands.database import missing_lines, read_database
     from quenching.specs.commands.move_store import named, written_late
     from quenching.specs.store import postgres_address
@@ -96,6 +97,7 @@ def _postgres_findings(root: str) -> list[dict]:
     psql = Psql(address)
     try:
         held = read_database(psql, repository)
+        stale = backend.stale() if not err and held["step"] >= DERIVED_STEP and not held["denied"] else {}
     except BackendRefusal as refused:
         return findings if err else [*findings, _finding(refused.err["code"], "error", refused.err["message"],
                                                          path=CONFIG_FILE, remedy="run `cq specs database status`")]
@@ -107,11 +109,17 @@ def _postgres_findings(root: str) -> list[dict]:
         f"the database at {address.shown('host')}:{address.shown('port')}/{address.shown('database')} answers as "
         f"{user}: Postgres {held['server']}, shape {held['step']}", path=CONFIG_FILE, user=user,
         shape=held["step"], server=held["server"], remedy="nothing to do"))
-    for line in missing_lines(held, repository, without_credentials(origin_remote(root))):
+    for line in missing_lines(held, repository, without_credentials(origin_remote(root)), root):
         if err and not held["denied"]:
             break                       # the refusal above says it
         findings.append(_finding("sp-pg-missing", "warn", line, path=CONFIG_FILE,
                                  remedy="a person runs `cq specs database prepare`"))
+    if any(stale.values()):
+        said = ", ".join(f"{count} {name}" for name, count in stale.items())
+        findings.append(_finding(
+            "sp-pg-derived-stale", "warn", "rows that the views of `quenching_v1` read were derived by another "
+            f"version of `cq`, or by none: {said}", path=CONFIG_FILE, stale=stale,
+            remedy=f"a person runs `{REBUILD}`"))
     return findings
 
 
@@ -124,6 +132,9 @@ def _store_findings(root: str) -> list[dict]:
     backend, err = open_backend(root)
     refusal = err or getattr(backend, "undecided", None)
     if refusal:
+        if refusal["code"] == "sp-store-config-lost":
+            return [_finding(refusal["code"], "error", refusal["message"], path=refusal["config"],
+                             remedy=f"run `{refusal['remedy']}`, or commit the deletion if it was meant")]
         if not refusal["code"].startswith("sp-store-tracker-"):
             return []                   # said by the configuration findings
         return [_finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,
@@ -458,7 +469,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  path=CONFIG_FILE, key=key,
                                  remedy="compare it with the keys `cq config schema` lists, "
                                         "or remove it"))
-    twice = store_duplicates(root) if cfg["backend"] == "git" else []
+    twice = store_duplicates(root) if cfg["backend"] in OWN_STORES else []
     for said in [*configuration_warnings(root),
                  *([duplicate_keys_message("quenching:quenching.json", twice)] if twice else [])]:
         findings.append(_finding("sp-config-layer", "warn", said, path=CONFIG_FILE,

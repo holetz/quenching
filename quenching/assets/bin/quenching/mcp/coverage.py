@@ -38,6 +38,11 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
                                      "doctor` is the read the server carries",
     ("specs", "database", "prepare"): "creates and upgrades the shape of a database and grants a role, which "
                                       "a person runs; no agent grant may reach it",
+    ("specs", "database", "rebuild"): "writes every derived row of a database again, which a person runs; no "
+                                      "agent grant may reach it",
+    ("specs", "database", "rename-repository"): "moves every row of a repository to another name, or "
+                                                "accepts the `origin` of this clone for it, which a person "
+                                                "decides; no agent grant may reach it",
     ("specs", "export"): "writes a directory of files outside the store, for the operator",
     ("specs", "delegate"): "creates a GitHub cloud-agent task: the human's delegation, and the "
                            "briefing is a remote write no agent grant may reach",

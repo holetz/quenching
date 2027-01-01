@@ -4,10 +4,13 @@ The parts are the truth of the Postgres store: the head (everything before the f
 sections in order, each with its heading line. Joined they are the document, byte for byte."""
 from __future__ import annotations
 
+from datetime import date
 from typing import NamedTuple
 
+from quenching.specs import activity, elements, findings, steps
 from quenching.specs.parse import derive_info
-from quenching.specs.parse.epics import presentation_level
+from quenching.specs.parse.deps import deps_of
+from quenching.specs.parse.epics import parse_items, presentation_level
 from quenching.specs.parse.records import spec_records
 from quenching.specs.parse.sections import section_spans
 from quenching.specs.parse.tasks import spec_progress
@@ -61,6 +64,91 @@ def derived_columns(spec_id: int, phase: str, text: str) -> tuple[dict, list[dic
 
 def _word(value: object) -> str | None:
     return None if value is None or value == "" else str(value)
+
+
+def derived_links(info: dict) -> list[dict]:
+    """Each member item of a composition, then each `dependsOn`."""
+    rows = [{"kind": "member", "target": str(item["spec"]).removeprefix("#"), "label": _word(item["label"]),
+             "wave": item["group"]} for item in parse_items(info) if item["spec"]]
+    return rows + [{"kind": "dependsOn", "target": spec, "label": None, "wave": None}
+                   for spec in deps_of(info["frontmatter"])]
+
+
+#: The kinds of element a query asks for, by the name it uses.
+_ELEMENTS = {"milestone": "milestone", "okr": "objective", "project": "project", "step": "step"}
+
+
+def derived_file(path: str, text: str) -> dict:
+    """`{"finding": row or None, "element": row or None}` of one file of the store."""
+    out: dict = {"finding": None, "element": None}
+    if ident := elements.finding_at(path):
+        out["finding"] = _finding_row(path, ident, text)
+        return out
+    for kind, name in _ELEMENTS.items():
+        if ident := elements.ident_of(kind, path):
+            held = elements.parse(text, ident)
+            out["element"] = None if held is None else _element_row(name, ident, held)
+    return out
+
+
+def _finding_row(path: str, ident: str, text: str) -> dict:
+    row = {"id": ident, "rank": elements._counts(path)[0]}
+    held = elements.parse(text, ident)
+    if held is None or not findings.readable(held, not elements.is_open_finding(path)):
+        return row                  # it still hides an older file of the same finding
+    status, source = held["status"], held["source"]
+    return {**row, "state": status["state"], "severity": held["severity"], "theme": _public(held.get("theme")),
+            "stage": source["stage"], "spec": _number(source.get("spec")),
+            "taken": _number(findings.taker({**held, "taken": elements.log_spec(path)})),
+            "since": status["at"], "returned": _day(held.get("returned"))}
+
+
+def _element_row(kind: str, ident: str, held: dict) -> dict:
+    row = {"kind": kind, "id": ident, "name": _public(held.get("name")), "owner": _public(held.get("owner"))}
+    if kind == "milestone":
+        row.update(due=_day(held.get("due")), ends=_day(held.get("delivered")))
+    elif kind == "step":
+        closed = held.get("closed") if isinstance(held.get("closed"), dict) else {}
+        row.update(state=steps.state_of(held), due=_day(held.get("due")), ends=_day(closed.get("date")))
+    else:
+        period = held.get("period") if isinstance(held.get("period"), dict) else {}
+        row.update(state=_public(held.get("state")) or "active", starts=_day(period.get("start")),
+                   ends=_day(period.get("end")))
+    return row
+
+
+def derived_event(line: str) -> dict | None:
+    """The row of one line of the feed, or None for a line `cq specs activity` does not show."""
+    rows = [row for row in activity.parse_lines(line)[0] if row["kind"] != activity.TRACE_KIND]
+    if not rows:
+        return None
+    event = rows[0]
+    try:
+        at = activity.stamp(activity.datetime.fromisoformat(event["at"].replace("Z", "+00:00")))
+    except (ValueError, OverflowError):
+        at = None
+    fields = event.get("fields") if isinstance(event.get("fields"), list) else []
+    return {"id": _public(event["id"]) or "", "at": at, "kind": _public(event["kind"]) or "",
+            "spec": _number(event.get("spec")), "fields": [_public(f) or "" for f in fields],
+            **{key: _public(event.get(key)) for key in ("actor", "via", "team", "area")}}
+
+
+def _public(value: object) -> str | None:
+    """`value` as a column takes it: a word of a JSON file may hold what Postgres refuses."""
+    if not isinstance(value, str):
+        return None
+    return value.replace("\0", "").encode("utf-8", "ignore").decode("utf-8") or None
+
+
+def _number(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value < 2 ** 62 else None
+
+
+def _day(value: object) -> str | None:
+    try:
+        return date.fromisoformat(str(value)).isoformat()
+    except ValueError:
+        return None
 
 
 #: What a writer changed beside the sections, as a refusal names it.

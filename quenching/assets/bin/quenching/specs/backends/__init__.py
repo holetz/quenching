@@ -13,13 +13,13 @@ import contextlib
 import sys
 import time
 
-from quenching.common.config import (CONFIG_FILE, TRACKER_STORES, alias_remedy, config_name,
+from quenching.common.config import (CONFIG_FILE, OWN_STORES, TRACKER_STORES, alias_remedy, config_name,
                                      enclosing_repository, load_config, lost_config, posix_path,
                                      repository_document, store_declaration)
 from quenching.common.git import deadline, unattended
 from quenching.common.io import loads_noting_duplicates
 from quenching.common.output import say as print, shell_line, stderr
-from quenching.specs.backends.base import BackendRefusal, SpecBackend
+from quenching.specs.backends.base import BackendRefusal, SpecBackend, unread_notice
 from quenching.specs.backends.git import (DEFAULT_REMOTE, STORE_BRANCH, GitBackend, has_store_branch, lent_store,
                                           open_git_backend, opened_store)
 from quenching.specs.backends.tree import TreeBackend
@@ -64,6 +64,17 @@ def held_store(root: str) -> str | None:
     there whatever the file says now."""
     backend = _BACKEND_CACHE.get(root)
     return backend.name if isinstance(backend, TreeBackend) else None
+
+
+def kept_store(root: str) -> TreeBackend | None:
+    """The store of `root` this process holds open while its file is gone or cannot be read: its writes
+    go on there, so its configuration and its role policy are still the ones in effect. None with a
+    file to read, which decides, and in a request that was lent a store, which answers first."""
+    backend = _BACKEND_CACHE.get(root)
+    if not isinstance(backend, TreeBackend) or lent_store(root) is not None:
+        return None
+    document, _, unknown_provider = repository_document(root)
+    return backend if document is None and not unknown_provider else None
 
 
 def lost_store(root: str, present: bool) -> dict | None:
@@ -124,7 +135,7 @@ def config_refusal(root: str, cfg: dict) -> dict | None:
     declared = cfg.get("unknownBackend")
     raw_backend = cfg.get("data", {}).get("backend")
     if not declared and isinstance(raw_backend, str) and raw_backend.strip() \
-            and raw_backend.strip() not in (*TRACKER_STORES, "git", "postgres"):
+            and raw_backend.strip() not in (*TRACKER_STORES, *OWN_STORES):
         declared = raw_backend.strip()
     if declared:
         if declared == "files":
@@ -258,12 +269,32 @@ def _postgres(root: str) -> tuple[TreeBackend | None, dict]:
     return open_postgres_backend(root)
 
 
+def unread_store(root: str) -> dict | None:
+    """Why a store that is not the branch was not read, for a command whose answer is its content:
+    it did not open, or its configuration could not be read. A repository on git is asked nothing."""
+    document, info, _ = repository_document(root)
+    kept = kept_store(root)
+    if store_declaration(document) != "postgres" and (kept is None or kept.name == "git") \
+            and not lost_store(root, info["present"]):
+        return None
+    store, refusal = open_backend(root)
+    if refusal:
+        return refusal
+    try:
+        store.read_config()
+    except BackendRefusal as refused:
+        return refused.err
+    return None
+
+
 # -- what the configuration loaders read of the store ------------------------------- #
 def declared_store(root: str) -> tuple[TreeBackend | None, dict]:
     """The store the repository keeps its configuration in, or a refusal, for whoever asked
-    `keeps_own_store` of the repository's file first. Unlike `open_backend` it never asks a tracker
-    whether specs were left there: that question loads the configuration, which would come back here
-    without end."""
+    `keeps_own_store` of the repository's file first, or the one `kept_store` answers. Unlike
+    `open_backend` it never asks a tracker whether specs were left there: that question loads the
+    configuration, which would come back here without end."""
+    if (kept := kept_store(root)) is not None:
+        return kept, {}
     document, info, _ = repository_document(root)
     if store_declaration(document) == "postgres":
         return _postgres(root)
@@ -327,8 +358,15 @@ def store_duplicates(root: str) -> list[str]:
 
 def refused_read(root: str) -> dict | None:
     """The `read_notice` of the repository's store, when this process opened one and a read of it
-    stands refused until the remote answers after it (`_lift_refusal`); None otherwise."""
-    if backend := opened_store(root):
-        return backend.read_notice()
-    postgres = sys.modules.get("quenching.specs.backends.postgres")
+    stands refused until the remote answers after it (`_lift_refusal`); None otherwise. The store asked
+    is the one the file names: on Postgres, `doctor` also opens the branch, for a question of its own."""
+    if (kept := kept_store(root)) is not None:
+        return kept.read_notice()
+    document, info, _ = repository_document(root)
+    postgres = sys.modules.get("quenching.specs.backends.postgres")     # a git repository never loads it
+    branch = None if store_declaration(document) == "postgres" else opened_store(root)
+    if (postgres or branch is None) and (refusal := lost_store(root, info["present"])):
+        return unread_notice(refusal)
+    if branch is not None:
+        return branch.read_notice()
     return postgres.opened_notice(root) if postgres else None

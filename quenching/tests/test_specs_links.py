@@ -15,6 +15,7 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.specs import members as members_module
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic as epic_cmd
 from quenching.specs.commands import validate as validate_cmd
@@ -218,7 +219,7 @@ class LinkCommands(unittest.TestCase):
             asked.append(("specs", [str(i) for i in ids]))
             return real_specs(ids)
 
-        with mock.patch.object(epic_cmd, "origin_url", return_value="https://x.test/acme/here"), \
+        with mock.patch.object(members_module, "origin_url", return_value="https://x.test/acme/here"), \
                 mock.patch.object(epic_cmd, "read_members", members), \
                 mock.patch.object(self.b, "read_specs", specs):
             self.assertEqual(0, link(self.b, 1, 2)[0])

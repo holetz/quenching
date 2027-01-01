@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; spec 3375; spec 3376; spec 3378
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381/3382/3407/3378
 maintainer: quenching
 ---
 
@@ -126,20 +126,23 @@ credential (`sp-credential-host`, refused before any connection).
 `cq specs database status` reads: the address with no secret, who is connected, the shape and what is
 missing. `prepare` prints the SQL it would run; `--write` runs it, each step in its own transaction, so a
 step that fails leaves the previous shape working, and registers the repository with the `origin` it saw.
-`--grant <role>` gives the daily role read and write on the rows and nothing on the shape. Both are CLI
-only: no agent grant reaches them. The configuration of the specs axis stays in the store, as the
+`--grant <role>` gives the daily role read and write on the rows and nothing on the shape; a step that adds a
+table needs it given again. Both are CLI
+only, as `rebuild` is: no agent grant reaches them. `--reader <role>` gives a role the views alone. The configuration of the specs axis stays in the store, as the
 branch's `quenching.json` does, so the same keys win over the file.
 
 **With the database out of reach.** Connecting waits 5 s, and one command does not try again.
 
 | Command | Answer |
 | --- | --- |
-| reads or writes a spec, a finding or a note | refused, `sp-pg-unreachable`, with the way out |
+| a `cq specs` verb whose answer is what the store holds, or that writes it: specs, findings, notes, claims, `teams`, `people`, `areas`, `milestones` and the like | refused with the code of the reason (`sp-pg-*`, `sp-store-*`, `sp-credential-*`), with the way out |
 | `cq git push`, `pr create`, `pr merge` | refused before the code is published: a stamp or a card would be lost |
-| `cq git state`, `cq git conventions`, `cq config check`, `cq config show` | answers from the files, and says in one line that the configuration of the store was not read |
+| `cq git state`, `cq git conventions`, `cq config check`, `cq config show`, `cq specs config` | answers from the files, and says in one line that the configuration of the store was not read |
 | a hook or a guard | never opens the database |
 
 A refused read never turns into an empty configuration, which would switch off a card or a gate in silence.
+The notice comes from the store the file names: a branch that `doctor` opened beside a Postgres store says
+nothing for it.
 
 **What is the truth and what is derived.** Every table has the repository in its key.
 
@@ -153,6 +156,7 @@ A refused read never turns into an empty configuration, which would switch off a
 | `store_write` | a write by its id, and what became of it, for seven days | bookkeeping |
 | `claim` | the reservation of one spec (§Claims on a Postgres store) | truth |
 | `spec`: the other columns; `spec_task` | what the document declares, and its tasks and items | derived |
+| `spec_link`, `finding`, `element`, `event` | a member or `dependsOn`, a finding's file, an element's file, a line of the feed | derived |
 
 - **The parts are the document.** `head` and the sections in order are its bytes, and there is no second copy.
   They are cut by the splitter of the document (`section_spans`), never by another reading of the markdown.
@@ -161,6 +165,13 @@ A refused read never turns into an empty configuration, which would switch off a
   ignores the columns, derives the row in the cache of its machine, and never rewrites them on a read. A
   column holds what the document declares; what depends on the configuration or on another spec is
   calculated on read.
+- **The other derived rows are written the same way**, by `quenching.store_write` in the transaction of the
+  write. **Who may rely on them** is the views of `quenching_v1`
+  ([spec-store-views.md](../data-modeling/spec-store-views.md)); `cq` reads none of `spec_link`, `finding`,
+  `element` or `event`. Each source keeps the `derived_by` of the code that derived it, and
+  `cq specs database rebuild --write` derives every row again, in batches, from documents it only reads;
+  `doctor` asks for it (`sp-pg-derived-stale`). The step that adds them refuses an older writer, which
+  would leave a row behind with nothing to show it.
 - **A listing reads no document.** The rows come in one statement, with the sections `read_sections` asks for.
 
 **How a write lands.** One write is one call of `quenching.store_write(repository, id, read, changes)`, one
@@ -241,6 +252,50 @@ newest. A new spec gets its card after it is written, and records its number. **
 tracker's. A failure is a warning and `cardFailures` beside the success, and never undoes the write. The
 card points at `cq specs show <id>`.
 
+## Several repositories in one database
+
+A database holds the specs of several repositories, each with its own ids, configuration, claims and
+history. **The database is the boundary of access**: who connects reads every repository in it, so a
+repository that needs its own uses another database. `prepare` refuses to add a repository beside others
+without `--share` (`sp-pg-shared`, which names them), and one that differs from another in case alone
+(`sp-pg-repository-case`). The database holds the second rule itself, by a unique index on the lower-cased
+name (step 4 of the shape), so two `prepare` at the same moment cannot both win. A database that already
+holds such a pair is refused and not changed, until a person renames all but one.
+
+**A repository is its declared name**, `specs.store.postgres.repository`, which is the key of every row.
+Nothing is derived from `origin` while working. A write takes the name once for the whole call, and every
+row it touches takes it from there: a change has no place to name another repository.
+
+**A copied file is caught by the `origin`.** `prepare` keeps the identity of the `origin` it saw: host and
+path, lower-cased, with no user, credential, query, port or `.git`, after `insteadOf`, so ssh and https are
+one and no token reaches a shared database. The forms of Azure Repos are one too, and a relative local
+path is read from the clone.
+
+| The clone's `origin` | Reads | Writes |
+| --- | --- | --- |
+| the same identity, or the database kept none | go on | go on |
+| none | go on, with a warning | go on |
+| the same path on another host, or below a prefix between http(s) and ssh | go on, with a warning | go on |
+| any other | go on, with a warning | refused `sp-pg-repository-origin`, claims and `rebuild` included |
+
+**Only the path tells two repositories apart.** A server answers by more than one address
+(`ssh.github.com` on 443, `www`, an ssh alias), and no list of host names is kept. A path that ends in the
+other by whole parts, with two or more in common, is the same path when one address is http or https and
+the other is ssh: a server serves https below a prefix (`/scm/acme/hh`) and ssh without it. With one
+transport on both sides a longer path is another repository, as a nested group is. A fork on the same host
+has another path. An address of Azure Repos, told by its host alone (`dev.azure.com`, `ssh.dev.azure.com`,
+any `visualstudio.com`), is compared whole, and so are a local path and a `file:` address, with a host in it
+or not. Two different repositories with one path on two
+hosts, in one database, therefore get the warning and not a refusal: give one of them another name.
+
+Two ways out of the refusal: register this clone under its own name (`prepare --share`), or accept the new address.
+
+**A rename is a person's.** `cq specs database rename-repository <old> <new>` shows the rows it moves, the
+`origin` it will keep and the specs of the database that cite `<old>#…`, which are not edited; `--write`
+applies it in one transaction that copies every row to the new name and removes the old one, under the
+lock of a write. The same name twice keeps the `origin` of this clone. It takes the login that prepares:
+the daily role may not add a row of `repository`. Each clone then writes the new name in its file.
+
 ## A store that moved, and a file that is gone
 
 **A store that moved, or is being filled, is refused.** On git the state is `moved.json` at the root of the
@@ -251,8 +306,11 @@ that would put those writes over the mark refuses, and they stay in the clone.
 
 **A missing file is not a choice of git.** With `.agents/quenching.json` gone from the working tree while
 `HEAD` names another store, every spec command refuses `sp-store-config-lost`, naming the file to restore.
-A code branch older than the key cannot be told apart. A process that already holds a store open goes on
-writing there. `cq specs doctor` warns of a `quenching` branch with no mark beside a Postgres store
+A code branch older than the key cannot be told apart. `cq specs doctor` gives the refusal as an error, and
+`cq git preflight --probe-claims` writes no probe on `origin` then. A process that already holds a store open
+goes on writing there, and while the file is gone or cannot be read it answers the configuration and the
+role policy from that store too; the writes the policy guards are refused while the file is there and cannot
+be read. A file that can be read decides. `cq specs doctor` also warns of a `quenching` branch with no mark beside a Postgres store
 (`sp-store-branch-unmarked`).
 
 Neither guard of `.specs/` lets a hand write that folder where the store is git or Postgres.

@@ -26,7 +26,7 @@ from quenching.common.output import say as print
 from quenching.common.output import (CQArgumentParser, OK, owns_streams, _positional_at, _takes_value,
                                      fold_option, refuse, verb_at, comma_list)
 from quenching.common.version import VERSION
-from quenching.specs.backends import opened_once
+from quenching.specs.backends import opened_once, unread_store
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
@@ -1206,8 +1206,8 @@ def _add_migrate_export_serve(sub) -> None:
                     help="copy, compare every byte, close the store that is left, open the new one and name it in "
                          "the configuration; run again, it finishes one that stopped (default: report only)")
 
-    sp = add_json(sub.add_parser("database", help="the Postgres store's database: status, or prepare "
-                                                  "(which also upgrades it)"))
+    sp = add_json(sub.add_parser("database", help="the Postgres store's database: status, prepare "
+                                                  "(which also upgrades it), rebuild or rename-repository"))
     dsub = sp.add_subparsers(dest="database_cmd", metavar="VERB", required=True)
     add_json(dsub.add_parser("status", help="the address, who is connected, the version of the shape and "
                                             "what is missing; a read"))
@@ -1216,6 +1216,20 @@ def _add_migrate_export_serve(sub) -> None:
     pad.add_argument("--write", action="store_true", help="run it (default: print it)")
     pad.add_argument("--grant", metavar="ROLE", help="give ROLE read and write on the rows, nothing on "
                                                      "the shape")
+    pad.add_argument("--reader", metavar="ROLE", help="give ROLE the views of quenching_v1, and nothing else")
+    pad.add_argument("--share", action="store_true", help="register this repository in a database that "
+                                                          "holds others: who connects reads all of them")
+    ren = add_json(dsub.add_parser("rename-repository", help="say what renaming a repository of the database "
+                                                             "changes; the same name twice keeps the `origin` "
+                                                             "of this clone; --write applies it"))
+    ren.add_argument("old", metavar="OLD", help="<owner>/<name> as the database holds it")
+    ren.add_argument("new", metavar="NEW", help="<owner>/<name> from now on")
+    ren.add_argument("--write", action="store_true", help="apply it (default: show)")
+    pad.add_argument("--with-texts", action="store_true", dest="with_texts",
+                     help="with --reader: the views that hold the texts of the documents too")
+    reb = add_json(dsub.add_parser("rebuild", help="say how many derived rows are stale; --write derives every "
+                                                   "one again from the documents"))
+    reb.add_argument("--write", action="store_true", help="run it (default: count)")
 
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "
                                                 "write-only, nothing reads it back"))
@@ -1426,6 +1440,12 @@ DISPATCH: dict = _LazyDispatch({
 })
 
 
+#: The verbs that answer from the files or from git, or that are about the store itself.
+#: Every other one answers with what the store holds, and refuses when a database was not read.
+FROM_FILES = frozenset({"config", "doctor", "tracker-store", "card-choice", "handoff", "database",
+                        "migrate", "move-store", "verify-ran", "mcp", "serve"})
+
+
 def _force_utf8_output() -> None:
     """Spec files are prose — em-dashes, arrows, accented words — and a Windows console
     defaults to cp1252, where printing one raises UnicodeEncodeError AFTER the write
@@ -1494,6 +1514,8 @@ def main(argv: list[str]) -> int:
     guarded = roles.action_of(args.cmd, args) is not None
     with limit, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded) as cfg:
         try:
+            if args.cmd not in FROM_FILES and (refusal := unread_store(root)):
+                return out.emit_err(args.json, refusal)
             # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
             warning, refusal = roles.guard(args.cmd, args, root, cfg)
             if refusal:

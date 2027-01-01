@@ -20,13 +20,15 @@ import uuid
 from collections.abc import Iterator, Mapping
 
 from quenching.common.cache import cache_path
-from quenching.common.config import find_repo_root
+from quenching.common.config import find_repo_root, origin_remote
 from quenching.common.frontmatter import parse_frontmatter
-from quenching.common.output import shell_line
+from quenching.common.output import say, shell_line, stderr
 from quenching.common.version import VERSION
 from quenching.specs import activity, claims, elements
-from quenching.specs.backends.base import STATED, BackendRefusal, require_store_writes, sections_of
-from quenching.specs.backends.pg_rows import derived_columns, merge_documents, split_document
+from quenching.specs.backends.base import (STATED, BackendRefusal, require_store_writes, sections_of,
+                                          unread_notice)
+from quenching.specs.backends.pg_rows import (derived_columns, derived_event, derived_file, derived_links,
+                                                merge_documents, split_document)
 from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
 from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered, run_script
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, BASE, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
@@ -54,12 +56,30 @@ _LOG_ROOTS = (activity.EVENTS_DIR, *LOG_DIRS.values())
 #: The steps of the shape, one file each.
 SHAPE_DIR = pathlib.Path(__file__).resolve().parents[4] / "specs" / "postgres"
 PREPARE = "cq specs database prepare --write"
+REBUILD = "cq specs database rebuild --write"
+#: The first step of the shape with the derived rows and the views.
+DERIVED_STEP = 3
+REBUILD_BATCH = 200
+#: The sources of derived rows of `$1`, of another `derived_by` than `$2`.
+_STALE = ("select jsonb_build_object("
+          "'specs', (select count(*) from quenching.spec where repository = $1 and derived_by is distinct from $2), "
+          "'files', (select count(*) from quenching.store_file where repository = $1 and derived_by is distinct "
+          "from $2), "
+          f"'events', (select count(*) from quenching.store_log where repository = $1 and path like "
+          f"'{activity.EVENTS_DIR}/%' and derived_by is distinct from $2))")
 #: `psql` says a table or a schema is not there.
 NO_SHAPE_STATES = ("42P01", "3F000")
 
 
 def _refusal(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
+
+
+def unregistered(repository: str) -> str:
+    """What to do about a name the database does not hold. It may be the old one of a rename."""
+    return (f"if `{repository}` was renamed, write its new name in `specs.store.postgres.repository`; for a "
+            f"repository that is new, a person registers it with `{PREPARE}` (`--share` beside others), which "
+            "starts it empty")
 
 
 def shape_steps() -> dict[int, pathlib.Path]:
@@ -378,6 +398,7 @@ class PostgresBackend(TreeBackend):
     """The specs of one repository of a database."""
 
     name = "postgres"
+    judge_again = False
     place, where, called = "the Postgres store", "in the Postgres store", "the Postgres store"
     commits_at_once = True
 
@@ -396,10 +417,11 @@ class PostgresBackend(TreeBackend):
     def opens(self, closed: bool = False) -> None:
         """Refuse a database that is not prepared, is too new for this `cq`, does not hold this
         repository or holds it closed, which `closed` admits. One prepared for an older `cq` is read, and
-        takes no write."""
+        takes no write; so is one registered from another `origin` than the one of this clone."""
         try:
             held = self.psql.ask(
                 "select jsonb_build_object('step', s.step, 'writer', s.writer, 'state', (select r.state from "
+                "quenching.repository r where r.name = $1), 'origin', (select r.origin from "
                 "quenching.repository r where r.name = $1)) from quenching.shape s order by s.step desc "
                 "limit 1", self.repository)
         except BackendRefusal as refused:
@@ -419,6 +441,59 @@ class PostgresBackend(TreeBackend):
             self.undecided = {"code": "sp-pg-shape-old", "exit": 2, "step": held["step"], "remedy": PREPARE,
                               "message": f"the database is at shape {held['step']}, older than this `cq` "
                                          f"writes; nothing was written — a person runs `{PREPARE}`"}
+        self._check_origin(held["origin"])
+        #: A refusal of writes is judged again by the next command of a long-lived process.
+        self.judge_again = bool(self.undecided)
+
+    def _check_origin(self, held: str | None) -> None:
+        """A copied configuration file names a repository somebody else registered: with another
+        `origin` this clone reads it and writes nothing. One that cannot be compared is only said."""
+        if not (held and self.repo_root):
+            return
+        from quenching.specs.members import compare_origins, origin_identity    # members imports git
+        here = origin_remote(self.repo_root)
+        verdict = compare_origins(held, here, self.repo_root)
+        if verdict == "same":
+            return
+        kept, seen = origin_identity(held), origin_identity(here, self.repo_root)
+        if verdict == "other":
+            rename = shell_line(["cq", "specs", "database", "rename-repository", self.repository,
+                                 self.repository]) + " --write"
+            message = (f"the repository `{self.repository}` was registered from {kept} and `origin` here is "
+                       f"{seen}: nothing was written. Register this one under its own name (`specs.store."
+                       f"postgres.repository`, then `{PREPARE} --share`), or a person accepts the new address "
+                       f"with `{rename}`")
+            self.undecided = {"code": "sp-pg-repository-origin", "exit": 2, "message": message,
+                              "remedy": rename, "kept": kept, "origin": seen}
+            say(f"warning: {message}", file=stderr())
+        else:
+            why = "this clone has no `origin`" if verdict == "unknown" else \
+                (f"`origin` here is {seen}, which differs only in the host or in a prefix of the path: an alias, "
+                 "another address of the server or another server")
+            say(f"warning: the repository `{self.repository}` was registered from {kept} and {why}: it "
+                "cannot be told whether this is the same repository", file=stderr())
+
+    # -- the other repositories of the database ----------------------------------- #
+    def registered(self, name: str) -> dict | None:
+        """`{name, open, revision, holds}` of the repository `name` in this database, whatever its case, or
+        None: none, or two that differ in case alone and neither is `name`."""
+        rows = self.psql.ask(
+            "select coalesce(jsonb_agg(jsonb_build_object('name', r.name, 'open', r.state = $2, 'revision', "
+            "r.revision, 'holds', "
+            "exists (select 1 from quenching.spec s where s.repository = r.name)) order by r.name), '[]') "
+            "from quenching.repository r where lower(r.name) = $1", name, OPEN_STATE)
+        exact = [row for row in rows if row["name"] == name]
+        return (exact or rows)[0] if exact or len(rows) == 1 else None
+
+    def sibling(self, name: str) -> PostgresBackend:
+        """The specs of another repository of this database, over the same connection, to read
+        alone: every write of it is refused."""
+        other = PostgresBackend(self.psql.address, name)
+        other.psql = self.psql
+        other.undecided = {"code": "sp-pg-foreign", "exit": 2,
+                           "message": f"`{name}` is another repository: its specs are read here and never "
+                                      "written"}
+        return other
 
     # -- the store whole ---------------------------------------------------------- #
     def _mark(self) -> tuple[str, int, dict]:
@@ -566,8 +641,8 @@ class PostgresBackend(TreeBackend):
         return _Index(snapshot) if isinstance(snapshot, _Judged) else super()._index(snapshot)
 
     def no_repository(self) -> BackendRefusal:
-        return _refusal("sp-pg-denied", f"the database holds no repository '{self.repository}'; "
-                        f"nothing was read or written — a person registers it with `{PREPARE}`", remedy=PREPARE)
+        return _refusal("sp-pg-denied", f"the database holds no repository '{self.repository}'; nothing was "
+                        f"read or written — {unregistered(self.repository)}", remedy=PREPARE)
 
     def _merge(self, path: str, read: str | None, mine: str, current: str, stated: tuple = ()) -> str | None:
         """Two writers of different sections both land."""
@@ -843,11 +918,13 @@ class PostgresBackend(TreeBackend):
                 if value is None:
                     out["gone_logs"].append(path)
                 else:
-                    out["logs"].append({"path": path, "lines": [_line(raw) for raw in value.split(b"\n")[:-1]]})
+                    lines = [_line(raw) for raw in value.split(b"\n")[:-1]]
+                    out["logs"].append({"path": path, "lines": lines, **_derived_lines(path, [t for t, _ in lines])})
             elif value is None:
                 out["gone_files"].append(path)
             else:
-                out["files"].append({"path": path, "version": blob_id(value), "text": value})
+                out["files"].append({"path": path, "version": blob_id(value), "text": value,
+                                     "derived": {**derived_file(path, value), "derived_by": PRINT}})
         return out
 
     def _document(self, spec_id: int, path: str, text: str) -> dict:
@@ -856,8 +933,82 @@ class PostgresBackend(TreeBackend):
         columns, tasks, info = derived_columns(spec_id, phase, text)
         lean = {name: derive(info) for name, derive in LEAN_FIELDS.items()}
         return {"id": spec_id, "phase": phase, "version": blob_id(text), "head": head,
-                "sections": [list(section) for section in sections],
+                "sections": [list(section) for section in sections], "links": derived_links(info),
                 "derived": {**columns, "lean": lean, "derived_by": PRINT}, "tasks": tasks}
+
+    # -- the derived rows ----------------------------------------------------------- #
+    def stale(self) -> dict:
+        """`{specs, files, events}`: how many sources have no derived rows of this code."""
+        return self.psql.ask(_STALE, self.repository, PRINT)
+
+    def rebuild(self) -> dict:
+        """Derive every row of the repository again, in batches. The documents are only read. One written
+        meanwhile was derived by its own write, and its batch leaves it alone."""
+        require_store_writes()
+        if self.undecided:
+            raise BackendRefusal(self.undecided)
+        done = {"specs": 0, "files": 0, "events": 0}
+        for name, query, cursor, derive in self._sources():
+            last = None
+            while batch := self.psql.ask(query, self.repository, *cursor(last)):
+                self._send_derived({name: derive(batch)})
+                done["events" if name == "logs" else name] += len(batch)
+                last = batch[-1]
+        return done
+
+    def _sources(self):
+        """`(key of the batch, its query, the cursor after a row, its rows)` of each kind of source."""
+        size = REBUILD_BATCH
+        specs = ("select coalesce(jsonb_agg(jsonb_build_array(g.id, g.phase, g.text) order by g.id), '[]') from "
+                 "(select s.id, s.phase, s.head || coalesce((select string_agg(p.text, '' order by p.position) "
+                 "from quenching.spec_section p where p.repository = s.repository and p.spec = s.id), '') as text "
+                 "from quenching.spec s where s.repository = $1 and s.id > $2::integer order by s.id "
+                 f"limit {size}) g")
+        files = ("select coalesce(jsonb_agg(jsonb_build_array(g.path, g.version, g.text) order by g.path), '[]') "
+                 "from (select f.path, f.version, f.text from quenching.store_file f where f.repository = $1 and "
+                 f"f.path > $2 order by f.path limit {size}) g")
+        logs = ("select coalesce(jsonb_agg(jsonb_build_array(g.path, g.position, g.text) order by g.path, "
+                "g.position), '[]') from (select l.path, l.position, l.text from quenching.store_log l where "
+                f"l.repository = $1 and l.path like '{activity.EVENTS_DIR}/%' and (l.path, l.position) > "
+                f"($2, $3::integer) order by l.path, l.position limit {size}) g")
+
+        def documents(batch: list) -> list[dict]:
+            return [self._document(i, f"{PHASE_DIRS[phase]}/{i}.md", text) for i, phase, text in batch]
+
+        def held_files(batch: list) -> list[dict]:
+            return [{"path": path, "version": version,
+                     "derived": {**derived_file(path, text), "derived_by": PRINT}}
+                    for path, version, text in batch]
+
+        def lines(batch: list) -> list[dict]:
+            return [{"path": path, "from": position, **_derived_lines(path, [text])}
+                    for path, position, text in batch]
+
+        return (("specs", specs, lambda row: (str(row[0]) if row else "0",), documents),
+                ("files", files, lambda row: (row[0] if row else "",), held_files),
+                ("logs", logs, lambda row: (row[0], str(row[1])) if row else ("", "0"), lines))
+
+    def _send_derived(self, rows: dict) -> None:
+        """One batch of `store_rebuild`. It replaces what it writes, so a lost answer is sent again."""
+        unanswered = 0
+        for _ in self._laps("the rebuild kept losing to other writers"):
+            try:
+                said = self.psql.send("select quenching.store_rebuild($1, $2::jsonb)", self.repository,
+                                      json.dumps(rows, ensure_ascii=False))
+            except Unanswered as lost:
+                unanswered += 1
+                if unanswered > 1:
+                    raise BackendRefusal(lost.err) from None
+                continue
+            except BackendRefusal as refused:
+                if refused.err.get("sqlstate") in RETRY_STATES:
+                    continue
+                raise
+            if "state" in said:
+                if said["state"] is None:
+                    raise self.no_repository()
+                raise closed_store(said["state"], self.where)
+            return
 
     def _lean_rows(self, snapshot: _State) -> LeanCache:
         held = snapshot.lean()
@@ -1106,7 +1257,7 @@ for _name in READS:
 
 
 #: `(root, address, password, repository) -> (store, refusal)`: each is opened once, and one that
-#: did not open is not tried again by the same command.
+#: did not open is not tried again by the same command. A root with no address has one of `None`.
 _OPENED: dict[tuple, tuple] = {}
 
 
@@ -1114,8 +1265,11 @@ def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
     """The Postgres store the repository of `root` declares, or why it did not open."""
     from quenching.specs.store import postgres_address     # store imports this package
     address, repository, refusal = postgres_address(root)
-    if refusal:
+    unaddressed = (root, None, None, None)
+    if refusal:                                 # kept as one that did not open, for `opened_notice`
+        _OPENED[unaddressed] = None, refusal
         return None, refusal
+    _OPENED.pop(unaddressed, None)
     key = (root, address.conninfo(), address.password, repository)
     if key not in _OPENED:
         store = PostgresBackend(address, repository, find_repo_root(root))
@@ -1146,7 +1300,7 @@ def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
 def forget_failures() -> None:
     """Let the next command try again: a long-lived process outlives a database that was away."""
     for key, (store, _) in list(_OPENED.items()):
-        if store is None or store.undecided:
+        if store is None or store.undecided or store.judge_again:
             del _OPENED[key]
 
 
@@ -1157,10 +1311,15 @@ def opened_notice(root: str) -> dict | None:
             continue
         if store is not None:
             return store.read_notice()
-        return {"code": "sp-store-read-refused", "refusal": refusal.get("code"),
-                "message": "the configuration of the store was not read (milestones, objectives and "
-                           f"roles included): {refusal.get('message')}"}
+        return unread_notice(refusal)
     return None
+
+
+def _derived_lines(path: str, texts: list[str | None]) -> dict:
+    """What `store_derive` takes of the lines `texts` of a file: nothing for one that is not of the feed."""
+    if activity.path_day(path) is None:
+        return {}
+    return {"derived_by": PRINT, "events": [None if text is None else derived_event(text) for text in texts]}
 
 
 def _line(raw: bytes) -> list[str | None]:

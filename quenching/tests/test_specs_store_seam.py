@@ -44,8 +44,6 @@ COMPARES = {
     "specs/commands/doctor.py": "the file that declares the store it would have anyway",
     "specs/commands/migrate.py": "a repository that already declares the destination of the move",
     "specs/commands/move_store.py": "which of its two stores is the branch: what waits there, and its claims",
-    "specs/config.py": "the backend of the loaded configuration: the store's own, or a tracker",
-    "specs/legacy/probe.py": "the reader of the old stores tells a tracker from a store branch",
     "specs/proven_no.py": "the tracked file that names the store is a proof",
 }
 

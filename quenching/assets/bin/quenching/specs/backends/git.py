@@ -51,7 +51,7 @@ from quenching.common.leak import (DenylistRefused, declared_denylist, guard_sto
 from quenching.common.remote import without_credentials
 from quenching.common.turn import turn
 from quenching.specs.backends.base import (NO_FETCH_ENV, BackendRefusal, SpecBackend)
-from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, closed_store, read_mark,
+from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, STORE_KINDS, closed_store, read_mark,
                                            ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
                                            RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _as_bytes,
                                            _is_log, _is_named, _path_owner, _refusal, _spec_id,
@@ -1005,7 +1005,10 @@ class GitBackend(TreeBackend):
         held = read_mark(tree.texts([MOVED_PATH])[MOVED_PATH])
         state = held.get("state")
         if state != OPEN_STATE:
-            raise closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch", held)
+            refused = closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch", held)
+            if state == "moved" and isinstance(held.get("to"), str) and held["to"] in STORE_KINDS:
+                refused.err["to"] = held["to"]
+            raise refused
 
     def _view(self) -> "_Tree":
         """What a read sees: the remote tip with the clone's pending writes laid over it. The
