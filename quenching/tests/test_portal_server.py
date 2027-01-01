@@ -565,7 +565,9 @@ class Command(unittest.TestCase):
 
 class Socket(unittest.TestCase):
     def test_a_real_socket_serves_the_shell_and_rejects_a_forged_host(self):
-        server = srv.make_server("/tmp", store=MemoryBackend(), token=TOKEN)
+        root = tempfile.TemporaryDirectory()      # not `/tmp`, which holds what the other tests leave
+        self.addCleanup(root.cleanup)
+        server = srv.make_server(root.name, store=MemoryBackend(), token=TOKEN)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
@@ -573,7 +575,8 @@ class Socket(unittest.TestCase):
         port = server.portal.port
 
         def call(headers, path="/api/shell"):
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            # No clock: the first page imports modules and starts git, which a loaded runner has stretched past 5 s.
+            conn = http.client.HTTPConnection("127.0.0.1", port)
             self.addCleanup(conn.close)
             conn.request("GET", path, headers=headers)
             reply = conn.getresponse()
