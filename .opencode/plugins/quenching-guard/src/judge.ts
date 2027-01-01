@@ -2511,24 +2511,33 @@ function textsOf(env: Env, path: string, change: Change): [string, string, boole
   return [current ?? "", result ?? "", true]
 }
 
-function gitBackend(env: Env, root: string, edits: Section): boolean {
+/** O que guarda as specs para cada nome de store que o arquivo pode dar; nenhum deles é `.specs/`. */
+const STORES = new Map([
+  ["git", "the `quenching` branch"],
+  ["postgres", "the Postgres database the configuration names"],
+])
+
+function specStore(env: Env, root: string, edits: Section): string | null {
   for (const name of Array.isArray(edits.configs) ? edits.configs.map(String) : []) {
     const found = env.probe.read(join(root, name))
     if (found === null) continue
     try {
       const document = JSON.parse(found.charCodeAt(0) === 0xfeff ? found.slice(1) : found)
-      return isArgs(document) && (document.backend == null || document.backend === "git")
+      if (!isArgs(document)) return null
+      const named = document.backend ?? "git"
+      return typeof named === "string" ? (STORES.get(named) ?? null) : null
     } catch {
-      return false
+      return null
     }
   }
-  return false
+  return null
 }
 
 function contentReason(env: Env, root: string, full: string, rel: string, change: Change, edits: Section): string | null {
   const specs = text(edits.specsDir)
-  if (specs && rel.startsWith(specs) && gitBackend(env, root, edits)) {
-    return `quenching: \`${rel}\` is not the spec store: the spec store is the \`quenching\` branch. ` +
+  const store = specs && rel.startsWith(specs) ? specStore(env, root, edits) : null
+  if (store) {
+    return `quenching: \`${rel}\` is not the spec store: the spec store is ${store}. ` +
       "Write specs through `cq specs` or the `quenching` MCP tools."
   }
   let texts: [string, string, boolean] | null = null
@@ -2568,7 +2577,7 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
 }
 
 /**
- * `guard-edits` pelo conteúdo: `.specs/` num repositório de store git, `context: fork` e `haiku` introduzidos
+ * `guard-edits` pelo conteúdo: `.specs/` num repositório de store git ou Postgres, `context: fork` e `haiku` introduzidos
  * nas fontes de skill, e um padrão de vazamento introduzido (em testes e fixtures, só vale o marcado como exemplo). O arquivo
  * editado só é lido para um caminho de skill, para qualquer substituição (a junção com o vizinho pode
  * formar o segredo, 2339) ou para um texto inteiro que casa um padrão; a configuração só para `.specs/`.

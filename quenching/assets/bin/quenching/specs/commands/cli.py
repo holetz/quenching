@@ -1196,6 +1196,17 @@ def _add_migrate_export_serve(sub) -> None:
                          "differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
+    sp = add_json(sub.add_parser("database", help="the Postgres store's database: status, or prepare "
+                                                  "(which also upgrades it)"))
+    dsub = sp.add_subparsers(dest="database_cmd", metavar="VERB", required=True)
+    add_json(dsub.add_parser("status", help="the address, who is connected, the version of the shape and "
+                                            "what is missing; a read"))
+    pad = add_json(dsub.add_parser("prepare", help="print the SQL that prepares or upgrades the database "
+                                                   "and registers this repository; --write runs it"))
+    pad.add_argument("--write", action="store_true", help="run it (default: print it)")
+    pad.add_argument("--grant", metavar="ROLE", help="give ROLE read and write on the rows, nothing on "
+                                                     "the shape")
+
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "
                                                 "write-only, nothing reads it back"))
     grp = sp.add_mutually_exclusive_group(required=True)
@@ -1396,6 +1407,7 @@ DISPATCH: dict = _LazyDispatch({
     "tracker-store": "quenching.specs.commands.tracker_store:cmd_tracker_store",
     "card-choice": "quenching.specs.commands.card_choice:cmd_card_choice",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
+    "database": "quenching.specs.commands.database:cmd_database",
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",
     "mcp": "quenching.specs.mcp:cmd_mcp",

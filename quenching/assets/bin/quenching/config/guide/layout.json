@@ -6,7 +6,7 @@
   "environment"
  ],
  "sections": [
-  {"id": "specs", "group": "planning", "parts": [{"id": "store-and-card", "keys": ["backend", "specs.card", "specs.cardAt"]}, {"id": "classification", "keys": ["specs.workItemTypes", "specs.subjects", "specs.tagCatalog"]}, {"id": "priority-and-forecast", "keys": ["specs.classesOfService", "specs.flow", "specs.estimate.writeOnly"]}]},
+  {"id": "specs", "group": "planning", "parts": [{"id": "store-and-card", "keys": ["backend", "specs.credential.postgres.host", "specs.card", "specs.cardAt"]}, {"id": "classification", "keys": ["specs.workItemTypes", "specs.subjects", "specs.tagCatalog"]}, {"id": "priority-and-forecast", "keys": ["specs.classesOfService", "specs.flow", "specs.estimate.writeOnly"]}]},
   {"id": "objectives", "group": "planning", "parts": [{"id": "milestones", "keys": ["specs.milestones"]}, {"id": "objectives-and-projects", "keys": ["specs.okrs", "specs.projects"]}]},
   {"id": "people", "group": "planning", "parts": [{"id": "directory", "keys": ["specs.people", "specs.weeklyHours", "specs.teams", "specs.areas"]}, {"id": "write-permissions", "keys": ["specs.rolePolicy", "specs.hostWrites"]}]},
   {"id": "azure", "group": "planning", "parts": [{"id": "place-of-the-card", "keys": ["specs.azurePlacement", "specs.azureStates", "specs.azureColumns"]}]},
@@ -26,6 +26,7 @@
  ],
  "keys": {
   "backend": {"legacy": true},
+  "specs.credential.postgres.host": {"hint": "db.example.com"},
   "specs.card": {"effect": "capture", "editor": {"kind": "fields", "fields": [{"id": "provider", "kind": "choice", "options": ["none", "github", "azure-boards"]}, {"id": "at", "kind": "choice", "options": ["capture"]}]}},
   "specs.cardAt": {"legacy": true},
   "specs.workItemTypes": {"editor": {"kind": "rows", "keyed": true, "fields": [{"id": "id", "kind": "text", "width": 120, "required": true}, {"id": "name", "kind": "text", "width": 130}, {"id": "description", "kind": "text", "width": 320, "required": true}, {"id": "classOfService", "kind": "choice", "options": ["expedite", "fixed-date", "standard", "intangible"], "width": 140}, {"id": "azure", "kind": "text", "width": 120}, {"id": "github", "kind": "text", "width": 110}, {"id": "default", "kind": "boolean", "width": 70}]}},

@@ -1,22 +1,30 @@
 """Where the spec store lives (the repository's to declare) and where its credential comes
 from (the person's to name).
 
-The repository layer, `.agents/quenching.json`, may say WHICH organisation, project or
-repository: `specs.store.azure.{organization, project}`, `specs.store.github.repository`. It may
-never carry anything that authenticates. The user layer, `~/.config/quenching/config.json`, may
-say WHERE the credential comes from, `specs.credential.<azure|github>`, and never which store.
+The repository layer, `.agents/quenching.json`, may say WHICH organisation, project, repository
+or database: `specs.store.azure.{organization, project}`, `specs.store.github.repository`,
+`specs.store.postgres.{host, port, database, repository}`. It may never carry anything that
+authenticates. The user layer, `~/.config/quenching/config.json`, may say WHERE the credential
+comes from, `specs.credential.<azure|github|postgres>`, and never which store. The Postgres entry
+also says which `host` it may be sent to, because the repository names the host: a clone could name
+one of its own.
 
-The secret travels only in the environment of the one `az`/`gh` subprocess that needs it. It is
+The secret travels only in the environment of the one `az`/`gh`/`psql` subprocess that needs it. It is
 not placed in argv, a refusal, a cache or a file; nothing here writes anywhere."""
 from __future__ import annotations
 
+import ipaddress
+import json
 import os
 import re
 
 from quenching.common.config import _load_user_layer, config_name, repository_document
+from quenching.common.output import shell_line
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.pg_transport import Address
 
-STORE_KEYS = {"azure": ("organization", "project"), "github": ("repository",)}
+STORE_KEYS = {"azure": ("organization", "project"), "github": ("repository",),
+              "postgres": ("host", "port", "database", "repository")}
 SOURCES = ("login", "env")
 # tool -> (variable that holds the token, variable that points at the CLI's own config directory)
 TOOL_ENV = {"azure": ("AZURE_DEVOPS_EXT_PAT", "AZURE_CONFIG_DIR"),
@@ -25,6 +33,11 @@ _SECRET_KEY = re.compile(r"token|pat|passw|secret|key|credential", re.IGNORECASE
 _ORG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
 _VAR = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# One host: a comma would name several to libpq, and the password would go to each.
+_HOST = re.compile(r"^(?:[A-Za-z0-9._:-]+|/[^,\x00-\x1f]*)$")
+_ENV = "env:"
+_URI = ("postgres://", "postgresql://")
+PG_PORT = 5432
 
 
 def _refusal(code: str, message: str, **extra) -> dict:
@@ -50,8 +63,9 @@ def _secret_paths(value, prefix: str):
 
 
 def declared_store(cwd: str) -> tuple[dict, dict]:
-    """`({"azure": {organization, project}, "github": {repository}}, refusal)`: only the
-    tools the repository declares are present, and nothing declared is `({}, {})`."""
+    """`({"azure": {organization, project}, "github": {repository}, "postgres": {…}}, refusal)`:
+    only the tools the repository declares are present, and nothing declared is `({}, {})`. The
+    `postgres` values are as written: `postgres_address` reads their `env:<NAME>`."""
     specs, name = _repository_specs(cwd)
     if "credential" in specs:
         return {}, _refusal(
@@ -87,6 +101,11 @@ def declared_store(cwd: str) -> tuple[dict, dict]:
                     f"{name} `specs.store.{tool}.{key}` is not recognised; the keys "
                     f"are {', '.join(STORE_KEYS[tool])}. No spec was read or written",
                     key=f"specs.store.{tool}.{key}")
+        if tool == "postgres":
+            out[tool], refusal = _postgres_block(block, name)
+            if refusal:
+                return {}, refusal
+            continue
         values = {}
         for key in STORE_KEYS[tool]:
             value = block.get(key)
@@ -113,6 +132,198 @@ def declared_store(cwd: str) -> tuple[dict, dict]:
                 "No spec was read or written")
         out[tool] = values
     return out, {}
+
+
+def _postgres_block(block: dict, name: str) -> tuple[dict, dict]:
+    """The shape of `specs.store.postgres`: `host`, `database` and `repository` are needed, `port`
+    may be left out, and `repository` is written, never a variable."""
+    values: dict = {}
+    for key in STORE_KEYS["postgres"]:
+        value = block.get(key, PG_PORT if key == "port" else None)
+        if key == "port" and type(value) is int:
+            value = str(value)
+        if not isinstance(value, str) or not value.strip():
+            return {}, _refusal(
+                "sp-store-invalid",
+                f"{name} `specs.store.postgres.{key}` must be a non-empty string. No spec was read "
+                "or written", key=f"specs.store.postgres.{key}")
+        values[key] = value.strip()
+    if not _REPO.match(values["repository"]):
+        return {}, _refusal(
+            "sp-store-invalid",
+            f"{name} `specs.store.postgres.repository` must be `<owner>/<name>`, written in the "
+            "file. No spec was read or written", key="specs.store.postgres.repository")
+    return values, {}
+
+
+def _resolved(value: str, key: str) -> tuple[str, dict]:
+    """`value`, or what the variable of `env:<NAME>` holds."""
+    if not value.startswith(_ENV):
+        return value, {}
+    variable = value[len(_ENV):]
+    if not _VAR.match(variable):
+        return "", _refusal("sp-store-invalid", f"`{key}` is `env:` followed by no variable name. "
+                            "No spec was read or written", key=key)
+    found = os.environ.get(variable, "").strip()
+    if not found:
+        return "", _refusal("sp-store-env-missing", f"`{key}` is read from ${variable}, which is not "
+                            "set. No spec was read or written", key=key, variable=variable)
+    return found, {}
+
+
+def is_this_machine(host: str) -> bool:
+    """Whether a connection to `host` stays on this machine: a socket folder or a loopback address."""
+    if host.startswith("/") or host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _named_host(host: str) -> str:
+    """`host` as two spellings of one name compare: no case and no final dot. A socket folder is a
+    path, and is compared as written. Nothing is resolved, so an address is not its name."""
+    return host if host.startswith("/") else host.removesuffix(".").lower()
+
+
+def _foreign_host(host: str, login: dict) -> dict:
+    """The refusal of a `host` the person did not write beside the credential, or {}. Without a
+    `host` there the credential serves this machine alone."""
+    written = login["hosts"]
+    if written is None:
+        if is_this_machine(host):
+            return {}
+    elif _named_host(host) in {_named_host(h) for h, _ in written}:
+        return {}
+    shown = host.replace(login["password"], "***")
+    served = "this machine alone" if written is None else \
+        ", ".join(f"`{h}`" for h, _ in written) or "no host"
+    command = shell_line(["cq", "config", "set", "--layer", "user", "specs.credential.postgres.host",
+                          json.dumps([*(raw for _, raw in written or ()), shown])])
+    return _refusal(
+        "sp-credential-host",
+        f"the repository names the host `{shown}`, and your Postgres credential serves {served}; "
+        f"nothing was sent, and no spec was read or written. If you trust `{shown}` with this "
+        f"password, run `{command}` yourself", host=shown, remedy=command)
+
+
+def _written_hosts(entry: dict) -> tuple[list | None, dict]:
+    """`([(host, as written)], refusal)` of the `host` of the credential; None when it has none."""
+    value = entry.get("host")
+    if value is None:
+        return None, {}
+    listed = [value] if isinstance(value, str) else value
+    if not isinstance(listed, list) or not all(isinstance(h, str) and h.strip() for h in listed):
+        return None, _refusal(
+            "sp-credential-source", "user layer `specs.credential.postgres.host` must be a host name "
+            "or a list of them. No spec was read or written")
+    hosts = []
+    for raw in listed:
+        host, refusal = _resolved(raw.strip(), "specs.credential.postgres.host")
+        if refusal:
+            return None, refusal
+        hosts.append((host, raw.strip()))
+    return hosts, {}
+
+
+def _is_connection_text(value: str) -> bool:
+    """Whether libpq could read `value`, given as a name, as a whole connection of its own."""
+    return "=" in value or value.lower().startswith(_URI)
+
+
+def _postgres_login() -> tuple[dict, dict]:
+    """`({user, password, rootCert, hosts}, refusal)` of `specs.credential.postgres` in the user
+    layer."""
+    layer = _load_user_layer()["namespaces"].get("specs")
+    block = (layer or {}).get("credential") if isinstance(layer, dict) else None
+    entry = block.get("postgres") if isinstance(block, dict) else None
+    wanted = ('declare `{"specs": {"credential": {"postgres": {"source": "env", "user": "<role>", '
+              '"env": "<VARIABLE_NAME>"}}}}` in ~/.config/quenching/config.json')
+
+    def bad(why: str) -> tuple[dict, dict]:
+        return {}, _refusal("sp-credential-source", f"{why}; {wanted}. No spec was read or written")
+
+    if not isinstance(entry, dict):
+        return bad("nothing says how to log in to the Postgres store")
+    if entry.get("source") != "env":
+        return bad(f"user layer `specs.credential.postgres.source` is {entry.get('source')!r}; the "
+                   "password is read from `env`")
+    variable, user, root_cert = entry.get("env"), entry.get("user"), entry.get("rootCert")
+    if not isinstance(variable, str) or not _VAR.match(variable):
+        return bad("user layer `specs.credential.postgres.env` must name an environment variable")
+    if not isinstance(user, str) or not user.strip():
+        return bad("user layer `specs.credential.postgres.user` must name a role")
+    if root_cert is not None and (not isinstance(root_cert, str) or not root_cert.strip()):
+        return bad("user layer `specs.credential.postgres.rootCert` must be the path of a certificate")
+    user, refusal = _resolved(user.strip(), "specs.credential.postgres.user")
+    if refusal:
+        return {}, refusal
+    if _is_connection_text(user):
+        return bad("user layer `specs.credential.postgres.user` is a connection string, not a role")
+    hosts, refusal = _written_hosts(entry)
+    if refusal:
+        return {}, refusal
+    password = os.environ.get(variable)
+    if not password:
+        return {}, _refusal(
+            "sp-credential-env-missing",
+            f"user layer `specs.credential.postgres` takes the password from ${variable}, which is "
+            "not set. No spec was read or written", variable=variable)
+    return {"user": user, "password": password, "hosts": hosts,
+            "rootCert": os.path.expanduser(root_cert.strip()) if root_cert else None}, {}
+
+
+def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
+    """`(address, repository, refusal)` of the Postgres store the repository of `cwd` declares,
+    logged in as the person's own layer says. Every connection starts here, and a host the credential
+    does not serve is refused here, before any of them. TLS is required, with the certificate checked,
+    unless the host is this machine, and nothing turns the check off."""
+    declared, refusal = declared_store(cwd)
+    if refusal:
+        return None, "", refusal
+    block = declared.get("postgres")
+    if block is None:
+        name = config_name(repository_document(cwd)[1]["path"])
+        return None, "", _refusal(
+            "sp-store-invalid", f"{name} names `postgres` as the spec store and has no "
+            "`specs.store.postgres` (host, database, repository). No spec was read or written",
+            key="specs.store.postgres")
+    values = {}
+    for key in ("host", "port", "database"):
+        values[key], refusal = _resolved(block[key], f"specs.store.postgres.{key}")
+        if refusal:
+            return None, "", refusal
+    host, port = values["host"], values["port"]
+    if not _HOST.match(host):
+        return None, "", _refusal("sp-store-invalid", "`specs.store.postgres.host` is not one host "
+                                  "name, address or socket folder. No spec was read or written",
+                                  key="specs.store.postgres.host")
+    if not (port.isascii() and port.isdigit() and 0 < int(port) < 65536):
+        return None, "", _refusal("sp-store-invalid", "`specs.store.postgres.port` is not a port. No "
+                                  "spec was read or written", key="specs.store.postgres.port")
+    if _is_connection_text(values["database"]):
+        return None, "", _refusal("sp-store-invalid", "`specs.store.postgres.database` is a connection "
+                                  "string, not a database name. No spec was read or written",
+                                  key="specs.store.postgres.database")
+    login, refusal = _postgres_login()
+    if refusal:
+        return None, "", refusal
+    for key in ("port", "database"):        # the host is judged below, and shown masked
+        if login["password"] in values[key] and block[key].startswith(_ENV):
+            return None, "", _refusal(
+                "sp-store-invalid", f"`specs.store.postgres.{key}` reads the variable that holds your "
+                "password. No spec was read or written", key=f"specs.store.postgres.{key}")
+    if refusal := _foreign_host(host, login):
+        return None, "", refusal
+    if login["rootCert"]:
+        options = {"sslmode": "verify-full", "sslrootcert": login["rootCert"]}
+    elif is_this_machine(host):
+        options = {"sslmode": "prefer"}
+    else:
+        options = {"sslmode": "verify-full", "sslrootcert": "system"}
+    return (Address(host, values["database"], login["user"], int(port), login["password"], options),
+            block["repository"], {})
 
 
 def credential_env(tool: str) -> tuple[dict, dict]:

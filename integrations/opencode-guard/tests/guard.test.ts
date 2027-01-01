@@ -1137,7 +1137,9 @@ describe("o conteúdo de uma edição", () => {
       writeFileSync(config, document)
       expect(write, document).toThrow(/the spec store is the `quenching` branch/)
     }
-    for (const document of ['{"backend": "github"}', "[]", "{"]) {
+    writeFileSync(config, '{"backend": "postgres"}')
+    expect(write).toThrow(/the spec store is the Postgres database/)
+    for (const document of ['{"backend": "github"}', '{"backend": ["git"]}', "[]", "{"]) {
       writeFileSync(config, document)
       expect(write, document).not.toThrow()
     }

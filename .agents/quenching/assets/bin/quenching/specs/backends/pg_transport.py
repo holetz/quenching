@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from quenching.specs.backends.base import BackendRefusal
 
 OLDEST_PSQL = 16
-CONNECT_TIMEOUT_S = 10
+CONNECT_TIMEOUT_S = 5
 STATEMENT_TIMEOUT_S = 60
 #: The statement undid itself because of another one, so sending it again is safe.
 RETRY_STATES = ("40001", "40P01")
@@ -73,6 +73,23 @@ def quoted(value: str) -> str:
     for char, said in (("\\", "\\\\"), ("'", "\\'"), ("\n", "\\n"), ("\r", "\\r"), ("\t", "\\t")):
         value = value.replace(char, said)
     return f"'{value}'"
+
+
+def run_script(address: Address, sql: str) -> None:
+    """A whole script in one transaction, through a `psql` of its own: all of it happens or none of it."""
+    argv = [address.psql, "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse",
+            "--single-transaction", "-f", "-", "-d", address.conninfo()]
+    try:
+        done = subprocess.run(argv, input=sql.encode("utf-8"), capture_output=True, env=address.environment(),
+                              timeout=STATEMENT_TIMEOUT_S * 2)
+    except subprocess.TimeoutExpired:
+        raise Unanswered(_refusal("sp-pg-unanswered", f"the database at {address.host} did not answer; ask "
+                                  "`cq specs database status` what happened")) from None
+    except OSError as cause:
+        raise Psql._no_client(f"`{address.psql}` did not start ({cause.strerror or cause})") from None
+    if done.returncode:
+        raise BackendRefusal(_refusal("sp-pg-denied", "the database refused the script, and nothing of it was "
+                                      f"kept: {Psql(address)._shown(done.stderr.decode('utf-8', 'replace'))}"))
 
 
 class Psql:
@@ -209,7 +226,8 @@ class Psql:
     def _not_connected(self, lost: Unanswered) -> BackendRefusal:
         said = lost.err["message"]
         denied = any(word in said for word in _TURNED_AWAY) and not any(word in said for word in _AWAY_WORDS)
-        if denied:
+        if denied:                  # the server answered: it is the login it turned away
+            said = said.replace("gave no answer", "turned the login away", 1)
             return BackendRefusal(_refusal(
                 "sp-pg-denied", f"{said}. Check the user, the password, the database and the TLS "
                 "options of the store; nothing was read or written"))

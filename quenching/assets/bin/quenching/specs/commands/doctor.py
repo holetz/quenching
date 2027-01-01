@@ -13,6 +13,7 @@ from quenching.config.schema import unknown_leaves
 from quenching.common.doctor import configuration_warnings
 from quenching.common.io import duplicate_keys_message
 from quenching.specs.backends import open_backend, store_duplicates
+from quenching.specs.backends.pg_transport import Psql
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.cards import card_choice
 from quenching.specs.commands.output import Emitter, front_fields
@@ -55,10 +56,60 @@ def _element_command(verb: str, ident: str | None) -> str:
     return shell_line(["cq", "specs", verb, *(["--"] if ident.startswith("-") else []), ident])
 
 
+def _postgres_findings(root: str) -> list[dict]:
+    """Whether the database answers, as whom, with which shape and what is missing, and the branch
+    nothing marked as moved beside it."""
+    from quenching.common.config import origin_remote
+    from quenching.common.remote import without_credentials
+    from quenching.specs.backends import unmarked_branch
+    from quenching.specs.commands.database import missing_lines, read_database
+    from quenching.specs.store import postgres_address
+
+    findings = []
+    if unmarked_branch(root):
+        findings.append(_finding(
+            "sp-store-branch-unmarked", "warn",
+            "the repository names the Postgres store and still has a `quenching` branch that nothing "
+            "marks as moved: what is only there is not read, and an older clone may still write it",
+            path=CONFIG_FILE, remedy="check that its specs are in the database before you delete the branch"))
+    address, repository, refusal = postgres_address(root)
+    if refusal:
+        return [*findings, _finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,
+                                    remedy="declare the store and the login it names")]
+    backend, err = open_backend(root)
+    refusal = err or getattr(backend, "undecided", None)
+    if refusal:
+        findings.append(_finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,
+                                 remedy=refusal.get("remedy") or "repair it and run `cq specs doctor` again"))
+    if err and err["code"] in ("sp-pg-unreachable", "sp-pg-client"):
+        return findings
+    psql = Psql(address)
+    try:
+        held = read_database(psql, repository)
+    except BackendRefusal as refused:
+        return findings if err else [*findings, _finding(refused.err["code"], "error", refused.err["message"],
+                                                         path=CONFIG_FILE, remedy="run `cq specs database status`")]
+    finally:
+        psql.close()
+    findings.append(_finding(
+        "sp-pg-status", "info",
+        f"the database at {address.host}:{address.port}/{address.database} answers as {held['user']}: "
+        f"Postgres {held['server']}, shape {held['step']}", path=CONFIG_FILE, user=held["user"],
+        shape=held["step"], server=held["server"], remedy="nothing to do"))
+    for line in missing_lines(held, repository, without_credentials(origin_remote(root))):
+        if err and not held["denied"]:
+            break                       # the refusal above says it
+        findings.append(_finding("sp-pg-missing", "warn", line, path=CONFIG_FILE,
+                                 remedy="a person runs `cq specs database prepare`"))
+    return findings
+
+
 def _store_findings(root: str) -> list[dict]:
     """Why the one store does not open, the specs a tracker still holds beside it, and the card nobody
     decided about. Reaching the tracker is this diagnostic's alone: no other verb asks it once the
     branch is there."""
+    if store_declaration(repository_document(root)[0]) == "postgres":
+        return _postgres_findings(root)
     backend, err = open_backend(root)
     refusal = err or getattr(backend, "undecided", None)
     if refusal:
@@ -455,7 +506,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  f"which is not supported and will be refused — no backend "
                                  f"is in effect",
                                  path=CONFIG_FILE, backend=cfg["unknownBackend"],
-                                 remedy="remove the key: the only spec store is `git`"))
+                                 remedy="remove the key, or name `git` or `postgres`"))
     # The config moved to `.claude/`, and a repo that upgrades without moving its file is the
     # one shape where every command keeps working while nothing it declared is read — the
     # silence the two findings above exist to prevent, reappearing one directory over. Named

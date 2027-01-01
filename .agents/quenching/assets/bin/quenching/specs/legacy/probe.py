@@ -52,8 +52,8 @@ def tracker_store(root: str) -> dict:
     refusal = config_refusal(root, envelope)
     if refusal:
         raise BackendRefusal(refusal)
-    if named == "git":
-        return _answer(False, "git", None)
+    if named in ("git", "postgres"):
+        return _answer(False, named, None)
     provider = envelope["provider"] if envelope["provider"] in TRACKERS else None
     if provider is None or provider == "azure-boards" and not _asks_azure(root):
         return _answer(False, "none", provider, 0)      # no store was ever opened from here

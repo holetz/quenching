@@ -17,6 +17,9 @@ Accepted on 2026-12-26. Amends [ADR 0006](0006-specs-move-to-a-git-store-with-th
 `github` and `azure-boards` backends supported and deprecated, and turned the card on by default on GitHub.
 The rules live in [spec-backend](../standards/architecture/spec-backend.md).
 
+Amended by [ADR 0032](0032-postgres-is-a-second-spec-store.md): a repository has one store, and it may be
+git or Postgres.
+
 ## Context
 
 - The remote used to choose the store when the configuration named none. A repository that lost its file, or

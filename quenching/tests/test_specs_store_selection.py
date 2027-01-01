@@ -28,6 +28,7 @@ class TheDeclaredStore(unittest.TestCase):
                 ({"backend": "  "}, "undeclared", True), ({"backend": 3}, "undeclared", True),
                 ({"backend": "git"}, "git", True), ({"backend": " git "}, "git", True),
                 ({"backend": "github"}, "tracker", False), ({"backend": "azure-boards"}, "tracker", False),
+                ({"backend": "postgres"}, "postgres", False),
                 ({"backend": "files"}, "unknown", False), ({"backend": "gitlab"}, "unknown", False)):
             with self.subTest(json.dumps(document)):
                 self.assertEqual((said, kept), (store_declaration(document), keeps_git_store(document)))

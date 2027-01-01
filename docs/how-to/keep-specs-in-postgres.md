@@ -1,0 +1,140 @@
+---
+type: how-to
+title: Keep the specs in Postgres
+description: Go from nothing to a repository whose specs live in a local Postgres — start a server, declare the store and the login, prepare the database, check it and capture the first spec.
+resource: quenching/assets/bin/quenching/specs/commands/database.py
+tags:
+  - how-to
+  - specs
+  - postgres
+timestamp: 2027-01-01
+audience: human
+authority: current
+source: spec 3376 — the declaration, the database commands and the journey test
+maintainer: quenching
+---
+
+# Keep the specs in Postgres
+
+*Audience: a person setting up the Postgres store of one repository · A repository that declares
+nothing keeps its specs on the `quenching` branch, and needs none of this*
+
+You end with a repository whose specs are in a database on your machine.
+
+## Before you start
+
+- **Upgrade `cq` in every clone first.** One that does not know `postgres` refuses the repository,
+  saying that only `git` exists, and writes nothing.
+- **A repository has one store.** This does not move the specs of the `quenching` branch into the
+  database: it starts an empty one.
+- Install `psql` 16 or later (`sudo apt install postgresql-client-16`, `brew install libpq`, or the
+  PostgreSQL installer on Windows).
+- Have a Postgres to connect to. `cq` starts none. The step below uses Docker.
+
+## 1. Start a server
+
+Keep the password in a variable, so that it is in no command line you save:
+
+```bash
+read -rs QUENCHING_PG_PASSWORD && export QUENCHING_PG_PASSWORD
+docker run -d --name quenching-pg -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_PASSWORD="$QUENCHING_PG_PASSWORD" -e POSTGRES_DB=quenching \
+  -v quenching-pg:/var/lib/postgresql postgres:18
+```
+
+The container keeps its data in the volume `quenching-pg`. Export the same variable in every shell
+that runs `cq`.
+
+## 2. Say where the database is
+
+In the repository's `.agents/quenching.json`, which is versioned and holds no secret:
+
+```json
+{
+  "backend": "postgres",
+  "specs": {
+    "store": {
+      "postgres": {
+        "host": "localhost",
+        "port": 5432,
+        "database": "quenching",
+        "repository": "<owner>/<name>"
+      }
+    }
+  }
+}
+```
+
+`repository` is the name the rows are kept under. Write it: `cq` never guesses it while it works.
+When it is missing, `cq specs database status` proposes one from `origin`. `host`, `port` and
+`database` also take `env:<NAME>`, for a repository that should not publish them.
+
+## 3. Say how you log in
+
+In your own `~/.config/quenching/config.json`, never in the repository:
+
+```json
+{"specs": {"credential": {"postgres": {"source": "env", "user": "postgres", "env": "QUENCHING_PG_PASSWORD"}}}}
+```
+
+`user` also takes `env:<NAME>`.
+
+**Your password goes only to a host you wrote.** The repository names the host, so a repository you
+clone could name one of its own. Without `host` in your credential it serves this machine alone
+(`localhost`, a loopback address or a socket folder). For a server elsewhere, add its name, or a list:
+
+```bash
+.agents/quenching/bin/cq config set --layer user specs.credential.postgres.host '["db.example.com"]'
+```
+
+Once you write `host`, only what it lists is served, this machine included only if listed. Names compare
+without case or final dot, nothing is resolved (an address is not its name), and any other host is
+refused (`sp-credential-host`) before anything connects. No flag and no repository file changes that.
+
+A host that is not this machine needs TLS with a certificate the
+system trusts; for a private authority, add `"rootCert": "<path>"` here. Nothing turns the check
+off.
+
+## 4. Prepare the database
+
+```bash
+.agents/quenching/bin/cq specs database prepare          # prints the SQL, writes nothing
+.agents/quenching/bin/cq specs database prepare --write  # runs it and registers the repository
+```
+
+To give a daily role read and write on the rows and nothing on the shape, create the role in
+Postgres and add `--grant <role>`. That person's `config.json` then names that role. Run the same
+command after an upgrade of `cq` that asks for it: it runs only what is missing.
+
+## 5. Check it
+
+```bash
+.agents/quenching/bin/cq specs database status
+.agents/quenching/bin/cq specs doctor
+```
+
+`status` names the address, who is connected, the version of the shape and what is missing, and
+exits 0 when nothing is.
+
+## 6. Capture the first spec
+
+```bash
+.agents/quenching/bin/cq specs new "My first spec"
+.agents/quenching/bin/cq specs list
+```
+
+The spec is in the database as soon as the command answers; there is nothing to push, and no
+`quenching` branch is created.
+
+## When something is refused
+
+| Refusal | What to do |
+| --- | --- |
+| `sp-pg-client` | install `psql` 16 or later |
+| `sp-pg-unreachable` | start the server, or check the host and port; nothing is queued |
+| `sp-credential-host` | if you trust the host the message names, run the command it shows |
+| `sp-pg-denied` | check the role, the password, the database and the grants; `status` names what is missing |
+| `sp-pg-unprepared`, `sp-pg-shape-old` | run `cq specs database prepare --write` |
+| `sp-pg-cq-too-old` | install the version of `cq` the message names |
+| `sp-store-config-lost` | restore `.agents/quenching.json`, with the command the message gives |
+| `sp-store-moved` | take the configuration that names the new store |

@@ -275,7 +275,7 @@ below.
 ## The `specs` flow — the ten `/quenching-specs` flows
 
 The plugin's **spec-driven plan cycle** keeps each spec as a canonical document on the `quenching`
-branch of the code repository's remote, the only spec store. GitHub and Azure Boards are optional
+branch of the code repository's remote, the default spec store. GitHub and Azure Boards are optional
 mirrors: a thin **card** beside the spec as the human-facing projection, off unless
 `specs.card.provider` is declared. The conceptual model (thirteen sections, seven frontmatter
 records, derived stages) does not depend on the card, and every command drives
@@ -288,6 +288,10 @@ A repository whose `backend` still names a tracker, `github` or `azure-boards`, 
 specs onto the branch: it only reads the tracker and sets `backend` to `git` last. `cq specs
 tracker-store` answers whether specs are still kept in a tracker (exit 1 yes, 0 no, 2 when nobody
 can say).
+
+`"backend": "postgres"` keeps the specs in a Postgres database instead of the branch; a repository
+has one store. A person prepares the database with `cq specs database prepare --write`, and
+`cq specs database status` says what it holds.
 
 The **unit of work is a spec** — ONE canonical markdown document for its whole lifecycle. It is
 `specs/<id>.md` on the branch (`specs/archive/<id>.md` once closed), written without a checkout into

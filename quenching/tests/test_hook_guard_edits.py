@@ -95,7 +95,10 @@ class GuardEdits(unittest.TestCase):
                 self.put(".agents/quenching.json", document)
                 self.assertIn("the spec store is the `quenching` branch",
                               self.reason(self.edit(".specs/plans/a.md")))
-        for document in ('{"backend": "github"}', "[]", "{"):
+        self.put(".agents/quenching.json", '{"backend": "postgres"}')
+        self.assertIn("the spec store is the Postgres database", self.reason(self.edit(".specs/plans/a.md")))
+        self.assertEqual({}, self.edit("src/a.txt"))
+        for document in ('{"backend": "github"}', '{"backend": ["git"]}', "[]", "{"):
             with self.subTest(document):
                 self.put(".agents/quenching.json", document)
                 self.assertEqual({}, self.edit(".specs/plans/a.md"))

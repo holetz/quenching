@@ -10,23 +10,27 @@ import functools
 import hashlib
 import json
 import os
+import pathlib
 import random
+import re
 import threading
 import time
 import uuid
 from collections.abc import Iterator, Mapping
 
 from quenching.common.cache import cache_path
+from quenching.common.config import find_repo_root
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import shell_line
+from quenching.common.version import VERSION
 from quenching.specs import activity, elements
 from quenching.specs.backends.base import BackendRefusal, sections_of
 from quenching.specs.backends.pg_rows import derived_columns, merge_documents, split_document
 from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
 from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
-                                           PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log, _spec_id, _text_of, blob_id,
-                                           listed_milestones)
+                                           OPEN_STATE, PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log,
+                                           _spec_id, _text_of, blob_id, closed_store, listed_milestones)
 from quenching.specs.requests import pending_text
 
 MAX_ATTEMPTS = 5
@@ -38,10 +42,33 @@ READS = ("list_specs", "read_spec", "documents", "read_specs", "archive_key", "r
          "list_findings", "near_findings", "end_findings", "read_spec_artifacts", "read_log", "read_config",
          "held_config", "events_key", "list_events", "author")
 _LOG_ROOTS = (activity.EVENTS_DIR, *LOG_DIRS.values())
+#: The steps of the shape, one file each.
+SHAPE_DIR = pathlib.Path(__file__).resolve().parents[4] / "specs" / "postgres"
+PREPARE = "cq specs database prepare --write"
+#: `psql` says a table or a schema is not there.
+NO_SHAPE_STATES = ("42P01", "3F000")
 
 
 def _refusal(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
+
+
+def shape_steps() -> dict[int, pathlib.Path]:
+    """`{number: file}` of the steps this `cq` knows, in order."""
+    return {int(path.name.split("-")[0]): path for path in sorted(SHAPE_DIR.glob("*.sql"))}
+
+
+def _numbers(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", version))
+
+
+def too_old_refusal(step: int, writer: str) -> BackendRefusal | None:
+    """The refusal of a database whose shape is ahead of this `cq`, and no longer takes it."""
+    if step <= max(shape_steps()) or _numbers(VERSION) >= _numbers(writer):
+        return None
+    return _refusal("sp-pg-cq-too-old", f"the database is at shape {step}, which `cq` {VERSION} can neither "
+                    f"read nor write; install `cq` {writer} or later. Nothing was read or written",
+                    step=step, writer=writer)
 
 
 class _Moved(Exception):
@@ -357,6 +384,32 @@ class PostgresBackend(TreeBackend):
     def close(self) -> None:
         self.psql.close()
 
+    def opens(self) -> None:
+        """Refuse a database that is not prepared, is too new for this `cq`, does not hold this
+        repository or holds it closed. One prepared for an older `cq` is read, and takes no write."""
+        try:
+            held = self.psql.ask(
+                "select jsonb_build_object('step', s.step, 'writer', s.writer, 'state', (select r.state from "
+                "quenching.repository r where r.name = $1)) from quenching.shape s order by s.step desc "
+                "limit 1", self.repository)
+        except BackendRefusal as refused:
+            if refused.err.get("sqlstate") not in NO_SHAPE_STATES:
+                raise
+            held = None
+        if held is None:
+            raise _refusal("sp-pg-unprepared", "the database is not prepared for the spec store; a person "
+                           f"runs `{PREPARE}`. Nothing was read or written", remedy=PREPARE)
+        if refused := too_old_refusal(held["step"], held["writer"]):
+            raise refused
+        if held["state"] is None:
+            raise self.no_repository()
+        if held["state"] != OPEN_STATE:
+            raise closed_store(held["state"], self.where)
+        if held["step"] < max(shape_steps()):
+            self.undecided = {"code": "sp-pg-shape-old", "exit": 2, "step": held["step"], "remedy": PREPARE,
+                              "message": f"the database is at shape {held['step']}, older than this `cq` "
+                                         f"writes; nothing was written — a person runs `{PREPARE}`"}
+
     # -- one revision ------------------------------------------------------------- #
     def _current(self) -> _State:
         """The snapshot of now: the last one while the repository has not moved."""
@@ -412,7 +465,7 @@ class PostgresBackend(TreeBackend):
 
     def no_repository(self) -> BackendRefusal:
         return _refusal("sp-pg-denied", f"the database holds no repository '{self.repository}'; "
-                        "nothing was read or written")
+                        f"nothing was read or written — a person registers it with `{PREPARE}`", remedy=PREPARE)
 
     def _merge(self, path: str, read: str | None, mine: str, current: str) -> str | None:
         """Two writers of different sections both land."""
@@ -491,6 +544,8 @@ class PostgresBackend(TreeBackend):
 
     def _reserve(self) -> tuple[int, str | None]:
         """A number nobody else gets. One whose answer was lost is skipped, like one never used."""
+        if self.undecided:
+            raise BackendRefusal(self.undecided)
         for last in (False, True):
             try:
                 number = self.psql.send("update quenching.repository set next_id = next_id + 1 where name = $1 "
@@ -610,6 +665,49 @@ class PostgresBackend(TreeBackend):
 
 for _name in READS:
     setattr(PostgresBackend, _name, _over_one_revision(_name))
+
+
+#: `(root, address, password, repository) -> (store, refusal)`: each is opened once, and one that
+#: did not open is not tried again by the same command.
+_OPENED: dict[tuple, tuple] = {}
+
+
+def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
+    """The Postgres store the repository of `root` declares, or why it did not open."""
+    from quenching.specs.store import postgres_address     # store imports this package
+    address, repository, refusal = postgres_address(root)
+    if refusal:
+        return None, refusal
+    key = (root, address.conninfo(), address.password, repository)
+    if key not in _OPENED:
+        store = PostgresBackend(address, repository, find_repo_root(root))
+        try:
+            store.opens()
+            _OPENED[key] = store, {}
+        except BackendRefusal as refused:
+            store.close()
+            _OPENED[key] = None, refused.err
+    return _OPENED[key]
+
+
+def forget_failures() -> None:
+    """Let the next command try again: a long-lived process outlives a database that was away."""
+    for key, (store, _) in list(_OPENED.items()):
+        if store is None or store.undecided:
+            del _OPENED[key]
+
+
+def opened_notice(root: str) -> dict | None:
+    """The `read_notice` of the Postgres store of `root`, one that did not open included."""
+    for key, (store, refusal) in _OPENED.items():
+        if key[0] != root:
+            continue
+        if store is not None:
+            return store.read_notice()
+        return {"code": "sp-store-read-refused", "refusal": refusal.get("code"),
+                "message": "the configuration of the store was not read (milestones, objectives and "
+                           f"roles included): {refusal.get('message')}"}
+    return None
 
 
 def _line(raw: bytes) -> list[str | None]:
