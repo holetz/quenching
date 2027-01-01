@@ -14,7 +14,7 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
                                      load_config as load_envelope, namespace, origin_remote,
-                                     hidden_config, keeps_git_store, language_in,
+                                     hidden_config, keeps_git_store, keeps_own_store, language_in,
                                      lost_config, posix_path, repeated_key,
                                      store_declaration)
 from quenching.common.git import _git
@@ -84,7 +84,7 @@ CONFIG_KEYS = ("backend", "worktreeSetup", "sharedPaths", "azureStates",
                "azurePlacement", "azureColumns", "subjects", "tagCatalog",
                "workItemTypes", "people", "teams", "areas", "milestones",
                "classesOfService", "flow", "rolePolicy", "okrs", "projects", "hostWrites", "weeklyHours")
-BACKENDS = ("github", "azure-boards", "git")
+BACKENDS = ("github", "azure-boards", "git", "postgres")
 # The specs-axis keys the `git` store's branch `quenching.json` may declare. With `"backend":
 # "git"`, each one present on the branch replaces the same key from `.agents/quenching.json`;
 # what describes the code tree stays in `.agents/quenching.json`.
@@ -171,9 +171,10 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
     declared, backend = store_declaration(obj), obj.get("backend")
     if declared == "unknown":
         out["unknownBackend"] = backend.strip()
-    if not keeps_git_store(obj):
+    if not keeps_own_store(obj):
         out["backend"] = out["provider"]
     else:
+        out["backend"] = "postgres" if declared == "postgres" else "git"
         branch_values = _store_values(out, root)
         for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
             if key in branch_values:
