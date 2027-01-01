@@ -19,7 +19,7 @@ from quenching.common.config import (CONFIG_FILE, OWN_STORES, TRACKER_STORES, al
 from quenching.common.git import deadline, unattended
 from quenching.common.io import loads_noting_duplicates
 from quenching.common.output import say as print, shell_line, stderr
-from quenching.specs.backends.base import BackendRefusal, SpecBackend
+from quenching.specs.backends.base import BackendRefusal, SpecBackend, unread_notice
 from quenching.specs.backends.git import (DEFAULT_REMOTE, STORE_BRANCH, GitBackend, has_store_branch, lent_store,
                                           open_git_backend, opened_store)
 from quenching.specs.backends.tree import TreeBackend
@@ -330,5 +330,7 @@ def refused_read(root: str) -> dict | None:
     stands refused until the remote answers after it (`_lift_refusal`); None otherwise."""
     if backend := opened_store(root):
         return backend.read_notice()
+    if refusal := lost_store(root, repository_document(root)[1]["present"]):
+        return unread_notice(refusal)
     postgres = sys.modules.get("quenching.specs.backends.postgres")
     return postgres.opened_notice(root) if postgres else None

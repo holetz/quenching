@@ -165,14 +165,15 @@ def _store_values(out: dict, root: str) -> dict:
 
 
 def store_unread(root: str) -> str | None:
-    """One line for a command that answers from the files, when the Postgres store did not open and
-    its configuration was therefore not read; None otherwise."""
-    if store_declaration(repository_document(root)[0]) != "postgres":
+    """One line for a command that answers from the files, when a Postgres store did not open and its
+    configuration was therefore not read; None otherwise. It never raises."""
+    from quenching.specs.backends import declared_store, lost_store   # deferred: backends imports config
+    from quenching.specs.backends.base import unread_notice
+    document, info, _ = repository_document(root)
+    if store_declaration(document) != "postgres" and not lost_store(root, info["present"]):
         return None
-    from quenching.specs.backends import declared_store, refused_read   # deferred: backends imports config
-    if declared_store(root)[0] is not None:
-        return None
-    return refused_read(root)["message"]
+    refusal = declared_store(root)[1]
+    return unread_notice(refusal)["message"] if refusal else None
 
 
 def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
