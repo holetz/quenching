@@ -333,6 +333,15 @@ class HotfixFlow(unittest.TestCase):
         for tool in {"Edit", "Write"} & set(re.split(r",\s*", granted)):
             self.assertIn(f"`{tool}`", stages, tool)
 
+    def test_every_call_of_the_promotion_passes_the_remote(self):
+        flows = ("promote.md", "release-stages/step-2-select.md", "release-stages/step-3-test.md",
+                 "release-stages/step-4-promote.md")
+        for flow in flows:
+            text = (GIT_FLOWS / flow).read_text(encoding="utf-8")
+            for call in re.findall(r'verb="(?:inventory|promotion_branch|push)"[^`\n]*\)', text):
+                with self.subTest(flow=flow, call=call):
+                    self.assertIn('remote="<remote>"', call)
+
     def test_the_promote_and_the_release_call_the_verb(self):
         for flow in ("promote.md", "release-stages/step-6-return.md"):
             with self.subTest(flow=flow):
