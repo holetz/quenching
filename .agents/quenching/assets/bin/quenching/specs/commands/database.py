@@ -106,13 +106,14 @@ def _status(args, root: str, out: Emitter, address: Address, repository: str) ->
     missing = missing_lines(held, repository, origin)
     if held["step"] and (refused := too_old_refusal(held["step"], held["writer"])):
         missing = [refused.err["message"]]
-    where = {"host": address.host, "port": address.port, "database": address.database,
+    where = {"host": address.shown("host"), "port": address.shown("port"), "database": address.shown("database"),
              "tls": address.options.get("sslmode")}
+    user = address.named.get("user", held["user"])
     shape = {"database": held["step"], "cq": max(shape_steps())}
-    obj = {"ok": not missing, "address": where, "user": held["user"], "server": held["server"],
+    obj = {"ok": not missing, "address": where, "user": user, "server": held["server"],
            "repository": repository, "registered": held["registered"], "state": held["state"],
            "shape": shape, "missing": missing}
-    human = (f"{address.host}:{address.port}/{address.database} as {held['user']} (Postgres {held['server']}, "
+    human = (f"{where['host']}:{where['port']}/{where['database']} as {user} (Postgres {held['server']}, "
              f"TLS {where['tls']})\nshape {shape['database']} of {shape['cq']}; repository {repository} "
              + ("registered" if held["registered"] else "not registered")
              + "".join(f"\n  missing: {line}" for line in missing))

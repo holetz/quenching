@@ -29,6 +29,9 @@ _AWAY_WORDS = ("starting up", "shutting down", "recovery mode", "not yet accepti
 #: What `psql` says of a server that answered and turned the login away. libpq gives no code for it.
 _TURNED_AWAY = ("FATAL:", "no password supplied", "does not support SSL", "certificate", "SSL error",
                 "authentication", "invalid connection option", "invalid sslmode")
+#: The phrases of ours that are said when `psql`'s own words are left out; `_not_connected` reads them too.
+_PHRASES = (*_TURNED_AWAY, *_AWAY_WORDS, "does not exist", "permission denied", "Connection refused",
+            "could not translate host name", "timeout expired")
 _PREFIX = re.compile(r"^psql:(?:<stdin>:\d+:)? ?(?:error: )?")
 
 
@@ -42,6 +45,19 @@ class Address:
     password: str | None = field(default=None, repr=False)
     options: dict = field(default_factory=dict)
     psql: str = "psql"
+    #: `{part: "env:<NAME>"}` of the host, port, database and user read from a variable.
+    named: dict = field(default_factory=dict)
+
+    def shown(self, part: str):
+        """How a message names `part`: as it was written, never what a variable holds."""
+        return self.named.get(part, getattr(self, part))
+
+    def chosen(self) -> list[str]:
+        """The variables the repository chose, whose values no message may hold."""
+        return [self.named[part] for part in ("host", "port", "database") if part in self.named]
+
+    def __repr__(self) -> str:
+        return "Address({}:{}/{} as {})".format(*(self.shown(p) for p in ("host", "port", "database", "user")))
 
     def conninfo(self) -> str:
         """libpq's connection text, which is in the process list: it never holds the password."""
@@ -83,7 +99,7 @@ def run_script(address: Address, sql: str) -> None:
         done = subprocess.run(argv, input=sql.encode("utf-8"), capture_output=True, env=address.environment(),
                               timeout=STATEMENT_TIMEOUT_S * 2)
     except subprocess.TimeoutExpired:
-        raise Unanswered(_refusal("sp-pg-unanswered", f"the database at {address.host} did not answer; ask "
+        raise Unanswered(_refusal("sp-pg-unanswered", f"the database at {address.shown('host')} did not answer; ask "
                                   "`cq specs database status` what happened")) from None
     except OSError as cause:
         raise Psql._no_client(f"`{address.psql}` did not start ({cause.strerror or cause})") from None
@@ -139,9 +155,12 @@ class Psql:
                 raise
         if state != "00000":
             away = state.startswith(_AWAY_STATES)
+            why = self._shown(said) or state
+            if self.address.chosen():
+                why = f"{why} (SQLSTATE {state})"
             raise BackendRefusal(_refusal(
                 "sp-pg-unreachable" if away else "sp-pg-denied",
-                f"the database refused the statement: {self._shown(said) or state}", sqlstate=state))
+                f"the database refused the statement: {why}", sqlstate=state))
         return json.loads(lines[0]) if lines and lines[0] else None
 
     def close(self) -> None:
@@ -220,7 +239,7 @@ class Psql:
                 said.append(error)
         why = f"no answer in {timeout:g} s" if timed_out else self._shown("\n".join(said)) or "the connection ended"
         return Unanswered(_refusal("sp-pg-unanswered",
-                                   f"the database at {self.address.host} gave no answer: {why}",
+                                   f"the database at {self.address.shown('host')} gave no answer: {why}",
                                    **({"timedOut": True} if timed_out else {})))
 
     def _not_connected(self, lost: Unanswered) -> BackendRefusal:
@@ -243,9 +262,19 @@ class Psql:
             "the PostgreSQL installer on Windows"))
 
     def _shown(self, said: str) -> str:
-        """What `psql` said, in one line and without the password."""
+        """What `psql` said, in one line and without the password. Where the repository chose a variable the words
+        are left out: they repeat a value cut short, resolved to an address or joined from two lines, which no
+        replacement finds."""
         text = " ".join(_PREFIX.sub("", line).strip() for line in said.splitlines() if line.strip())
-        return text.replace(self.address.password, "***") if self.address.password else text
+        if text and (chosen := self.address.chosen()):
+            held = ", ".join(f"`{phrase}`" for phrase in _PHRASES if phrase in text)
+            return (f"what `psql` said is left out, as it can repeat what {' and '.join(chosen)} holds"
+                    + (f"; among its words: {held}" if held else ""))
+        if self.address.password:
+            text = text.replace(self.address.password, "***")
+        if "user" in self.address.named:
+            text = text.replace(self.address.user, self.address.named["user"])
+        return text
 
 
 def _drain(stream, into: queue.Queue) -> None:
