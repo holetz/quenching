@@ -258,6 +258,22 @@ def _postgres(root: str) -> tuple[TreeBackend | None, dict]:
     return open_postgres_backend(root)
 
 
+def unread_store(root: str) -> dict | None:
+    """Why a store that is not the branch was not read, for a command whose answer is its content:
+    it did not open, or its configuration could not be read. A repository on git is asked nothing."""
+    document, info, _ = repository_document(root)
+    if store_declaration(document) != "postgres" and not lost_store(root, info["present"]):
+        return None
+    store, refusal = open_backend(root)
+    if refusal:
+        return refusal
+    try:
+        store.read_config()
+    except BackendRefusal as refused:
+        return refused.err
+    return None
+
+
 # -- what the configuration loaders read of the store ------------------------------- #
 def declared_store(root: str) -> tuple[TreeBackend | None, dict]:
     """The store the repository keeps its configuration in, or a refusal, for whoever asked

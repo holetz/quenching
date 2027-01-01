@@ -14,13 +14,14 @@ import _paths  # noqa: F401
 from _pg_repo import SECRET, PgRepo
 from test_specs_git_read_only import READS
 
+from quenching.specs.commands import cli
+
 #: The reading verbs of `cq specs` that answer from the files, and why each does.
 FROM_FILES = {
     "config": "the declared parameters: the file's are read, as `cq config show` reads them",
     "doctor": "a diagnosis reaches its end and reports",
     "tracker-store": "asks the trackers and the file",
     "card-choice": "asks the file",
-    "claim": "the leases are refs of `origin`",
     "handoff": "`facts` answers from git and says the spec was not read",
 }
 #: Commands of the other pillars that answer from the files.
@@ -116,6 +117,17 @@ class NotRead(PgRepo):
                         self.assertIn("the configuration of the store was not read", said)
                         self.assertNotIn("\n", said)
 
+    def test_every_verb_whose_answer_is_the_store_refuses_with_the_reason(self):
+        for reason in self.REASONS:
+            with getattr(self, reason)():
+                expected = self.reason_code()
+                for argv in READS:
+                    if argv[0] in FROM_FILES:
+                        continue
+                    with self.subTest(reason=reason, argv=argv):
+                        code, answer, _ = self.run_verb("specs", *argv)
+                        self.assertEqual((2, expected), (code, answer.get("code")), answer)
+
     def test_what_answers_from_the_files_still_answers(self):
         for reason in self.REASONS:
             with getattr(self, reason)():
@@ -124,6 +136,42 @@ class NotRead(PgRepo):
                         continue
                     with self.subTest(reason=reason, argv=argv):
                         self.run_verb("specs", *argv)
+
+    def state_says(self, reason: str) -> None:
+        with getattr(self, reason)():
+            code, answer, _ = self.run_verb("git", "state")
+        self.assertEqual(0, code, answer)
+        self.assertIn("the configuration of the store was not read", answer.get("storeRead", ""))
+
+    def teams_refuse(self, reason: str) -> None:
+        with getattr(self, reason)():
+            code, answer, _ = self.run_verb("specs", "teams")
+            self.assertEqual((2, self.reason_code()), (code, answer.get("code")), answer)
+
+    def test_git_state_says_a_store_refused_before_the_connection(self):
+        self.state_says("no_login")
+
+    def test_git_conventions_says_a_store_with_no_password(self):
+        with self.no_password():
+            code, answer, _ = self.run_verb("git", "conventions")
+        self.assertEqual(0, code, answer)
+        self.assertIn("the configuration of the store was not read", answer.get("storeRead", ""))
+
+    def test_git_state_says_a_store_that_did_not_answer(self):
+        self.state_says("server_down")
+
+    def test_teams_refuses_when_nobody_can_log_in(self):
+        self.teams_refuse("no_login")
+
+    def test_teams_refuses_when_the_server_is_down(self):
+        self.teams_refuse("server_down")
+
+    def test_teams_of_a_healthy_store_answers(self):
+        self.assertEqual(0, self.run_verb("specs", "teams")[0])
+
+    def test_the_list_of_the_verbs_that_answer_from_the_files(self):
+        self.assertEqual(set(cli.FROM_FILES) - {"database", "migrate", "verify-ran", "mcp", "serve"},
+                         set(FROM_FILES))
 
     def test_a_healthy_store_says_nothing(self):
         for argv in (*OTHER_PILLARS, ("specs", "config"), ("specs", "teams")):
