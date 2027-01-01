@@ -111,7 +111,8 @@ def missing_lines(held: dict, repository: str, origin: str, base: str | None = N
         out.append(f"the repository was registered from {kept} and this clone has no `origin`: it cannot be told "
                    "whether this is the same repository" if verdict == "unknown" else
                    f"the repository was registered from {kept} and `origin` here is {seen}: "
-                   + ("an ssh alias cannot be compared" if verdict == "alias" else
+                   + ("they differ only in the host or in a prefix of the path, and cannot be compared"
+                      if verdict == "alias" else
                       "two repositories may be using one name, and this clone writes nothing"))
     return out
 
@@ -367,7 +368,9 @@ begin
   if not found then
     raise exception 'the repository is gone';
   end if;
-  perform 1 from quenching.claim c where c.repository = {literal(old)} for update;
+  if to_regclass('quenching.claim') is not null then      -- a database at shape 1 has no claims yet
+    perform 1 from quenching.claim c where c.repository = {literal(old)} for update;
+  end if;
   select string_agg(quote_ident(a.attname), ', ' order by a.attnum),
          string_agg(case a.attname when 'name' then {literal(literal(new))}
                     else quote_ident(a.attname) end, ', ' order by a.attnum)
