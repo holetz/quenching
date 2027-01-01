@@ -361,6 +361,12 @@ class GoneStep(Portal):
         said = "o projeto programa-novo não existe mais"
         self.assertEqual(("#/tarefas", said, "#/tarefas", said), seen())
 
+    def test_a_step_that_also_holds_a_spec_names_the_removed_project_beside_it(self):
+        wait = {"step": "s1", "specs": ["12"], "projects": ["saiu", "fica"]}
+        self.assertEqual(("#12 espera · o projeto saiu não existe mais", "#/tarefas?d=spec:12"),
+                         tarefas._where(wait, {"fica"}))
+        self.assertEqual("#12 espera", tarefas._where(wait, None)[0])
+
 
 #: A shell module of its own with every write it sends kept in `sent`, and a read of `id=p2` held until `release`.
 SENT = """
