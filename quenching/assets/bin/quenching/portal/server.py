@@ -278,6 +278,7 @@ class Portal:
         if language is not None and language not in LANGUAGES:
             raise HostRefused("sp-portal-language", f"the portal has no words in {language!r}",
                               f"choose from {', '.join(LANGUAGES)}")
+        self.opened = self._declared_writes(writes, store, caller is not None)
         self.origin = self._declared_origin(writes, origin)
         self.language = language
         self.root, self.token, self.read_only = root, token or "", read_only
@@ -302,13 +303,31 @@ class Portal:
         self._keeping = threading.Lock()    # held only to change the four above
 
     @staticmethod
-    def _declared_origin(writes, origin: str) -> str:
-        """`writes` is accepted and grants nothing: no write of the core is left for a host. The `origin` a host
-        declares with it still gates its POSTs; a malformed one is refused."""
+    def _declared_writes(writes, store, hosted: bool) -> frozenset[str]:
+        """The actions of the role policy the host opens, none by default. A store whose write is not everybody's when
+        it answers opens none: what is pending there is shared by all, and nobody could take their own back."""
         given = {writes} if isinstance(writes, str) else set(writes)
         if unknown := given.difference(HOST_WRITES):
-            raise HostRefused("sp-portal-writes", f"no host may be granted {', '.join(sorted(map(str, unknown)))}",
-                              f"`{'`, `'.join(HOST_WRITES)}` is accepted, with no effect")
+            raise HostRefused("sp-portal-writes", f"no write is called {', '.join(sorted(map(str, unknown)))}",
+                              f"choose from {', '.join(ACTIONS)}; `rank` is accepted with no effect")
+        opened = frozenset(given.intersection(ACTIONS))
+        if opened and not hosted:
+            raise HostRefused("sp-portal-writes", "only a host that answers for other people opens writes by name")
+        if opened and not getattr(store, "commits_at_once", False):
+            raise HostRefused("sp-portal-writes-store", f"this host opens {', '.join(sorted(opened))}, and a write to the "
+                                                        "specs store of this project waits in the clone to be sent, for "
+                                                        "everybody at once",
+                              "a hosted write needs the Postgres store: declare one, or leave `writes` out")
+        return opened
+
+    @staticmethod
+    def _declared_origin(writes, origin: str) -> str:
+        """The public address every POST of a host that names `writes` has to come from. One that opens a write has to
+        declare it, and a malformed one is refused."""
+        given = {writes} if isinstance(writes, str) else set(writes)
+        if given.intersection(ACTIONS) and not origin:
+            raise HostRefused("sp-portal-origin", "a host that opens a write says where its page is served from, and a "
+                                                  "write from any other page is refused", "`origin='https://host'`")
         if not given or not origin:
             return ""
         if not (public := _origin(origin)):
@@ -395,18 +414,33 @@ class Portal:
     def writes_blocked(self, guest: bool = False) -> str:
         """Why no write runs, "" when they do; `guest` asks for the panels of an extension."""
         if self.caller_of is not None:
-            return "the host opened the portal to read only" if self.read_only else \
-                "" if guest else "the work screens only read under a host that answers for other people"
+            if self.read_only:
+                return "the host opened the portal to read only"
+            if guest:
+                return ""
+            if not self.opened:
+                return "the work screens only read under a host that answers for other people"
+            if why := getattr(self.lender, "store_locked", self.lender.writes_blocked)():
+                return why
+            caller = _CALLER.get()
+            return "" if caller and self.opened & caller.writes else "the host of this portal gave you no write"
         if self.read_only:
             return "the portal was started with --read-only"
         return self.lender.writes_blocked() if self.lender is not None else ""
 
-    def _ungranted(self, write: Action) -> tuple[str, str] | None:
-        """`(code, why)` when the host did not give this person what an extension's write takes. A write that names no
-        action is given to nobody, and one of the role policy writes to the store, which only reads here."""
+    def _ungranted(self, write: Action, guest: bool) -> tuple[str, str] | None:
+        """`(code, why)` when the host did not give this person what a write takes. A write that names no action is
+        given to nobody. One of the core takes every name it needs from the host and from the caller; an extension's
+        that names an action of the role policy would write to the store outside them, and never runs here."""
         if self.caller_of is None:
             return None
         caller, needed = _CALLER.get(), {write.action, *write.also}
+        if not guest:
+            if not needed <= self.opened:
+                return "sp-portal-not-opened", "the host of this portal did not open this write"
+            if caller is None or not needed <= caller.writes:
+                return "sp-portal-not-allowed", "the host of this portal does not allow you to do this"
+            return None
         if needed.intersection(ACTIONS):
             return "sp-read-only", "writes to the store are disabled under a host that answers for other people"
         if caller is None or not write.action or not needed <= caller.actions:
@@ -597,6 +631,8 @@ class Portal:
                 return _error(415, "sp-portal-content-type", "send application/json")
             return _json(200, self.refresh())
         resend = method == "POST" and route == ["send"]
+        if resend and self.caller_of is not None:
+            return _error(403, "sp-read-only", "writes are disabled: nothing waits to be sent under a host")
         if not resend and (len(route) != 3 or route[0] != "panels" or not all(_NAME.match(r) for r in route[1:])):
             return _error(404, "sp-portal-not-found", f"no such route: {path}")
         panel_id, name = ("", "") if resend else (route[1], route[2])
@@ -902,7 +938,7 @@ class Portal:
             if closed[guest] and not guest:
                 continue
             for name, write in panel.writes().items():
-                if closed[guest] or guest and self._ungranted(write):
+                if closed[guest] or self._ungranted(write, guest):
                     missing = [tr("ninguém: este portal só lê") if closed[guest]
                                else tr("quem o anfitrião do portal autorizar")]
                 else:
@@ -1052,7 +1088,7 @@ class Portal:
         if action is None:
             return _error(404, "sp-portal-not-found", f"no write {name} on panel {panel_id}")
         guest = isinstance(panel, Guest)
-        if refused := guest and self._ungranted(action):
+        if refused := self._ungranted(action, guest):
             return _error(403, *refused)
         warning = None
         _log.cache_clear()      # what this write is refused for is printed, said before or not

@@ -27,7 +27,7 @@ export {
 
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
-export const CONTRACT = "1.4";
+export const CONTRACT = "1.5";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {
@@ -111,6 +111,7 @@ export const REFUSALS = {
   "sp-portal-auth": tr("O remoto pede uma credencial, e o envio em segundo plano não pergunta: guarde-a num credential helper ou no agente ssh, ou envie com `cq specs push`."),
   "sp-portal-refused": tr("Um hook do remoto recusou o envio."),
   "sp-portal-no-caller": tr("A sua sessão terminou: abra o portal de novo pelo endereço de onde ele é servido."),
+  "sp-portal-not-opened": tr("Quem serve este portal não abriu esta escrita para ninguém."),
   "sp-portal-not-allowed": tr("Quem serve este portal não autorizou você a fazer isto."),
 };
 // A de papel vem do servidor quando ele a escreveu: é a frase que diz quem pode.

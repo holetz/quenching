@@ -60,8 +60,8 @@ def embed(root: str, caller: Callable[[Request], Caller | None], *, extensions: 
     """The portal of the project at `root` for a host that answers for the person of each request.
 
     `caller` is asked on every request, assets included, and answers None for one that may not enter; it may also raise
-    `Refused`. `core` names the core panels to keep (every one but Configuração and Deploy when omitted). The work
-    screens only read; `read_only` stops the extensions' own writes too. `language` (`pt-BR` or `en`) wins over the
+    `Refused`. `core` names the core panels to keep (every one but Configuração and Deploy when omitted). `read_only`
+    stops every write, the extensions' own too. `language` (`pt-BR` or `en`) wins over the
     `shared.portal.language` of the project.
 
     `database` is how the host logs in to the Postgres store that the project declares, in place of the credential of
@@ -71,8 +71,11 @@ def embed(root: str, caller: Callable[[Request], Caller | None], *, extensions: 
     token that expires is the host's to renew. With a Postgres store, `root` may be a folder with `.agents/` and no
     `.git`.
 
-    `writes`, `origin` and `name` are accepted as before. No write of the core is left for a host: `rank` grants
-    nothing, and a declared `origin` still has to come on every POST."""
+    The work screens only read unless the host names in `writes` what it opens, over a Postgres store: `capture`,
+    `prioritize`, `approve`, `plan`, `scope`, `assign`, `triage`. Nothing opens all of them, and `approve` lets agents
+    build. A write then takes four answers: the store, the host (here), the caller (`Caller.writes`) and the role of
+    `Caller.person` in the project's own policy. `origin`, the public address of the page, is needed as soon as one is
+    open, and every POST has to come from it. `rank` and `name` are accepted with no effect."""
     root, store, lender = _open(root, database)
     portal = Portal(root, caller=caller, extensions=extensions, core=core, read_only=read_only, store=store,
                     lender=lender, language=language, writes=writes, origin=origin, name=name)

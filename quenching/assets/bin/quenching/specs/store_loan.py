@@ -24,7 +24,7 @@ from quenching.common.remote import commit_base
 from quenching.specs import claims, directory, members, roles
 from quenching.specs.backends import forget_backend, open_backend, reset_listing_cache
 from quenching.specs.backends.base import (READ_ONLY_ENV, READING_ONLY, BackendRefusal, SpecBackend,
-                                          transport_read_only)
+                                          locked, transport_read_only)
 from quenching.specs.backends.git import GitBackend, origin_url
 from quenching.specs.commands import epic as epic_commands
 from quenching.specs.commands.epic import composition_view, defer_lookups, deferred_lookups
@@ -575,6 +575,12 @@ def writes_blocked() -> str:
     if SpecBackend.read_only or transport_read_only():
         return "the specs backend is read-only"
     return ""
+
+
+def store_locked() -> str:
+    """Why this process takes no write for anybody, or "": what `writes_blocked` says without the guard of the one
+    request being served (`acting`), which `writing` lifts for the verbs of a write that was judged."""
+    return "the specs backend is read-only" if locked() else ""
 
 
 def configured_identity(root: str) -> tuple[str, str]:

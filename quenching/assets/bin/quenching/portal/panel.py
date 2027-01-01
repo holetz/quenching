@@ -35,9 +35,10 @@ SECTIONS = ("overview", "work", "settings")
 #: The role-policy actions a write may name (`quenching.specs.roles.ACTIONS`, repeated: this pillar
 #: never imports `specs`).
 ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign", "triage")
+#: What a host may name in `embed(writes=…)` and `Caller.writes`: the actions of the role policy, each one opening the
+#: writes of the core it names, and `rank`, accepted with no effect. None of them stands for all.
+HOST_WRITES = (*ACTIONS, "rank")
 #: An extension's own action, `<extension>:<name>`: outside the role policy, granted by the host (`Caller.actions`).
-#: The names `Caller.writes` and `embed(writes=…)` still accept, with no effect: no write of the core is left for a host.
-HOST_WRITES = ("rank",)
 _OWN_ACTION = re.compile(r"[a-z0-9-]+:[a-z0-9-]+")
 _WEIGHT = {state: weight for weight, state in enumerate(STATES)}
 
@@ -275,7 +276,8 @@ class Caller:
     already sent one would gain writes on the day the core takes them.
     `person` is their id in `specs.people`, given only when the host knows it: a login that happens to equal somebody's
     handle is never taken for them. `credential` is for the host's own panels; the core neither reads nor shows it.
-    `writes` is accepted and grants nothing: `rank` is the one name, and no write of the core is left for a host."""
+    `writes` is which of the actions the host opened (`embed(writes=…)`) this person has, none by default; one the host
+    did not open stays closed. A write also needs `person`, and their role."""
 
     id: str
     actions: frozenset[str] = frozenset()
@@ -304,7 +306,7 @@ class Caller:
             raise ValueError("a caller's writes must be a set of names")
         if unknown := sorted(set(writes).difference(HOST_WRITES)):
             raise Refused(500, "sp-portal-core-write", Written(
-                f"the host names {', '.join(unknown)} in `Caller.writes`, and the only name accepted there is "
+                f"the host names {', '.join(unknown)} in `Caller.writes`, and the names accepted there are "
                 f"{', '.join(HOST_WRITES)}"))
         object.__setattr__(self, "writes", frozenset(writes))
 

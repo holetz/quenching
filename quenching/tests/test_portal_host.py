@@ -1012,7 +1012,7 @@ class Ordered(pm.Panel):
 
 
 class Grants(Case):
-    """`writes`, `origin` and `Caller.writes` are still accepted and grant nothing."""
+    """`rank`, the name of before, is still accepted with its `origin` and grants nothing."""
 
     ORIGIN = "https://portal.example.com"
     people = {"ana": pm.Caller("ana", person="ana", writes={"rank"}), "bia": pm.Caller("bia", person="bia")}
@@ -1025,7 +1025,7 @@ class Grants(Case):
         return self.ask(portal, target, who, body={"spec": "1"}, **({"Origin": origin} if origin else {}))
 
     def test_rank_is_accepted_and_any_other_write_or_a_bad_origin_refused(self):
-        for code, given in (("sp-portal-writes", {"writes": ("approve",)}), ("sp-portal-writes", {"writes": "note"}),
+        for code, given in (("sp-portal-writes", {"writes": ("rank", "all")}), ("sp-portal-writes", {"writes": "note"}),
                             ("sp-portal-origin", {"origin": "portal.example.com"}),
                             ("sp-portal-origin", {"origin": "https://a@portal.example.com"}),
                             ("sp-portal-origin", {"origin": "https://portal.example.com/app"})):
@@ -1036,7 +1036,7 @@ class Grants(Case):
         self.assertEqual("", self.hosted(origin="", name="").origin)
 
     def test_a_caller_names_no_other_write(self):
-        for writes in (("approve",), ("rank", "note")):
+        for writes in (("all",), ("rank", "note"), ("acme:operate",)):
             with self.subTest(writes=writes), self.assertRaises(pm.Refused) as refused:
                 pm.Caller("a", writes=writes)
             self.assertEqual("sp-portal-core-write", refused.exception.code)
