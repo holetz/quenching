@@ -26,8 +26,8 @@ from quenching.specs.backends.pg_rows import derived_columns, merge_documents, s
 from quenching.specs.backends.lean_cache import PRINT, HeldRows, LeanCache, lean_key
 from quenching.specs.backends.pg_transport import RETRY_STATES, Address, Psql, Unanswered
 from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LEAN_FIELDS, LOG_DIRS,
-                                           PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log, _spec_id, _text_of, blob_id,
-                                           listed_milestones)
+                                           OPEN_STATE, PHASE_DIRS, SPECS_DIR, Snapshot, TreeBackend, _is_log,
+                                           _spec_id, _text_of, blob_id, closed_store, listed_milestones)
 from quenching.specs.requests import pending_text
 
 MAX_ATTEMPTS = 5
@@ -359,10 +359,13 @@ class PostgresBackend(TreeBackend):
         self.psql.close()
 
     def opens(self) -> None:
-        """Refuse a database that does not hold this repository."""
-        if self.psql.ask("select to_jsonb(r.state) from quenching.repository r where r.name = $1",
-                         self.repository) is None:
+        """Refuse a database that does not hold this repository, or holds it closed."""
+        state = self.psql.ask("select to_jsonb(r.state) from quenching.repository r where r.name = $1",
+                              self.repository)
+        if state is None:
             raise self.no_repository()
+        if state != OPEN_STATE:
+            raise closed_store(state, self.where)
 
     # -- one revision ------------------------------------------------------------- #
     def _current(self) -> _State:
