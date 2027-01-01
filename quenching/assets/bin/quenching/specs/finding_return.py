@@ -26,8 +26,8 @@ from quenching.common.home import REPOSITORY
 from quenching.common.leak import guard_text
 from quenching.common.remote import github_slug
 from quenching.specs import activity, elements
-from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import DEFAULT_REMOTE, NO_FETCH_ENV, GitBackend
+from quenching.specs.backends.base import NO_FETCH_ENV, BackendRefusal
+from quenching.specs.backends.git import DEFAULT_REMOTE, GitBackend
 from quenching.specs.findings import (_CODE, _STEP, ABOUT_FLOWS, DEFECTS, PERSON, RETURN_STAGE,
                                       SEVERITIES, from_of, readable, refuse, sift)
 
