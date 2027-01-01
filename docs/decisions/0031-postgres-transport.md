@@ -61,8 +61,8 @@ A copy of this repository's store (2,408 documents, 40 open, 32.5 MB, median 11,
 loaded into a throwaway PostgreSQL 18.7 with TLS (`verify-full`, self-signed) and SCRAM on the loopback,
 `fsync` on. Linux 7.0, 12 cores, Python 3.12.3, `psycopg` 3.3.11 (`binary`, in a virtual environment).
 
-**The machine was not quiet**: other builds and an on-access antivirus ran, and the one-minute load went from
-5 to 16 on 12 cores during the run. Compare columns, and read no single figure as a floor. A shorter second
+**The machine was not quiet**: other builds and an on-access antivirus ran. During the run the one-minute
+load went from 5 to 12 on 12 cores, and the five-minute one stood at 16 at its end. Compare columns, and read no single figure as a floor. A shorter second
 reading of four operations, at a load near 21, kept the same order; two attempts to repeat the whole run
 passed the 10-minute limit of the harness and gave nothing.
 
