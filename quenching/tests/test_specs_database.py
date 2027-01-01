@@ -99,7 +99,7 @@ class Empty(PgRepo):
         self.assertEqual(before, self.sql("select xmin, name, origin from quenching.repository"))
         said = self.ok("specs", "database", "status")
         self.assertEqual(([], True, "open"), (said["missing"], said["registered"], said["state"]))
-        self.assertIn(str(self.origin), before)
+        self.assertIn(str(self.origin).lower().removesuffix(".git"), before)
         self.ok("specs", "new", "Uma spec")
 
     def test_the_daily_role_writes_rows_and_nothing_of_the_shape(self):

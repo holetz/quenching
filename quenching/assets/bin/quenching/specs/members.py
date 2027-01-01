@@ -4,7 +4,10 @@ A cross-repository key (`owner/repo#id`, see `parse/epics.py`) names a sibling o
 repository's `origin`: the same URL with its trailing `<owner>/<repo>` swapped. That store is
 read through the read-only `GitBackend` mirror under the cache, so nothing is ever written into
 either repository's `.git`. A store that cannot be read makes its keys `unreadable`, never
-`missing`: a network failure is not a defect of the epic."""
+`missing`: a network failure is not a defect of the epic.
+
+On the Postgres store a sibling registered in the same database is read there instead, with no
+mirror and no write. What an `origin` URL says of a repository (`origin_identity`) is here too."""
 from __future__ import annotations
 
 import contextlib
@@ -14,8 +17,9 @@ import re
 import sys
 import threading
 import time
+from urllib.parse import unquote, urlsplit
 
-from quenching.common.output import say as print
+from quenching.common.output import say as print, stderr
 from quenching.common.git import unattended
 from quenching.common.cache import cache_path
 from quenching.common.config import TRACKER_STORES, find_repo_root
@@ -42,6 +46,14 @@ _STARTED: dict[str, float] = {}  # url -> when its last renewal started
 _FETCHED: dict[str, float] = {}  # url -> when its mirror was last brought up to date
 _RUNNING: set[str] = set()
 _clock = time.monotonic
+#: `postgres:<owner>/<repo>@<database>` -> how to ask again what a lookup there found.
+_LOOKUPS: dict[str, tuple] = {}
+#: `<owner>/<repo>` -> why its members were last read as unreadable, where there is more to say.
+WHY: dict[str, str] = {}
+
+# `[user@]host:path`, git's short form of ssh; a Windows drive letter is no host.
+_SCP_RE = re.compile(r"^(?:[^/\\@]*@)?(?P<host>\[[^\]]+\]|[^/\\:@]{2,}):(?P<path>.*)$")
+_AZURE_HOSTS = ("dev.azure.com", "ssh.dev.azure.com", "vs-ssh.visualstudio.com")
 
 
 def fetching_off() -> bool:
@@ -110,6 +122,12 @@ def _sign(url: str, store: GitBackend) -> tuple:
 def foreign_signature(url: str) -> tuple | None:
     """What a read of the foreign store at `url` depends on; None when it is not open. A store
     this process renews answers the signature of its last renewal or read, without running git."""
+    if url in _LOOKUPS:
+        backend, repo = _LOOKUPS[url]
+        try:
+            return _lookup_signature(backend.registered(repo))
+        except BackendRefusal as refused:
+            return (refused.err.get("code"),)
     store = _FOREIGN.get(url)
     if store is None:
         return None
@@ -138,6 +156,101 @@ def recording():
 def _record(url: str, signature: tuple) -> None:
     if _OPENED is not None:
         _OPENED.setdefault(url, signature)
+
+
+def _origin_parts(url: str, base: str | None = None) -> tuple[str, str, str]:
+    """`(transport, host, path)` of a remote URL, with no user, password, query or port; the host of
+    a local path is empty, and a relative one is read from `base`."""
+    url = url.strip()
+    transport, host, path = "file", "", url
+    if "://" in url:
+        try:
+            at = urlsplit(url)
+            host = at.hostname or ""
+        except ValueError:      # no host can be told from it: nothing of it but its path is kept
+            return "file", "", url.split("://", 1)[1].rpartition("@")[2]
+        transport = "ssh" if "ssh" in at.scheme else at.scheme.lower()
+        path = unquote(at.path)
+    elif (scp := _SCP_RE.match(url)) and not url.startswith(("/", ".")):
+        transport, host, path = "ssh", scp.group("host").strip("[]"), scp.group("path")
+    elif base and not os.path.isabs(url):
+        path = os.path.normpath(os.path.join(base, url))
+    path = path.replace("\\", "/").rstrip("/")
+    return transport, host.lower(), path.lower().removesuffix(".git").rstrip("/")
+
+
+def _azure_path(host: str, path: str) -> str | None:
+    """`<org>/<project>/<repo>` of an Azure Repos address, in any of the forms it has."""
+    legacy = host.endswith(".visualstudio.com") and host != "vs-ssh.visualstudio.com"
+    if not (legacy or host in _AZURE_HOSTS):
+        return None
+    parts = [unquote(p).lower() for p in path.split("/") if p]    # the ssh form is encoded too
+    if legacy:
+        parts = parts[1:] if parts[:1] == ["defaultcollection"] else parts
+        parts = [host.split(".", 1)[0], *parts]
+    elif parts[:1] == ["v3"]:
+        return "/".join(parts[1:]) if len(parts) == 4 else None
+    if "_git" not in parts:
+        return None
+    at = parts.index("_git")
+    if len(parts) != at + 2 or at not in (1, 2):
+        return None
+    org, repo = parts[0], parts[-1]
+    return f"{org}/{parts[1] if at == 2 else repo}/{repo}"
+
+
+def origin_identity(url: str | None, base: str | None = None) -> str:
+    """`<host>/<path>` of a remote URL, lower-cased: one for ssh and https, and no credential in it.
+    A local path is itself. Empty for no URL."""
+    if not url:
+        return ""
+    _, host, path = _origin_parts(url, base)
+    if (azure := _azure_path(host, path)) is not None:
+        return f"dev.azure.com/{azure}"
+    return f"{host}/{path.lstrip('/')}" if host else path
+
+
+def origin_address(url: str | None, base: str | None = None) -> str:
+    """The identity of `url` as `prepare` keeps it: it says whether the transport was ssh, which is
+    where a host may be an alias."""
+    identity = origin_identity(url, base)
+    if not identity:
+        return ""
+    transport, host, _ = _origin_parts(url, base)
+    return f"{'ssh' if transport == 'ssh' else 'https'}://{identity}" if host else identity
+
+
+def _may_be_alias(url: str, base: str | None) -> bool:
+    """An ssh host that no domain name looks like: `work`, `github.com-work`."""
+    transport, host, _ = _origin_parts(url, base)
+    last = host.rpartition(".")[2]
+    return transport == "ssh" and bool(host) and ":" not in host and \
+        ("." not in host or ("-" in last and not last.startswith("xn--")))
+
+
+def compare_origins(held: str | None, here: str | None, base: str | None = None) -> str:
+    """`same` (or nothing was kept to compare with), `unknown` (this clone has none), `alias` (only
+    the ssh host differs, and it cannot be compared) or `other`."""
+    kept, seen = origin_identity(held), origin_identity(here, base)
+    if not kept:
+        return "same"
+    if not seen:
+        return "unknown"
+    if kept == seen:
+        return "same"
+    if "dev.azure.com" not in (kept.split("/")[0], seen.split("/")[0]) and \
+            _origin_parts(held)[2].lstrip("/") == _origin_parts(here, base)[2].lstrip("/") and \
+            (_may_be_alias(held, None) or _may_be_alias(here, base)):
+        return "alias"
+    return "other"
+
+
+def own_name(backend, root: str | None = None) -> str | None:
+    """`owner/repo`, lower-cased, of this repository: the declared name on Postgres, where a clone's
+    `origin` is not what chose it, and the one of `origin` on git."""
+    if getattr(backend, "name", "") == "postgres":
+        return backend.repository.lower()
+    return own_repo(origin_url(root))
 
 
 def origin_url(root: str | None) -> str | None:
@@ -169,13 +282,46 @@ def _foreign(root: str, url: str) -> GitBackend:
     return _FOREIGN[url]
 
 
+def _lookup_signature(row: dict | None) -> tuple:
+    return tuple(sorted(row.items())) if row else ()
+
+
+def _in_database(backend, repo: str, wanted: dict[str, str]) -> tuple[bool, dict | None]:
+    """`(answered, specs)` of `repo` in the database of `backend`. It answers for a repository that
+    is registered there, open and holding specs: a prepared one that did not move yet has a row and
+    nothing in it, and would report its specs as missing. `specs` is None when it cannot be read."""
+    key = f"postgres:{repo}@{id(backend)}"
+    try:
+        row = backend.registered(repo)
+        _LOOKUPS[key] = backend, repo
+        _record(key, _lookup_signature(row))
+        if not (row and row["open"] and row["holds"]):
+            return False, None
+        return True, backend.sibling(row["name"]).read_specs(sorted(set(wanted.values())))
+    except BackendRefusal as refused:
+        _record(key, (refused.err.get("code"),))
+        return True, None
+
+
+def _say_why(backend, repo: str, refusal: dict) -> None:
+    """A store that was left says where its specs went; say it where the member reads as unreadable."""
+    if refusal.get("code") != "sp-store-moved" or not refusal.get("to"):
+        return
+    here = " and are not in this database" if getattr(backend, "name", "") == "postgres" else ""
+    why = f"the specs of {repo} moved to {refusal['to']}{here}"
+    if WHY.get(repo) != why:
+        print(f"warning: {why}; its members read as unreadable", file=stderr())
+    WHY[repo] = why
+
+
 def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]]:
     """`(members, unreadable)` for a mixed list of local and cross-repository keys: `members`
     maps every key to its info or None (absent from a store that was read), and `unreadable`
     names the keys whose store could not be read. One `read_specs` per store."""
     keys = [str(k) for k in keys]
-    url = origin_url(root) if any(split_ref(k)[0] for k in keys) else None
-    self_repo = own_repo(url)
+    crossing = any(split_ref(k)[0] for k in keys)
+    url = origin_url(root) if crossing else None
+    self_repo = own_name(backend, root) if crossing else None
     local: dict[str, str] = {}
     foreign: dict[str, dict[str, str]] = {}
     for key in keys:
@@ -192,6 +338,13 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
         members.update({key: got.get(bare) for key, bare in local.items()})
     no_fetch = fetching_off()
     for repo, wanted in foreign.items():
+        if getattr(backend, "name", "") == "postgres":
+            answered, got = _in_database(backend, repo, wanted)
+            if answered:
+                if got is None:
+                    unreadable.update(wanted)
+                members.update({key: (got or {}).get(spec_id) for key, spec_id in wanted.items()})
+                continue
         target = sibling_url(url, repo)
         # A tracker's own numbers are no specs of a sibling store: there they are unreadable by contract.
         if getattr(backend, "name", "") in TRACKER_STORES:
@@ -209,6 +362,7 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
                     got = store.read_specs(sorted(set(wanted.values())))
             except BackendRefusal as refused:
                 _record(target, (refused.err.get("code"),))
+                _say_why(backend, repo, refused.err)
                 if _RENEWED:        # kept, so only the renewal goes to the network again
                     store.read_refusal = refused.err
                     _sign(target, store)
