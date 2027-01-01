@@ -27,6 +27,7 @@ interface Case {
   files?: Record<string, string>
   links?: Record<string, string>
   env?: Record<string, string>
+  fill?: Record<string, [string, number]>
   tests?: { scopes: Record<string, string> }
   worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string; primaryLink?: boolean; links?: Record<string, string>; primaryDirs?: string[]; primaryLinks?: Record<string, string> }
   layout?: { gitStore?: boolean; gitPointer?: boolean; submodule?: boolean; bare?: boolean; alias?: string; registered?: string[] }
@@ -119,7 +120,9 @@ function stage(item: Case, index: number | string) {
   // Sem nenhuma opt-out herdada do ambiente de quem roda o teste.
   const variables = Object.fromEntries(Object.entries(item.env ?? {}).map(([name, value]) => [name, value.replaceAll("$ROOT", root)]))
   const env = { probe: disk, rules: new RulesReader(disk), env: variables }
-  const event = JSON.parse(JSON.stringify(item.event)
+  const filled = Object.entries(item.fill ?? {}).reduce(
+    (text, [token, [unit, times]]) => text.replaceAll(token, JSON.stringify(unit.repeat(times)).slice(1, -1)), JSON.stringify(item.event))
+  const event = JSON.parse(filled
     .replaceAll("$ROOT", root.replaceAll("\\", "\\\\"))
     .replaceAll("$PRIMARY", primary.replaceAll("\\", "\\\\")))
   return { root, env, event }
