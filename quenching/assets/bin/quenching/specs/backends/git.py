@@ -1005,6 +1005,7 @@ class GitBackend(TreeBackend):
         held = read_mark(tree.texts([MOVED_PATH])[MOVED_PATH])
         state = held.get("state")
         if state != OPEN_STATE:
+            self.met_closed = True
             refused = closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch", held)
             if state == "moved" and isinstance(held.get("to"), str) and held["to"] in STORE_KINDS:
                 refused.err["to"] = held["to"]
@@ -1507,9 +1508,6 @@ class GitBackend(TreeBackend):
                 self._memo_own = False
 
     # -- the store whole --------------------------------------------------------- #
-    #: False in the one instance that moves a store, which reads and writes a branch that is closed.
-    heeds_mark = True
-
     def _standing(self) -> tuple[str | None, dict, str | None, "_Tree"]:
         tip = self._fetch()
         if self.tip_unread:

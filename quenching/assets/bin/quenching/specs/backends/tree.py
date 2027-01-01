@@ -479,6 +479,10 @@ class TreeBackend(SpecBackend):
     # -- what every store inherits --------------------------------------------- #
     #: Why nobody knows that this store is the right one (`open_backend`): every write refuses with it.
     undecided: dict | None = None
+    #: False in the one instance that moves a store, which reads and writes one that is closed.
+    heeds_mark = True
+    #: This process met the store closed: its next command opens what the repository's file names by then.
+    met_closed = False
     provisional: str | None = None      # why the last capture's id was not published
     # True while a long-lived reader answers a read: `read_specs` then derives only the documents whose
     # version changed since it last did. A version names one text, so nothing here is ever invalidated.

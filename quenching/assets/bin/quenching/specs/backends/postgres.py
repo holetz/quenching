@@ -122,6 +122,7 @@ class _State(Snapshot):
         self.state = self
         self.revision: int | None = None
         self.next_id = 1
+        self.standing = OPEN_STATE
         self._specs: dict[int, tuple[str, str]] | None = None           # id -> (phase, version)
         self._lean: dict[str, dict] | None = None                       # the rows a listing may trust
         self._files: dict[str, str] | None = None                       # path -> version
@@ -134,11 +135,12 @@ class _State(Snapshot):
         """The `jsonb` array `rows` answers about repository `r`. With `moved` it must be of the
         revision this snapshot already saw."""
         said = self.store.psql.ask(
-            "select jsonb_build_object('revision', r.revision, 'next', r.next_id, 'rows', "
+            "select jsonb_build_object('revision', r.revision, 'next', r.next_id, 'state', r.state, 'rows', "
             f"coalesce(({rows}), '[]'::jsonb)) from quenching.repository r where r.name = $1",
             self.store.repository, *values)
         if said is None:
             raise self.store.no_repository()
+        self.standing = said["state"]
         if self.revision is None:
             self.revision, self.next_id = said["revision"], said["next"]
         elif moved and said["revision"] != self.revision:
@@ -414,10 +416,10 @@ class PostgresBackend(TreeBackend):
     def close(self) -> None:
         self.psql.close()
 
-    def opens(self, closed: bool = False) -> None:
+    def opens(self) -> None:
         """Refuse a database that is not prepared, is too new for this `cq`, does not hold this
-        repository or holds it closed, which `closed` admits. One prepared for an older `cq` is read, and
-        takes no write; so is one registered from another `origin` than the one of this clone."""
+        repository or holds it closed. One prepared for an older `cq` is read, and takes no write; so
+        is one registered from another `origin` than the one of this clone."""
         try:
             held = self.psql.ask(
                 "select jsonb_build_object('step', s.step, 'writer', s.writer, 'state', (select r.state from "
@@ -435,7 +437,7 @@ class PostgresBackend(TreeBackend):
             raise refused
         if held["state"] is None:
             raise self.no_repository()
-        if held["state"] != OPEN_STATE and not closed:
+        if held["state"] != OPEN_STATE and self.heeds_mark:
             raise closed_store(held["state"], self.where, self._mark()[2])
         if held["step"] < max(shape_steps()):
             self.undecided = {"code": "sp-pg-shape-old", "exit": 2, "step": held["step"], "remedy": PREPARE,
@@ -612,11 +614,16 @@ class PostgresBackend(TreeBackend):
         if getattr(self._here, "state", None) is not None:
             return read()
         for _ in self._laps("the store kept changing while it was read"):
-            with self._working_on(self._current()):
+            with self._working_on(self._current()) as state:
                 try:
-                    return read()
+                    said = read()
                 except _Moved:
                     self._last = None
+                    continue
+            if state.standing != OPEN_STATE and self.heeds_mark:    # it moved while this process held it open
+                self.met_closed = True
+                raise closed_store(state.standing, self.where, self._mark()[2])
+            return said
 
     @staticmethod
     def _laps(what: str) -> Iterator[int]:
@@ -811,6 +818,7 @@ class PostgresBackend(TreeBackend):
             if "state" in said:
                 if said["state"] is None:
                     raise self.no_repository()
+                self.met_closed = True
                 raise _refusal("sp-pg-denied", f"the repository '{self.repository}' is marked "
                                f"`{said['state']}` in the database and takes no write; nothing was written")
 
@@ -1289,8 +1297,9 @@ def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
     if refusal:
         return None, refusal
     store = PostgresBackend(address, repository, find_repo_root(root))
+    store.heeds_mark = False
     try:
-        store.opens(closed=True)
+        store.opens()
     except BackendRefusal as refused:
         store.close()
         return None, refused.err
@@ -1300,7 +1309,7 @@ def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
 def forget_failures() -> None:
     """Let the next command try again: a long-lived process outlives a database that was away."""
     for key, (store, _) in list(_OPENED.items()):
-        if store is None or store.undecided or store.judge_again:
+        if store is None or store.undecided or store.judge_again or store.met_closed:
             del _OPENED[key]
 
 
