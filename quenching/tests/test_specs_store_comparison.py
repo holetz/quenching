@@ -143,8 +143,6 @@ class BothStores(PgRepo):
         self.fill()
         for argv in (*READS, *ALSO_READ.values()):
             verb = argv[0]
-            if verb == "tracker-store":
-                continue            # finding 20270101-38777f79, task 1.2
             with self.subTest(verb=" ".join(argv)):
                 (git_code, git), (pg_code, pg) = (self.on(store, "specs", *argv) for store in self.stores)
                 self.assertEqual(git_code, pg_code, (git, pg))
@@ -165,6 +163,34 @@ class BothStores(PgRepo):
         if isinstance(node, list):
             return sorted((self.unordered(v) for v in node), key=lambda v: json.dumps(v, sort_keys=True))
         return node
+
+    def milestone_read_back(self, store: str) -> None:
+        for argv in (("new", "one", "--title", "One"), ("milestone-set", "k1", "--name", "K", "--due", "2027-03-01")):
+            self.assertEqual(0, self.on(store, "specs", *argv)[0])
+        self.assertEqual(["k1"], [m["id"] for m in self.on(store, "specs", "milestones")[1]["milestones"]])
+        code, said = self.on(store, "specs", "milestone", "1", "k1")
+        self.assertEqual(0, code, said)
+
+    def test_a_milestone_of_postgres_is_read_back_and_cited(self):
+        self.milestone_read_back("postgres")
+
+    def test_a_milestone_of_git_is_read_back_and_cited(self):
+        self.milestone_read_back("git")
+
+    def test_tracker_store_answers_on_a_healthy_postgres_store(self):
+        code, said = self.on("postgres", "specs", "tracker-store")
+        self.assertEqual((0, False, "postgres"), (code, said.get("inUse"), said.get("reason")), said)
+        self.assertIn("names the Postgres store", self.raw("specs", "tracker-store").stdout)
+
+    def test_a_postgres_file_git_does_not_track_proves_nothing_for_other_clones(self):
+        self.git("rm", "-q", "--cached", ".agents/quenching.json")
+        code, said = self.on("postgres", "specs", "tracker-store")
+        self.assertEqual((2, "sp-clone-unsure"), (code, said.get("code")), said)
+
+    def test_a_tracker_named_by_no_store_is_still_said(self):
+        self.declare({"backend": "github"})
+        code, said = self.on("postgres", "specs", "tracker-store")
+        self.assertEqual((1, True, "declared"), (code, said.get("inUse"), said.get("reason")), said)
 
     def test_the_configuration_is_created_listed_cited_changed_and_removed(self):
         self.both("specs", "new", "one", "--title", "One")
