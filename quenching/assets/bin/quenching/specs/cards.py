@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 
-from quenching.common.output import say as print, stderr
+from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
@@ -83,7 +83,8 @@ def member_rows(infos: list[dict], index, docs: dict) -> dict[str, list[dict]]:
 
 def database_place(spec_id) -> str:
     """Where a spec held in a database is: there is no branch to link to."""
-    return f"spec {spec_id or '<this number>'} — `cq specs show {spec_id or '<this number>'}`"
+    ref = str(spec_id or "<this number>")
+    return f"spec {ref} — `{shell_line(['cq', 'specs', 'show', ref])}`"
 
 
 # -- what a card says ----------------------------------------------------------------- #

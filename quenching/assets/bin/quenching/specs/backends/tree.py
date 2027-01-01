@@ -261,6 +261,10 @@ class TreeBackend(SpecBackend):
     # -- the card -------------------------------------------------------------- #
     def card(self):
         """The configured card client, or None when this store keeps no card."""
+        return self._open_card()
+
+    def _open_card(self):
+        """The transport of `card`."""
         return None
 
     def _card_of(self, client, info: dict) -> int | None:
@@ -701,15 +705,27 @@ class TreeBackend(SpecBackend):
                              BASE: text if mine is None else mine})
 
     def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
-                    push: bool | str = True) -> str:
+                    card: int | None = None, push: bool | str = True) -> str:
         """Store a new spec and answer its locator. `spec_id` is for an ID the caller already owns;
         with none the counter allocates one in the same write.
 
         `push=False` lets the document wait in this clone for a sync, where the store has such a
         wait. `push="alone"` is the capture path: the document waits too, and its id is first
-        reserved for every clone; when it cannot be, `provisional` says why it may still collide."""
-        return self._create(phase, guard_store_write(text, self.repo_root, None, BackendRefusal),
-                            spec_id, push)
+        reserved for every clone; when it cannot be, `provisional` says why it may still collide.
+        `card=<n>` adopts that tracker item as the spec's card."""
+        text = guard_store_write(self._with_card(text, card), self.repo_root, None, BackendRefusal)
+        locator = self._create(phase, text, spec_id, push)
+        self._card_new_spec(locator, card, spec_id)
+        return locator
+
+    def _with_card(self, text: str, card: int | None) -> str:
+        """`text` naming the adopted item `card`, where this store keeps cards."""
+        if card is not None:
+            raise _refusal("sp-card-none", "--card needs a card provider; none is configured")
+        return text
+
+    def _card_new_spec(self, locator: str, card: int | None, spec_id: int | str | None) -> None:
+        """The card of a spec just written, where this store keeps cards."""
 
     def _create(self, phase: str, text: str, spec_id: int | str | None,
                 push: bool | str = True) -> str:

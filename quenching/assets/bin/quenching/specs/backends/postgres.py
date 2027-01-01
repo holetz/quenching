@@ -488,7 +488,7 @@ class PostgresBackend(TreeBackend):
 
     # -- what a write is ---------------------------------------------------------- #
     # -- the card ------------------------------------------------------------------- #
-    def card(self):
+    def _open_card(self):
         if not self.repo_root:      # a host with no repository declares no card
             return None
         from quenching.specs import cards          # deferred: cards imports the trackers
@@ -505,21 +505,20 @@ class PostgresBackend(TreeBackend):
             return None
         return item["number"]
 
-    def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
-                    card: int | None = None, push: bool | str = True) -> str:
-        """A new spec, then its card: created after the spec is written and recorded on it in a second
-        write, or, with `card=<n>`, the item adopted as the spec's card."""
-        if card is not None:
-            client = self.card()
-            if client is None:
-                raise _refusal("sp-card-none", "--card needs a card provider; none is configured")
-            text = set_frontmatter_record(text, "card", {"number": int(card), "provider": client.provider})
-        locator = super().create_spec(phase, text, spec_id, push)
+    def _with_card(self, text: str, card: int | None) -> str:
+        if card is None:
+            return text
+        client = self.card()
+        if client is None:
+            return super()._with_card(text, card)
+        return set_frontmatter_record(text, "card", {"number": int(card), "provider": client.provider})
+
+    def _card_new_spec(self, locator: str, card: int | None, spec_id: int | str | None) -> None:
+        """A card is created after the spec is written, and recorded on it in a second write; an
+        adopted item is rewritten as the card. A spec brought in with its own id gets none."""
         if card is not None or spec_id is None:
             new_id = int(locator.rsplit("/", 1)[1][:-3])
-            cards_of = self._adopt_card if card is not None else self._create_card
-            cards_of(new_id)
-        return locator
+            (self._adopt_card if card is not None else self._create_card)(new_id)
 
     def _create_card(self, spec_id: int) -> None:
         from quenching.specs import cards
