@@ -96,6 +96,8 @@ OTHER = {
     "database status": ("reads a database; refused here, which declares none", ["database", "status"]),
     "database prepare": ("writes a database and no git store; refused here, which declares none",
                          ["database", "prepare", "--write"]),
+    "database rename-repository": ("renames a repository of a database; refused here, which declares none",
+                                   ["database", "rename-repository", "a/b", "c/d", "--write"]),
     "database rebuild": ("writes the derived rows of a database; refused here, which declares none",
                          ["database", "rebuild", "--write"]),
     "test-cost": ("reads: runs the estimator, writes nothing", ["test-cost", "1", "--check", "--specs", "1"]),
