@@ -1032,6 +1032,7 @@ class TheCeiling(SlotRepo):
         code, out = self.run_verb("acquire", branch="plan/2-y")
         self.assertEqual((2, "git-worktree-slot-would-overwrite"), (code, out.get("code")), out)
         self.assertEqual("sub\n", (slot / "sub" / "a.txt").read_text(encoding="utf-8"))
+        self.assertNotIn("out of the slot", out["message"], "a move frees no submodule")
 
     def test_a_submodule_with_nothing_of_the_person_keeps_the_slot_until_there_is_room(self):
         self.config({"min": 1, "max": 1})

@@ -638,7 +638,7 @@ def _repositories_touched(path: str, changes: list[tuple[str, str, str]]) -> dic
             if _is_link(full) or not os.path.isdir(full):
                 break
             if os.path.lexists(os.path.join(full, ".git")):
-                found["/".join(parts[:end])] = False
+                found.setdefault("/".join(parts[:end]), False)
                 break
         else:
             # A folder where the branch puts something else: all it holds would go.
