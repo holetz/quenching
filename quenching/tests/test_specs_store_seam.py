@@ -7,7 +7,8 @@ import _paths  # noqa: F401
 
 import quenching
 
-CODE = pathlib.Path(list(quenching.__path__)[0])
+# Another test may have put the repository on the path, whose `quenching/` is then a part of this namespace too.
+CODE = next(path for path in map(pathlib.Path, quenching.__path__) if (path / "specs" / "backends").is_dir())
 #: What is the git transport's own, whichever module hands it over.
 GIT_NAMES = {"GitBackend", "open_git_backend", "opened_store", "STORE_BRANCH", "DEFAULT_REMOTE"}
 STORES = {"git", "memory"}

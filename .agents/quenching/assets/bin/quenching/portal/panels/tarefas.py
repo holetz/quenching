@@ -19,6 +19,7 @@ from urllib.parse import quote
 from quenching.common.dates import local_day, today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
+from quenching.common.refusal import refusal_kind
 from quenching.config import done as done_rules
 from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
                                     shown_reason, said_by)
@@ -159,7 +160,11 @@ def _where(wait: Mapping[str, Any], projects: set[str] | None = None) -> tuple[s
             return tr("sem vínculo"), "#/tarefas"
         label, href = _where(held, projects)
         quiet = wait.get("holdsNothing") or ("project" in held and gone(held["project"]))
-        return label if quiet else tr("{name} espera", name=label), href
+        said = label if quiet else tr("{name} espera", name=label)
+        if "project" not in held:     # a project the step holds beside a spec or a milestone may be gone too
+            said = " · ".join([said, *(tr("o projeto {id} não existe mais", id=i)
+                                       for i in wait.get("projects") or () if gone(i))])
+        return said, href
     if wait.get("spec"):
         return f"#{wait['spec']}", f"#/tarefas?d=spec:{wait['spec']}"
     if wait.get("finding"):
@@ -1366,7 +1371,7 @@ class Tarefas(Panel):
     def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         for _ in range(ATTEMPTS):
             code, payload = self.loan().verb(ctx.root, argv)
-            if payload.get("code") != "sp-git-stale-write":
+            if refusal_kind(payload) != "stale":
                 break
         return code, payload
 

@@ -186,11 +186,11 @@ export function groupsOf(data, mode, filters) {
       return { key: e.id, date: String(n + 1).padStart(2, "0"), title: e.title, sub: [lead, counts, bar ? `${Math.round(bar.share * 100)}%` : ""].filter(Boolean).join(" · "),
         bar, rows: visible(kept(rows)), chosen: kept(rows).length, due: next && next.due, href: detailHref("spec", e.id) };
     }).filter((g) => g.chosen);
-    // Fora de épico: a spec sem épico e a aberta cujos épicos já foram concluídos, que nenhum grupo acima desenha.
+    // Fora de épico: a spec sem épico e a que só tem épicos já concluídos, que nenhum grupo acima desenha.
     const drawn = new Set(data.epics.map((e) => e.id));
     const loose = Object.values(items).filter((i) => {
       const held = [...i.epics, ...i.features.flatMap((f) => (items[f] ? items[f].epics : []))];
-      return i.level !== "epic" && (isConcluded(i) ? !held.length : !held.some((id) => drawn.has(id)));
+      return i.level !== "epic" && !held.some((id) => drawn.has(id));
     });
     const rows = visible(rowsOf(loose.filter(seen)));
     const all = counted(loose);

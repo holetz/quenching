@@ -108,6 +108,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/prose.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/refusal.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/revision.py": "source",
@@ -565,6 +567,12 @@
     ".agents/quenching/assets/bin/quenching/specs/backends/lean_cache.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/memory.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/backends/pg_rows.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/backends/pg_transport.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/backends/postgres.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/tree.py": "source",
 
@@ -1059,6 +1067,8 @@
     ".agents/quenching/assets/portal/shell/vendor/preact.LICENSE": "source",
 
     ".agents/quenching/assets/specs/management/v1/schema.json": "source",
+
+    ".agents/quenching/assets/specs/postgres/0001-store.sql": "source",
 
     ".agents/quenching/assets/specs/schema.json": "source",
 

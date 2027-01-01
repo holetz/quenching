@@ -600,8 +600,8 @@ Below the table, Marcos has two sections that write nothing (spec 3364). "Datas 
 alone. "E se a prioridade mudar" reads `simulate?milestone=[&ahead=1][&add=N]`: `forecast --what-if` with the screen's
 seed (`order=` with the milestone first and the other declared orders kept, `add:M=N`), shows who misses the date and
 gives the PO request to copy, naming the milestone by its id alone. An epic row of Portfólio says what its milestones
-say of it (situation, forecast and, with none, why) through `marcos.epic_outlook`, over what the page already read: no
-store read is added.
+say of it (situation, forecast and, with none, why and the PO request to copy) through `marcos.epic_outlook`, over what
+the page already read: no store read is added.
 
 **Projeto (spec 2790).** The read `projeto[?id=]` (`panels/projetos.py`, an unknown id is `404 sp-unknown-project`;
 by default the first active project) takes the progress from `cq specs projects <id>`, the totals of each milestone

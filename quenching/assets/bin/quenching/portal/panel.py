@@ -25,6 +25,7 @@ from typing import Any, Callable, Iterable, Mapping
 from quenching.common.leak import shown_error
 from quenching.common.config import config_name, posix_path
 from quenching.common.language import DEFAULT
+from quenching.common.refusal import refusal_kind
 from quenching.portal.words import Written, noted, tr
 
 #: The states of a summary, lightest first: the aggregate of many panels is the heaviest of them.
@@ -180,6 +181,8 @@ _UNCLAIMED = {code: said for codes, said in {
         noted("a política de papéis não pôde ser lida: confira {file} e o acesso ao remoto; o detalhe está no "
               "terminal do portal"),
 }.items() for code in codes}
+#: The code whose sentence says what happened to a call of each kind, for a code that has none of its own.
+_TYPICAL = {"stale": "sp-git-stale-write", "unanswered": "sp-git-push-unanswered", "unreachable": "sp-git-fetch-failed"}
 #: What of `extra` stays with a refusal whose words are hidden: what the page acts on.
 _KEPT = ("created", "changed", "conflicts", "plan", "unknown", "action", "actor", "actorRoles", "allowed")
 #: What a verb's refusal says in quenching's own words, kept for a code of the list: the roles that may act and what
@@ -193,6 +196,11 @@ _READ = 2000
 def _log(line: str) -> None:
     with contextlib.suppress(Exception):
         print(f"quenching portal: refused: {line}", file=sys.stderr)
+
+
+def _sentence(code: str) -> str:
+    """The code to look up: this one, or the typical one of its kind."""
+    return code if code in _SAID else _TYPICAL.get(refusal_kind({"code": code}), code)
 
 
 def said_by(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -214,13 +222,14 @@ def shown_reason(message: object, code: str = "", config: str | None = None,
     if code == "sp-role-forbidden" and allowed:
         return tr("esta ação é de {roles}: peça a quem tem o papel; o detalhe está no terminal do portal",
                   roles=tr(" ou ").join(allowed))
-    return tr(_SAID.get(code, _UNKNOWN), file=posix_path(config_name(config)))      # a name, never a path
+    return tr(_SAID.get(_sentence(code), _UNKNOWN), file=posix_path(config_name(config)))      # a name, never a path
 
 
 def kept_reason(message: object, code: str) -> Written:
     """`shown_reason` of a failure that came after a write was kept: it never says that nothing was written."""
     said = shown_reason(message, code)
-    return tr(_UNCLAIMED[code], file=posix_path(config_name(None))) if code in _UNCLAIMED else said
+    held = _UNCLAIMED.get(_sentence(code))
+    return tr(held, file=posix_path(config_name(None))) if held else said
 
 
 class Refused(Exception):
@@ -237,7 +246,7 @@ class Refused(Exception):
         self.extra = dict(extra or {})
         self.given_extra = self.extra
         if not isinstance(message, Written):
-            self.extra = {k: v for k, v in self.extra.items() if k in _KEPT or k == "remedy" and code in _SAID}
+            self.extra = {k: v for k, v in self.extra.items() if k in _KEPT or k == "remedy" and _sentence(code) in _SAID}
             if isinstance(self.extra.get("remedy"), str):
                 self.extra["remedy"] = shown_error(self.extra["remedy"])       # no path of this machine
 

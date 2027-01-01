@@ -399,7 +399,7 @@ def _set_several(args, out: Emitter, backend, listed: list, ask: dict, proof: in
                                 refused=lambda ident, why: row(ident, "refused", None, why),
                                 label=f"element finding {' '.join(idents)}")
     except BackendRefusal as exc:
-        if exc.err.get("code") == "sp-git-push-unanswered":
+        if exc.kind == "unanswered":
             exc.err["ids"] = idents
             exc.err["message"] += (f". The findings are {', '.join(idents)}: run the same call "
                                    "again, and each one answers `already` when its move landed, "

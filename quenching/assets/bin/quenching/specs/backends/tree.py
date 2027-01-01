@@ -196,6 +196,16 @@ class Snapshot:
         return self.version(path) is not None
 
 
+def listed_milestones(config: str | None, repo_root: str | None) -> set[str]:
+    """The milestones a configuration lists: the `quenching.json` of the store, else the repository file."""
+    listed = _specs_namespace(config).get("milestones")
+    if listed is None and repo_root:
+        from quenching.common.config import repository_document
+        obj, _info, _err = repository_document(repo_root)
+        listed = (obj.get("specs") or {}).get("milestones") if isinstance(obj, dict) else None
+    return {str(m.get("id")).strip() for m in listed if isinstance(m, dict)} if isinstance(listed, list) else set()
+
+
 def _text_of(snapshot: Snapshot, path: str) -> str | None:
     """The text at `path`, None when nothing is there."""
     return snapshot.text(path) if path in snapshot else None
@@ -256,6 +266,15 @@ class TreeBackend(SpecBackend):
         """The text to write at `path` when the document there moved since `mine` was made from
         `read`, or None to refuse the write."""
         return None
+
+    def _lean_rows(self, snapshot: Snapshot) -> LeanCache:
+        """Where the rows of a lean listing are kept, by phase and version."""
+        return LeanCache(self._lean_cache_dir())
+
+    def _stale(self, spec_id: int, info: dict, mine: str, current: str, version: str | None) -> BackendRefusal:
+        """The refusal of a write over a document that moved since `info` was read, and that `_merge` could not
+        join."""
+        return stale_write_refusal(spec_id, info["_version"], version, self.where)
 
     def _reserve(self) -> tuple[int, str | None]:
         """`(the next id, why it may still collide)`, unique for every clone. An id of 0: this store
@@ -407,10 +426,9 @@ class TreeBackend(SpecBackend):
                    requests: bool = False) -> list[dict]:
         """A pending request is left out unless `requests` asks for it (spec 3361)."""
         snapshot = self._view()
+        cache = self._lean_rows(snapshot) if lean else None
         index = self._read_index(snapshot)
-        cache = None
-        if lean:
-            cache = LeanCache(self._lean_cache_dir())
+        if cache is not None:
             # Only what the cache has not derived yet is read: a warm listing loads no text.
             cold = [path for spec_phase, path in index.values()
                     if phase in (None, spec_phase)
@@ -573,7 +591,10 @@ class TreeBackend(SpecBackend):
         items = [(info, guard_store_write(text, self.repo_root, info.get("text"), BackendRefusal))
                  for info, text in items]
 
+        joined: dict[int, str] = {}         # what a writer wrote of a document that now says more
+
         def apply(snapshot):
+            joined.clear()
             index = self._index(snapshot)
             changes: dict[str, str | None] = {}
             for info, text in items:
@@ -584,9 +605,10 @@ class TreeBackend(SpecBackend):
                 current, version = snapshot.text(path), snapshot.version(path)
                 expected = info.get("_version")
                 if expected and version != expected:
-                    text = self._merge(path, info.get("text"), text, current)
+                    mine, text = text, self._merge(path, info.get("text"), text, current)
                     if text is None:
-                        raise stale_write_refusal(spec_id, expected, version, self.where)
+                        raise self._stale(spec_id, info, mine, current, version)
+                    joined[spec_id] = mine
                 if current != text:
                     if not info.get(TRIAGE) and request_model.pending_text(current):
                         raise BackendRefusal(request_model.refusal(spec_id))
@@ -599,6 +621,9 @@ class TreeBackend(SpecBackend):
             for path, version in versions.items():
                 if path.endswith(f"/{int(info['id'])}.md"):
                     info["_version"] = version
+            # The writer goes on from its own text: read as the joined one, its next write would undo the other's.
+            if (mine := joined.get(int(info["id"]))) is not None:
+                info.update(text=mine, _version=blob_id(mine))
 
     def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
                     push: bool | str = True) -> str:
@@ -617,12 +642,11 @@ class TreeBackend(SpecBackend):
         number, unreserved = self._reserve() if push == "alone" and spec_id is None else (0, None)
 
         def apply(snapshot):
-            ids = set(self._index(snapshot))
-            highest = max(ids, default=0)
+            ids = self._index(snapshot)
             held = (_text_of(snapshot, COUNTER_PATH) or "").strip()
-            counter = int(held) if held.isdigit() else highest + 1
-            if spec_id is None:
-                new_id = number if number and number not in ids else max(counter, highest + 1)
+            counter = int(held) if held.isdigit() else max(ids, default=0) + 1
+            if spec_id is None:         # a reserved number asks for one id, and not for all of them
+                new_id = number if number and number not in ids else max(counter, max(ids, default=0) + 1)
             else:
                 new_id = int(spec_id)
                 if new_id in ids:
@@ -698,23 +722,32 @@ class TreeBackend(SpecBackend):
         written = self._store(apply, f"import {len(items)} specs")
         return sorted(path for path in written if _spec_id(path) is not None)
 
-    def move_spec(self, info: dict, dest_phase: str) -> str:
+    def move_spec(self, info: dict, dest_phase: str, text: str | None = None) -> str:
         spec_id = int(info["id"])
         dest = self._path(dest_phase, spec_id)
+        if text is not None:
+            text = guard_store_write(text, self.repo_root, info.get("text"), BackendRefusal)
 
         def apply(snapshot):
             index = self._index(snapshot)
             if spec_id not in index:
                 raise self._unknown(spec_id)
             path = index[spec_id][1]
-            if path == dest:
+            if path == dest and text is None:
                 return {}, None
-            text = snapshot.text(path)
-            if request_model.pending_text(text):
+            current, version = snapshot.text(path), snapshot.version(path)
+            if path == dest:            # somebody else moved it, with other words
+                raise self._stale(spec_id, info, text, current, version)
+            if request_model.pending_text(current):
                 raise BackendRefusal(request_model.refusal(spec_id))
-            changes = {path: None, dest: text}
+            new = current
+            if text is not None:
+                new = text if version == info["_version"] else self._merge(path, info.get("text"), text, current)
+                if new is None:
+                    raise self._stale(spec_id, info, text, current, version)
+            changes = {path: None, dest: new}
             self.ended_findings = self._end_findings(snapshot, changes, spec_id,
-                                                      (dest_phase, text))
+                                                      (dest_phase, new))
             return changes, None
 
         self.ended_findings, self.unsettled_findings = [], []
@@ -929,7 +962,7 @@ class TreeBackend(SpecBackend):
             self._element_read(kind, None)
             return rows
         except BackendRefusal as refused:
-            if refused.err.get("code") == "sp-git-fetch-failed":
+            if refused.kind == "unreachable":
                 self.read_refusal = refused.err     # only a fetch that answers clears it
         # One element the store cannot give must not empty the list: read them one by one.
         texts, lost = {}, {}
@@ -941,7 +974,7 @@ class TreeBackend(SpecBackend):
                 except BackendRefusal as refused:
                     lost[ident] = refused.err
         except BackendRefusal as refused:
-            if refused.err.get("code") == "sp-git-fetch-failed":
+            if refused.kind == "unreachable":
                 self.read_refusal = refused.err
             else:
                 self._element_read(kind, refused.err)
@@ -1257,7 +1290,7 @@ class TreeBackend(SpecBackend):
         try:
             rows = self._spec_artifacts(self._view(), name)
         except BackendRefusal as refused:
-            if refused.err.get("code") == "sp-git-fetch-failed":
+            if refused.kind == "unreachable":
                 self.read_refusal = refused.err
             else:
                 self._element_read(name, refused.err)

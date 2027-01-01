@@ -4,7 +4,7 @@
 git fetch <remote>
 ```
 ```text
-git_read(verb="inventory")
+git_read(verb="inventory", remote="<remote>")
 specs_read(verb="status", specs=["<id>", …])   # title, stage and records.integrationDecision of each listed id
 specs_read(verb="flow")                        # production.overAge
 toolchain_read(verb="outdated", rev="<remote>/<base>")   # newer versions and known vulnerabilities of the integration branch, for the sheet

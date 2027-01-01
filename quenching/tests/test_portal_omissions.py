@@ -23,7 +23,10 @@ const story = {...open, epics: ["99"]};
 const feature = spec("9", {level: "feature", epics: ["99"]});
 const groups = groupsOf(data({2: story, 9: feature, 3: spec("3", {features: ["9"], epics: []})}), "epicos", {});
 assert.deepEqual(groups.map((g) => [g.key, g.rows.map((r) => r.item.id)]), [["none", ["9", "2"]]]);
-assert.deepEqual(groupsOf(data({1: {...done, epics: ["99"]}}), "epicos", {}), []);
+const [hidden] = groupsOf(data({1: {...done, epics: ["99"]}}), "epicos", {});
+assert.deepEqual([hidden.key, hidden.rows.length, hidden.sub], ["none", 0, "0 linhas · 1 concluída oculta"]);
+const [visibleGroup] = groupsOf(data({1: {...done, hidden: false, epics: ["99"]}}), "epicos", {});
+assert.deepEqual([visibleGroup.key, visibleGroup.rows.map((r) => r.item.id)], ["none", ["1"]]);
 """)
 
     def test_times_and_outside_epics_say_how_many_concluded_lines_they_hide(self):

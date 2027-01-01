@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from urllib.parse import quote, unquote, urlsplit
 
-_GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+_GITHUB_REMOTE_RE = re.compile(r"/*([^/\s]+)/([^/\s]+?)(?:\.git)?/?")
 
 
 # What stands before the host's `@`: the whole authority up to its last `@`, or, when a password
@@ -137,15 +137,27 @@ def without_credentials(text: str) -> str:
 
 # The hosts that are GitHub itself. Any other name, `work.github.com` included, may be an SSH alias.
 _GITHUB_HOSTS = ("github.com", "ssh.github.com", "www.github.com")
+# The ports an address may name and still be GitHub's repository: the default of its scheme. Port 443
+# of `ssh.github.com` is where SSH answers when port 22 is closed.
+_DEFAULT_PORTS = {("https", "443"), ("http", "80"), ("ssh", "22")}
+
+
+def _address(remote: str) -> tuple[str, str, str, str]:
+    """`(scheme, host, port, path)` of a remote. The host is read in the authority alone: an `@` or
+    a forge name in the path or the query names none. The scp form has no scheme and no port."""
+    value = remote.strip()
+    scheme, separator, rest = value.partition("://")
+    if separator:
+        authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+        host, _, port = authority.rsplit("@", 1)[-1].partition(":")
+        return scheme.lower(), host.lower(), port, rest[len(authority):]
+    left = value.split("/", 1)[0].split(":", 1)[0]
+    return "", left.rsplit("@", 1)[-1].split("#", 1)[0].lower(), "", value[len(left) + 1:]
 
 
 def remote_host(remote: str) -> str:
     """Return the lower-cased host of an SSH/scp/HTTPS remote, without user or port."""
-    host = remote.strip().split("#", 1)[0]
-    if "://" in host:
-        host = host.split("://", 1)[1]
-    host = host.rsplit("@", 1)[-1]
-    return host.split("/", 1)[0].split(":", 1)[0].lower()
+    return _address(remote)[1]
 
 
 def host_provider(host: str) -> str | None:
@@ -354,7 +366,8 @@ def github_slug(remote: str) -> str:
     # git and ssh may read a bracket or a second `@` as another host.
     if not is_github(remote) or "[" in remote or "]" in remote or remote.count("@") > 1:
         return ""
-    # Port 443 is where `ssh.github.com` answers when port 22 is closed.
-    url = re.sub(r"^(ssh://(?:[^@/]*@)?ssh\.github\.com):443/", r"\1/", remote)
-    match = _GITHUB_REMOTE_RE.search(url)
+    scheme, host, port, path = _address(remote)
+    if port and (scheme, port) not in _DEFAULT_PORTS and (scheme, host, port) != ("ssh", "ssh.github.com", "443"):
+        return ""
+    match = _GITHUB_REMOTE_RE.fullmatch(path)
     return f"{match.group(1)}/{match.group(2)}" if match else ""

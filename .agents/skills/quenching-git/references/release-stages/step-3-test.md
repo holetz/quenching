@@ -5,7 +5,7 @@ at the first part that is missing.
 
 **a. The branch under test.** Under `selective`, build it as
 [promote.md](.agents/skills/quenching-git/references/promote.md) §Selective promotion does, up to the
-`promotion_branch` call and its refusals, named by `gitConventions.branchName` with `<id>` and the
+`promotion_branch` call (with `remote="<remote>"`) and its refusals, named by `gitConventions.branchName` with `<id>` and the
 handle `release-<YYYY-MM-DD>`. Under `merge` the integration branch itself is tested: there is no
 branch to build, and nothing is ever pushed to it.
 
@@ -35,10 +35,10 @@ specs_write(verb="record", spec=<id>, name="testCost", fields={"currency": …, 
 
 **d. Bring the executor in, hold the environment, then run.** The executor is one commit of its own
 (`git_write(verb="commit", subject="<branch>: executor of the release tests")`):
-- `selective` → the last commit of part a's branch, then `git_external(verb="push", branch=<part a's branch>)`.
+- `selective` → the last commit of part a's branch, then `git_external(verb="push", branch=<part a's branch>, remote="<remote>")`.
 - `merge` → a commit on a work branch cut from `<base>`, `<id>` and `release-<YYYY-MM-DD>` in its name, that
   enters by PR, merged before the window opens:
-  `git_external(verb="push", branch=<work branch>)`,
+  `git_external(verb="push", branch=<work branch>, remote="<remote>")`,
   `git_external(verb="pr_create", base=<base>, head=<work branch>, title="<title>", body="<body>")`,
   `git_external(verb="pr_merge", url=<url>, wait=<seconds>)`. `queued`, `unknown` or `pending` with `message` `completion queued…` is a wait:
   run it again, up to 30 minutes in all, then tell the person.
@@ -69,7 +69,7 @@ the executor in. A fault of the product belongs to the member whose test the red
 1. `specs_write(verb="promote", spec=<member>, to="plans")`, a task for the fix in its `## Tasks`, then
    `/quenching-specs execute` and `/quenching-specs conclude`. Its PR enters the integration branch
    with the window open.
-2. `git fetch <remote>`. Under `selective`, part a's `promotion_branch` call with `resume=true`, and
+2. `git fetch <remote>`. Under `selective`, part a's `promotion_branch` call with `remote="<remote>"` and `resume=true`, and
    push that branch; under `merge` the fix is already where the tests run.
 3. Run again only the rows whose `covers` holds a test of that member. Part c runs first, over that
    subset: the threshold judges it anew.

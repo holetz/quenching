@@ -23,6 +23,8 @@ class Bench:
     other: Callable[[], TreeBackend]
     #: How messages of this store name it, and how its locators start: each becomes `<store>`.
     called: tuple[str, ...] = field(default=())
+    #: The code this store gives a write over a document that moved.
+    stale: str = "sp-git-stale-write"
 
     def said(self, value) -> str:
         """`value` with the words that are the store's own taken out."""
@@ -49,8 +51,9 @@ def document(title: str, problem: str = "x", records: str = "", more: str = "") 
 
 
 def finding(ident: str, **more) -> dict:
-    return {"id": ident, "title": f"Finding {ident}", "severity": "low", "stage": "session",
-            "status": {"state": "open", "at": AT}, **more}
+    return {"id": ident, "title": f"Finding {ident}", "severity": "low", "effect": "e",
+            "recommendation": "r", "source": {"stage": "session"},
+            "status": {"state": "open", "at": AT, "agent": False}, **more}
 
 
 def _rows(store, **asked) -> list[dict]:
@@ -89,7 +92,9 @@ def refusals_of_a_document(b: Bench):
     s.create_spec("plans", document("One"))
     first, second = b.info(1), b.info(1)
     s.write_spec(first, document("One", "mine"))
-    said = [b.refused("sp-git-stale-write", lambda: s.write_spec(second, document("One", "late")))]
+    stale = b.refused(b.stale, lambda: s.write_spec(second, document("One", "late")))
+    t.assertIn("read the spec", stale)
+    said = [stale] if b.stale == "sp-git-stale-write" else []       # the other stores say it in their own words
     t.assertIn("mine", b.info(1)["text"])
     ghost = {**first, "id": 7}
     said.append(b.refused("sp-unknown-id", lambda: s.write_spec(ghost, document("x"))))
@@ -99,6 +104,33 @@ def refusals_of_a_document(b: Bench):
     s.create_spec("plans", document("Next"))
     t.assertEqual([1, 9, 10], [r["id"] for r in s.list_specs()])
     return said
+
+
+def a_refused_write_leaves_nothing(b: Bench):
+    """A text that no store can hold (half of a surrogate pair) refuses, and what was there stays."""
+    t, s = b.test, b.store
+    s.write_config({"k": "held"})
+    s.write_artifact(None, "a.md", "held")
+    s.create_spec("plans", document("One"))
+    for call in (lambda: s.write_config({"k": "\udcff"}), lambda: s.write_artifact(None, "a.md", "\udcff"),
+                 lambda: s.write_spec(b.info(1), document("One", "\udcff")),
+                 lambda: s.create_spec("plans", document("Two", "\udcff"))):
+        with t.assertRaises(UnicodeEncodeError):
+            call()
+    return b.said([s.read_config(), s.read_artifact(None, "a.md"), b.info(1)["text"], _rows(s),
+                   [e["kind"] for e in s.list_events()[0]]])
+
+
+def an_archive_with_its_outcome(b: Bench):
+    """One write moves the spec and says how it ended, only over what was read."""
+    t, s = b.test, b.store
+    s.create_spec("plans", document("One"))
+    late, read = b.info(1), b.info(1)
+    s.move_spec(read, "archive", read["text"].replace("---\n\n# One", "outcome: done\n---\n\n# One"))
+    t.assertEqual(("archive", "done"), (b.info(1)["phase"], b.info(1)["frontmatter"]["outcome"]))
+    b.refused(b.stale, lambda: s.move_spec(late, "archive", late["text"] + "\nmine\n"))
+    b.refused(b.stale, lambda: s.move_spec(late, "plans", late["text"] + "\nmine\n"))
+    return b.said([b.info(1)["text"], [e["kind"] for e in s.list_events()[0]]])
 
 
 def pending_requests(b: Bench):
@@ -234,14 +266,17 @@ def findings(b: Bench):
 
     def to(state, closed=False, **more):
         return lambda held, left, phases, proof: (
-            seen.append([left, phases, proof]) or {**held, "status": {"state": state, "at": AT, **more}},
+            seen.append([left, phases, proof]) or {**held, "status": {"state": state, "at": AT, "agent": False, **more}},
             closed)
 
     s.update_finding(F1, to("spec", ref=1))
     seen.append(s.list_findings(spec=1))
-    seen.append(s.near_findings(finding(F2)))
+    near = s.near_findings(finding(F2))
+    near.pop("more", None)                          # said only where no local index answers
+    seen.append(near)
     s.write_spec(info := b.info(1), info["text"].replace("---\n\n# One", "outcome: done\n---\n\n# One"))
     s.move_spec(b.info(1), "archive")
+    t.assertEqual([F1], [f["id"] for f in s.ended_findings])
     seen.append([s.ended_findings, s.unsettled_findings])
     s.update_finding(F2, to("dismissed", closed=True, why="no"), proof=1)
     seen.append(s.list_findings(closed=True, log=True, before_log=True))
@@ -325,6 +360,7 @@ def the_newest_state(b: Bench):
     return [b.info(1)["text"], b.refused("sp-unknown-id", lambda: s.write_spec_now(5, lambda i: ""))]
 
 
-CASES = (documents, refusals_of_a_document, pending_requests, imports, sections, chosen_sections, artifacts,
+CASES = (documents, refusals_of_a_document, a_refused_write_leaves_nothing, an_archive_with_its_outcome,
+         pending_requests, imports, sections, chosen_sections, artifacts,
          an_artifact_with_its_document, element_writes, a_batch_is_whole_or_nothing, findings,
          a_repair_takes_its_findings, notes, events, configuration, the_newest_state)

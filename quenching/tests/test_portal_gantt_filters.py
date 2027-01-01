@@ -45,6 +45,15 @@ assert.deepEqual(lines("times", {team: "web"}), {web: "2"});
 assert.deepEqual(lines("times", {epic: "7"}), {core: "9"});
 """)
 
+    def test_a_concluded_spec_of_concluded_epics_is_outside_every_epic(self):
+        self.check("""
+data.epics = [{id: "7", title: "E7"}];
+assert.deepEqual(lines("epicos", {}), {7: "9", none: "2,3"});
+assert.match(groupsOf(data, "epicos", {}).find((g) => g.key === "none").sub, /\\S/);
+items[4].hidden = false;
+assert.deepEqual(lines("epicos", {}), {7: "9", none: "2,3,4"});
+""")
+
     def test_each_filter_chooses_by_the_id_and_a_feature_stays_for_a_story_of_it(self):
         self.check("""
 for (const given of [{owner: "ana"}, {type: "bug"}, {tag: "ux"}, {q: "#1"}]) {

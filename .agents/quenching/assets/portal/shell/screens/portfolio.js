@@ -5,7 +5,7 @@
 import {
   detailHref, html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented,
   ApplyPick, StepPill, MultiPick, projectLabel, heldThrough, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
-  FilterBar, useFilters, applied, passes, carried, useAwaited,
+  FilterBar, useFilters, applied, passes, carried, useAwaited, CopyCommand,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
@@ -58,12 +58,13 @@ function Progressing({ row }) {
     <span data-test="progress">${all ? trn("{done} de {total} tasks@@one", "{done} de {total} tasks", all, { done, total: all }) : tr("sem tasks ainda")}</span></span>`;
 }
 
-// O que o épico diz pelos seus marcos: a situação, a previsão e, sem ela, o motivo.
+// O que o épico diz pelos seus marcos: a situação, a previsão e, sem ela, o motivo e o pedido ao PO para copiar.
 function Outlook({ outlook }) {
   const said = [outlook.situation ? tr("Nos marcos: {word}", { word: outlook.situation.word }) : null,
     outlook.forecast?.date ? tr("Previsão {date}", { date: dayMonth(outlook.forecast.date) }) : null,
     outlook.forecast_off].filter(Boolean);
-  return said.length ? html`<span class="sub" data-test="outlook">${said.join(" · ")}</span>` : null;
+  return said.length ? html`<span class="sub" data-test="outlook">${said.join(" · ")}</span>
+    ${outlook.command ? html`<${CopyCommand} command=${outlook.command} />` : null}` : null;
 }
 
 function State({ row }) {

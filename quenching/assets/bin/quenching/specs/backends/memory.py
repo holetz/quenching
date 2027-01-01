@@ -122,9 +122,11 @@ class MemoryBackend(TreeBackend):
         """One writer at a time, so no race is ever lost."""
         with self._writing:
             changes, _ = apply(self._snapshot)
+            # Before the write: a text that has no bytes raises here, and nothing of it may stay.
+            versions = {path: blob_id(held) for path, held in changes.items() if held is not None}
             if changes:
                 self._replace(changes)
-        return {path: blob_id(held) for path, held in changes.items() if held is not None}
+        return versions
 
     def _writer(self) -> str:
         return "0" * 12
