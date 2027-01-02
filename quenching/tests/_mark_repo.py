@@ -111,8 +111,9 @@ class MarkRepo(unittest.TestCase):
         return code, answer.get("code")
 
     def marks(self, repo=None) -> list[str]:
+        """The folders the clone holds a mark of, as the marks say them."""
         folder = pathlib.Path(repo or self.repo) / ".git" / "quenching-postgres"
-        return sorted(path.name for path in folder.iterdir()) if folder.is_dir() else []
+        return sorted(path.read_text(encoding="utf-8") for path in folder.iterdir()) if folder.is_dir() else []
 
     def branches(self, *repos) -> bool:
         return any("quenching" in self.git("for-each-ref", "--format=%(refname)", cwd=at)

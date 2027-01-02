@@ -14,7 +14,7 @@ from quenching.specs.backends import open_backend
 class TheMark(MarkRepo):
     def test_a_clone_that_used_postgres_is_noted_once_and_git_sees_nothing(self):
         self.used_postgres()
-        self.assertEqual(["at-"], self.marks())
+        self.assertEqual([""], self.marks())
         self.assertEqual("?? .agents/", self.git("status", "--porcelain"))
 
     def test_a_repository_on_git_has_no_mark(self):
@@ -35,7 +35,7 @@ class TheMark(MarkRepo):
         self.used_postgres()
         store_mark.forget(self.root)
         self.uses(self.root)
-        self.assertEqual(["at-"], self.marks())
+        self.assertEqual([""], self.marks())
 
 
 class TheRule(MarkRepo):
@@ -94,6 +94,37 @@ class TheRule(MarkRepo):
         self.refused_everywhere()
 
 
+class TheName(MarkRepo):
+    def test_a_folder_too_deep_to_name_a_file_is_marked_too(self):
+        part = self.repo.joinpath(*["pasta-com-acentuação-" * 2] * 6)
+        self.used_postgres(part).unlink()
+        self.assertEqual([part.relative_to(self.repo).as_posix()], self.marks())
+        self.refused_everywhere(cwd=part)
+
+    def test_the_file_of_a_part_is_named_from_the_top(self):
+        part = self.repo / "part"
+        self.used_postgres(part).unlink()
+        message = self.refused_everywhere(cwd=part)["message"]
+        self.assertIn("part/.agents/quenching.json is not there", message)
+        self.assertIn("bring back the part/.agents/quenching.json that names `postgres`", message)
+        self.write('{"shared": {}}', part, home=".claude")
+        self.write(POSTGRES, part)
+        self.assertIn("remove part/.claude/quenching.json if part/.agents/quenching.json names `postgres`",
+                      self.refused_everywhere(cwd=part)["message"])
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "permissions are not asked")
+    def test_a_folder_of_marks_that_cannot_be_read_refuses_and_git_in_the_file_opens(self):
+        self.used_postgres().unlink()
+        marks = self.repo / ".git" / "quenching-postgres"
+        self.addCleanup(marks.chmod, 0o755)
+        for mode in (0o000, 0o600):
+            marks.chmod(mode)
+            message = self.refused_everywhere()["message"]
+            self.assertIn("`quenching-postgres` of the git directory", message)
+        self.write(GIT)
+        self.assertEqual((0, None), self.said("specs", "list"))
+
+
 class WhereItCounts(MarkRepo):
     def test_every_worktree_shares_it(self):
         for name in ("beside", "repo/.worktrees/inside"):
@@ -107,14 +138,14 @@ class WhereItCounts(MarkRepo):
         inside = self.repo / ".worktrees" / "inside"
         self.git("worktree", "add", "-q", "--detach", str(inside))
         self.used_postgres(at=inside).unlink()
-        self.assertEqual(["at-"], self.marks())
+        self.assertEqual([""], self.marks())
         self.refused_everywhere(cwd=inside)
 
     def test_a_worktree_inside_a_part_does_not_mark_the_whole(self):
         inside = self.repo / "part" / "trees" / "inside"
         self.git("worktree", "add", "-q", "--detach", str(inside))
         self.used_postgres(self.repo / "part", at=inside)
-        self.assertEqual(["at-part"], self.marks())
+        self.assertEqual(["part"], self.marks())
 
     def test_a_submodule_where_a_command_ran_remembers_too(self):
         source, origin = self.make("lib")
@@ -133,7 +164,7 @@ class WhereItCounts(MarkRepo):
         part, deep = self.repo / "part", self.repo / "part" / "deep"
         deep.mkdir(parents=True)
         self.used_postgres(part).unlink()
-        self.assertEqual(["at-part"], self.marks())
+        self.assertEqual(["part"], self.marks())
         for above in (None, "{}"):
             if above:
                 self.write(above)
@@ -148,7 +179,7 @@ class WhereItCounts(MarkRepo):
         self.used_postgres(part).unlink()
         self.write(GIT)
         self.assertEqual((0, None), self.said("specs", "list", cwd=part))
-        self.assertEqual(["at-part"], self.marks())
+        self.assertEqual(["part"], self.marks())
 
     def test_a_part_on_git_is_not_taken_for_the_whole(self):
         part = self.repo / "part"
@@ -156,7 +187,7 @@ class WhereItCounts(MarkRepo):
         for text in (GIT, '{"shared": {}}'):
             self.write(text, part, home=".claude")
             self.assertEqual((0, None), self.said("specs", "list", cwd=part))
-        self.assertEqual(["at-"], self.marks())
+        self.assertEqual([""], self.marks())
 
 
 if __name__ == "__main__":

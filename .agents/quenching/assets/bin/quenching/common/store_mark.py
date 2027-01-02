@@ -1,9 +1,10 @@
 """The note a clone keeps that its specs are in Postgres, so a configuration file that is lost, broken or
 hidden is not taken for a choice of git.
 
-One empty file for each folder whose configuration named `postgres`, in the common folder of git: every
-worktree of the clone shares it, and git versions nothing of it. A repository that never named Postgres has
-no such folder, and pays one look for it."""
+One file for each folder whose configuration named the Postgres store the clone used, in the common folder
+of git: every worktree of the clone shares it, and git versions nothing of it. Its name is a hash of the
+folder, which it holds. A repository that never used Postgres has no such folder, and pays one look for
+it."""
 from __future__ import annotations
 
 import contextlib
@@ -20,13 +21,29 @@ def _marks(folder: str) -> str | None:
     return os.path.join(common, MARKS) if common and os.path.isdir(common) else None
 
 
-def _mark(marks: str, folder: str) -> str:
-    """The file that stands for `folder`, named by its path from the top of its checkout."""
-    from urllib.parse import quote      # only a clone that used Postgres pays for it
+def _below(folder: str) -> str:
+    """The path of `folder` from the top of its checkout, with `/`; empty at the top."""
     top = _checkout_root(folder) or folder
     below = os.path.relpath(os.path.realpath(folder), top)
-    name = "" if below == "." else quote(below.replace(os.sep, "/"), safe="", errors="surrogateescape")
+    return "" if below == "." else below.replace(os.sep, "/")
+
+
+def _mark(marks: str, folder: str) -> str:
+    """The file that stands for `folder`."""
+    import hashlib      # only a clone that used Postgres pays for it
+    name = hashlib.sha256(_below(folder).encode("utf-8", "surrogateescape")).hexdigest()
     return os.path.join(marks, f"at-{name}")
+
+
+def _look(path: str) -> bool | None:
+    """Whether `path` is there; None when that cannot be read."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    return True
 
 
 def _places(home: str, checkouts: tuple[str, ...]) -> dict[str, str]:
@@ -40,14 +57,14 @@ def _places(home: str, checkouts: tuple[str, ...]) -> dict[str, str]:
 
 
 def note(home: str, *checkouts: str) -> None:
-    """Remember that the configuration of `home`, which governs `checkouts` too, named Postgres. A note that
+    """Remember that this clone used the Postgres store of `home`, which governs `checkouts` too. A note that
     cannot be written stops nothing."""
     for marks, folder in _places(home, checkouts).items():
         with contextlib.suppress(OSError, ValueError):
             if not os.path.isfile(mark := _mark(marks, folder)):
                 os.makedirs(marks, exist_ok=True)
-                with open(mark, "w", encoding="utf-8"):
-                    pass
+                with open(mark, "w", encoding="utf-8", errors="surrogateescape") as handle:
+                    handle.write(_below(folder))
 
 
 def forget(home: str, *checkouts: str) -> None:
@@ -57,9 +74,10 @@ def forget(home: str, *checkouts: str) -> None:
 
 
 def held(folder: str) -> bool:
-    """Whether the configuration of `folder` named Postgres in this clone, and nothing took the note back."""
+    """Whether this clone used the Postgres store of `folder` and nothing took the note back. A folder of
+    notes that is there and cannot be read counts as one that holds it."""
     marks = _marks(folder)
-    return bool(marks) and os.path.isdir(marks) and os.path.isfile(_mark(marks, folder))
+    return bool(marks) and _look(marks) is not False and _look(_mark(marks, folder)) is not False
 
 
 def part_below(start: str, home: str | None) -> str | None:
@@ -69,7 +87,7 @@ def part_below(start: str, home: str | None) -> str | None:
         return None
     current = os.path.abspath(start)
     while current != home and not os.path.lexists(os.path.join(current, ".git")):
-        if os.path.isfile(_mark(marks, current)):
+        if _look(_mark(marks, current)):
             return current
         parent = os.path.dirname(current)
         if parent == current:
@@ -101,7 +119,9 @@ def refusal(root: str) -> dict | None:
         if keeps_git_store(document) and info["name"] == DEFAULT_PROVIDER:
             forget(*governed_checkouts(folder))
         return None
-    name = posix_path(config_name(info["path"]))
+    below = _below(folder)
+    top = f"{below}/" if below else ""          # a file is named from the top of the repository
+    name = top + posix_path(config_name(info["path"]))
     if info["unparseable"]:
         why = f"cannot be read ({info['unparseable']})"
     elif not info["present"]:
@@ -112,10 +132,12 @@ def refusal(root: str) -> dict | None:
         why = f"names `{document['backend'].strip()}` as the spec store"
     back = f"bring back the {name} that names `postgres`"
     if info.get("shadowedPath"):
-        home = posix_path(CONFIG_FILE)
+        home = top + posix_path(CONFIG_FILE)
         why += f", and it is read in the place of {home}"
         back = f"remove {name} if {home} names `postgres`"
     remedy = f"{back}, or {DECLARE}"
+    said = "this clone kept its specs in Postgres"
+    if _look(_mark(_marks(folder), folder)) is None:
+        said = f"the folder `{MARKS}` of the git directory, which says whether {said}, cannot be read"
     return {"code": "sp-store-was-postgres", "exit": 2, "config": name, "remedy": remedy,
-            "message": f"this clone kept its specs in Postgres, and {name} {why}; no spec was read or written — "
-                       f"{remedy}"}
+            "message": f"{said}, and {name} {why}; no spec was read or written — {remedy}"}
