@@ -32,6 +32,7 @@ import os
 import re
 import sys
 
+from quenching.common import store_mark
 from quenching.common.config import (GitFlowRefusal, config_name, declared_flow, load_config,
                                      repeated_key, repository_document, store_declaration)
 from quenching.common.git import _git_run
@@ -64,7 +65,7 @@ def store_gate(cwd: str) -> dict:
     root = find_repo_root(cwd) or cwd
     document, info, _ = repository_document(root)
     if store_declaration(document) != "postgres" and info["present"]:
-        return {}
+        return store_mark.refusal(root) or {}
     from quenching.specs.backends import lost_store, open_backend   # deferred: the specs pillar is heavy
     if store_declaration(document) != "postgres":
         return lost_store(root, False) or {}
