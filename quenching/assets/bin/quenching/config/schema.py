@@ -382,8 +382,8 @@ _k("backend", "enum", "git", "specs", "project", "store selection",
    ("Armazenamento das specs", "Onde as specs ficam: na branch quenching ou num banco Postgres."),
    choices=["git", "postgres"])
 _k("specs.credential.postgres.host", "strings", None, "specs", "private", "the Postgres store",
-   ("Postgres hosts of your credential", "The hosts your password may be sent to; without one, this machine alone."),
-   ("Hosts do Postgres da sua credencial", "Os hosts para onde sua senha pode ir; sem nenhum, só esta máquina."))
+   ("Postgres hosts of your credential", "The hosts your password or token may be sent to; without one, this machine alone."),
+   ("Hosts do Postgres da sua credencial", "Os hosts para onde sua senha ou seu token podem ir; sem nenhum, só esta máquina."))
 _k("specs.card", "object", None, "specs", "project", "the card layer",
    ("Card provider", "The tracker card beside each spec, off unless declared."),
    ("Provedor de card", "O card no tracker ao lado de cada spec, desligado se não for declarado."))
