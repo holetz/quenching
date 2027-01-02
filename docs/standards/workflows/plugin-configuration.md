@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2027-01-01
+timestamp: 2027-01-02
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250, 3376, 3379
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250, 3376, 3379, 3419
 maintainer: quenching
 ---
 
@@ -793,6 +793,10 @@ which is why the target is read from `origin`.
   `endpoint` for the source `databricks`. `host`, `port`, `database` and `endpoint` also take `env:<NAME>`
   (`sp-store-env-missing` when unset). `host` is one name, address or socket folder. `repository` is written
   as `<owner>/<name>`.
+- **`specs.store.postgres.idleSeconds`** is how long a connection with no request stays open: a whole number from
+  0, which keeps it open, to 86400, written as a number and never `env:<NAME>` (`sp-store-invalid` otherwise). Left
+  out, it is 60 with the source `databricks` and 0 with any other login, a host's included
+  ([spec-backend](../architecture/spec-backend.md) §A Postgres store).
 - **`specs.credential.postgres`** takes `source` (`env` or `databricks`) and `rootCert`, the path of a
   private authority, absolute or from `~` (a relative one is `sp-credential-source`). With `env`: `user` (also `env:<NAME>`) and `env`, the variable that holds the password.
   With `databricks`: `profile`, a profile of the Databricks CLI, and `user` only for a service principal or

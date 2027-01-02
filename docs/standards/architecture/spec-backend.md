@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2027-01-02
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381/3382/3407/3378/3379
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381/3382/3407/3378/3379/3419
 maintainer: quenching
 ---
 
@@ -146,6 +146,16 @@ behaves as described below.
   repeated) or a `psql` built with no SSL (`sp-pg-client`). Any other failure to reach the server is repeated.
 - Nothing was sent while connecting, so repeating it repeats no statement. A statement sent is repeated only
   when it is a read, or a write whose id the database says it does not have.
+
+**Closing an idle connection.** The open `psql` is closed once `specs.store.postgres.idleSeconds` passed with
+no request, counted from the end of the last answer ([ADR 0034](../../decisions/0034-an-idle-postgres-connection-is-closed.md)).
+It is 60 with the source `databricks` and 0, which keeps it open, with any other login.
+
+- The closing takes the lock of the statements: it cuts no statement and no login. Its timer is a daemon, so no
+  exit waits for it, starts only where the time is above 0, and raises and prints nothing.
+- The next request connects as the first one did. A write is sent once: the transport knows the connection is
+  closed before it sends, so the closing is never `sp-pg-unanswered`.
+- With no request, `cq` sends the database no statement on a schedule.
 
 **The program that gets the secret.** `psql` and `databricks` are searched in the absolute entries of PATH
 alone (`common/tools.py` `on_path`): a relative or empty entry, and on Windows the current folder, may be a
