@@ -15,7 +15,7 @@ The file is the nearest one at or above the working directory, up to the top of 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
 | `backend` | `git`, accepted and ignored; `github` or `azure-boards` is refused (`sp-store-tracker-retired`) | none — the specs are on the `quenching` branch | the refusal of a tracker store, `specs_read(verb="doctor")`, `config_read(verb="check")` and `migrate --to git` |
-| `specs.credential.postgres.host` | a host name, or a list of them | this machine alone | `cq specs`, the user layer only: the Postgres password is sent to no other host; an agent's run writes nothing under `specs.credential` |
+| `specs.credential.postgres.host` | a host name, or a list of them | this machine alone | `cq specs`, the user layer only: the Postgres password or token is sent to no other host; an agent's run writes nothing under `specs.credential` |
 | `specs.card` | `{provider: github \| azure-boards \| none, at: capture}` | no card: a person declares it, and `specs_read(verb="card_choice")` says when that is owed | the card layer, on the branch or here |
 | `shared.worktreeSetup` | a shell command, run as written | none | the isolation cut, after `git worktree add` |
 | `shared.worktreeSlots` | `{min, max, waitMinutes, pollSeconds}`, positive integers, `setupIdempotent: boolean` and `location: sibling \| inside` (where a new slot goes) | `{min: 4, max: 12, waitMinutes: 30, pollSeconds: 30, setupIdempotent: false, location: sibling}`, key by key; `max` never below `min` | `git_write(verb="worktree_acquire")`, `slots` and `git_read(verb="stale")` (the floor); `setupIdempotent` silences `specs_read(verb="doctor")`'s `sp-config-setup-idempotence` |
