@@ -303,6 +303,8 @@ def _splice_stream(args, out: Emitter, info: dict, headings: list[str],
         block = (f"## {heading}\n\n{section_text(heading, body)}\n"
                  if body.strip() else section_guidance(heading))
         new_text, action = upsert_section(cur, heading, block)
+        if action == "replaced" and getattr(args, "append", False):
+            action = "appended"
         results.append({"heading": heading, "action": action})
         cur = derive_info(cur, new_text)
     if info["frontmatter"].get("approved") and any(h == "Tasks" for h, _ in pairs):
