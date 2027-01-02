@@ -31,8 +31,9 @@ from quenching.specs.activity import is_event_path
 from quenching.specs.backends import config_refusal, lost_in_head, lost_store, retired_refusal
 from quenching.specs.backends.base import BackendRefusal, require_store_writes
 from quenching.specs.backends.git import STORE_BRANCH, discard_lines, open_git_to_move
-from quenching.specs.backends.tree import (COUNTER_PATH, MOVED_STATE, OPEN_STATE, RECEIVING_STATE, STORE_KINDS,
-                                           TreeBackend, Whole, _spec_id, blob_id, closed_store)
+from quenching.specs.backends.tree import (ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, MOVED_STATE, OPEN_STATE,
+                                           RECEIVING_STATE, STORE_KINDS, TreeBackend, Whole, _path_owner, _spec_id,
+                                           blob_id, closed_store)
 from quenching.specs.commands.migrate import _with_backend
 from quenching.specs.commands.output import Emitter
 
@@ -47,6 +48,15 @@ def command(to: str, *more: str) -> str:
 
 def refuse(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
+
+
+#: What a refusal says of its one write or read, which is not what a move had done by then.
+NOTHING_DONE = re.compile(r"(?:\s*[;,.—])?\s*\b(?:nothing|no spec) was (?:read or written|written|moved|sent)"
+                          r"(?:, and nothing is queued)?", re.IGNORECASE)
+
+
+def without_claim(message: str) -> str:
+    return NOTHING_DONE.sub("", message).rstrip(" .;")
 
 
 def named(paths) -> str:
@@ -146,7 +156,7 @@ def planned_file(root: str, to: str) -> tuple[str, str, str]:
             with open(path, encoding="utf-8", newline="") as handle:
                 text = handle.read()
             after = with_backend(text, to)
-            if not (os.access(path, os.W_OK) and os.access(os.path.dirname(path), os.W_OK)):
+            if not (os.access(path, os.W_OK) and os.access(os.path.dirname(os.path.realpath(path)), os.W_OK)):
                 raise OSError("it cannot be written")
             if store_declaration(json.loads(after)) != to:
                 raise ValueError("it would still name another store")
@@ -214,13 +224,10 @@ class Move:
         self.token = ""         # of this move: the one the source keeps, else a new one
 
     def _after_the_copy(self, refused: BackendRefusal, left: bool) -> BackendRefusal:
-        """A refusal of one write, which says nothing of what the move had done by then: the copy is there."""
-        said, claim = refused.err["message"], "; nothing was written"
-        if not said.endswith(claim):
-            return refused
+        """A refusal met once the copy is there: it says where things stand by the step the move reached."""
         source = f" and {NAMES[self.left]} is marked as moved" if left else ""
         return BackendRefusal({**refused.err, "message": (
-            f"{said.removesuffix(claim)}; {NAMES[self.to]} holds a copy of the specs and stays closed{source}; "
+            f"{without_claim(refused.err['message'])}; {NAMES[self.to]} holds a copy of the specs and stays closed{source}; "
             f"after that repair, `{command(self.to, '--write')}` ends the move")})
 
     # -- what stops it ------------------------------------------------------------ #
@@ -389,6 +396,8 @@ def carry(root: str, write: bool) -> dict:
             raise refuse("sp-move-carry-nowhere", f"{BRANCH} is not one that was left for an open Postgres "
                          "database, so nothing is carried: what waits for a branch in force goes with "
                          "`cq specs push`")
+        if not token(left.mark) or token(there.mark) != token(left.mark):
+            raise Move(root, "postgres", stores)._not_left_here()
         for _ in range(3):
             waits = unsent(branch)
             waiting = database.over_one_revision(
@@ -398,7 +407,8 @@ def carry(root: str, write: bool) -> dict:
             if waiting is None:
                 return report
             kept = {f"spec {conflict['id']}" for conflict in report["conflicts"]}
-            report["carried"] = [what for what in waits["what"] if what not in kept]
+            landed = _named_by(path for path, raw in waiting["changes"].items() if raw != b"")
+            report["carried"] = [what for what in waits["what"] if what in landed - kept]
             if kept:
                 report.update(ok=False, code="sp-move-carry-conflict")
             if not write:
@@ -413,6 +423,19 @@ def carry(root: str, write: bool) -> dict:
             return report
     raise refuse("sp-move-busy", "the specs went on changing while the writes were carried; nothing was lost, and "
                  "they still wait in this clone: run it again")
+
+
+def _named_by(paths) -> set[str]:
+    """What `unsent` calls the things these paths belong to."""
+    found = set()
+    for path in paths:
+        if (ident := _path_owner(path)) is not None:
+            found.add(f"spec {ident}")
+        if path.startswith(ARTIFACTS_DIR + "/"):
+            found.add(path[len(ARTIFACTS_DIR) + 1:])
+        if path == CONFIG_PATH:
+            found.add("the configuration")
+    return found
 
 
 def _carry_lines(said: dict) -> str:
@@ -475,6 +498,8 @@ def _changed_meanwhile(root: str, path: str, declared: str, to: str, used: tuple
         return f"{name} names another store by now"
     from quenching.specs.store import postgres_address
     address, repository, refusal = postgres_address(root)
+    if refusal and not str(refusal.get("key")).startswith("specs.store.postgres"):
+        return without_claim(refusal["message"])        # not the file's: the login, as it was refused
     if refusal:
         return f"{name} no longer says which database the move used, `{used[-1]}`: put `specs.store.postgres` back"
     if database_named(address, repository) != used:
@@ -489,7 +514,7 @@ def _name_store(root: str, path: str, declared: str, to: str, used: tuple) -> di
     try:
         why = _changed_meanwhile(root, path, declared, to, used)
         if why is None and declared != to:
-            write_text(path, planned_file(root, to)[1])
+            write_text(os.path.realpath(path), planned_file(root, to)[1])      # a link stays one
     except BackendRefusal as refused:
         why = refused.err.get("why") or refused.err["message"]
     except OSError as cause:
@@ -513,6 +538,7 @@ def move_store(root: str, to: str, write: bool) -> dict:
         if write:
             require_store_writes()
         seen = move.run() if write else move.look()
+        stay = stores["git"].outside_the_store(seen["held"].at) if move.left == "git" else []
     files = (seen["there"] if seen["stage"] == "name" else seen["held"]).files
     specs = [p for p in files if _spec_id(p) is not None]
     archived = sum("/archive/" in p for p in specs)
@@ -520,6 +546,8 @@ def move_store(root: str, to: str, write: bool) -> dict:
               "specs": len(specs), "open": len(specs) - archived, "archived": archived, "paths": len(files),
               "bytes": sum(map(len, files.values())),
               "config": {"file": config_name(path), "set": {"backend": to}, "changes": changes, "applied": False}}
+    if stay:
+        report["stay"] = stay
     if write:
         failed = _name_store(root, path, declared, to, used)
         report.update(failed)
@@ -554,6 +582,9 @@ def _lines(said: dict) -> str:
         lines.append(f"{'apply' if not said['dryRun'] else 'would set'} in {config['file']}: {key}")
     if said.get("message"):
         lines.append(f"{said['code']}: {said['message']}")
+    if said.get("stay"):
+        lines.append(f"left on {BRANCH}, not part of the store and not moved: {', '.join(said['stay'][:SHOWN])}"
+                     + (f" and {len(said['stay']) - SHOWN} more" if len(said["stay"]) > SHOWN else ""))
     for note in ("olderClones", "views"):
         if said.get(note):
             lines.append(said[note])

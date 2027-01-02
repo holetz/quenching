@@ -2790,6 +2790,10 @@ class GitBackend(TreeBackend):
             self._listings[commit] = listing
         return self._listings[commit]
 
+    def outside_the_store(self, tip: str) -> list[str]:
+        """The files of the branch at `tip` that are no part of the store."""
+        return sorted(set(self._full(tip)) - set(self._snapshot(tip).blobs))
+
     def _write_trees(self, listing: dict[str, tuple[str, str]]) -> str:
         """The tree objects of a flat `path -> (mode, id)` listing, written bottom-up; the root's id."""
         root: dict = {}
