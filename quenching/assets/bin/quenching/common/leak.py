@@ -328,11 +328,9 @@ def patterns(root: str | None = None, *, generic_only: bool = False,
     return found if generic_only else found | denylist_patterns(root, required=require_denylist)
 
 
-def scan_text(where: str, text: str, pats: dict[str, re.Pattern[str]],
-              restarts: frozenset[int] = frozenset()) -> list[Finding]:
+def scan_text(where: str, text: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
     """Every pattern match in `text`, one finding per line and label. A line inside a private key, after
-    its header and down to its footer, shows none of itself; no key is open at a line of `restarts`,
-    where another file of a diff begins."""
+    its header and down to its footer, shows none of itself."""
     # A generic pattern that is nowhere in the text is in none of its lines. The other sets are
     # tried line by line: a term of the private list may be anchored to one.
     pats = {label: pattern for label, pattern in pats.items()
@@ -341,7 +339,6 @@ def scan_text(where: str, text: str, pats: dict[str, re.Pattern[str]],
     key = pats.get("private-key")
     inside = False
     for number, line in enumerate(text.splitlines(), start=1):
-        inside = inside and number not in restarts
         matched = [label for label, pattern in pats.items() if pattern.search(line)]
         if matched:
             excerpt = "***" if inside else _masked(line, pats).strip()[:EXCERPT_CHARS]
@@ -634,15 +631,6 @@ def guard_store_write(text: str, root: str | None, previous: str | None,
     return clean
 
 
-def _patch(root: str, *args: str) -> str:
-    """As `_git`, with the line breaks as git wrote them: a carriage return inside a line of content
-    is no new row of the patch."""
-    done = subprocess.run(["git", *args], cwd=root, capture_output=True)
-    if done.returncode:     # text, as every other git failure a caller words
-        raise subprocess.CalledProcessError(done.returncode, done.args, stderr=done.stderr.decode(errors="replace"))
-    return done.stdout.decode("utf-8", errors="replace")
-
-
 def _git(root: str, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
                           text=True, encoding="utf-8", errors="replace").stdout
@@ -813,20 +801,15 @@ def _commits_to_push(root: str, local_sha: str, remote_sha: str,
     return _git(root, "rev-list", *revs).split()
 
 
-def _added_lines(patch: str) -> tuple[str, frozenset[int]]:
+def _added_lines(patch: str) -> list[str]:
     """The `+` rows of a patch, without its `+++ <path>` headers: a header follows `--- `, so an
-    added line that itself starts with `++` is still judged. And the numbers of the lines of that
-    text where another file begins: a `diff --` row after a line feed, which no content row of a
-    patch starts with, whatever other line break it holds."""
-    added, starts, previous = [], set(), ""
-    for line in patch.split("\n"):
-        if line.startswith("diff --"):
-            starts.add(len(added) + 1)
-        for row in line.splitlines():
-            if row.startswith("+") and not (row.startswith("+++ ") and previous.startswith("--- ")):
-                added.append(row[1:])
-            previous = row
-    return "\n".join(added), frozenset(starts)
+    added line that itself starts with `++` is still judged."""
+    added, previous = [], ""
+    for row in patch.splitlines():
+        if row.startswith("+") and not (row.startswith("+++ ") and previous.startswith("--- ")):
+            added.append(row[1:])
+        previous = row
+    return added
 
 
 def _binary_changes(patch: str) -> Iterator[tuple[str, list[str], str]]:
@@ -951,9 +934,9 @@ def scan_push(root: str, hook_input: str, pats: dict[str, re.Pattern[str]],
         for sha in shas:
             header = _git(root, "show", "-s", "--format=%ae%n%ce%n%B", sha)
             findings.extend(scan_text(f"commit {sha[:12]} (header)", header, pats))
-            patch = _patch(root, *show, sha)
-            added, starts = _added_lines(patch)
-            findings.extend(scan_text(f"commit {sha[:12]} (diff)", added, pats, starts))
+            patch = _git(root, *show, sha)
+            findings.extend(scan_text(f"commit {sha[:12]} (diff)",
+                                      "\n".join(_added_lines(patch)), pats))
             findings.extend(_scan_binary(root, sha[:12], patch, reader))
             if "\nBinary files " in patch:
                 binaries[sha] = tuple(_binary_changes(patch))
@@ -966,9 +949,9 @@ def scan_push(root: str, hook_input: str, pats: dict[str, re.Pattern[str]],
     replaced = _Reader(pats, reader.unread)
     for sha in shas:
         if sha in converting:
-            raw = _patch(root, *show, "--no-textconv", sha)
-            added, starts = _added_lines(raw)
-            findings.extend(scan_text(f"commit {sha[:12]} (diff)", added, pats, starts))
+            raw = _git(root, *show, "--no-textconv", sha)
+            findings.extend(scan_text(f"commit {sha[:12]} (diff)",
+                                      "\n".join(_added_lines(raw)), pats))
             findings.extend(_scan_binary(root, sha[:12], raw, replaced, binaries.get(sha, ())))
     return findings
 
