@@ -216,6 +216,7 @@ repository, so write the new one.
 | `sp-pg-denied`, no such repository | if it was renamed, write the new name in `.agents/quenching.json` |
 | `sp-pg-repository-origin` | register the clone under its own name, or accept the address with `rename-repository` |
 | `sp-store-config-lost` | restore `.agents/quenching.json`, with the command the message gives |
+| `sp-store-was-postgres` | this clone used Postgres and the file no longer says so: bring back the one that names `postgres`, or write `"backend": "git"` in it if the specs are on the `quenching` branch |
 | `sp-store-moved` | take the configuration that names the new store, or finish the move with the command it gives |
 | `sp-move-unsent`, `sp-move-claimed` | send what waits, or let the build end, and move again |
 | `sp-move-destination-used` | the destination has specs, or a mark, that this source did not leave: check `repository` and the address; for a database with specs of its own, declare another `repository` or empty it |

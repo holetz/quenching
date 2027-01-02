@@ -29,6 +29,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from quenching.common import store_mark
 from quenching.common.config import (OWN_STORES, azure_repository, declared_flow, find_repo_root,
                                       origin_remote)
 from quenching.common.config import load_config as load_envelope
@@ -179,6 +180,8 @@ def _store(cwd: str, remote: str, backend: str) -> dict:
         return _postgres_store(cwd)
     if backend != "git":
         return _check("store", "unknown", f"backend {backend} is not probed")
+    if refused := store_mark.refusal(cwd):
+        return _check("store", "fail", refused["message"], reason=refused["code"])
     ref = f"refs/heads/{STORE_BRANCH}"
     if _tool(cwd, "git", "rev-parse", "--verify", "--quiet", ref)[0] == 0:
         status, why, reason = _dry_push(cwd, remote, ref)

@@ -6,6 +6,7 @@ import _paths  # noqa: F401
 import _postgres
 from _move_repo import MoveRepo
 
+from quenching.common import store_mark
 from quenching.specs.commands.move_store import with_backend, with_counter
 
 
@@ -45,6 +46,7 @@ class There(MoveRepo):
         self.assertTrue(said["config"]["applied"])
         self.assertIn("14.4.0 or older", said["olderClones"])
         self.assertEqual("postgres", self.named())
+        self.assertTrue(store_mark.held(self.root))
         self.assertEqual({"git": "moved", "postgres": "open"}, self.states())
         self.assertEqual(before.files, self.whole("postgres").files)
         mark = self.whole("git").mark
@@ -60,6 +62,7 @@ class There(MoveRepo):
         back = self.move("git", "--write")
         self.assertNotIn("olderClones", back)
         self.assertEqual("git", self.named())
+        self.assertFalse(store_mark.held(self.root))
         self.assertEqual({"git": "open", "postgres": "moved"}, self.states())
         self.assertEqual(there.files, self.whole("git").files)
         kept = self.whole("git").mark                   # the open store keeps the token, and nothing else
@@ -77,8 +80,13 @@ class There(MoveRepo):
         config = self.declaration()
         del config["backend"]
         self.declare(config)
+        self.assertEqual("sp-store-was-postgres", self.move("git", "--write", code=2)["code"])
+        code, said = self.here("list")
+        self.assertEqual((2, "sp-store-was-postgres"), (code, said["code"]))
+        store_mark.forget(self.root)        # a clone that did not see the move
         code, said = self.here("list")
         self.assertEqual((2, "sp-store-moved", "postgres"), (code, said["code"], said["other"]))
+        store_mark.note(self.root)
         self.assertTrue(self.move("postgres", "--write")["config"]["applied"])
         self.assertEqual("postgres", self.named())
 

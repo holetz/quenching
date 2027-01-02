@@ -16,6 +16,7 @@ import threading
 import time
 from contextvars import ContextVar
 
+from quenching.common import store_mark
 from quenching.common.config import find_repo_root, keeps_git_store, repository_document, store_declaration
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
@@ -453,9 +454,10 @@ _SENDERS_LOCK = threading.Lock()
 
 def _outbox(root: str) -> GitBackend | None:
     """A git store of its own for `root`, so sending shares no instance with the verbs and no read
-    waits on the network; None when there is nothing to send to (no git store, no remote)."""
+    waits on the network; None when there is nothing to send to (no git store, no remote) or the clone
+    used Postgres and its file does not say `git`."""
     document, _, refusal = repository_document(root)
-    if refusal or not keeps_git_store(document):
+    if refusal or not keeps_git_store(document) or store_mark.refusal(root):
         return None
     repo = find_repo_root(root)
     url = origin_url(repo)

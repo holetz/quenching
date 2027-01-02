@@ -37,7 +37,7 @@ from _contextvars import ContextVar  # not `contextvars`: the import budget of `
 from datetime import datetime
 from urllib.parse import unquote, urlsplit
 
-from quenching.common import identity
+from quenching.common import identity, store_mark
 from quenching.common import git as common_git
 from quenching.common.git import network_command, time_left, unattended_env
 from quenching.common.output import flag_value, mcp_call, printable, root_arg, say as print, shell_line, stderr
@@ -2900,15 +2900,19 @@ def opened_store(root: str) -> GitBackend | None:
     return _STORES.get((os.path.abspath(find_repo_root(root)), ""))
 
 
-def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBackend | None, dict]:
+def open_git_backend(root: str, mirror_dir: str | None = None, *,
+                     moving: bool = False) -> tuple[SpecBackend | None, dict]:
     """The `git` store for this repository — one instance per repository and process, so the
-    config loader and the commands share the one fetch."""
+    config loader and the commands share the one fetch. A clone that used Postgres is refused unless its
+    file says `git`; who moves a store (`moving`) judges that itself."""
     if mirror_dir is None and (held := lent_store(root)) is not None:
         return held, {}
     repo = find_repo_root(root)
     key = (os.path.abspath(repo), mirror_dir or "")
     if key in _STORES:
         return _STORES[key], {}
+    if mirror_dir is None and not moving and (refusal := store_mark.refusal(root)):
+        return None, refusal
     url = origin_url(repo)
     if not url:
         return None, {"code": "sp-git-no-remote", "exit": 2,
@@ -2921,7 +2925,7 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
 
 def open_git_to_move(root: str) -> tuple[GitBackend | None, dict]:
     """The store branch for who moves a store: an instance of its own, which reads a closed branch too."""
-    opened, refusal = open_git_backend(root)
+    opened, refusal = open_git_backend(root, moving=True)
     if refusal:
         return None, refusal
     store = GitBackend(opened.repo_root, remote_url=opened.remote_url, card=None)

@@ -20,14 +20,15 @@ import re
 import secrets
 import time
 
-from quenching.common.config import (DEFAULT_PROVIDER, config_name, load_config, repository_document,
-                                     store_declaration)
+from quenching.common import store_mark
+from quenching.common.config import (DEFAULT_PROVIDER, config_name, find_repo_root, governed_checkouts, load_config,
+                                     repository_document, store_declaration)
 from quenching.common.dates import today
 from quenching.common.io import write_text
 from quenching.common.output import FINDINGS, OK, shell_line
 from quenching.specs import claims
 from quenching.specs.activity import is_event_path
-from quenching.specs.backends import config_refusal, lost_store, retired_refusal
+from quenching.specs.backends import config_refusal, lost_in_head, lost_store, retired_refusal
 from quenching.specs.backends.base import BackendRefusal, require_store_writes
 from quenching.specs.backends.git import STORE_BRANCH, discard_lines, open_git_to_move
 from quenching.specs.backends.tree import (COUNTER_PATH, MOVED_STATE, OPEN_STATE, RECEIVING_STATE, STORE_KINDS,
@@ -365,7 +366,7 @@ class Move:
 def carry(root: str, write: bool) -> dict:
     """Apply to the database what this clone had not sent to the branch. Each write lands over the document
     it was made from, and one over a document that changed stays here, beside the other text."""
-    _judge_repository(root)
+    _judge_repository(root, "postgres")
     with both_stores(root) as stores:
         branch, database = stores["git"], stores["postgres"]
         left, there = branch.read_whole(texts=False), database.read_whole(texts=False)
@@ -423,15 +424,16 @@ NO_VIEWS = ("the views of `quenching_v1` are empty of this repository from then 
             "repositories alone, and `quenching_v1.repository` gives the state of each")
 
 
-def _judge_repository(root: str) -> None:
-    """What every verb asks of the file before it opens a store."""
+def _judge_repository(root: str, to: str) -> None:
+    """What every verb asks of the file before it opens a store. Only the way to git asks whether this clone
+    used Postgres: the way to Postgres is how a file that lost the name gets it back."""
     envelope = load_config(root)
     document, info, _ = repository_document(root)
     if refusal := config_refusal(root, envelope):
         raise BackendRefusal(refusal)
     if store_declaration(document) == "tracker":
         raise BackendRefusal(retired_refusal(document["backend"].strip(), config_name(info["path"])))
-    if refusal := lost_store(root, info["present"]):
+    if refusal := (lost_store if to == "git" else lost_in_head)(root, info["present"]):
         raise BackendRefusal(refusal)
 
 
@@ -455,9 +457,11 @@ def _name_store(root: str, path: str, declared: str, to: str) -> dict:
 
 def move_store(root: str, to: str, write: bool) -> dict:
     began = time.monotonic()
-    _judge_repository(root)
+    _judge_repository(root, to)
     path, _, declared = planned_file(root, to)
     changes = declared != to
+    # Asked before the move: a file that is gone by its end no longer says which folders it governs.
+    governed = governed_checkouts(find_repo_root(root)) if write else ()
     with both_stores(root) as stores:
         move = Move(root, to, stores)
         if write:
@@ -474,6 +478,8 @@ def move_store(root: str, to: str, write: bool) -> dict:
         failed = _name_store(root, path, declared, to)
         report.update(failed)
         report["config"]["applied"] = not failed
+    if write:       # the specs are there by now, whether or not the file could be written
+        (store_mark.note if to == "postgres" else store_mark.forget)(*governed)
     if move.left == "git":
         report["olderClones"] = OLD_CLONES
     else:
