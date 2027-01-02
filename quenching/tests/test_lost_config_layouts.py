@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import unittest
 
+import _paths  # noqa: F401
 from test_lost_config_controls import NAME, Repository
 
 DECLARED = {"shared": {"git": {"protectBranches": True}}}
