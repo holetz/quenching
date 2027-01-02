@@ -16,6 +16,7 @@ import json
 import os
 import re
 
+from quenching.common.git import _git_run
 from quenching.common.identity import current_session
 from quenching.common.output import root_arg
 from quenching.specs import notes as model
@@ -70,10 +71,11 @@ def _remembered(backend, spec: str, moment: _dt.datetime) -> bool:
     kept = stamp(moment - _dt.timedelta(hours=PASS_HOURS))
     held_since = kept if session else stamp(moment - _dt.timedelta(minutes=NO_ID_MINUTES))
     try:
-        code, out, _ = backend._git("rev-parse", "--git-common-dir")
+        # Asked of git and not of the backend: a store outside git has the same clone to remember in.
+        code, out, _ = _git_run(backend.repo_root, "rev-parse", "--git-common-dir")
         if code != 0:
             return False
-        path = os.path.join(backend.repo_root, out.decode("utf-8", "replace").strip(), _MEMORY)
+        path = os.path.join(backend.repo_root, out.strip(), _MEMORY)
     except Exception:  # noqa: BLE001
         return False
     try:
