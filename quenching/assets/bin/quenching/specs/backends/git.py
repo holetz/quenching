@@ -34,7 +34,6 @@ import subprocess
 import tempfile
 import time
 import zlib
-from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 from datetime import datetime
 from urllib.parse import unquote, urlsplit
 
@@ -2954,16 +2953,6 @@ def store_delta(before: dict, after: dict, conflicted: tuple = ()) -> dict:
 
 
 _STORES: dict[tuple[str, str], GitBackend] = {}
-#: The store the request of a host reads and writes through, in place of the process's (`store_loan.acting`).
-LENT: ContextVar[GitBackend | None] = ContextVar("quenching_lent_store", default=None)
-
-
-def lent_store(root: str) -> GitBackend | None:
-    """The store lent to this request for the repository at `root`, or None."""
-    held = LENT.get()
-    return held if held is not None and held.repo_root == os.path.abspath(find_repo_root(root)) else None
-
-
 def origin_url(repo: str) -> str | None:
     """The `origin` URL of `repo`: the one this process already read, else one `remote get-url`.
     A repository that had none is not asked again until its own `.git/config` changes. A machine with no git has
@@ -2993,8 +2982,6 @@ def open_git_backend(root: str, mirror_dir: str | None = None, *,
     """The `git` store for this repository — one instance per repository and process, so the
     config loader and the commands share the one fetch. A clone that used Postgres is refused unless its
     file says `git`; who moves a store (`moving`) judges that itself."""
-    if mirror_dir is None and (held := lent_store(root)) is not None:
-        return held, {}
     repo = find_repo_root(root)
     key = (os.path.abspath(repo), mirror_dir or "")
     if key in _STORES:
