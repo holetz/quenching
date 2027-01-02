@@ -79,6 +79,12 @@ def late_writes(held: Whole) -> list[str]:
     return [] if left is None else differing(left, prints(held.files))
 
 
+def token(mark: dict) -> str | None:
+    """The token of the moves between two stores, which both keep, the open one too."""
+    held = mark.get("move")
+    return held if isinstance(held, str) and held else None
+
+
 def written_late(root: str) -> tuple[list[str], str]:
     """`(paths, the ref that holds them)` of what reached the branch after its specs moved; no paths for a
     branch that is not marked as left, or that nobody can read now."""
@@ -204,6 +210,7 @@ class Move:
         self.left = next(kind for kind in STORE_KINDS if kind != to)
         self.stores = stores
         self.source, self.destination = stores[self.left], stores[to]
+        self.token = ""         # of this move: the one the source keeps, else a new one
 
     # -- what stops it ------------------------------------------------------------ #
     def guard(self, held: Whole) -> None:
@@ -222,7 +229,15 @@ class Move:
             raise refuse("sp-move-claimed", f"a build is under way and would stamp the store that is left: {said}; "
                          "nothing was moved — wait for it to end, or release its claim", claims=live)
 
-    def _judge_destination(self, there: Whole) -> None:
+    def _not_left_here(self) -> BackendRefusal:
+        """A destination that does not keep the token of the source was not left by it."""
+        name = self.stores["postgres"].repository
+        return refuse("sp-move-destination-used", f"{NAMES[self.to]} was not left by the specs of "
+                      f"{NAMES[self.left]}: the two keep no common token of a move, so one of them may hold "
+                      f"the specs of another repository than `{name}`; nothing was written — check the "
+                      "repository and the address in the repository's file")
+
+    def _judge_destination(self, held: Whole, there: Whole) -> None:
         """Only an empty store, a stopped run, or the store the specs came from as it was left."""
         place, mark = NAMES[self.to], there.mark
         if there.state in (OPEN_STATE, None):
@@ -234,6 +249,10 @@ class Move:
         other = mark.get("to" if there.state == MOVED_STATE else "from")
         if there.state not in (MOVED_STATE, RECEIVING_STATE) or other != self.left:
             raise closed_store(there.state, self.destination.where, mark)
+        # A first move that stopped before the cut left no token on the source: its copy is taken by its kind.
+        kept = token(held.mark)
+        if (there.state == MOVED_STATE or kept) and (not kept or token(mark) != kept):
+            raise self._not_left_here()
         if late := late_writes(there):
             out = f"delete {BRANCH} on the remote" if self.to == "git" else "empty it"
             raise refuse("sp-move-late-writes", f"{place} was written after it was left, by a `cq` that does not know "
@@ -246,6 +265,7 @@ class Move:
         held = self.source.read_whole()
         there = self.destination.read_whole()
         report = {"held": held, "there": there, "stage": "copy"}
+        self.token = token(held.mark) or secrets.token_hex(8)
         if held.state == MOVED_STATE and held.mark.get("to") == self.to:
             if there.state == OPEN_STATE:
                 self._judge_arrived(held, there)
@@ -255,6 +275,8 @@ class Move:
                 raise refuse("sp-move-destination-lost", f"{NAMES[self.left]} says its specs moved to "
                              f"{NAMES[self.to]}, which does not hold them; nothing was written — restore it, or look "
                              f"at the store it was moved to on {held.mark.get('at')}")
+            if not token(held.mark) or token(there.mark) != token(held.mark):
+                raise self._not_left_here()
             report["ready"] = self._is_copy(held, there)
             if not report["ready"] and (late := late_writes(held)):
                 raise refuse("sp-move-late-writes", f"{NAMES[self.left]} was written after it was left: "
@@ -266,7 +288,7 @@ class Move:
                          "to move; nothing was written")
         if held.state != OPEN_STATE:
             raise closed_store(held.state, self.source.where, held.mark)
-        self._judge_destination(there)
+        self._judge_destination(held, there)
         self.guard(held)
         self.destination.judge(there, with_counter(held.files))
         return report
@@ -278,16 +300,18 @@ class Move:
         return left is not None and (prints(there.files) == left or self.to == "git" and listed(there.mark) == left)
 
     def _judge_arrived(self, held: Whole, there: Whole) -> None:
-        """An open destination is the one the specs went to only when it has every spec that was left."""
+        """An open destination is the one the specs went to when it keeps their token and lost no spec."""
         ids = {_spec_id(path) for path in there.files}
         gone = [path for path in listed(held.mark) or held.files if _spec_id(path) not in ids]
         if gone:
             raise refuse("sp-move-destination-lost", f"{NAMES[self.left]} says its specs moved to {NAMES[self.to]}, "
                          f"and the one the file names lacks {named(gone)}; nothing was written — check the address")
+        if not token(held.mark) or token(there.mark) != token(held.mark):
+            raise self._not_left_here()
 
     def _marked(self, state: str, files: dict[str, bytes]) -> dict:
         return {"state": state, "to" if state == MOVED_STATE else "from":
-                self.to if state == MOVED_STATE else self.left, "at": today(), "move": secrets.token_hex(8),
+                self.to if state == MOVED_STATE else self.left, "at": today(), "move": self.token,
                 "paths": prints(files)}
 
     def copy(self, held: Whole, there: Whole) -> Whole | None:
@@ -310,7 +334,8 @@ class Move:
         return self.source.put_once(held, self._marked(MOVED_STATE, held.files))
 
     def open(self, back: Whole) -> bool:
-        return self.destination.put_once(back, None)
+        move = token(back.mark)
+        return self.destination.put_once(back, {"state": OPEN_STATE, "move": move} if move else None)
 
     def run(self) -> dict:
         """From wherever the stores are to an open destination. What changed under it is tried once more."""
