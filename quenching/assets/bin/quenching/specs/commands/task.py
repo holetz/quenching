@@ -12,10 +12,11 @@ import os
 import re
 
 from quenching.common.leak_patterns import GENERIC_PATTERNS
+from quenching.common.workspace import CQ
 from quenching.specs import activity, iterations
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import STATED
-from quenching.specs.commands.fields import revoked_refusal
+from quenching.specs.commands.fields import _started_refusal, revoked_refusal
 from quenching.specs.commands.output import Emitter, read_one, refuse_omitted
 from quenching.specs.config import load_config
 from quenching.specs.notehint import hint_line, note_hint
@@ -300,6 +301,18 @@ def _key_header(block: list[str], reason: str) -> bool:
     return not header.search(reason) and (found(head, reason, *pieces[1:]) or found(*pieces, reason))
 
 
+def _frozen_way(info: dict, ident: str) -> str:
+    """The way out of an approved task that holds a key header: its text cannot be rewritten."""
+    held = f"task {ident} holds a private key header and the approval freezes `## Tasks`, so no reason is "\
+           "stored or repeated beside it; nothing was written — "
+    if _started_refusal(info):
+        return held + (f"the build started, so the approval stays: say why with `{CQ} specs discover {info['id']} "
+                       "\"blocked: <why>\"`, which holds the spec until `unblocked: <what was decided>`, and "
+                       "append a task without the header for what has to change")
+    return held + (f"a person takes the approval back with `{CQ} specs record {info['id']} approved --revoke "
+                   "\"<reason>\"`, the header is taken out of `## Tasks`, and the person approves the spec again")
+
+
 def _retick_line(m, args) -> str:
     body = BLOCKED_REASON_RE.sub("", m.group(3).rstrip()).rstrip()   # drop any stale blocked suffix
     body = _DESCOPED_SUFFIX_RE.sub("", body)   # and the descoped one, with its drop marker
@@ -403,6 +416,8 @@ def cmd_task(args, root: str, out: Emitter) -> int:
         message = (f"task {ident} with its reason holds a private key header, so the reason is neither stored "
                    "nor repeated; take the header out of the task or of the reason and write again — nothing "
                    "was written")
+        if info["frontmatter"].get("approved") and _key_header(lines[t["lineno"]:t["blockEndLineno"]], ""):
+            message = _frozen_way(info, ident)
         return _refuse(args, out, "sp-leak", message, f"error: {message}", status=2, task=ident)
     action = ("check" if args.check else "uncheck" if args.uncheck else
               "block" if args.block else "descope")

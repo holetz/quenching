@@ -63,6 +63,19 @@ class TheReason(unittest.TestCase):
                 self.assertEqual((True, "sp-leak"), (failed, payload["code"]), payload)
                 self.assertNotIn(BODY, json.dumps(payload))
 
+    def test_an_approved_task_that_holds_a_header_names_a_way_out_that_exists(self):
+        task = f"- [ ] 1.1 Rotate\n      files: a.py\n      verify: grep -c '{HEADER}' a.py\n"
+        approved = "date: 2026-12-01\napproved:\n  date: 2026-12-01\n  by: human\n"
+        for record, named in (("", "specs record 1 approved --revoke"),
+                              ("branch:\n  base: develop\n  work: fix/1-x\n", "specs discover 1 \"blocked: <why>\"")):
+            self.backend.docs[1] = ("plans", HEAD.replace("date: 2026-12-01\n", approved + record) + task)
+            payload, failed = mcp_cli.surface().call_tool(
+                "specs_write", {"verb": "task", "spec": "1", "action": "block", "task": "1.1",
+                                "reason": BODY}, self.root, None)
+            self.assertEqual((True, "sp-leak"), (failed, payload["code"]), payload)
+            self.assertIn(named, payload["message"])
+            self.assertNotIn(BODY, json.dumps(payload))
+
     def test_a_task_with_no_key_takes_its_reason_as_written(self):
         _, payload, failed = self.write("block", "the key is absent", "- [ ] 1.1 Rotate\n      files: a.py\n")
         self.assertFalse(failed, payload)
