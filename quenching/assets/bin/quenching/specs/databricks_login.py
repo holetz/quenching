@@ -150,6 +150,10 @@ class DatabricksLogin:
                         "upgrade the Databricks CLI, or `cq`")
 
     # -- what the database says to it ----------------------------------------------- #
+    def held(self) -> str | None:
+        """The token of this process, for who has to leave it out of a message."""
+        return _TOKENS.get(self, (None,))[0]
+
     def forget(self) -> None:
         """The next login asks again who the person is and for a token: they may have logged in anew."""
         _TOKENS.pop(self, None)

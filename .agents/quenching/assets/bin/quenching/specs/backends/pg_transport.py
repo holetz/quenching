@@ -124,8 +124,7 @@ class Psql:
         self.address = address
         self.timeout = timeout
         self.statements = 0                     # how many were sent, for who measures a command
-        self._secrets: set[str] = set()         # what a login answered, which no message holds
-        self._role = address.user               # the one of the last login
+        self._role = address.user               # the role of the last login with a token
         self._child: subprocess.Popen | None = None
         self._said: queue.Queue = queue.Queue()
         self._errors: queue.Queue = queue.Queue()
@@ -212,9 +211,8 @@ class Psql:
         self.close()
         self._said, self._errors = queue.Queue(), queue.Queue()
         at = self.address.logging_in()
-        self._role = at.user
-        if at.password:
-            self._secrets.add(at.password)
+        if hasattr(self.address.login, "role_missing"):
+            self._role = at.user
         argv = [self.address.psql, "-X", "-q", "-A", "-t", "-w", "-v", "VERBOSITY=terse", "-d",
                 at.conninfo()]
         try:
@@ -229,7 +227,7 @@ class Psql:
             _, version, _ = self._exchange(b"", ":VERSION_NUM", CONNECT_TIMEOUT_S + 5)
         except Unanswered as lost:
             self.close()
-            lost.err["message"] = self._masked(lost.err["message"])
+            lost.err["message"] = self._masked(lost.err["message"], at.password)
             raise self._not_connected(lost, at.user) from None
         except BaseException:
             self.close()
@@ -280,8 +278,10 @@ class Psql:
         lost.heard = "\n".join(said)
         return lost
 
-    def _masked(self, text: str) -> str:
-        for secret in (self.address.password, *self._secrets):
+    def _masked(self, text: str, answered: str | None = None) -> str:
+        """`text` without the password, or the token a login holds; no copy of either is kept here."""
+        held = getattr(self.address.login, "held", None)
+        for secret in (self.address.password, answered, held and held()):
             if secret:
                 text = text.replace(secret, "***")
         return text
