@@ -226,7 +226,7 @@ class Move:
     def _after_the_copy(self, refused: BackendRefusal, left: bool, opening: bool) -> BackendRefusal:
         """A refusal met once the copy is there: it says where things stand by the step the move reached."""
         source = f" and {NAMES[self.left]} is marked as moved" if left else ""
-        if opening and refused.err.get("code") in ("sp-pg-unanswered", "sp-git-push-unanswered"):
+        if opening and refused.kind == "unanswered":
             heard = without_claim(refused.err["message"].split("; whether ", 1)[0])
             return BackendRefusal({**refused.err, "message": (
                 f"{heard}; {NAMES[self.to]} holds a copy of the specs{source}, and whether it opened is not "
