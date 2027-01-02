@@ -573,6 +573,9 @@ class PostgresBackend(TreeBackend):
         for path, raw in changes.items():
             if raw is None or path == COUNTER_PATH:
                 continue
+            if part and size + len(raw) > PART_BYTES:      # a large file goes in a call of its own
+                yield self._encoded(part)
+                part, size = {}, 0
             part[path] = raw if _is_line_file(path) else raw.decode("utf-8")
             size += len(raw)
             if size >= PART_BYTES:
@@ -587,14 +590,14 @@ class PostgresBackend(TreeBackend):
             spec_id = _spec_id(path)
             if b"\0" in raw:
                 why = "it holds a NUL character"
+            elif len(raw) > LARGEST_FILE:
+                why = f"it is larger than the {LARGEST_FILE} bytes the database gives back in one answer"
             elif _is_line_file(path):
                 why = "" if raw.endswith(b"\n") else "its last line has no end, or it is empty"
             elif path == COUNTER_PATH:
                 number = raw.strip()
                 plain = number.isdigit() and raw == b"%d\n" % int(number)
                 why = "" if plain and 1 < int(number) <= LARGEST_ID else "it is not a number on a line of its own"
-            elif len(raw) > LARGEST_FILE:
-                why = f"it is larger than the {LARGEST_FILE} bytes the database gives back in one answer"
             elif not _is_utf8(raw):
                 why = "it is not UTF-8 text"
             elif spec_id is None:

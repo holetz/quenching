@@ -2,6 +2,7 @@
 import json
 import os
 import unittest
+from datetime import date
 from unittest import mock
 
 import _paths  # noqa: F401
@@ -88,6 +89,20 @@ class Tells(MoveRepo):
             said = self.move("postgres", "--write", code=2)
         self.assertIn("specs/artifacts/1/big.txt", said["message"])
         self.assertEqual({}, self.whole("postgres").files)
+
+    def test_a_file_of_lines_larger_than_the_database_gives_back_is_refused_before_any_write(self):
+        path = f"specs/events/{date.today():%Y-%m}/big.jsonl"
+        self.on_the_branch({path: "x" * 200_000 + "\n"})
+        with mock.patch.object(postgres, "LARGEST_FILE", 100_000):
+            said = self.move("postgres", "--write", code=2)
+        self.assertIn(path, said["message"])
+        self.assertEqual({}, self.whole("postgres").files)
+
+    def test_a_large_file_does_not_join_a_call_that_already_holds_others(self):
+        changes = {f"specs/artifacts/1/{name}.txt": name.encode() * size for name, size in (("a", 60), ("b", 90))}
+        with mock.patch.object(postgres, "PART_BYTES", 100), self.opened("postgres") as store:
+            parts = [[held["path"] for held in part["files"]] for part in store._parts(changes)]
+        self.assertEqual([["specs/artifacts/1/a.txt"], ["specs/artifacts/1/b.txt"]], parts)
 
 
 class Carries(MoveRepo):
