@@ -149,7 +149,9 @@ behaves as described below.
 
 **The program that gets the secret.** `psql` and `databricks` are searched in the absolute entries of PATH
 alone (`common/tools.py` `on_path`): a relative or empty entry, and on Windows the current folder, may be a
-clone that holds a program of that name. With none there, `psql` is refused as `sp-pg-client`.
+clone that holds a program of that name. A program whose real path is in the repository, or in that of the
+folder where `cq` runs, is passed over too. With none left, `psql` is refused as `sp-pg-client`. A claim whose
+answer was lost and whose row cannot be read again is `sp-pg-unanswered`, never "nothing was written".
 
 **With the database out of reach.** Connecting waits 5 s, and one command does not try again, the login of
 `databricks` apart.

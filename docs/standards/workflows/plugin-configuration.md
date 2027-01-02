@@ -787,14 +787,14 @@ which is why the target is read from `origin`.
   (`sp-store-env-missing` when unset). `host` is one name, address or socket folder. `repository` is written
   as `<owner>/<name>`.
 - **`specs.credential.postgres`** takes `source` (`env` or `databricks`) and `rootCert`, the path of a
-  private authority. With `env`: `user` (also `env:<NAME>`) and `env`, the variable that holds the password.
+  private authority, absolute or from `~` (a relative one is `sp-credential-source`). With `env`: `user` (also `env:<NAME>`) and `env`, the variable that holds the password.
   With `databricks`: `profile`, a profile of the Databricks CLI, and `user` only for a service principal or
   a group. `databricks` is a source of Postgres alone: `azure` and `github` refuse it.
 - **`databricks` asks the CLI for a token**: `databricks postgres generate-database-credential <endpoint>
   -o json --profile=<profile>`, and `databricks current-user me` for the user when none is declared. The
-  program comes from an absolute entry of PATH and runs with no shell, its input closed, in the person's
-  home (a `databricks.yml` of a clone would name its own workspace), for at most 30 s, without the CLI's log
-  variables; what it prints is never shown. The endpoint is refused unless it reads
+  program comes from an absolute entry of PATH outside the repository and runs with no shell, its input closed, in the person's
+  home (a `databricks.yml` of a clone would name its own workspace), for at most 30 s, and of the
+  `DATABRICKS_*` variables only `DATABRICKS_CONFIG_FILE`; what it prints is never shown. The endpoint is refused unless it reads
   `projects/<p>/branches/<b>/endpoints/<e>`, so the repository passes no flag to the CLI.
 - **A token is asked for and sent only to a host the person wrote**, this machine included: `host` is
   required with `databricks`, and the host is checked before the CLI runs.
@@ -820,7 +820,7 @@ which is why the target is read from `origin`.
   or a `..` too; `cq config set --layer user` goes on writing the keys an agent may write. **A shell command
   that writes the file is not covered**, and neither is a variable set for `cq` alone.
 - **TLS is required unless the host is this machine**, and the certificate is checked with the roots of the
-  system or `rootCert`. Nothing turns the check off.
+  system or `rootCert`; `SSL_CERT_FILE` and `SSL_CERT_DIR` do not reach `psql`. Nothing turns the check off.
 - The rules of a secret below hold: refused in the repository file, read or minted at the call, never printed.
 
 The `specs` namespace does not name a local specs root, archive, or storage branch.

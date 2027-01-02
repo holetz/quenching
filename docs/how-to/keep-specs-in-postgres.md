@@ -28,7 +28,8 @@ You end with a repository whose specs are in a database on your machine.
 - **A repository has one store.** One that already has specs on the `quenching` branch leaves
   `"backend"` as it is in step 2, and moves them in step 6.
 - Install `psql` 16 or later (`sudo apt install postgresql-client-16`, `brew install libpq`, or the
-  PostgreSQL installer on Windows).
+  PostgreSQL installer on Windows). `cq` starts it from an absolute folder of `PATH` only, and never from
+  inside the repository.
 - Have a Postgres to connect to. `cq` starts none. The step below uses Docker.
 
 ## 1. Start a server
@@ -101,8 +102,8 @@ An agent does not write `specs.credential`: run that command yourself, in a term
 (`cq-config-role-agent`). Reading goes on.
 
 A host that is not this machine needs TLS with a certificate the
-system trusts; for a private authority, add `"rootCert": "<path>"` here. Nothing turns the check
-off.
+system trusts; for a private authority, add `"rootCert": "<path>"` here, absolute or from `~`
+(`SSL_CERT_FILE` and `SSL_CERT_DIR` do not reach `psql`). Nothing turns the check off.
 
 ## 4. Prepare the database
 
