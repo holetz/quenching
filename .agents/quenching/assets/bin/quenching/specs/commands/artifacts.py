@@ -94,6 +94,10 @@ def _listed(root: str, backend, spec) -> dict:
     return {"count": len(rows), "artifacts": rows}
 
 
+def _unsent(backend) -> str:
+    return "" if backend.commits_at_once else " — unsent until `cq specs push`"
+
+
 def cmd_artifact(args, root: str, out: Emitter) -> int:
     """`list`, `read`, `write` and `rm`, dispatched on the sub-verb the parser stored."""
     verb = getattr(args, "artifact_cmd", None)
@@ -144,11 +148,11 @@ def cmd_artifact(args, root: str, out: Emitter) -> int:
         out.emit(args.json, {"ok": True, "spec": spec, "name": args.name,
                              "path": display_locator(locator, root),
                              "bytes": len(text.encode("utf-8"))},
-                 f"wrote {display_locator(locator, root)} ({len(text.encode('utf-8'))} bytes) "
-                 "— unsent until `cq specs push`")
+                 f"wrote {display_locator(locator, root)} ({len(text.encode('utf-8'))} bytes)"
+                 f"{_unsent(backend)}")
         return 0
     locator = backend.remove_artifact(spec, args.name)
     out.emit(args.json, {"ok": True, "spec": spec, "name": args.name,
                          "path": display_locator(locator, root)},
-             f"removed {display_locator(locator, root)} — unsent until `cq specs push`")
+             f"removed {display_locator(locator, root)}{_unsent(backend)}")
     return 0
