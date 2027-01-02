@@ -23,6 +23,7 @@ from quenching.specs.backends.base import BackendRefusal
 
 CLI = "databricks"
 CLI_TIMEOUT_S = 30
+WAKE_S = 15
 #: A token with less left than this is not used for a new login.
 RENEW_BEFORE_S = 300
 #: A token lives one hour; nothing is trusted past it, whatever the answer says.
@@ -61,6 +62,8 @@ class DatabricksLogin:
     user: str | None
     user_written: str | None    # `env:<NAME>` or the role as written
     options: tuple              # libpq's TLS options, as pairs
+    #: For how long `pg_transport` tries to connect again: a Lakebase database suspends when idle.
+    wake_s = WAKE_S
 
     # -- the login ---------------------------------------------------------------- #
     def __call__(self) -> dict:

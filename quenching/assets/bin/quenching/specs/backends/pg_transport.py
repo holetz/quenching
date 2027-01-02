@@ -189,6 +189,24 @@ class Psql:
 
     # -- the child ---------------------------------------------------------------- #
     def _start(self) -> None:
+        """Connected, or why not. A login of a database that suspends when idle (`wake_s`) is tried again while
+        it wakes; nothing was sent yet, so trying again repeats no statement."""
+        wake, began, pause = getattr(self.address.login, "wake_s", 0), time.monotonic(), 0.25
+        while True:
+            try:
+                return self._connect()
+            except BackendRefusal as refused:
+                if not wake or refused.err["code"] != "sp-pg-unreachable":
+                    raise
+                waited = time.monotonic() - began
+                if waited + pause >= wake:
+                    raise BackendRefusal({**refused.err, "message":
+                                          f"{refused.err['message']}. A database that was suspended did not wake in "
+                                          f"{waited:.0f} s: run the command again"}) from None
+            time.sleep(pause)
+            pause = min(pause * 2, 3)
+
+    def _connect(self) -> None:
         self.close()
         self._said, self._errors = queue.Queue(), queue.Queue()
         at = self.address.logging_in()
