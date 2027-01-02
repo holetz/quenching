@@ -17,7 +17,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 import test_specs_revoke as revoke_test
 from quenching.common import git as git_common
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims
+from quenching.specs import claims, mcp
 from quenching.specs.backends import git as git_mod
 from quenching.specs.commands.cli import main
 from quenching.specs.parse.sections import approval_version, filled_bodies
@@ -169,6 +169,29 @@ class ARemoteThatHangs(TwoClones):
             code, said, _ = self.run_cq("new", "outro")
         self.assertEqual(0, code, said)
         self.assertNotIn("provisional", said)
+
+    def asked(self) -> tuple[dict | None, str | None, float]:
+        """`(refusal before the question, the question, seconds)` of the tool."""
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        args, began = {"spec": self.one, "name": "approved", "by": "human"}, time.monotonic()
+        refused = mcp._preflight_record(args, self.other)
+        question = None if refused else mcp._gate_record(args, self.other)
+        return refused, question, time.monotonic() - began
+
+    def test_the_question_to_the_person_ends_inside_the_limit(self):
+        self.slow(30)
+        refused, question, took = self.asked()
+        self.assertIsNone(refused)
+        self.assertIn("could not be read", question)
+        self.assertLess(took, 6)
+
+    def test_with_an_old_copy_the_tool_refuses_before_the_question_as_it_did_and_in_time(self):
+        self.slow(30)
+        self.stale()
+        refused, _, took = self.asked()
+        self.assertEqual("sp-git-fetch-failed", refused["code"])
+        self.assertLess(took, 6)
 
 
 class OneRead(TwoClones):
@@ -346,6 +369,25 @@ class UnsentWrites(TwoClones):
         said = self.refused("sp-approve-changed", self.there(*HUMAN, "--expect", read))
         self.assertIn("Proposal", said["changed"])
         self.assertNotIn("\napproved:", self.document(root=self.other))
+
+
+class TheTool(TwoClones):
+    def test_a_stamp_nobody_is_asked_about_is_judged_by_the_verb(self):
+        self.assertEqual(0, self.revoke()[0])
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                if stale:
+                    self.stale()
+                    self.assertEqual(0, self.there(*HUMAN)[0])
+                    self.assertEqual(0, self.run_cq("push")[0])
+                    self.stale()
+                    self.fresh("show", self.one)
+                    self.assertEqual(0, self.revoke("de novo")[0])
+                git_mod._STORES.clear()
+                backends_mod._BACKEND_CACHE.clear()
+                payload, failed = mcp.call_tool("specs_record", {"spec": int(self.one), "name": "approved",
+                                                                 "by": "human-in-context"}, self.other, mcp.Session())
+                self.assertEqual((True, "sp-record-revoked"), (failed, payload.get("code")), payload)
 
 
 if __name__ == "__main__":
