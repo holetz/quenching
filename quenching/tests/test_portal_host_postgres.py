@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _environment import end_senders, environment
 from _pg_repo import SECRET, PgRepo, forget
 from test_portal_host import checked
 from test_specs_store_loan_write import Hosted
@@ -62,10 +63,11 @@ class HostedPg(PgRepo):
         forget()
         store_loan._ANSWERS.clear()
         self.addCleanup(store_loan._ANSWERS.clear)
+        self.addCleanup(end_senders)        # runs before the environment goes back
 
     def ok_as_clone(self, *argv, stdin=None):
         """What a person writes from a clone, with the credential of their own machine."""
-        with mock.patch.dict(os.environ, self.clone):
+        with environment(self.clone):       # a send of the portal may be up
             return self.ok(*argv, stdin=stdin)
 
     def database(self):
