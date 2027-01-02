@@ -118,6 +118,26 @@ class PathMasked(unittest.TestCase):
         self.check(pushed, secrets, 4)
 
 
+class MaskOfADiff(PathMasked):
+    test_staged_all_and_push_show_no_secret_of_a_file_or_folder_name = None
+
+    def test_the_mask_starts_again_at_a_file_of_the_diff_and_nowhere_else(self) -> None:
+        begin, body = KeyMasked.BEGIN, KeyMasked.BODY
+        root = pathlib.Path(self.root)
+        # Content that looks like the head of a file, with each line break git does not cut a row at.
+        forged = f"++ b/x\n{body} {CPF}\rdiff --git a/x b/x\n{body} {CPF}\x0cdiff --git a/x b/x\nin {body} {CPF}\n"
+        (root / "a.md").write_bytes(f"{begin}\n{forged}".encode())
+        (root / "b.md").write_text(f"owner {CPF} here\n", encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "--no-verify", "-m", "c")
+        sha = self.git("rev-parse", "HEAD").strip()
+        found = leak.scan_push(self.root, f"refs/heads/m {sha} refs/heads/m {leak.ZERO_SHA}\n",
+                               dict(leak.GENERIC_PATTERNS))
+        shown = [f.excerpt for f in found if f.label == "brazilian-cpf"]
+        self.assertEqual(["***"] * (len(shown) - 1) + ["owner *** here"], shown)
+        self.assertNotIn(body, str([f.excerpt for f in found]))
+
+
 class LooseApostrophe(unittest.TestCase):
     def test_a_loose_apostrophe_before_a_quoted_password_hides_nothing_from_the_mask(self) -> None:
         from quenching.common import leak
