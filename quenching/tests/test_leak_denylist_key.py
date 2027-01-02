@@ -10,6 +10,8 @@ import io
 import json
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 import sys
 import unittest
@@ -414,6 +416,16 @@ class PendingNotes(Case):
         got = self.backend.push(drop=("milestone:m1",))
         self.assertEqual([["listed"]], [e["notes"] for e in got["discarded"]])
         self.assertEqual(["other", "sent"], sorted(self.ids()))
+        self.assertTrue(sync_store(self.root)["ok"])
+
+    def test_the_one_command_given_clears_a_spec_note_and_a_milestone_note(self):
+        self.note(self.backend, "listed", {"kind": "spec", "id": 1}, f"org {TERM}")
+        self.note(self.backend, "also", {"kind": "milestone", "id": "m1"}, f"org {TERM}")
+        self.declare(self.terms)
+        command, = re.findall(r"`(cq specs push [^`]*)`", self.refusal()["message"])
+        given = cli.build_parser()[0].parse_args(shlex.split(command)[2:])
+        self.backend.push(drop=tuple(given.drop))
+        self.assertEqual(["sent"], self.ids())
         self.assertTrue(sync_store(self.root)["ok"])
 
     def test_a_note_whose_target_the_list_matches_gets_no_command(self):

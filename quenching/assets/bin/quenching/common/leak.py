@@ -566,12 +566,13 @@ def pending_refusal(findings: list[Finding], specs: list[int], *, loose_artifact
     spot = f"at line {first.line} of {first.where}" if first.line else \
         f"in the name of {first.where}"
     ways = []
-    if specs:
-        drop = shell_line(["cq", "specs", "push", *(w for s in specs for w in ("--drop", str(s)))])
-        ways.append(f"`{drop}` discards every unsent write of the spec, its notes included")
-    if targets:
-        drop = shell_line(["cq", "specs", "push", *(w for t in targets for w in ("--drop", t))])
-        ways.append(f"`{drop}` discards every unsent note on the milestone or project")
+    if specs or targets:
+        # One command: a drop of some of them alone is refused again for the rest.
+        drop = shell_line(["cq", "specs", "push",
+                           *(w for s in (*specs, *targets) for w in ("--drop", str(s)))])
+        what = ["every unsent write of the spec, its notes included"] if specs else []
+        what += ["every unsent note on the milestone or project"] if targets else []
+        ways.append(f"`{drop}` discards {' and '.join(what)}")
     if loose_artifact:
         names = shell_line(["cq", "specs", "artifact", "list"])
         remove = shell_line(["cq", "specs", "artifact", "rm"])
