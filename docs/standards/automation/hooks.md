@@ -393,6 +393,19 @@ The entry imports the dispatcher, so its cached bytecode is used (29 ms
 against 38 ms through `runpy`). `-S` is not used: it saves about 2 ms and takes site-packages from
 repository bodies.
 
+**A loose entry of `PATH`, `PYTHONPATH` or `LD_LIBRARY_PATH` means the folder where the process
+started.** An event names its own folder and a body may start a program there, where an empty or
+relative entry would be read, by the shell's search, by Python or, on Linux, by the loader. So, before
+any body loads, `dispatch.py` makes each such entry absolute from the folder the hook process started
+in, and `cq` does the same at its start for all that it starts. A command the repository declares gets
+the three variables as the person had them (`common/tools.py` `anchor_loose_entries`, `declared_env`).
+An entry of `LD_LIBRARY_PATH` that begins with the loader's token `$ORIGIN` or `${ORIGIN}` stays as it
+is; `$LIB`, `$PLATFORM` and a name such as `$ORIGINAL` are relative entries like any other. A variable that is written names each folder once; where it would still pass the size the
+system takes for one variable, its loose entries are dropped, and where the values as given cannot be
+kept, a declared command gets the entries written in full. With no loose entry nothing is written and
+no file is read. `dispatch.py` holds its own copy of the rewrite, because a deploy with no `cq` package
+(hosted, uvx) carries no `tools.py`; `test_loose_entries.py` holds the two equal.
+
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
 their parent died. So the dispatcher bounds itself: stdin and every body run on a worker thread,
