@@ -21,7 +21,7 @@ from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_path
                                       denylist_declaration, find_repo_root,
                                       hidden_config, layer_warnings,
                                       local_config_path, posix_path, repository_document,
-                                      language_in, store_declaration, user_config_path)
+                                      language_in, lost_at, store_declaration, user_config_path)
 from quenching.common.git import _git, real_git_path
 from quenching.common.io import duplicate_keys_message, loads_noting_duplicates, write_text
 from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable,
@@ -173,6 +173,13 @@ def cmd_init(args) -> int:
             "message": f"{config_name(path)} already exists; init will not overwrite it",
             "remedy": "run `cq config check` to list the seeded keys it lacks, and add them by hand",
         }, args.json)
+    if args.write and (held := lost_at(find_repo_root(root))):
+        name, restore = held
+        return refuse({
+            "code": "cq-config-lost", "config": name,
+            "message": f"{name} is gone from the working tree and HEAD still tracks it; init would "
+                       "write over what it declares, so nothing was written",
+            "remedy": f"run `{restore}`, or commit the deletion if it was meant"}, args.json)
     document = seed_document(root)
     if args.write:
         os.makedirs(os.path.dirname(path), exist_ok=True)
