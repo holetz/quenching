@@ -6,6 +6,7 @@ specs. `doctor`'s contract is to reach the end and report, never to refuse."""
 from __future__ import annotations
 
 import json
+from quenching.common import store_mark
 from quenching.common.config import (OWN_STORES, STORE_KEY_IGNORED, config_name, repository_document,
                                      store_declaration)
 from quenching.common.output import flag_value, say as print, shell_line
@@ -137,7 +138,10 @@ def _store_findings(root: str) -> list[dict]:
     if refusal:
         if refusal["code"] == "sp-store-config-lost":
             return [_finding(refusal["code"], "error", refusal["message"], path=refusal["config"],
-                             remedy=f"run `{refusal['remedy']}`, or commit the deletion if it was meant")]
+                             remedy=f"run `{refusal['remedy']}`, or {store_mark.way_out(root)}")]
+        if refusal["code"] == "sp-store-was-postgres":
+            return [_finding(refusal["code"], "error", refusal["message"], path=refusal["config"],
+                             remedy=refusal["remedy"])]
         if not refusal["code"].startswith("sp-store-tracker-"):
             return []                   # said by the configuration findings
         return [_finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,

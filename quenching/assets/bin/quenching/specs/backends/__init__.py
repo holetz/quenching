@@ -13,8 +13,9 @@ import contextlib
 import sys
 import time
 
+from quenching.common import store_mark
 from quenching.common.config import (CONFIG_FILE, OWN_STORES, TRACKER_STORES, alias_remedy, config_name,
-                                     enclosing_repository, load_config, lost_config, posix_path,
+                                     enclosing_repository, find_repo_root, load_config, lost_config, posix_path,
                                      repository_document, store_declaration)
 from quenching.common.git import deadline, unattended
 from quenching.common.io import loads_noting_duplicates
@@ -87,7 +88,13 @@ def kept_store(root: str) -> TreeBackend | None:
 
 def lost_store(root: str, present: bool) -> dict | None:
     """Why no store is taken for `root`, whose file is not in the working tree (`present`) while
-    `HEAD` tracks one that names another store than git: a missing file is not a choice."""
+    `HEAD` tracks one that names another store than git: a missing file is not a choice. Or the file does
+    not say `git` in a clone that used Postgres (`store_mark`)."""
+    return lost_in_head(root, present) or store_mark.refusal(root)
+
+
+def lost_in_head(root: str, present: bool) -> dict | None:
+    """The part of `lost_store` that asks `HEAD`."""
     if present or not (held := lost_config(root)):
         return None
     name, document, restore = held
@@ -96,7 +103,7 @@ def lost_store(root: str, present: bool) -> dict | None:
     return {"code": "sp-store-config-lost", "exit": 2, "config": name, "remedy": restore,
             "message": f"{name} is gone from the working tree and its version in HEAD names "
                        f"`{named_backend(document)}` as the spec store; no spec was read or written — "
-                       f"run `{restore}`, or commit the deletion if it was meant"}
+                       f"run `{restore}`, or {store_mark.way_out(find_repo_root(root))}"}
 
 
 @contextlib.contextmanager

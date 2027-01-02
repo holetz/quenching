@@ -327,12 +327,29 @@ that would put those writes over the mark refuses, and they stay in the clone.
 
 **A missing file is not a choice of git.** With `.agents/quenching.json` gone from the working tree while
 `HEAD` names another store, every spec command refuses `sp-store-config-lost`, naming the file to restore.
-A code branch older than the key cannot be told apart. `cq specs doctor` gives the refusal as an error, and
+`cq specs doctor` gives the refusal as an error, and
 `cq git preflight --probe-claims` writes no probe on `origin` then. A process that already holds a store open
 goes on writing there, and while the file is gone or cannot be read it answers the configuration and the
 role policy from that store too; the writes the policy guards are refused while the file is there and cannot
 be read. A file that can be read decides. `cq specs doctor` also warns of a `quenching` branch with no mark beside a Postgres store
 (`sp-store-branch-unmarked`).
+
+**A clone remembers that it used Postgres** (`common/store_mark.py`). A command that reads a file naming
+`postgres` leaves an empty file under `quenching-postgres/` in the common folder of git, so every worktree
+shares it and git versions nothing. It is named by the folder of the configuration inside the checkout: a
+part of a monorepo is not taken for the whole. A submodule where a command ran keeps one too.
+
+With that mark, the `quenching` branch opens only when the file says `"backend": "git"`, which also takes the
+mark away. Any other file (gone, unreadable, a legacy one read in its place, one that names no store or a
+tracker) refuses `sp-store-was-postgres`, on an old code branch too. A lost file whose version in `HEAD` names
+another store keeps `sp-store-config-lost`. `move-store` writes the mark when the specs arrive in Postgres and
+takes it away when they return to git; its way to Postgres is open to a marked clone, and gives the file its name back.
+
+- The rule is `store_mark.refusal`, asked by `open_git_backend`. Code that reaches the branch of the own
+  repository without it (the sender of the portal, the migration, the preflight, the claims) asks it by name.
+- With no mark nothing changes: a clone that never ran a command on Postgres reads the git store, and two
+  clones of one repository may answer differently.
+- A store that a process holds open is not asked again.
 
 Neither guard of `.specs/` lets a hand write that folder where the store is git or Postgres.
 
