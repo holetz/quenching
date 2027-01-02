@@ -59,11 +59,15 @@ class KeyMasked(unittest.TestCase):
     def scan(self, text: str) -> list:
         return leak.scan_text("spec", text, dict(leak.GENERIC_PATTERNS))
 
-    def test_the_rest_of_the_header_line_is_masked_and_the_label_and_line_stay(self) -> None:
+    def test_the_whole_header_line_is_masked_and_the_label_and_line_stay(self) -> None:
         found = self.scan(f"first\nreason {self.BEGIN} {self.BODY}\\n{self.BODY} cpf {CPF}\n")
         self.assertEqual({("brazilian-cpf", 2), ("private-key", 2)}, {(f.label, f.line) for f in found})
         for finding in found:
-            self.assertEqual("reason ***", finding.excerpt)
+            self.assertEqual("***", finding.excerpt)
+
+    def test_a_body_before_its_header_on_the_line_is_not_shown(self) -> None:
+        found = self.scan(f"reason {self.BODY} {self.BEGIN}\n")
+        self.assertEqual([("private-key", 1, "***")], [(f.label, f.line, f.excerpt) for f in found])
 
     def test_a_later_line_of_the_key_is_not_repeated_and_one_after_it_is(self) -> None:
         text = f"{self.BEGIN}\n{self.BODY} {CPF}\n{self.END}\nowner {CPF} here\n"
