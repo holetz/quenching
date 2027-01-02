@@ -4,7 +4,7 @@
       "type": "stdio",
       "command": "${QUENCHING_PYTHON:-python3}",
       "args": [
-        ".agents/quenching/assets/bin/cq",
+        "quenching/assets/bin/cq",
         "mcp",
         "--only",
         "specs,git,components"
