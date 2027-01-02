@@ -423,7 +423,8 @@ home can still reach the real store, and so can a module run alone through `unit
 importing `_paths`.
 
 **A test does not change `os.environ` while a thread it started may start a program**: the start fails
-with EFAULT (spec 3406). A test that serves writes it through `quenching/tests/_environment.py`.
+with EFAULT (spec 3406). A test that serves writes it through `quenching/tests/_environment.py`,
+and `conftest.py` fails by name the test that writes it while such a thread is up, or leaves a send alive (spec 3409).
 
 **The next slowest are not worth a cut for time alone.** In the same run (3.11 / 3.13; suite wall
 851 / 508 s, 3149 / 1865 summed test seconds) the longest tests are the three of

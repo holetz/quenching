@@ -14,6 +14,9 @@ import pathlib
 import unittest.case
 
 import _paths  # noqa: F401 — the suite's isolation, before any test imports `quenching`
+import _environment
+
+_environment.watch()
 
 
 def pytest_collectstart(collector):
