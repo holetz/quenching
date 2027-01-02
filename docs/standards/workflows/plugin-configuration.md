@@ -794,9 +794,9 @@ which is why the target is read from `origin`.
   a group. `databricks` is a source of Postgres alone: `azure` and `github` refuse it.
 - **`databricks` asks the CLI for a token**: `databricks postgres generate-database-credential <endpoint>
   -o json --profile=<profile>`, and `databricks current-user me` for the user when none is declared. The
-  program comes from an absolute entry of PATH outside the repository and runs with no shell, its input closed, in the person's
+  program comes from an absolute entry of PATH outside the repository and every checkout of its clone, and runs with no shell, its input closed, in the person's
   home (a `databricks.yml` of a clone would name its own workspace), for at most 30 s, and of the
-  `DATABRICKS_*` variables only `DATABRICKS_CONFIG_FILE`; what it prints is never shown. The endpoint is refused unless it reads
+  `DATABRICKS_*` variables only `DATABRICKS_CONFIG_FILE` and `DATABRICKS_AUTH_STORAGE`; what it prints is never shown. The endpoint is refused unless it reads
   `projects/<p>/branches/<b>/endpoints/<e>`, so the repository passes no flag to the CLI.
 - **A token is asked for and sent only to a host the person wrote**, this machine included: `host` is
   required with `databricks`, and the host is checked before the CLI runs.
