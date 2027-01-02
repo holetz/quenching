@@ -22,7 +22,8 @@ class Panel(unittest.TestCase):
         panel = solicitacoes.PANEL
         self.assertIsNone(pm.check(panel))
         self.assertEqual((panel.section, panel.screen, set(panel.writes())), ("work", True, {"send"}))
-        self.assertEqual("", panel.writes()["send"].action)     # asking is guarded by no role
+        send = panel.writes()["send"]
+        self.assertEqual(("", "request", ("request",)), (send.action, send.opens, send.runs))     # no role covers asking
         ids = [p.id for p in all_panels()]
         self.assertEqual(ids.index("entregas") + 1, ids.index("solicitacoes"))
 
