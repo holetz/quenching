@@ -5,7 +5,6 @@ import textwrap
 import threading
 import time
 import unittest
-from dataclasses import replace
 from unittest import mock
 
 import _paths  # noqa: F401
