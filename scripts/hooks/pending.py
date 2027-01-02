@@ -22,6 +22,9 @@ import re
 MARKERS = os.path.join(".quenching", "hooks")
 DEPLOY = "deploy-pending"
 SURFACE = ("quenching/skills/", "quenching/references/", "quenching/assets/")
+# The runtime runs from the source here (spec 2999); only this file of it is still copied.
+RUNTIME = "quenching/assets/bin/"
+COPIED = RUNTIME + "quenching/common/leak_patterns.py"
 EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SHELLS = {"Bash", "PowerShell"}
 DEPLOYED = re.compile(r"\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b")
@@ -63,7 +66,7 @@ def _edited(root: str, event: dict) -> None:
         return
     rel = os.path.relpath(os.path.realpath(os.path.join(event.get("cwd") or root, given)),
                           root).replace(os.sep, "/")
-    if rel.startswith(SURFACE):
+    if rel.startswith(SURFACE) and (not rel.startswith(RUNTIME) or rel == COPIED):
         _touch(root, DEPLOY)
 
 

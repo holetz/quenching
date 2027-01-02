@@ -11,6 +11,8 @@ import sys
 import tempfile
 import unittest
 
+from quenching.deploy.tree import _SOURCE_SH, _VENDOR_SH
+
 BODY = pathlib.Path(__file__).resolve().parent.parent / "assets" / "hooks" / "warn-deploy-health.py"
 
 
@@ -103,9 +105,26 @@ class DeployHealth(unittest.TestCase):
         self.manifest({".agents/quenching/VERSION": "source", ".agents/quenching/a.txt": "source"})
         self.write("quenching/VERSION", "8.6.0")
         self.write("quenching/assets/bin/cq", "")
+        self.write(".agents/quenching/bin/cq", _SOURCE_SH)
         text = self.context()
         self.assertIn("quenching/VERSION 8.6.0 but deployed 8.5.0", text)
         self.assertIn("python3 quenching/assets/bin/cq deploy --target . --write", text)
+
+    def test_a_vendored_quenching_folder_is_never_named(self):
+        """The installed launcher runs the installed runtime, so the folder is not the source, whatever
+        it holds and whatever the manifest records (spec 3416)."""
+        self.manifest({".agents/quenching/VERSION": "source"})
+        self.write("quenching/VERSION", "6.6.6")
+        self.write("quenching/assets/bin/cq", "")
+        self.launcher(False)
+        for launcher in (_VENDOR_SH, None):
+            if launcher:
+                self.write(".agents/quenching/bin/cq", launcher)
+            else:
+                (self.root / ".agents/quenching/bin/cq").unlink()
+            text = self.context()
+            self.assertIn("<quenching checkout>/quenching/assets/bin/cq deploy", text)
+            self.assertNotIn("python3 quenching/", text)
 
     def test_both_findings_arrive_in_one_message(self):
         self.launcher(False)

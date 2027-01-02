@@ -42,6 +42,13 @@ class Pending(unittest.TestCase):
         self.edit("quenching", "skills", "x", "SKILL.md")
         self.assertTrue(self.marker("deploy-pending"))
 
+    def test_a_runtime_only_edit_marks_nothing_but_the_one_file_still_copied(self):
+        self.edit("quenching", "assets", "bin", "quenching", "git", "release.py")
+        self.edit("quenching", "assets", "bin", "cq")
+        self.assertFalse(self.marker("deploy-pending"))
+        self.edit("quenching", "assets", "bin", "quenching", "common", "leak_patterns.py")
+        self.assertTrue(self.marker("deploy-pending"))
+
     def test_the_markers_themselves_and_outside_paths_mark_nothing(self):
         self.edit(".quenching", "hooks", "deploy-pending")
         self.call("PostToolUse", tool_name="Write", tool_input={"file_path": "/etc/hosts"})

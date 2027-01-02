@@ -93,7 +93,7 @@ const WORKTREE_REFUSAL =
 const SURFACE = ["quenching/skills/", "quenching/references/", "quenching/assets/"]
 const DEPLOYED = /\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b/
 const PENDING_REASONS = {
-  deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
+  deploy: "a source of the deployed surface changed: run `python3 <quenching checkout>/quenching/assets/bin/cq deploy --target . --write`",
   gate: "code changed and no test ran since: run",
 }
 
