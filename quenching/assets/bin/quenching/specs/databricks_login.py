@@ -26,6 +26,8 @@ CLI_TIMEOUT_S = 30
 WAKE_S = 15
 #: A token with less left than this is not used for a new login.
 RENEW_BEFORE_S = 300
+#: The `DATABRICKS_*` variables that reach the CLI: where it reads the profiles, and where it keeps the login.
+CLI_VARIABLES = ("DATABRICKS_CONFIG_FILE", "DATABRICKS_AUTH_STORAGE")
 #: A token lives one hour; nothing is trusted past it, whatever the answer says.
 LONGEST_S = 3600
 ENDPOINT = re.compile(r"projects/[A-Za-z0-9_][A-Za-z0-9_-]*/branches/[A-Za-z0-9_][A-Za-z0-9_-]*"
@@ -100,7 +102,8 @@ class DatabricksLogin:
         # The profile the person named says the workspace and the identity: no variable changes them, nor
         # turns on a log that may hold the request and the answer.
         env = {k: v for k, v in os.environ.items()
-               if not k.upper().startswith("DATABRICKS_") or k.upper() == "DATABRICKS_CONFIG_FILE"}
+               if not k.upper().startswith("DATABRICKS_")
+               or (k.upper() if os.name == "nt" else k) in CLI_VARIABLES}
         done = failed = None
         try:
             done = subprocess.run([program, *argv, "-o", "json", f"--profile={self.profile}"],
