@@ -708,6 +708,14 @@ class PostgresBackend(TreeBackend):
             return None
         return item["number"]
 
+    def _not_rewritten(self, client, number: int) -> dict | None:
+        """Who writes the database chooses the number, and the credential of whoever writes next
+        rewrites that item: only one that carries the mark of a card."""
+        if client.marked(number):
+            return None
+        return {"code": "sp-card-not-a-card",
+                "message": f"the item #{number} does not carry the mark of a card, so nothing was written to it"}
+
     def _with_card(self, text: str, card: int | None) -> str:
         if card is None:
             return text
@@ -721,7 +729,10 @@ class PostgresBackend(TreeBackend):
         adopted item is rewritten as the card. A spec brought in with its own id gets none."""
         if card is not None or spec_id is None:
             new_id = int(locator.rsplit("/", 1)[1][:-3])
-            (self._adopt_card if card is not None else self._create_card)(new_id)
+            if card is not None:
+                self._adopt_card(new_id, card)
+            else:
+                self._create_card(new_id)
 
     def _create_card(self, spec_id: int) -> None:
         from quenching.specs import cards
@@ -741,12 +752,12 @@ class PostgresBackend(TreeBackend):
                          + ("was closed as not planned" if closed else "is an orphan to close by hand")}
             cards.report([cards.card_refusal(spec_id, "created", cause, self.place).err])
 
-    def _adopt_card(self, spec_id: int) -> None:
+    def _adopt_card(self, spec_id: int, number: int) -> None:
         from quenching.specs import cards
         try:
             info = self._newest([spec_id])[0][spec_id]
             client = self.card()
-            client.update(cards.card_number(info), cards.card_state(info))
+            client.update(number, cards.card_state(info))
         except Exception as exc:
             cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
             cards.report([cards.card_refusal(spec_id, "rewritten as a thin card", cause, self.place).err])

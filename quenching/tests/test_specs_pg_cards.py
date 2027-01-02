@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
 import _fake_gh
-from _pg_repo import PgRepo
+from _pg_repo import PgRepo, forget
 from _tools import fake_tool
+
+from quenching.specs.backends import open_backend
+from quenching.specs.cards import AzureCard, GitHubCard, render_card_body
 
 BODIES = {"Problem": "The greeting is missing.", "Proposal": "Q.", "Out of Scope": "O.", "Impact": "I.",
           "Validation": "`true`", "Design": "D.", "Alternatives Considered": "None.", "Open Decisions": "None.",
@@ -112,6 +116,42 @@ class Cards(PgRepo):
         said = self.ok("specs", "new", "Fix it", "--card", "7")
         self.assertIn(f"`cq specs show {said['id']}`", self.issues()["7"]["body"])
         self.assertEqual(7, self.ok("specs", "status", str(said["id"]))["item"]["number"])
+
+    def point_at(self, spec: str, number: int) -> None:
+        """Write the card number of `spec`, as whoever writes the database can."""
+        forget()
+        open_backend(self.root)[0].write_spec_now(int(spec), lambda info: re.sub(
+            r"(card:[^\n]*?number:\s*)['\"]?\d+['\"]?", rf"\g<1>{number}", info["text"]))
+        forget()
+
+    def test_an_item_that_is_not_a_card_is_never_rewritten(self):
+        spec = str(self.spec())
+        held = json.loads(self.state.read_text(encoding="utf-8"))
+        _fake_gh.add_issue(held, 7, "A bug", "It breaks. <!-- quenching-card -->")
+        self.state.write_text(json.dumps(held), encoding="utf-8")
+        self.point_at(spec, 7)
+        self.assertEqual(7, self.ok("specs", "status", spec)["item"]["number"])
+        before = self.calls()
+        code, said = self.cq("specs", "tags", spec, "front:specs")
+        self.assertEqual(0, code, said)
+        self.assertEqual(before, self.calls())
+        self.assertEqual("A bug", self.issues()["7"]["title"])
+        (failure,) = said["cardFailures"]
+        self.assertEqual("sp-card-not-a-card", failure["cause"], said)
+        self.assertIn("#7", failure["message"])
+
+    def test_the_mark_is_read_as_each_tracker_gives_the_body_back(self):
+        state = {"id": 1, "title": "T", "summary": "", "total": 0, "checked": 0, "phase": "plans",
+                 "stage": "captured"}
+        html = render_card_body(state, None, "here", fmt="html", in_database=True)
+        for body, said in ((html, True), ("<div>A bug quoting quenching-card</div>", False), ("", False)):
+            client = AzureCard("o", "p", ".")
+            client._az = lambda *argv, body=body: {"fields": {"System.Description": body, "System.Title": "T"}}
+            self.assertEqual(said, client.marked(1), body)
+        for body, said in ((render_card_body(state, None, "here"), True), ("It breaks.", False)):
+            client = GitHubCard("o/r", ".")
+            client.read = lambda number, body=body: {"body": body}
+            self.assertEqual(said, client.marked(1), body)
 
     def test_a_composite_moves_with_the_member_its_tasks_list(self):
         member, epic = self.spec("Member"), self.ok("specs", "new", "Whole", "--level", "epic")["id"]

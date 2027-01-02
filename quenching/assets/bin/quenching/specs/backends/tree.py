@@ -365,12 +365,17 @@ class TreeBackend(SpecBackend):
             cause = unresolved
             if client is not None:
                 try:
-                    client.update(number, cards.card_state(new, rows))
+                    if not (cause := self._not_rewritten(client, number)):
+                        client.update(number, cards.card_state(new, rows))
                 except BackendRefusal as exc:
                     cause = exc.err
             if cause:
                 failures.append(cards.card_refusal(new["id"], "updated", cause, self.place).err)
         return failures
+
+    def _not_rewritten(self, client, number: int) -> dict | None:
+        """Why the card `number` is left as it is, or None. A store that trusts its numbers asks nothing."""
+        return None
 
     def _view(self) -> Snapshot:
         """The state this process works on, its own unsent writes included."""
