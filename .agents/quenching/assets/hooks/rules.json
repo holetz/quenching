@@ -106,6 +106,10 @@
           "flags": "u",
           "source": "[\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\udb40\udc00-\udb40\udc7f]|(?!^)\ufeff"
         },
+        "lakebase-endpoint-host": {
+          "flags": "iu",
+          "source": "\\b(?:[a-z0-9-]+\\.database\\.|ep-[a-z0-9]+(?:-[a-z0-9]+)+\\.)(?:[a-z0-9-]+\\.)*(?:databricks\\.com|azuredatabricks\\.net)\\b"
+        },
         "openai-project-key": {
           "flags": "u",
           "source": "\\bsk-proj-[A-Za-z0-9_-]{40,}"

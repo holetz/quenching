@@ -7,7 +7,7 @@ tags: [workflows, specs, configuration, provider, plugin]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250, 3376
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250, 3376, 3379
 maintainer: quenching
 ---
 
@@ -779,19 +779,36 @@ which is why the target is read from `origin`.
 
 // ~/.config/quenching/config.json (user layer)
 {"specs": {"credential": {"postgres": {"source": "env", "user": "<role>", "env": "<VARIABLE_NAME>"}}}}
+{"specs": {"credential": {"postgres": {"source": "databricks", "profile": "<profile>", "host": "<host>"}}}}
 ```
 
-- **`specs.store.postgres`** takes `host`, `port` (5432 when left out), `database` and `repository`.
-  `host`, `port` and `database` also take `env:<NAME>` (`sp-store-env-missing` when unset). `host` is one
-  name, address or socket folder. `repository` is written as `<owner>/<name>`.
-- **`specs.credential.postgres`** takes `source` (`env` alone), `user` (also `env:<NAME>`), `env`, the
-  variable that holds the password, and `rootCert`, the path of a private authority.
+- **`specs.store.postgres`** takes `host`, `port` (5432 when left out), `database` and `repository`, and
+  `endpoint` for the source `databricks`. `host`, `port`, `database` and `endpoint` also take `env:<NAME>`
+  (`sp-store-env-missing` when unset). `host` is one name, address or socket folder. `repository` is written
+  as `<owner>/<name>`.
+- **`specs.credential.postgres`** takes `source` (`env` or `databricks`) and `rootCert`, the path of a
+  private authority. With `env`: `user` (also `env:<NAME>`) and `env`, the variable that holds the password.
+  With `databricks`: `profile`, a profile of the Databricks CLI, and `user` only for a service principal or
+  a group. `databricks` is a source of Postgres alone: `azure` and `github` refuse it.
+- **`databricks` asks the CLI for a token**: `databricks postgres generate-database-credential <endpoint>
+  -o json --profile=<profile>`, and `databricks current-user me` for the user when none is declared. The
+  program comes from an absolute entry of PATH and runs with no shell, its input closed, in the person's
+  home (a `databricks.yml` of a clone would name its own workspace), for at most 30 s, without the CLI's log
+  variables; what it prints is never shown. The endpoint is refused unless it reads
+  `projects/<p>/branches/<b>/endpoints/<e>`, so the repository passes no flag to the CLI.
+- **A token is asked for and sent only to a host the person wrote**, this machine included: `host` is
+  required with `databricks`, and the host is checked before the CLI runs.
+- **Each failure of `databricks` has its code and way out:** `sp-databricks-no-cli`, `sp-databricks-login`
+  (`databricks auth login --profile <profile>`), `sp-databricks-failed`, `sp-databricks-answer`,
+  `sp-databricks-role` (the SQL an owner runs) and `sp-databricks-permission` (`prepare --grant`).
+- **The token stays in the memory of the process** and reaches `psql` in the environment of that child
+  alone, as a password does.
 - **A credential serves only the host the person wrote beside it.** `specs.credential.postgres.host`, one
   name or a list, each also `env:<NAME>`, is a key of the user layer alone; without it the credential serves
   this machine (`localhost`, loopback, a socket folder). A declared host outside it is refused
   (`sp-credential-host`) before any connection, naming both and the command that writes it. Names compare
   without case or final dot and nothing is resolved. A `database` or `user` that reads as a connection string
-  is refused. No flag and no repository file turns it off. The same holds for any token minted later.
+  is refused. No flag and no repository file turns it off.
 - **No message shows what a variable the repository chose holds.** A `host`, `port` or `database` read from
   `env:<NAME>` is shown as written, in refusals, `database status` and `doctor`, and in place of the words of
   `psql` and Postgres only known phrases are said: a long name comes back cut and a host as its address, so
@@ -804,7 +821,7 @@ which is why the target is read from `origin`.
   that writes the file is not covered**, and neither is a variable set for `cq` alone.
 - **TLS is required unless the host is this machine**, and the certificate is checked with the roots of the
   system or `rootCert`. Nothing turns the check off.
-- The rules of a secret below hold: refused in the repository file, read at the call, never printed.
+- The rules of a secret below hold: refused in the repository file, read or minted at the call, never printed.
 
 The `specs` namespace does not name a local specs root, archive, or storage branch.
 The retired `specsBranch` key is no longer read.
