@@ -1,7 +1,7 @@
 """The `solicitacoes` panel: whoever needs something asks for it, and reads what became of every request.
 
 The page is one form and one table. The form is the verb `request`, which no role covers: asking is open to anyone the
-store lets write. The table is every request the store holds, the pending ones (`list` answers them apart) and the
+store lets write, and under a host to who it opens `request` to. The table is every request the store holds, the pending ones (`list` answers them apart) and the
 accepted ones (their row carries `request`), so nothing here decides what a request is."""
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ class Solicitacoes(Panel):
         return {"solicitacoes": self.solicitacoes}
 
     def writes(self):
-        return {"send": Action(self.send, action="")}
+        return {"send": Action(self.send, action="", runs=("request",), opens="request")}
 
     # ── the screen ───────────────────────────────────────────────────────────────────────
     def solicitacoes(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:  # noqa: ARG002

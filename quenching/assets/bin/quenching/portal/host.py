@@ -72,9 +72,9 @@ def embed(root: str, caller: Callable[[Request], Caller | None], *, extensions: 
     `.git`.
 
     The work screens only read unless the host names in `writes` what it opens, over a Postgres store: `capture`,
-    `prioritize`, `approve`, `plan`, `scope`, `assign`, `triage`. Nothing opens all of them, and `approve` lets agents
-    build. A write then takes four answers: the store, the host (here), the caller (`Caller.writes`) and the role of
-    `Caller.person` in the project's own policy. `origin`, the public address of the page, is needed as soon as one is
+    `prioritize`, `approve`, `plan`, `scope`, `assign`, `triage`, `request`. Nothing opens all of them, and `approve`
+    lets agents build. A write then takes four answers: the store, the host (here), the caller (`Caller.writes`) and the
+    role of `Caller.person` in the project's own policy; `request`, asking for work, takes any role there. `origin`, the public address of the page, is needed as soon as one is
     open, and every POST has to come from it. `rank` and `name` are accepted with no effect.
 
     With a write open, every write, an extension's too, is refused (`sp-portal-unchecked-headers`) unless the request
