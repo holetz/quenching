@@ -11,7 +11,7 @@ tags:
 timestamp: 2027-01-01
 audience: human
 authority: current
-source: spec 3380 — the hosted portal over a Postgres store
+source: spec 3380 — the hosted portal over a Postgres store; spec 3366 — the request
 maintainer: quenching
 ---
 
@@ -119,6 +119,11 @@ refused.
 | `scope` | owner and team |
 | `assign` | effort and contribution |
 | `triage` | accept, ask about or abandon a request |
+| `request` | send a request, and nothing else |
+
+`request` is for the people who only ask for work. It takes any role in `specs.people`, so list them there with one:
+who is not listed or has no role cannot ask. The requester is the `person` you return. The portal limits no one to a
+number of requests, so limit that in front of it, and read what arrives as text from outside until somebody accepts it.
 
 Accepting a request names the team it goes to, and `triage` is enough for that. It can also set its owner, which takes
 `scope` too, and its milestone, which takes `plan` too. To change the team of an item already accepted takes `scope`.

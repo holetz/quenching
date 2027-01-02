@@ -8,16 +8,16 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import _ready
-from test_portal_host_open_writes import OPENABLE
+from test_portal_host_open_writes import NAMES, OPENABLE
 from test_portal_host_postgres import ORIGIN, HostedPg
 from quenching.common.output import say
 from quenching.portal import panel as pm
-from quenching.specs import backends, directory, roles, store_loan
+from quenching.specs import backends, directory, store_loan
 from quenching.specs.backends.base import READING_ONLY
 
 
 class Writes(HostedPg):
-    people = {name: pm.Caller(f"{name}@login", person=name, writes=roles.ACTIONS) for name in ("ana", "bruno", "sem", "zoe")}
+    people = {name: pm.Caller(f"{name}@login", person=name, writes=NAMES) for name in ("ana", "bruno", "sem", "zoe")}
 
     def setUp(self):
         super().setUp()
@@ -25,7 +25,7 @@ class Writes(HostedPg):
         self.wrote = set()
 
     def open(self, *writes, **over):
-        return self.embed(writes=writes or roles.ACTIONS, origin=ORIGIN, **over)
+        return self.embed(writes=writes or NAMES, origin=ORIGIN, **over)
 
     def write(self, portal, route, body, who="ana"):
         self.wrote.add(route)
@@ -45,6 +45,7 @@ class EveryWrite(Writes):
         epic = str(self.ok_as_clone("specs", "new", "An epic", "--level", "epic")["id"])
         asked = str(self.ok_as_clone("specs", "request", "--today", "By hand.", "--need", "One button.", "Export")["id"])
 
+        sent = w("solicitacoes/send", {"title": "Asked in the portal", "today": "By hand.", "need": "A button."}, "bruno")
         w("portfolio/project-new", {"name": "Alpha", "goal": "Go", "owner": "", "specs": [self.story]})
         made = w("tarefas/capture", {"title": "From the portal", "problem": "It hurts.", "project": "alpha"})["spec"]
         child = w("tarefas/child-new", {"parent": epic, "kind": "story", "title": "A child", "problem": "It hurts."})["spec"]
@@ -99,6 +100,7 @@ class EveryWrite(Writes):
             self.assertEqual(["m-one"], self.ok_as_clone("specs", "status", served)["milestones"], served)
         listed = {str(s["id"]): s for s in self.ok_as_clone("specs", "list", "--full")["specs"]}
         self.assertLessEqual({made, child, feature, asked}, set(listed))
+        self.assertEqual("bruno", self.ok_as_clone("specs", "status", sent["spec"])["request"]["by"])
         hosted = [e for e in self.events() if e["via"] == "host"]
         self.assertGreater(len(hosted), 12)
         self.assertEqual({"ana", "bruno"}, {e["actor"] for e in hosted})
