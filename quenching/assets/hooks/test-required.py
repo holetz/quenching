@@ -380,11 +380,13 @@ def _skip_current_folder() -> None:
     os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "quenching")
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "bin", "quenching",
                         "common", "tools.py")
-    if os.path.isfile(path):
+    try:
         spec = importlib.util.spec_from_file_location("quenching_tools", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         module.skip_current_folder()
+    except Exception:  # fails open: the variable above is set
+        return
 
 
 def main(argv: list[str]) -> int:
