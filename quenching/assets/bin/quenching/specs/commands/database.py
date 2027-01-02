@@ -49,8 +49,14 @@ def identifier(value: str) -> str:
 
 
 def proposed_repository(url: str) -> str | None:
-    """`<owner>/<name>` as the URL of `origin` ends, or None."""
+    """`<owner>/<name>` as the URL of `origin` ends, or None. Of an Azure Repos address whose end is
+    `_git/<repo>`, `<project>/<repo>`, when those can be a name."""
     parts = [p for p in re.split(r"[/:]", url.strip().rstrip("/").removesuffix(".git")) if p]
+    if parts[-2:-1] == ["_git"]:
+        azure = origin_identity(url).split("/")
+        if len(azure) == 4 and azure[0] == "dev.azure.com":
+            name = "/".join(azure[2:])
+            return name if _NAME.match(name) else None
     return "/".join(parts[-2:]) if len(parts) >= 2 else None
 
 
@@ -186,6 +192,16 @@ def _reader_refusal(args, psql: Psql) -> dict | None:
     return None
 
 
+def _reader_reads(psql: Psql, role: str) -> list[str]:
+    """The tables of the shape `role` reads already, by a right on the table or on a column of it."""
+    return psql.ask(
+        "select coalesce(jsonb_agg('quenching.' || c.relname order by c.relname), '[]') from "
+        "pg_catalog.pg_class c join pg_catalog.pg_roles r on r.rolname = $1 where "
+        "c.relnamespace = to_regnamespace('quenching') and c.relkind = 'r' and "
+        "has_schema_privilege(r.oid, c.relnamespace, 'usage') and has_any_column_privilege(r.oid, c.oid, 'select')",
+        role)
+
+
 def _others(psql: Psql, held: dict, repository: str) -> list[str]:
     """The other repositories of a database that does not hold `repository` yet."""
     if held["registered"] or not held["step"] or held["denied"]:
@@ -245,13 +261,35 @@ end $alone$;
             f"({literal(repository)}, {literal(origin) if origin else 'null'}) on conflict (name) do nothing;\n")
 
 
-def _lost_refusal(args, address: Address, repository: str) -> dict | None:
-    """Why the database refused a script of `prepare`, when it is one the checks before it have."""
+def _taken_meanwhile(address: Address, repository: str, origin: str) -> dict | None:
+    """Why the name is not this clone's after it was registered: a rename gave it to another first, and
+    the insert left that row as it was."""
     psql = Psql(address)
     try:
         held = read_database(psql, repository)
-        return _twin_refusal(_twins(psql, held)) or _share_refusal(args, _others(psql, held, repository),
-                                                                   repository)
+    finally:
+        psql.close()
+    if compare_origins(held["origin"], origin) in ("same", "alias"):
+        return None
+    return {"code": "sp-pg-repository-taken", "exit": 2, "message":
+            f"`{repository}` was taken meanwhile by a repository registered from "
+            f"{origin_identity(held['origin'])}: this clone was not registered"}
+
+
+def _lost_refusal(args, address: Address, repository: str, step: int | None) -> dict | None:
+    """Why the database refused a script of `prepare`, when it is one the checks before it have, or the
+    script of `step` because another `prepare` ran it first."""
+    psql = Psql(address)
+    try:
+        held = read_database(psql, repository)
+        if refused := _twin_refusal(_twins(psql, held)) or _share_refusal(args, _others(psql, held, repository),
+                                                                           repository):
+            return refused
+        if step and held["step"] >= step:
+            return {"code": "sp-pg-prepare-raced", "exit": 2, "message":
+                    f"another `prepare` wrote step {step} of the shape while this one ran, which stopped there: "
+                    "run the same command again"}
+        return None
     finally:
         psql.close()
 
@@ -261,6 +299,7 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
     try:
         held = read_database(psql, repository)
         reader = _reader_refusal(args, psql)
+        reads = _reader_reads(psql, args.reader) if args.reader and not reader else []
         shared = _twin_refusal(_twins(psql, held)) or _share_refusal(args, _others(psql, held, repository),
                                                                      repository)
     finally:
@@ -275,7 +314,7 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
                                         "message": "`--grant` takes the name of one role"})
     steps = shape_steps()
     pending = [number for number in steps if number > held["step"]]
-    scripts = [(f"step {number}", steps[number].read_text(encoding="utf-8")) for number in pending]
+    scripts = [(number, steps[number].read_text(encoding="utf-8")) for number in pending]
     register = not held["registered"]
     if register:
         origin = origin_address(origin_remote(root), root)
@@ -284,21 +323,31 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
         scripts.append(("grant", _grants(role)))
     if args.reader:
         scripts.append(("reader", _reader_grants(args.reader, args.with_texts)))
-    sql = "".join(f"-- {name}, in a transaction of its own\n{text}\n" for name, text in scripts)
+    sql = "".join(f"-- {f'step {name}' if isinstance(name, int) else name}, in a transaction of its own\n{text}\n"
+                  for name, text in scripts)
     obj = {"ok": True, "repository": repository, "steps": pending, "registers": register, "grant": role,
            "reader": args.reader, "texts": args.with_texts, "write": args.write, "sql": sql}
+    also = ""
+    if args.reader:
+        obj["alreadyReads"] = reads
+        if reads:
+            also = (f"\n{args.reader} already reads {', '.join(reads)} by the tables themselves, and goes on reading "
+                    "them: this command takes nothing from it")
     if not scripts:
         out.emit(args.json, obj, "nothing to do: the database is prepared and the repository registered")
         return OK
     if not args.write:
-        out.emit(args.json, obj, f"{sql}nothing was written; add --write to run it")
+        out.emit(args.json, obj, f"{sql}nothing was written; add --write to run it{also}")
         return OK
+    name = None
     try:
-        for _, text in scripts:
+        for name, text in scripts:
             run_script(address, text)
+            if name == "register" and (taken := _taken_meanwhile(address, repository, origin)):
+                return out.emit_err(args.json, taken)
     except BackendRefusal:
         # Another `prepare` may have written between what was asked and the script: ask again, and say that.
-        if lost := _lost_refusal(args, address, repository):
+        if lost := _lost_refusal(args, address, repository, name if isinstance(name, int) else None):
             return out.emit_err(args.json, lost)
         raise
     done = [f"shape {max(pending)}"] if pending else []
@@ -306,7 +355,7 @@ def _prepare(args, root: str, out: Emitter, address: Address, repository: str) -
     done += [f"granted {role}"] if role else []
     if args.reader:
         done.append(f"{args.reader} reads the views" + (" and the texts" if args.with_texts else ""))
-    out.emit(args.json, obj, ", ".join(done))
+    out.emit(args.json, obj, ", ".join(done) + also)
     return OK
 
 

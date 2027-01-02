@@ -284,6 +284,22 @@ def _record_descope(info: dict, lines: list[str], ident: str, reason: str) -> li
 _DESCOPED_SUFFIX_RE = re.compile(rf"(?:\s*{DROPPED_RE.pattern})?\s*{DESCOPED_RE.pattern}.*$", re.IGNORECASE)
 
 
+def _key_header(block: list[str], reason: str) -> bool:
+    """Whether the task `block` holds a private key header, or makes one with `reason` in an order in which
+    the two are stored: right after the checkbox line (a block or a descope) or after the whole block (an
+    uncheck). A reason that holds a whole header by itself is the leak gate's, which names its line."""
+    header = GENERIC_PATTERNS["private-key"]
+    pieces = [line.strip() for line in block]
+
+    def found(*parts: str) -> bool:
+        return any(header.search(between.join(parts)) for between in ("", " "))
+
+    if found(*pieces):
+        return True
+    head = _DESCOPED_SUFFIX_RE.sub("", BLOCKED_REASON_RE.sub("", pieces[0]).rstrip()).rstrip()
+    return not header.search(reason) and (found(head, reason, *pieces[1:]) or found(*pieces, reason))
+
+
 def _retick_line(m, args) -> str:
     body = BLOCKED_REASON_RE.sub("", m.group(3).rstrip()).rstrip()   # drop any stale blocked suffix
     body = _DESCOPED_SUFFIX_RE.sub("", body)   # and the descoped one, with its drop marker
@@ -382,10 +398,11 @@ def cmd_task(args, root: str, out: Emitter) -> int:
                        "the parsed line is not a checkbox — the file changed",
                        "error: the parsed line is not a checkbox — re-read the spec",
                        task=ident, lineno=t["lineno"])
-    # The gate knows a private key by its header alone: on a line that holds one, the reason may be the body.
-    if args.reason and GENERIC_PATTERNS["private-key"].search(lines[t["lineno"]]):
-        message = (f"task {ident} holds a private key header, so its reason is neither stored nor "
-                   "repeated; take the header out of the task line and write again — nothing was written")
+    # The gate knows a private key by its header alone: beside a task that holds one, the reason may be the body.
+    if args.reason and _key_header(lines[t["lineno"]:t["blockEndLineno"]], args.reason.strip()):
+        message = (f"task {ident} with its reason holds a private key header, so the reason is neither stored "
+                   "nor repeated; take the header out of the task or of the reason and write again — nothing "
+                   "was written")
         return _refuse(args, out, "sp-leak", message, f"error: {message}", status=2, task=ident)
     action = ("check" if args.check else "uncheck" if args.uncheck else
               "block" if args.block else "descope")

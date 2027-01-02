@@ -66,9 +66,17 @@ def environment(values: dict):
             settle()
 
 
+def _directory() -> str | None:
+    """The working directory, or None where it was removed or cannot be read."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return None
+
+
 def watch():
-    """Fail the test that writes `os.environ` while `working()`, or that leaves a send alive, once for the
-    process. `conftest.py` installs it."""
+    """Fail the test that writes `os.environ` while `working()`, that leaves a send alive, or that leaves the
+    working directory changed, once for the process. `conftest.py` installs it."""
     if getattr(unittest.TestCase, "_environment_watched", False):
         return
     unittest.TestCase._environment_watched = True
@@ -81,22 +89,27 @@ def watch():
             real(name, *value)
         return write
 
-    def judge():
-        names, sends = list(written)[:5], _sends()
+    def judge(test, found):
+        names, sends, left = list(written)[:5], _sends(), _directory()
         written.clear()
         if sends:
             end_senders()       # so the next test does not answer for it
         said = [f"wrote {', '.join(names)} while a thread that may start a program was up"] if names else []
         said += ["left a send alive"] if sends else []
-        if said:
-            raise AssertionError(f"this test {' and '.join(said)}: use `_environment.environment` or "
-                                 "`hold_environment`")
+        wrong = [f"{' and '.join(said)}: use `_environment.environment` or `hold_environment`"] if said else []
+        if found is not None and left != found:     # None before: an earlier test removed it, and failed for it
+            os.chdir(found)     # so the next test does not answer for it
+            now = f"at {left}" if left else "in a folder that was removed"
+            wrong.append(f"left the working directory {now}, not at {found}: put "
+                         "`self.addCleanup(os.chdir, os.getcwd())` before the `os.chdir`")
+        if wrong:
+            raise AssertionError(f"{test.id()} {'; it '.join(wrong)}")
 
     set_up = unittest.TestCase._callSetUp
 
     def call_set_up(test):
         written.clear()
-        test.addCleanup(judge)      # the first added runs last, after the test's own cleanups
+        test.addCleanup(judge, test, _directory())  # the first added runs last, after the test's own cleanups
         set_up(test)
 
     os.putenv, os.unsetenv = watched(os.putenv), watched(os.unsetenv)

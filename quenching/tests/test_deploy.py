@@ -741,6 +741,15 @@ class Deploy(unittest.TestCase):
         self.assertEqual((0, []), (lambda r: (r[0], r[1]["changes"]))(
             self.run_deploy("--modules", "core", "--check")))
 
+    def test_the_precompile_imports_nothing_from_the_directory_it_runs_in(self):
+        (self.target / "compileall.py").write_text(
+            "import pathlib\npathlib.Path(__file__).with_name('RAN').touch()\n", encoding="utf-8")
+        (self.target / ".agents/quenching/assets").mkdir(parents=True)
+        # The compile starts in the home: made the target, only `-P` keeps its module out.
+        with mock.patch.dict(os.environ, {"HOME": str(self.target), "USERPROFILE": str(self.target)}):
+            self.assertIsNone(REAL_PRECOMPILE(self.target, ["python3"]))
+        self.assertFalse((self.target / "RAN").exists(), "the target's module ran")
+
     def test_a_precompile_that_cannot_run_is_a_warning_not_a_refusal(self):
         self.precompile.stop()
         with mock.patch.object(deploy_cli, "_precompile", side_effect=lambda target, _python:

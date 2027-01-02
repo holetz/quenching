@@ -1343,7 +1343,8 @@ def _precompile(target: Path, python: list[str]) -> str | None:
             return None     # the plan already said it
         return f"the payload bytecode was not precompiled: there is no `{python[0]}` on PATH"
     try:
-        done = subprocess.run([*argv, "-m", "compileall", "-q", str(assets)],
+        # `-P`: without it `-m` imports first from the current directory, the home here.
+        done = subprocess.run([*argv, "-P", "-m", "compileall", "-q", str(assets)],
                               capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=120, **apart_from(str(target)))
     except (OSError, subprocess.SubprocessError) as exc:

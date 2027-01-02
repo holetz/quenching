@@ -270,6 +270,11 @@ class CmdReleaseCommit(Lockstep):
         write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.9.9\n")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "init")
+        # The repository releases from its own source: the `cq` running is its `quenching/` folder.
+        source = unittest.mock.patch("quenching.deploy.tree.source_root",
+                                     return_value=Path(self.tmp).resolve() / "quenching")
+        source.start()
+        self.addCleanup(source.stop)
         write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.10.0\n\nNew.\n\n## 9.9.9\n")
 
     def git(self, *argv):
