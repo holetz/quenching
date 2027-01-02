@@ -208,6 +208,17 @@ class Listing(Verbs):
         self.refused("sp-unknown-finding", "findings", "nope")
         self.assertEqual("dismissed", self.state(three))
 
+    def test_the_titles_form_lists_id_state_and_title_alone(self):
+        one = self.new("one", "low", "review", "1", "--theme", "guard")
+        two = self.new("two", "medium", "session")
+        self.ok("finding-set", two, "--dismiss", "seen twice")
+        said = self.ok("findings", "--closed", "--titles")
+        self.assertEqual({"titles": [f"{two} dismissed two", f"{one} open one"]}, said["reported"])
+        self.assertNotIn("findings", said)
+        self.assertEqual([f"{one} open one"],
+                         self.ok("findings", "--titles", "--theme", "guard")["reported"]["titles"])
+        self.refused("sp-scope-conflict", "findings", "--count", "--titles")
+
     def test_an_old_one_and_an_archived_destination(self):
         old = self.new("old", "low", "session")
         taken = self.new("taken", "low")

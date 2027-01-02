@@ -654,6 +654,9 @@ def _add_findings(sub) -> None:
     sp.add_argument("--overdue", action="store_true",
                     help="only the ones more than 30 days with no destination that leads "
                          "somewhere")
+    sp.add_argument("--titles", action="store_true",
+                    help="only `id state title` of each, under `reported`, so the closed ones fit "
+                         "one answer")
     sp.add_argument("--count", action="store_true",
                     help="only the numbers: open, waiting and overdue")
     sp.add_argument("--held", action="store_true",
