@@ -17,6 +17,8 @@ what you should observe at every step. If the plugin is new to you, take the
   flow recommends.
 - **[Keep the specs in Postgres](keep-specs-in-postgres.md)** — start a local server, declare the
   store and the login, prepare the database, and capture the first spec or move the ones you have.
+- **[Keep the specs in Databricks Lakebase](keep-specs-in-lakebase.md)** — log in with the Databricks
+  CLI, declare the endpoint, create the roles and grants, and capture the first spec.
 - **[Host the portal for a team](host-the-portal.md)** — serve the portal from a program of your own,
   prove who is calling, and open the writes you want over a Postgres store, with no clone.
 - **[Query the specs in SQL](query-specs-in-sql.md)** — give a dashboard a read-only role on the
