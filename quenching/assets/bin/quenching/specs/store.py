@@ -3,7 +3,7 @@ from (the person's to name).
 
 The repository layer, `.agents/quenching.json`, may say WHICH organisation, project, repository
 or database: `specs.store.azure.{organization, project}`, `specs.store.github.repository`,
-`specs.store.postgres.{host, port, database, repository, endpoint}`. It may never carry anything that
+`specs.store.postgres.{host, port, database, repository, endpoint, idleSeconds}`. It may never carry anything that
 authenticates. The user layer, `~/.config/quenching/config.json`, may say WHERE the credential
 comes from, `specs.credential.<azure|github|postgres>`, and never which store; a program that hosts the
 portal answers for its Postgres login itself (`host_login`). The Postgres entry
@@ -28,7 +28,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.pg_transport import Address
 
 STORE_KEYS = {"azure": ("organization", "project"), "github": ("repository",),
-              "postgres": ("host", "port", "database", "repository", "endpoint")}
+              "postgres": ("host", "port", "database", "repository", "endpoint", "idleSeconds")}
 SOURCES = ("login", "env")
 # tool -> (variable that holds the token, variable that points at the CLI's own config directory)
 TOOL_ENV = {"azure": ("AZURE_DEVOPS_EXT_PAT", "AZURE_CONFIG_DIR"),
@@ -42,6 +42,9 @@ _HOST = re.compile(r"^(?:[A-Za-z0-9._:-]+|/[^,\x00-\x1f]*)$")
 _ENV = "env:"
 _URI = ("postgres://", "postgresql://")
 PG_PORT = 5432
+#: With the credential `databricks` an idle connection is closed after this, so the database can suspend.
+LAKEBASE_IDLE_S = 60
+LONGEST_IDLE_S = 86400      # a day, well inside what a thread can wait, on Windows too
 
 
 def _refusal(code: str, message: str, **extra) -> dict:
@@ -140,11 +143,20 @@ def declared_store(cwd: str) -> tuple[dict, dict]:
 
 def _postgres_block(block: dict, name: str) -> tuple[dict, dict]:
     """The shape of `specs.store.postgres`: `host`, `database` and `repository` are needed, `port`
-    may be left out, `endpoint` is there for the credential `databricks` alone, and `repository` is written,
-    never a variable."""
+    may be left out, `endpoint` is there for the credential `databricks` alone, `repository` is written,
+    never a variable, and `idleSeconds` may be left out."""
     values: dict = {}
     for key in STORE_KEYS["postgres"]:
-        if key == "endpoint" and key not in block:
+        if key in ("endpoint", "idleSeconds") and key not in block:
+            continue
+        if key == "idleSeconds":
+            if type(block[key]) is not int or not 0 <= block[key] <= LONGEST_IDLE_S:
+                return {}, _refusal(
+                    "sp-store-invalid",
+                    f"{name} `specs.store.postgres.{key}` must be a whole number of seconds from 0, which keeps the "
+                    f"connection open, to {LONGEST_IDLE_S}. No spec was read or written",
+                    key=f"specs.store.postgres.{key}")
+            values[key] = block[key]
             continue
         value = block.get(key, PG_PORT if key == "port" else None)
         if key == "port" and type(value) is int:
@@ -436,10 +448,11 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
                                   "string, not a database name. No spec was read or written",
                                   key="specs.store.postgres.database")
     named = {key: block[key] for key in ("host", "port", "database") if block[key].startswith(_ENV)}
+    idle = block.get("idleSeconds")
     answer = _HOST_LOGINS.get(find_repo_root(cwd)) if _HOST_LOGINS else None
     if answer is not None:
         return (Address(host, values["database"], "", int(port), named=named, within=find_repo_root(cwd),
-                        login=_HostLogin(answer, host, block["host"])), block["repository"], {})
+                        login=_HostLogin(answer, host, block["host"]), idle=idle or 0), block["repository"], {})
     login, refusal = _postgres_login()
     if refusal:
         return None, "", refusal
@@ -459,10 +472,10 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
             return None, "", refusal
         # `options` for who only shows the address; each login answers them again.
         return (Address(host, values["database"], "", int(port), options=options, named=named, login=token,
-                        within=find_repo_root(cwd)),
+                        within=find_repo_root(cwd), idle=LAKEBASE_IDLE_S if idle is None else idle),
                 block["repository"], {})
     return (Address(host, values["database"], login["user"], int(port), login["password"], options, named=named,
-                    within=find_repo_root(cwd)),
+                    within=find_repo_root(cwd), idle=idle or 0),
             block["repository"], {})
 
 
