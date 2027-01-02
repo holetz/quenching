@@ -1,7 +1,6 @@
 """A text of the store printed to a terminal shows its control characters; `--json` and a pipe keep the bytes
 (spec 3405)."""
 import io
-import json
 import sys
 import unittest
 from unittest import mock
