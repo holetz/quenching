@@ -16,6 +16,7 @@ from quenching.common.changelog import entry_body, has_entry
 from quenching.common.git import _git_run, path_text, status_records
 from quenching.common.io import read_text, write_text
 from quenching.common.modules import MANIFEST, distribution_findings, load_manifest, release_artifacts
+from quenching.common.output import shell_line
 from quenching.git.ignored import is_regenerable, literal
 
 
@@ -347,6 +348,19 @@ def _source_deploy(repo: str) -> tuple[bool, str | None]:
     if not os.path.isfile(os.path.join(repo, ".agents", ".quenching-deploy.json")):
         return False, None
     return True, str(source_root() / "assets" / "bin" / "cq") if runs_from_source(Path(repo)) else None
+
+
+def foreign_worktree(repo: str, version: str) -> str | None:
+    """Why no release starts here: `repo` is a worktree of the source running, whose surface this `cq`
+    would leave at the old version under a new tag."""
+    if _source_deploy(repo) != (True, None):
+        return None
+    from quenching.deploy.cli import _worktree_of_source
+    if not _worktree_of_source(Path(repo)):
+        return None
+    own = shell_line([os.path.join(repo, "quenching", "assets", "bin", "cq"), "specs", "release", version])
+    return ("this is another worktree of the source that is running, and its `cq` would not refresh the "
+            f"surface deployed here; nothing was written — release with the worktree's own `{own}`")
 
 
 def surface_left(repo: str) -> str | None:
