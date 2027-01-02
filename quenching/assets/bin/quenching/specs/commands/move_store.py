@@ -223,9 +223,14 @@ class Move:
         self.source, self.destination = stores[self.left], stores[to]
         self.token = ""         # of this move: the one the source keeps, else a new one
 
-    def _after_the_copy(self, refused: BackendRefusal, left: bool) -> BackendRefusal:
+    def _after_the_copy(self, refused: BackendRefusal, left: bool, opening: bool) -> BackendRefusal:
         """A refusal met once the copy is there: it says where things stand by the step the move reached."""
         source = f" and {NAMES[self.left]} is marked as moved" if left else ""
+        if opening and refused.err.get("code") in ("sp-pg-unanswered", "sp-git-push-unanswered"):
+            heard = without_claim(refused.err["message"].split("; whether ", 1)[0])
+            return BackendRefusal({**refused.err, "message": (
+                f"{heard}; {NAMES[self.to]} holds a copy of the specs{source}, and whether it opened is not "
+                f"known: run `{command(self.to, '--write')}` again, which ends the move")})
         return BackendRefusal({**refused.err, "message": (
             f"{without_claim(refused.err['message'])}; {NAMES[self.to]} holds a copy of the specs and stays closed{source}; "
             f"after that repair, `{command(self.to, '--write')}` ends the move")})
@@ -368,16 +373,17 @@ class Move:
             elif (back := self.copy(held, there)) is None:
                 continue
             left = seen["stage"] != "copy"          # whether the source is marked by now
+            opening = False
             try:
                 if not left and not self.cut(held):
                     changed = differing(held.versions, self.source.read_whole(texts=False).versions)
                     changed = [path for path in changed if not is_event_path(path)] or changed
                     continue
-                left = True
+                left = opening = True
                 if self.open(back):
                     return seen
             except BackendRefusal as refused:
-                raise self._after_the_copy(refused, left) from None
+                raise self._after_the_copy(refused, left, opening) from None
         what = f": {named(changed)}" if changed else ""
         raise refuse("sp-move-busy", f"somebody else went on writing while the specs were copied{what}; "
                      f"{NAMES[self.to]} stays closed, and the next run replaces what it has — run it again when "
