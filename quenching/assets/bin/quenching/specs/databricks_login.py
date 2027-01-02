@@ -12,13 +12,13 @@ import datetime
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
 
 from quenching.common.output import shell_line
+from quenching.common.tools import on_path
 from quenching.specs.backends.base import BackendRefusal
 
 CLI = "databricks"
@@ -42,15 +42,6 @@ _LOCK = threading.Lock()
 
 def _refusal(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": f"{message}. Nothing was read or written", **extra})
-
-
-def _program() -> str | None:
-    """The CLI on PATH, from its absolute entries alone: a clone must not supply the program that holds
-    the person's login, and Windows would look in the current folder first."""
-    for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
-        if os.path.isabs(folder) and (found := shutil.which(os.path.join(folder, CLI))):
-            return found
-    return None
 
 
 @dataclass(frozen=True)
@@ -99,7 +90,7 @@ class DatabricksLogin:
     def _ask(self, *argv: str) -> dict:
         """The JSON one command of the CLI answers. It runs with no shell, its input closed and in the
         person's home: a `databricks.yml` of a clone would name a workspace of its own."""
-        program = _program()
+        program = on_path(CLI, (".exe", ".cmd"))
         if program is None:
             raise _refusal("sp-databricks-no-cli", "the credential `databricks` needs the Databricks CLI, and "
                            "there is no `databricks` on PATH; install it "

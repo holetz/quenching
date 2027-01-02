@@ -144,6 +144,10 @@ behaves as described below.
 - Nothing was sent while connecting, so repeating it repeats no statement. A statement sent is repeated only
   when it is a read, or a write whose id the database says it does not have.
 
+**The program that gets the secret.** `psql` and `databricks` are searched in the absolute entries of PATH
+alone (`common/tools.py` `on_path`): a relative or empty entry, and on Windows the current folder, may be a
+clone that holds a program of that name. With none there, `psql` is refused as `sp-pg-client`.
+
 **With the database out of reach.** Connecting waits 5 s, and one command does not try again, the login of
 `databricks` apart.
 

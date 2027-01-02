@@ -16,6 +16,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
+from quenching.common.tools import on_path
 from quenching.specs.backends.base import BackendRefusal
 
 OLDEST_PSQL = 16
@@ -100,9 +101,17 @@ def quoted(value: str) -> str:
     return f"'{value}'"
 
 
+def _psql(named: str) -> str:
+    """The `psql` to start: a bare name is searched in the absolute entries of PATH alone, as it gets the
+    password or the token."""
+    if found := named if os.path.isabs(named) else on_path(named):
+        return found
+    raise Psql._no_client(f"there is no `{named}` in an absolute folder of PATH")
+
+
 def run_script(address: Address, sql: str) -> None:
     """A whole script in one transaction, through a `psql` of its own: all of it happens or none of it."""
-    argv = [address.psql, "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse",
+    argv = [_psql(address.psql), "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse",
             "--single-transaction", "-f", "-", "-d", (at := address.logging_in()).conninfo()]
     try:
         done = subprocess.run(argv, input=sql.encode("utf-8"), capture_output=True, env=at.environment(),
@@ -210,10 +219,11 @@ class Psql:
     def _connect(self) -> None:
         self.close()
         self._said, self._errors = queue.Queue(), queue.Queue()
+        program = _psql(self.address.psql)          # before a token is asked for one that is not there
         at = self.address.logging_in()
         if hasattr(self.address.login, "role_missing"):
             self._role = at.user
-        argv = [self.address.psql, "-X", "-q", "-A", "-t", "-w", "-v", "VERBOSITY=terse", "-d",
+        argv = [program, "-X", "-q", "-A", "-t", "-w", "-v", "VERBOSITY=terse", "-d",
                 at.conninfo()]
         try:
             self._child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

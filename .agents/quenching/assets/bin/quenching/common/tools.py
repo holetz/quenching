@@ -16,6 +16,24 @@ import shutil
 AZ_MODULE = "azure.cli"
 
 
+def on_path(name: str, extensions: tuple[str, ...] = (".exe",)) -> str | None:
+    """A program that is handed a secret, from the absolute entries of PATH alone; None when there is none.
+
+    A relative or empty entry is the current folder, which may be a clone that holds a program of that name,
+    and Windows looks there before PATH. On Windows `name` takes each of `extensions`: a `.cmd` runs through
+    `cmd.exe`, which reads the arguments again, so a caller allows it only for arguments it has checked.
+    """
+    files = [name + extension for extension in extensions] if os.name == "nt" else [name]
+    for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        if not os.path.isabs(folder):
+            continue
+        for file in files:
+            found = os.path.join(folder, file)
+            if os.path.isfile(found) and os.access(found, os.X_OK):
+                return found
+    return None
+
+
 def _windows_az(argv: list[str]) -> list[str]:
     """Resolve o `az.cmd` até o `python.exe` que o lançador usaria, ou devolve o argv intacto."""
     launcher = shutil.which("az")
