@@ -32,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 from quenching.common import store_mark
 from quenching.common.config import (OWN_STORES, azure_repository, declared_flow, find_repo_root,
                                       origin_remote)
-from quenching.common.config import find_repo_root, load_config as load_envelope
+from quenching.common.config import load_config as load_envelope
 from quenching.common.git import git_timeout_s, origin_head_branch, timeout_message
 from quenching.common.leak import shown_error
 from quenching.common.output import FINDINGS, OK, emit, refuse
@@ -174,7 +174,7 @@ def _postgres_store(cwd: str) -> dict:
     return _check("store", "ok", "the Postgres store answers, with the permissions a write needs")
 
 
-def _store(cwd: str, remote: str, backend: str, present: bool) -> dict:
+def _store(cwd: str, remote: str, backend: str, present: bool = True) -> dict:
     if backend == "postgres":
         return _postgres_store(cwd)
     if backend != "git":
