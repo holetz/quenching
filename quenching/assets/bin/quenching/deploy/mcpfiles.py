@@ -16,6 +16,7 @@ import tomllib
 from quenching.common import access
 from quenching.common.jsonc import jsonc_loads
 from quenching.common.output import shell_line
+from quenching.common.tools import apart_from, on_path
 from quenching.deploy.opencode_rules import _ACTIONS, _absolute, _covers, _external, _meet, _rules, _refusals
 
 NAME = "quenching"
@@ -45,11 +46,50 @@ RETIRED: dict[str, tuple[str, ...]] = {CLAUDE: (), CODEX: (), OPENCODE: ()}
 _KEY = re.compile(r"""^\s*(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=""")
 
 
-def _runs(prefix: tuple[str, ...]) -> bool:
-    if shutil.which(prefix[0]) is None:
+# The only prefixes a deploy starts: a Python named with no folder, `py` alone with a version.
+_PYTHON = re.compile(r"python|python3|python3\.[0-9]+|py")
+_PY_VERSION = re.compile(r"-3(\.[0-9]+)?")
+
+
+def plain(prefix: list | tuple) -> bool:
+    if not prefix or not all(isinstance(word, str) for word in prefix) or not _PYTHON.fullmatch(prefix[0]):
+        return False
+    return len(prefix) == 1 or (prefix[0] == "py" and len(prefix) == 2 and bool(_PY_VERSION.fullmatch(prefix[1])))
+
+
+def startable(prefix: list | tuple, within: str, find=None) -> list[str] | None:
+    """The one question before a prefix runs: the argv that starts it, its program by full path, or None.
+
+    A repository names these words (`shared.mcp.command`, the deploy manifest, `.mcp.json`), so only a
+    plain Python is started, and the one of an absolute folder of PATH outside the repository `within`.
+    Anything else stays text."""
+    if not plain(prefix):
+        return None
+    found = find(prefix[0]) if find else on_path(prefix[0], within=within)
+    return [found, *prefix[1:]] if found else None
+
+
+def unchecked(prefix: list | tuple, within: str) -> str | None:
+    """The line that says `prefix` was not started; None when it is, or when PATH holds no such program."""
+    if startable(prefix, within) is not None:
+        return None
+    if not plain(prefix):
+        why = ("it is not a plain Python (`python`, `python3`, `python3.<n>` or `py -3`) and the "
+               "repository names it")
+    elif shutil.which(prefix[0]):
+        why = "PATH finds it only inside the repository or through a relative folder"
+    else:
+        return None
+    return (f"the Python prefix {json.dumps(list(prefix))} was not checked, and no bytecode is "
+            f"written with it: {why}; the files carry it as it is")
+
+
+def _runs(prefix: tuple[str, ...], within: str) -> bool:
+    argv = startable(prefix, within)
+    if argv is None:
         return False
     try:
-        done = subprocess.run([*prefix, "-c", _PROBE], capture_output=True, timeout=15)
+        done = subprocess.run([*argv, "-c", _PROBE], capture_output=True, timeout=15, **apart_from(within))
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0
@@ -57,28 +97,28 @@ def _runs(prefix: tuple[str, ...]) -> bool:
 
 # One probe per prefix per deploy: `forget_probes` opens each evaluation, so a long-lived process
 # (the portal) sees a PATH fixed since its last plan.
-_PROBED: dict[tuple[str, ...], bool] = {}
+_PROBED: dict[tuple, bool] = {}
 
 
 def forget_probes() -> None:
     _PROBED.clear()
 
 
-def runs_here(prefix: list[str] | tuple[str, ...]) -> bool:
-    key = tuple(prefix)
+def runs_here(prefix: list[str] | tuple[str, ...], within: str) -> bool:
+    key = (within, *prefix)
     if key not in _PROBED:
-        _PROBED[key] = _runs(key)
+        _PROBED[key] = _runs(tuple(prefix), within)
     return _PROBED[key]
 
 
-def python_prefix(declared: list[str] | None, recorded: list[str] | None) -> list[str]:
+def python_prefix(declared: list[str] | None, recorded: list[str] | None, within: str) -> list[str]:
     """The prefix that finds Python: the declared one, the one the last deploy recorded (so two
     machines never flap), the first that runs here, else `python3`."""
     for chosen in (declared, recorded):
         if chosen:
             return list(chosen)
     for candidate in CANDIDATES:
-        if runs_here(candidate):
+        if runs_here(candidate, within):
             return list(candidate)
     return list(FALLBACK)
 
@@ -88,19 +128,19 @@ def _store_alias(prefix: list[str] | tuple[str, ...]) -> bool:
     return bool(found) and "windowsapps" in found.replace("\\", "/").lower().split("/")
 
 
-def unrunnable_warning(prefix: list[str] | tuple[str, ...],
+def unrunnable_warning(prefix: list[str] | tuple[str, ...], within: str,
                        config: str = ".agents/quenching.json") -> str | None:
     """A warning when `prefix`, kept from the declaration or the last deploy, does not run here.
 
     The prefix stays as it is (two machines never flap); the warning names the first of
     `CANDIDATES` that runs here and the two ways out; `config` is the file the target
     is read from. A `uv`/`uvx` prefix is `direct_prefix`'s."""
-    if not prefix or _through_uv(prefix) or runs_here(prefix):
+    if not prefix or _through_uv(prefix) or runs_here(prefix, within):
         return None
     shown = shell_line(prefix)
     why = (f"`{shown}` does not run on this machine"
            + (" (it resolves to the Microsoft Store alias in WindowsApps)" if _store_alias(prefix) else ""))
-    working = next((c for c in CANDIDATES if tuple(c) != tuple(prefix) and runs_here(c)), None)
+    working = next((c for c in CANDIDATES if tuple(c) != tuple(prefix) and runs_here(c, within)), None)
     found = (f"; `{shell_line(working)}` does" if working
              else f"; none of {', '.join('`' + ' '.join(c) + '`' for c in CANDIDATES)} runs either")
     example = json.dumps(list(working)) if working else '["<path to python>"]'
@@ -118,7 +158,7 @@ def _through_uv(prefix: list[str] | tuple[str, ...]) -> bool:
     return head.removesuffix(".exe") in {"uv", "uvx"}
 
 
-def direct_prefix(prefix: list[str], recorded: list[str] | None = None) -> tuple[list[str], str | None]:
+def direct_prefix(prefix: list[str], recorded: list[str] | None, within: str) -> tuple[list[str], str | None]:
     """The prefix the hooks and the MCP server run under, and a warning when it differs.
 
     A hook runs on every shell call and the MCP server must answer before the harness times out,
@@ -131,7 +171,7 @@ def direct_prefix(prefix: list[str], recorded: list[str] | None = None) -> tuple
     if recorded and not _through_uv(recorded):
         chosen = list(recorded)
     else:
-        chosen = next((list(c) for c in CANDIDATES if runs_here(c)), list(FALLBACK))
+        chosen = next((list(c) for c in CANDIDATES if runs_here(c, within)), list(FALLBACK))
     return chosen, (f"`{shell_line(prefix)}` runs through uv, which resolves the project on every "
                     f"call and exits 2 on failure, blocking every shell call; the hooks and the MCP "
                     f"server run `{shell_line(chosen)}` directly")

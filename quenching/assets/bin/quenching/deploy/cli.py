@@ -29,6 +29,7 @@ from quenching.common import workspace as workspace_settings
 from quenching.common.config import config_name_for, lost_at, repository_document
 from quenching.common.io import duplicate_keys_message
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable, refuse, shell_line
+from quenching.common.tools import apart_from
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge as bridge_cmd
 from quenching.components.commands import migrate as migrate_cmd
@@ -1333,14 +1334,19 @@ def _precompile(target: Path, python: list[str]) -> str | None:
     runs under that prefix, never this process. The bytecode is a cache: no manifest entry, no
     `--check`, and a failure is a warning, never a refusal of a write that already landed.
     """
-    assets = target / deploy_tree.PAYLOAD / "assets"
+    assets = (target / deploy_tree.PAYLOAD / "assets").absolute()
     if not assets.is_dir():
         return None
+    argv = mcpfiles.startable(python, str(target))
+    if argv is None:
+        if mcpfiles.unchecked(python, str(target)):
+            return None     # the plan already said it
+        return f"the payload bytecode was not precompiled: there is no `{python[0]}` on PATH"
     try:
-        # `-P`: without it `-m` imports first from the current directory, often the target itself.
-        done = subprocess.run([*python, "-P", "-m", "compileall", "-q", str(assets)],
+        # `-P`: without it `-m` imports first from the current directory, the home here.
+        done = subprocess.run([*argv, "-P", "-m", "compileall", "-q", str(assets)],
                               capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=120)
+                              errors="replace", timeout=120, **apart_from(str(target)))
     except (OSError, subprocess.SubprocessError) as exc:
         return f"the payload bytecode was not precompiled with `{shell_line(python)}`: {exc}"
     if done.returncode != 0:
@@ -1605,12 +1611,12 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     mcpfiles.forget_probes()
     declared_command = declared.get("command") if declared else None
     recorded_command = recorded_mcp.get("command") if isinstance(recorded_mcp, dict) else None
-    python = mcpfiles.python_prefix(declared_command, recorded_command)
+    python = mcpfiles.python_prefix(declared_command, recorded_command, str(target))
     recorded_settings = (previous or {}).get("claudeSettings")
     recorded_hooks = recorded_settings.get("command") if isinstance(recorded_settings, dict) else None
     # The hooks and the MCP server share one direct interpreter: `uv run` never starts either.
     hooks_python, hooks_warning = mcpfiles.direct_prefix(
-        python, recorded_hooks if isinstance(recorded_hooks, list) else None)
+        python, recorded_hooks if isinstance(recorded_hooks, list) else None, str(target))
     # Registered by default, the whole server; `shared.mcp` only overrides the mount and the
     # prefix. A uvx runtime carries no vendored entry point to call, so there the registration is
     # skipped, not refused.
@@ -1624,9 +1630,12 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         mcp_warnings.append(hooks_warning)
     # A kept prefix wins over the probe, so one that does not run here only warns; a probed one
     # already runs, or nothing does and the fallback has no better advice.
-    if (declared_command or recorded_command or recorded_hooks) and harnesses \
+    skipped = mcpfiles.unchecked(hooks_python, str(target))
+    if skipped:
+        mcp_warnings.append(skipped)
+    elif (declared_command or recorded_command or recorded_hooks) and harnesses \
             and (mcp or "claude" in harnesses):
-        unrunnable = mcpfiles.unrunnable_warning(hooks_python, config_name_for(str(target)))
+        unrunnable = mcpfiles.unrunnable_warning(hooks_python, str(target), config_name_for(str(target)))
         if unrunnable:
             mcp_warnings.append(unrunnable)
     try:
