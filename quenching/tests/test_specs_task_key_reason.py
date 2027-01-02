@@ -1,5 +1,5 @@
-"""A task line that holds a private key header takes no reason: the reason may be the body of the key,
-which the leak gate does not know by itself (spec 3405)."""
+"""A task that holds a private key header takes no reason: the reason may be the body of the key,
+which the leak gate does not know by itself (specs 3405 and 3422)."""
 import json
 import os
 import tempfile
@@ -13,8 +13,7 @@ from quenching.specs.commands import task as task_mod
 
 HEADER = "-----BEGIN PRIVATE" + " KEY-----"
 BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKc"
-SPEC = ("---\ntitle: One\ndate: 2026-12-01\n---\n\n## Problem\n\nx\n\n## Tasks\n\n### 1. A\n\n"
-        f"- [ ] 1.1 Rotate {HEADER}\n      files: a.py\n")
+HEAD = "---\ntitle: One\ndate: 2026-12-01\n---\n\n## Problem\n\nx\n\n## Tasks\n\n### 1. A\n\n"
 
 
 class TheReason(unittest.TestCase):
@@ -26,20 +25,48 @@ class TheReason(unittest.TestCase):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
             json.dump({"specs": {}}, fh)
         self.backend = BareStore()
-        self.backend.docs[1] = ("plans", SPEC)            # a line older than the gate
         patcher = mock.patch.object(task_mod, "open_backend", return_value=(self.backend, None))
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_no_reason_is_stored_or_repeated(self):
+    def write(self, action: str, reason: str, task: str) -> tuple:
+        spec = HEAD + task
+        self.backend.docs[1] = ("plans", spec)
+        payload, failed = mcp_cli.surface().call_tool(
+            "specs_write", {"verb": "task", "spec": "1", "action": action, "task": "1.1",
+                            "reason": reason}, self.root, None)
+        return spec, payload, failed
+
+    def refused(self, reason: str, task: str) -> None:
         for action in ("uncheck", "block", "descope"):
-            with self.subTest(action=action):
-                payload, failed = mcp_cli.surface().call_tool(
-                    "specs_write", {"verb": "task", "spec": "1", "action": action, "task": "1.1",
-                                    "reason": BODY}, self.root, None)
+            with self.subTest(action=action, task=task):
+                spec, payload, failed = self.write(action, reason, task)
                 self.assertEqual((True, "sp-leak"), (failed, payload["code"]), payload)
                 self.assertNotIn(BODY, json.dumps(payload))
-                self.assertEqual(SPEC, self.backend.read_specs(["1"])["1"]["text"])
+                self.assertEqual(spec, self.backend.read_specs(["1"])["1"]["text"])
+
+    def test_no_reason_is_stored_or_repeated(self):
+        self.refused(BODY, f"- [ ] 1.1 Rotate {HEADER}\n      files: a.py\n")
+
+    def test_a_header_anywhere_in_the_task_refuses_the_reason(self):
+        self.refused(BODY, f"- [ ] 1.1 Rotate\n      files: a.py\n      verify: grep -c '{HEADER}' a.py\n")
+
+    def test_a_header_cut_between_two_lines_or_the_line_and_the_reason_is_seen(self):
+        for start, end in (("-----BEGIN PRIVATE", "KEY-----"), ("-----BEGIN PRIV", "ATE KEY-----")):
+            self.refused(f"{end} {BODY}", f"- [ ] 1.1 Rotate {start}\n      files: a.py\n")
+        self.refused(BODY, "- [ ] 1.1 Rotate -----BEGIN PRIVATE\n      KEY-----\n      files: a.py\n")
+
+    def test_a_header_in_the_reason_alone_is_named_by_its_line_and_repeats_no_body(self):
+        for action in ("uncheck", "block", "descope"):
+            with self.subTest(action=action):
+                _, payload, failed = self.write(action, f"{HEADER} {BODY}", "- [ ] 1.1 Rotate\n")
+                self.assertEqual((True, "sp-leak"), (failed, payload["code"]), payload)
+                self.assertNotIn(BODY, json.dumps(payload))
+
+    def test_a_task_with_no_key_takes_its_reason_as_written(self):
+        _, payload, failed = self.write("block", "the key is absent", "- [ ] 1.1 Rotate\n      files: a.py\n")
+        self.assertFalse(failed, payload)
+        self.assertIn("1.1 Rotate — blocked: the key is absent\n", self.backend.read_specs(["1"])["1"]["text"])
 
 
 if __name__ == "__main__":
