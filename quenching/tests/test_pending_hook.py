@@ -42,6 +42,11 @@ class Pending(unittest.TestCase):
         self.edit("quenching", "skills", "x", "SKILL.md")
         self.assertTrue(self.marker("deploy-pending"))
 
+    def test_a_runtime_edit_the_deploy_copies_into_a_file_still_marks(self):
+        """`deploy/tree.py` writes the launchers, so the reminder stays for the runtime (spec 3416)."""
+        self.edit("quenching", "assets", "bin", "quenching", "deploy", "tree.py")
+        self.assertTrue(self.marker("deploy-pending"))
+
     def test_the_markers_themselves_and_outside_paths_mark_nothing(self):
         self.edit(".quenching", "hooks", "deploy-pending")
         self.call("PostToolUse", tool_name="Write", tool_input={"file_path": "/etc/hosts"})

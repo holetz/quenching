@@ -16,7 +16,7 @@ import tomllib
 from quenching.common import access
 from quenching.common.jsonc import jsonc_loads
 from quenching.common.output import shell_line
-from quenching.deploy.opencode_rules import _ACTIONS, _absolute, _external, _meet, _rules, _refusals
+from quenching.deploy.opencode_rules import _ACTIONS, _absolute, _covers, _external, _meet, _rules, _refusals
 
 NAME = "quenching"
 CLAUDE = ".mcp.json"
@@ -235,6 +235,18 @@ def overridden_warnings(text: str, extras: dict) -> list[str]:
     return warnings
 
 
+def _denying(rules: list[tuple], asked: list[str]) -> list[tuple]:
+    """The `deny` rules that refuse a command of `asked`: one that covers its pattern, or names its
+    verb (any `rm *` also overlaps a pattern with a `*`), with no later `allow` giving it back."""
+    return [rule for verb, _command, patterns in access.ASKS
+            for pattern in patterns if pattern in asked
+            for at, rule in enumerate(rules)
+            if rule[3] == "deny" and _refusals([rule], "bash", pattern)
+            and (_covers(rule[2], pattern) or verb in rule[2])
+            and not any(later[3] == "allow" and _meet(later[1], "shell") and _covers(later[2], pattern)
+                        for later in rules[at + 1:])]
+
+
 def shadowed_warnings(text: str, extras: dict, env: dict) -> list[str]:
     """One line per global config whose `deny` or `ask` the deploy's allows in the project file
     prevail over: OpenCode reads the project's rules after the global ones. Printed on this machine,
@@ -247,6 +259,13 @@ def shadowed_warnings(text: str, extras: dict, env: dict) -> list[str]:
         if not isinstance(document, dict):
             continue
         rules = _external(document, home)
+        asked = [p for p in extras.get("ask") or [] if _held(project, "bash").get(p) == "ask"]
+        denies = dict.fromkeys(f"`{rule[0] or rule[1]}` `{rule[2]}`: deny" for rule in _denying(rules, asked))
+        if denies:
+            warnings.append(f"{OPENCODE}: the deploy's `ask` rule(s) prevail in this project over the "
+                            f"rule(s) {', '.join(denies)} of {path}, so OpenCode asks where you deny; "
+                            f"to keep yours here, write the same rule after them in `permission.bash` "
+                            f"of the project's {OPENCODE}")
         for key, name in _GRANTS:
             allows, losers = [], {}
             for pattern in extras.get(name) or []:

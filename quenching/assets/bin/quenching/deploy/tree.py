@@ -814,7 +814,7 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         raise DeployError(
             f"neither the source ({source}) nor the target's installed copy provides these "
             f"skills of the selected modules: {', '.join(absent)}. A vendored copy carries no "
-            "skill source: run the plugin's own `quenching/assets/bin/cq deploy` from a checkout "
+            "skill source: run `<quenching checkout>/quenching/assets/bin/cq deploy` from a checkout "
             "(or the wheel) with this `--target`")
 
     for name, files in generated.items():
