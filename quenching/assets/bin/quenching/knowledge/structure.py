@@ -239,6 +239,12 @@ def _squash_ws(text: str) -> str:
     return " ".join(text.split())
 
 
+def _row_form(text: str) -> str:
+    """A description as a row of a folder table is read: with no HTML comment, which the read of the
+    table takes out."""
+    return _squash_ws(re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL))
+
+
 def _folder_listing_drift(root: str, corpus: dict) -> list[tuple[str, str, str, str]]:
     """`generated-listing-drift` for a row of a `standards/<folder>/index.md` table that links a doc of
     that folder. No command rewrites these rows, so the message says to edit the row."""
@@ -256,8 +262,8 @@ def _folder_listing_drift(root: str, corpus: dict) -> list[tuple[str, str, str, 
                 doc = corpus.get(os.path.normpath(res[0]))
                 if doc is None or os.path.basename(res[0]) in RESERVED:
                     continue
-                described = _squash_ws(str(parse_frontmatter(doc).get("description") or ""))
-                if described and _squash_ws(_unescape_cell(cell)) != described:
+                described = _row_form(str(parse_frontmatter(doc).get("description") or ""))
+                if described and _row_form(_unescape_cell(cell)) != described:
                     rel = os.path.relpath(res[0], root).replace(os.sep, "/")
                     findings.append(("WARN", os.path.relpath(ap, root).replace(os.sep, "/"),
                                      "generated-listing-drift",
