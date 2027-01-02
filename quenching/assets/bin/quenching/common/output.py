@@ -160,9 +160,17 @@ def terminal_safe():
     if owns_streams():
         yield
         return
-    with contextlib.redirect_stdout(_Escaped(sys.stdout) if sys.stdout.isatty() else sys.stdout), \
-            contextlib.redirect_stderr(_Escaped(sys.stderr) if sys.stderr.isatty() else sys.stderr):
+    with contextlib.redirect_stdout(_safe(sys.stdout)), contextlib.redirect_stderr(_safe(sys.stderr)):
         yield
+
+
+def _safe(stream):
+    """`stream` escaping what it is given when it is a terminal; one that is closed or was never opened (`>&-`) is
+    left as it is."""
+    try:
+        return _Escaped(stream) if stream is not None and stream.isatty() else stream
+    except ValueError:
+        return stream
 
 
 class CliHelp(str):
