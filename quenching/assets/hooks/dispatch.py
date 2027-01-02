@@ -389,7 +389,10 @@ def _settle_search() -> None:
     folder this process started in, not the one a body starts a program in, and on Windows no program
     of the current folder starts by a bare name, as `common/tools.py` says."""
     if _has_loose_entry():
-        _anchor_loose_entries()
+        try:
+            _anchor_loose_entries()
+        except Exception:  # fails open, as the rest of the dispatcher
+            pass
     if os.name != "nt":
         return
     os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "quenching")
