@@ -213,7 +213,7 @@ class ConfigFileNamed(unittest.TestCase):
         def deployed(root: str) -> str:
             return cq(root, "deploy", "--target", root, "--harness", "claude")
 
-        self.check({"backend": "git", "shared": {"mcp": {"command": ["quenching-no-such-python"]}}},
+        self.check({"backend": "git", "shared": {"mcp": {"command": ["python3.99"]}}},
                    deployed, ("declare `shared.mcp.command`",))
 
         def bootstrap(root: str) -> str:
@@ -222,7 +222,7 @@ class ConfigFileNamed(unittest.TestCase):
                 launcher.parent.mkdir(parents=True, exist_ok=True)
                 launcher.touch()
             pathlib.Path(root, ".mcp.json").write_text(json.dumps(
-                {"mcpServers": {"quenching": {"command": "quenching-no-such-python"}}}),
+                {"mcpServers": {"quenching": {"command": "python3.99"}}}),
                 encoding="utf-8")
             return cq(root, "bootstrap", "--check", env={"HOME": root, "USERPROFILE": root})
 
