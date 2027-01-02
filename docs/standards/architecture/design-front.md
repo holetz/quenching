@@ -106,7 +106,7 @@ absence never fails the build or becomes an invented green result.
 
 ## One genre, N destinations
 
-A contract under `/.design/genres/` declares fields, registry, and media. `cq design render` applies
+On Windows, write a genre's `engine` at the top of the repository as `./engine.cmd`: a bare name is looked for in `PATH` alone (inside a git hook or `shared.dispatch.bodies`, `.\engine`). A contract under `/.design/genres/` declares fields, registry, and media. `cq design render` applies
 the same tokens to HTML or Typst; PDF is a compilation of the Typst projection, not a second
 template. The two operations and their gates live in
 [genre.py](../../../quenching/assets/bin/quenching/design/genre.py):23. Button, input,

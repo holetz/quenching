@@ -487,6 +487,9 @@ reports them with the command that closes them instead of editing the runner.
 `"rerun"` beside `scopes` with the command that repeats only what failed (`npx jest
 --onlyFailures`): a red run names it.
 
+On Windows a scope's program written as a bare name is looked for in `PATH` alone: write
+`./gradlew.bat` for a file at the top (inside a git hook or `shared.dispatch.bodies`, `.\gradlew`).
+
 On a clean tree, `close` and `ci` also leave the record that `cq git pr merge` accepts where the
 project does not demand CI (`shared.ci.enforce`): `ci` for any branch, `close` only for the
 integration branch.

@@ -364,6 +364,8 @@ def _uvx_shim(version: str) -> tuple[bytes, bytes]:
     sh = ("#!/usr/bin/env sh\n"
           f"exec uvx --from \"{source}\" cq \"$@\"\n")
     cmd = ("@echo off\r\n"
+           "setlocal\r\n"
+           'if not defined NoDefaultCurrentDirectoryInExePath set "NoDefaultCurrentDirectoryInExePath=quenching"\r\n'
            f"uvx --from \"{source}\" cq %*\r\n")
     return sh.encode(), cmd.encode()
 
@@ -400,8 +402,10 @@ _VENDOR_CMD = (
     "@echo off\r\n"
     "rem cq launcher for a Windows PATH: runs ..\\assets\\bin\\cq with Python and hands back its exit code.\r\n"
     "setlocal\r\n"
+    # `cmd` looks for `py` in the current folder first, unless this is set.
+    'if not defined NoDefaultCurrentDirectoryInExePath set "NoDefaultCurrentDirectoryInExePath=quenching"\r\n'
     'set "CQ=%~dp0..\\assets\\bin\\cq"\r\n'
-    "where py >nul 2>nul\r\n"
+    "where $PATH:py >nul 2>nul\r\n"
     "if %ERRORLEVEL% EQU 0 (\r\n"
     '  py -3 "%CQ%" %*\r\n'
     ") else (\r\n"
