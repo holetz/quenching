@@ -3,12 +3,13 @@ from (the person's to name).
 
 The repository layer, `.agents/quenching.json`, may say WHICH organisation, project, repository
 or database: `specs.store.azure.{organization, project}`, `specs.store.github.repository`,
-`specs.store.postgres.{host, port, database, repository}`. It may never carry anything that
+`specs.store.postgres.{host, port, database, repository, endpoint}`. It may never carry anything that
 authenticates. The user layer, `~/.config/quenching/config.json`, may say WHERE the credential
 comes from, `specs.credential.<azure|github|postgres>`, and never which store; a program that hosts the
 portal answers for its Postgres login itself (`host_login`). The Postgres entry
 also says which `host` it may be sent to, because the repository names the host: a clone could name
-one of its own.
+one of its own. Its source is `env`, a password in a variable, or `databricks`, a token of the Databricks
+CLI for the declared `endpoint` (`databricks_login`).
 
 The secret travels only in the environment of the one `az`/`gh`/`psql` subprocess that needs it. It is
 not placed in argv, a refusal, a cache or a file; nothing here writes anywhere."""
@@ -27,7 +28,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.pg_transport import Address
 
 STORE_KEYS = {"azure": ("organization", "project"), "github": ("repository",),
-              "postgres": ("host", "port", "database", "repository")}
+              "postgres": ("host", "port", "database", "repository", "endpoint")}
 SOURCES = ("login", "env")
 # tool -> (variable that holds the token, variable that points at the CLI's own config directory)
 TOOL_ENV = {"azure": ("AZURE_DEVOPS_EXT_PAT", "AZURE_CONFIG_DIR"),
@@ -139,9 +140,12 @@ def declared_store(cwd: str) -> tuple[dict, dict]:
 
 def _postgres_block(block: dict, name: str) -> tuple[dict, dict]:
     """The shape of `specs.store.postgres`: `host`, `database` and `repository` are needed, `port`
-    may be left out, and `repository` is written, never a variable."""
+    may be left out, `endpoint` is there for the credential `databricks` alone, and `repository` is written,
+    never a variable."""
     values: dict = {}
     for key in STORE_KEYS["postgres"]:
+        if key == "endpoint" and key not in block:
+            continue
         value = block.get(key, PG_PORT if key == "port" else None)
         if key == "port" and type(value) is int:
             value = str(value)
@@ -150,6 +154,10 @@ def _postgres_block(block: dict, name: str) -> tuple[dict, dict]:
                 "sp-store-invalid",
                 f"{name} `specs.store.postgres.{key}` must be a non-empty string. No spec was read "
                 "or written", key=f"specs.store.postgres.{key}")
+        if "\0" in value:
+            return {}, _refusal(
+                "sp-store-invalid", f"{name} `specs.store.postgres.{key}` holds a NUL character. No spec was "
+                "read or written", key=f"specs.store.postgres.{key}")
         values[key] = value.strip()
     if not _REPO.match(values["repository"]):
         return {}, _refusal(
@@ -207,7 +215,9 @@ def _foreign_host(host: str, login: dict, declared: str) -> dict:
     written = login["hosts"]
     if _serves(host, written):
         return {}
-    shown = declared if declared.startswith(_ENV) else host.replace(login["password"], "***")
+    password = login.get("password")
+    shown = declared if declared.startswith(_ENV) else host.replace(password, "***") if password else host
+    sent = "this password" if password else "a token of yours"
     served = "this machine alone" if written is None else \
         ", ".join(f"`{raw}`" for _, raw in written) or "no host"       # a name added from a refusal is the repository's
     command = shell_line(["cq", "config", "set", "--layer", "user", "specs.credential.postgres.host",
@@ -215,8 +225,8 @@ def _foreign_host(host: str, login: dict, declared: str) -> dict:
     return _refusal(
         "sp-credential-host",
         f"the repository names the host `{shown}`, and your Postgres credential serves {served}; "
-        f"nothing was sent, and no spec was read or written. If you trust `{shown}` with this "
-        f"password, run `{command}` yourself", host=shown, remedy=command)
+        f"nothing was sent, and no spec was read or written. If you trust `{shown}` with {sent}, "
+        f"run `{command}` yourself", host=shown, remedy=command)
 
 
 def _written_hosts(entry: dict) -> tuple[list | None, dict]:
@@ -244,8 +254,9 @@ def _is_connection_text(value: str) -> bool:
 
 
 def _postgres_login() -> tuple[dict, dict]:
-    """`({user, userWritten, password, rootCert, hosts}, refusal)` of `specs.credential.postgres` in
-    the user layer."""
+    """`({source, user, userWritten, password, rootCert, hosts, profile}, refusal)` of
+    `specs.credential.postgres` in the user layer. With `databricks` there is no password, `user` may be left
+    out, and a host has to be written, this machine included."""
     layer = _load_user_layer()["namespaces"].get("specs")
     block = (layer or {}).get("credential") if isinstance(layer, dict) else None
     entry = block.get("postgres") if isinstance(block, dict) else None
@@ -257,33 +268,45 @@ def _postgres_login() -> tuple[dict, dict]:
 
     if not isinstance(entry, dict):
         return bad("nothing says how to log in to the Postgres store")
-    if entry.get("source") != "env":
-        return bad(f"user layer `specs.credential.postgres.source` is {entry.get('source')!r}; the "
-                   "password is read from `env`")
+    source = entry.get("source")
+    if source not in ("env", "databricks"):
+        return bad(f"user layer `specs.credential.postgres.source` is {source!r}; the password is read from "
+                   "`env`, and `databricks` takes a token of the Databricks CLI")
+    token = source == "databricks"
     variable, user, root_cert = entry.get("env"), entry.get("user"), entry.get("rootCert")
-    if not isinstance(variable, str) or not _VAR.match(variable):
+    if not token and (not isinstance(variable, str) or not _VAR.match(variable)):
         return bad("user layer `specs.credential.postgres.env` must name an environment variable")
-    if not isinstance(user, str) or not user.strip():
+    profile = entry.get("profile")
+    if token and (not isinstance(profile, str) or not profile.strip()):
+        return bad("user layer `specs.credential.postgres.profile` must name a profile of the Databricks CLI")
+    if (not token or user is not None) and (not isinstance(user, str) or not user.strip()):
         return bad("user layer `specs.credential.postgres.user` must name a role")
     if root_cert is not None and (not isinstance(root_cert, str) or not root_cert.strip()):
         return bad("user layer `specs.credential.postgres.rootCert` must be the path of a certificate")
-    written = user.strip()
-    user, refusal = _resolved(written, "specs.credential.postgres.user")
-    if refusal:
-        return {}, refusal
-    if _is_connection_text(user):
-        return bad("user layer `specs.credential.postgres.user` is a connection string, not a role")
+    written = user.strip() if user is not None else None
+    if written is not None:
+        user, refusal = _resolved(written, "specs.credential.postgres.user")
+        if refusal:
+            return {}, refusal
+        if _is_connection_text(user):
+            return bad("user layer `specs.credential.postgres.user` is a connection string, not a role")
     hosts, refusal = _written_hosts(entry)
     if refusal:
         return {}, refusal
+    root_cert = _root_cert(root_cert) if root_cert else None
+    if root_cert == "":
+        return bad("user layer `specs.credential.postgres.rootCert` must be an absolute path, or one from `~`")
+    if token:
+        return {"source": source, "user": user, "userWritten": written, "password": None, "hosts": hosts or [],
+                "rootCert": root_cert, "profile": profile.strip()}, {}
     password = os.environ.get(variable)
     if not password:
         return {}, _refusal(
             "sp-credential-env-missing",
             f"user layer `specs.credential.postgres` takes the password from ${variable}, which is "
             "not set. No spec was read or written", variable=variable)
-    return {"user": user, "userWritten": written, "password": password, "hosts": hosts,
-            "rootCert": os.path.expanduser(root_cert.strip()) if root_cert else None}, {}
+    return {"source": source, "user": user, "userWritten": written, "password": password, "hosts": hosts,
+            "rootCert": root_cert}, {}
 
 
 # -- the login a host answers for -------------------------------------------------- #
@@ -322,8 +345,17 @@ def _host_answer(credential: Callable[[], Mapping]) -> dict:
     if hosts is not None and (not isinstance(hosts, (list, tuple)) or
                               not all(isinstance(h, str) and h.strip() for h in hosts)):
         raise bad("must answer a host name, or a list of them, as `host`")
+    if root_cert is not None and not (root_cert := _root_cert(root_cert)):
+        raise bad("must answer an absolute path, or one from `~`, as `rootCert`")
     return {"user": said["user"].strip(), "password": said["password"],
             "hosts": None if hosts is None else [(h.strip(), h.strip()) for h in hosts], "rootCert": root_cert}
+
+
+def _root_cert(written: str) -> str:
+    """The certificate file a login names; "" when it is relative, which libpq would read from the folder
+    `cq` runs in, so a clone would say whom to trust."""
+    path = os.path.expanduser(written.strip())
+    return path if os.path.isabs(path) and "\0" not in path else ""
 
 
 def _tls(host: str, root_cert: str | None) -> dict:
@@ -348,6 +380,27 @@ class _HostLogin(NamedTuple):
                 "sp-credential-host", f"the repository names the host `{shown}`, which the `database` function of "
                 "the host does not name in `host`; nothing was sent, and no spec was read or written", host=shown))
         return {"user": login["user"], "password": login["password"], "options": _tls(self.host, login["rootCert"])}
+
+
+def _databricks(block: dict, login: dict, options: dict, name: str, cwd: str):
+    """`(login, refusal)` of the credential `databricks` for the endpoint the repository declares. The
+    endpoint goes to the CLI, so only the shape of a resource name passes."""
+    from quenching.specs.databricks_login import ENDPOINT, DatabricksLogin   # only this source loads it
+    key = "specs.store.postgres.endpoint"
+    if "endpoint" not in block:
+        return None, _refusal(
+            "sp-store-invalid", f"your credential is `databricks`, and {config_name(name)} has no `{key}`, the "
+            "`projects/<project>/branches/<branch>/endpoints/<endpoint>` a token is asked for. No spec was read "
+            "or written", key=key)
+    endpoint, refusal = _resolved(block["endpoint"], key)
+    if refusal:
+        return None, refusal
+    if not ENDPOINT.fullmatch(endpoint):
+        return None, _refusal(
+            "sp-store-invalid", f"`{key}` is not `projects/<project>/branches/<branch>/endpoints/<endpoint>`. "
+            "No spec was read or written", key=key)
+    return DatabricksLogin(login["profile"], endpoint, block["endpoint"], login["user"], login["userWritten"],
+                           tuple(options.items()), find_repo_root(cwd)), {}
 
 
 def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
@@ -385,22 +438,31 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
     named = {key: block[key] for key in ("host", "port", "database") if block[key].startswith(_ENV)}
     answer = _HOST_LOGINS.get(find_repo_root(cwd)) if _HOST_LOGINS else None
     if answer is not None:
-        return (Address(host, values["database"], "", int(port), named=named,
+        return (Address(host, values["database"], "", int(port), named=named, within=find_repo_root(cwd),
                         login=_HostLogin(answer, host, block["host"])), block["repository"], {})
     login, refusal = _postgres_login()
     if refusal:
         return None, "", refusal
     for key in ("port", "database"):        # the host is judged below, and shown masked
-        if login["password"] in values[key] and block[key].startswith(_ENV):
+        if login["password"] and login["password"] in values[key] and block[key].startswith(_ENV):
             return None, "", _refusal(
                 "sp-store-invalid", f"`specs.store.postgres.{key}` reads the variable that holds your "
                 "password. No spec was read or written", key=f"specs.store.postgres.{key}")
     if refusal := _foreign_host(host, login, block["host"]):
         return None, "", refusal
     options = _tls(host, login["rootCert"])
-    if login["userWritten"].startswith(_ENV):
+    if (login["userWritten"] or "").startswith(_ENV):
         named["user"] = login["userWritten"]
-    return (Address(host, values["database"], login["user"], int(port), login["password"], options, named=named),
+    if login["source"] == "databricks":
+        token, refusal = _databricks(block, login, options, name=repository_document(cwd)[1]["path"], cwd=cwd)
+        if refusal:
+            return None, "", refusal
+        # `options` for who only shows the address; each login answers them again.
+        return (Address(host, values["database"], "", int(port), options=options, named=named, login=token,
+                        within=find_repo_root(cwd)),
+                block["repository"], {})
+    return (Address(host, values["database"], login["user"], int(port), login["password"], options, named=named,
+                    within=find_repo_root(cwd)),
             block["repository"], {})
 
 

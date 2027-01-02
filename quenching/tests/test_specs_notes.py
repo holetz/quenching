@@ -12,6 +12,7 @@ from unittest import mock
 
 import _paths  # noqa: F401
 import test_specs_backends as canonical
+from _environment import environment, hold_environment
 from test_specs_git_backend import GitStoreFixture, _sh
 from quenching.specs import contract, notes as model
 from quenching.specs.activity import now_utc, stamp
@@ -28,9 +29,7 @@ MILESTONES = [{"id": "m1", "name": "One"}]
 class Store(GitStoreFixture):
     def setUp(self):
         super().setUp()
-        env = mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana", "QUENCHING_AGENT": "0"})
-        env.start()
-        self.addCleanup(env.stop)
+        hold_environment(self, {"QUENCHING_ACTOR": "ana", "QUENCHING_AGENT": "0"})
         ttl = mock.patch.object(git_mod, "FETCH_TTL_S", 0)
         ttl.start()
         self.addCleanup(ttl.stop)
@@ -59,7 +58,7 @@ class Store(GitStoreFixture):
         if actor:
             env["QUENCHING_ACTOR"] = actor
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), \
+        with environment(env), contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(err):
             # A verb is its own process: no store, and no tip memo, outlives it.
             git_mod._STORES.clear()
