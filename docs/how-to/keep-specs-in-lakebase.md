@@ -107,8 +107,9 @@ An agent does not write `specs.credential`: edit it yourself.
 
 **What of your environment and `PATH` is not used:**
 
-- **Of the `DATABRICKS_*` variables only `DATABRICKS_CONFIG_FILE` reaches the CLI.** The profile says the
-  workspace and the identity; put a service principal's login in a profile, not in variables.
+- **Of the `DATABRICKS_*` variables only `DATABRICKS_CONFIG_FILE` and `DATABRICKS_AUTH_STORAGE` reach the
+  CLI**: where your profiles are and where your login is kept. The profile says the workspace and the
+  identity; put a service principal's login in a profile, not in variables.
 - **`SSL_CERT_FILE` and `SSL_CERT_DIR` do not reach `psql`.** For a private authority, write
   `"rootCert": "<absolute path, or one from ~>"` beside `host`.
 - **`psql` and `databricks` come from absolute folders of `PATH` outside the repository.** One inside it,
