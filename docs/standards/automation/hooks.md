@@ -675,6 +675,15 @@ TypeScript engine runs the same file. **Cost.** The reader loads the file at mos
 only when a decision needs a rule, so a call that matches nothing reads no file and starts no process;
 `test_hook_rules_cost.py` asserts it.
 
+**Known limits, kept.** None of these changes a verdict; each was weighed and left. The print rule passes a file
+named by a command substitution (``cat $(ls .env)``), `tee` writing a `.env` to `/dev/stderr`, `/dev/tty` or
+`/dev/fd/2` with its output hidden, and a `.env` after a `#` that follows an escaped blank (`cat x\ #y .env`, read
+as a comment). A search in a folder called `.env/` is refused by the OpenCode guard and passed by the hook. The two
+edit guards split the lines of a patch differently on a lone CR, VT, FF, NEL or U+2028. On Windows, a trailing dot
+or a stream suffix may spell a user configuration file that does not exist yet past the edit guards. Claude Code's
+native worktree tools (`EnterWorktree`, a subagent with worktree isolation) are no shell call, so the worktree
+guard does not see them.
+
 **`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
 (`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
 (30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
