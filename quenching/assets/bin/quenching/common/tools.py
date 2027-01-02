@@ -12,10 +12,11 @@ from __future__ import annotations
 import ntpath
 import os
 import shutil
-
-from quenching.common.checkouts import _common_dir, _read_path, worktree_gitdir
+import stat
 
 AZ_MODULE = "azure.cli"
+#: A file of git larger than this is not read.
+GIT_FILE_MOST = 1 << 20
 
 
 def _repository_top(folder: str) -> str | None:
@@ -28,29 +29,61 @@ def _repository_top(folder: str) -> str | None:
     return folder
 
 
-def _core(common: str) -> dict[str, str]:
-    """The `[core]` values of the config of a git folder, as git writes them."""
-    values, section = {}, ""
-    for line in (_read_path(os.path.join(common, "config")) or "").split("\n"):
-        line = line.strip()
-        if line.startswith("["):
-            section = line.lower()
-        elif section == "[core]":
-            key, _, value = line.partition("=")
-            values[key.strip().lower()] = value.strip().strip('"')
+def _git_file(path: str) -> str | None:
+    """The text of a file of git; None when it is not a small regular file that can be read. Opening a
+    FIFO, even through a link, would wait for a writer for ever."""
+    try:
+        opened = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(opened, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(opened).st_mode):
+                return None
+            read = stream.read(GIT_FILE_MOST + 1)
+    except (OSError, ValueError):
+        return None
+    if len(read) > GIT_FILE_MOST or b"\0" in read:
+        return None
+    return os.fsdecode(read).rstrip("\r\n")
+
+
+def _git_dir(dot_git: str) -> str | None:
+    """The git folder a `.git` is, or the one its `gitdir:` line names."""
+    if os.path.isdir(dot_git):
+        return os.path.realpath(dot_git)
+    named = next((line[len("gitdir:"):].strip() for line in (_git_file(dot_git) or "").split("\n")
+                  if line.startswith("gitdir:")), "")
+    return os.path.realpath(os.path.join(os.path.dirname(dot_git), named)) if named else None
+
+
+def _config(common: str) -> dict[str, str]:
+    """The `section.key` values of a git folder's `config`, then of its `config.worktree` where
+    `extensions.worktreeConfig` has git read it, as git writes them."""
+    values: dict[str, str] = {}
+    for name in ("config", "config.worktree"):
+        if name == "config.worktree" and values.get("extensions.worktreeconfig") != "true":
+            break
+        section = ""
+        for line in (_git_file(os.path.join(common, name)) or "").split("\n"):
+            line = line.strip()
+            if line.startswith("["):
+                section = line.strip("[]").lower()
+            else:
+                key, _, value = line.partition("=")
+                values[f"{section}.{key.strip().lower()}"] = value.strip().strip('"')
     return values
 
 
 def _clone_checkouts(top: str) -> list[str]:
     """The main checkout and the linked worktrees of the clone `top` is a checkout of, read from git's own
     files: no process is started. What cannot be read adds no folder."""
-    common = _common_dir(top)
+    common = _git_dir(os.path.join(top, ".git"))
+    if common is not None and os.path.lexists(named := os.path.join(common, "commondir")):
+        common = os.path.realpath(os.path.join(common, _git_file(named) or ""))
     if common is None or not os.path.isdir(common):
         return []
-    core, found = _core(common), []
-    if core.get("worktree"):                # the main checkout of a submodule is written only there
-        found.append(os.path.join(common, core["worktree"]))
-    if os.path.basename(common) == ".git" and core.get("bare") != "true":
+    config, found = _config(common), []
+    if config.get("core.worktree"):         # the main checkout of a submodule is written only there
+        found.append(os.path.join(common, config["core.worktree"]))
+    if os.path.basename(common) == ".git" and config.get("core.bare") != "true":
         found.append(os.path.dirname(common))
     entries = os.path.join(common, "worktrees")
     try:
@@ -59,12 +92,13 @@ def _clone_checkouts(top: str) -> list[str]:
         names = []
     for name in names:
         entry = os.path.join(entries, name)
-        pointer = _read_path(os.path.join(entry, "gitdir"))
+        pointer = _git_file(os.path.join(entry, "gitdir"))
         if not pointer:
             continue
         checkout = os.path.dirname(os.path.join(entry, pointer))
         # A folder that was deleted and is now something else is no checkout of this clone.
-        back = worktree_gitdir(os.path.join(checkout, ".git"))
+        dot_git = os.path.join(checkout, ".git")
+        back = None if os.path.isdir(dot_git) else _git_dir(dot_git)
         if back and os.path.normcase(back) == os.path.normcase(os.path.realpath(entry)):
             found.append(checkout)
     return found

@@ -4,6 +4,7 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -96,6 +97,7 @@ class CheckoutsOfOneClone(unittest.TestCase):
         self.addCleanup(top.cleanup)
         self.top = pathlib.Path(os.path.realpath(top.name))
         self.addCleanup(os.chdir, os.getcwd())
+        self.fifos: list[pathlib.Path] = []
         self.main = self.repository("main")
         self.inside, self.outside = self.main / ".worktrees" / "w", self.top / "outside"
         for at in (self.inside, self.outside):
@@ -160,6 +162,54 @@ class CheckoutsOfOneClone(unittest.TestCase):
         self.assertFalse(self.found(beside, module))
         self.assertFalse(self.found(module, beside))
         self.assertTrue(self.found(module, self.main))
+        git(module, "sparse-checkout", "init")  # git moves `core.worktree` to `config.worktree`
+        self.assertFalse(self.found(beside, module))
+
+    def answered(self, cwd: pathlib.Path, folder: pathlib.Path) -> bool:
+        """`found`, failing instead of waiting for ever on a FIFO."""
+        answer = []
+        thread = threading.Thread(target=lambda: answer.append(self.found(cwd, folder)), daemon=True)
+        thread.start()
+        thread.join(10)
+        if waited := thread.is_alive():
+            while thread.is_alive():        # let it end: it holds `PATH` and the current folder
+                for path in self.fifos:
+                    try:
+                        os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+                    except OSError:
+                        pass                # nobody is reading this one
+                thread.join(0.1)
+        self.assertFalse(waited, "waited on a file of git")
+        return answer[0]
+
+    def fifo(self, path: pathlib.Path) -> None:
+        """A FIFO in place of `path`."""
+        path.unlink(missing_ok=True)
+        os.mkfifo(path)
+        self.fifos.append(path)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFO there")
+    def test_a_file_of_git_that_is_a_fifo_is_not_waited_on(self):
+        entry = self.main / ".git" / "worktrees" / "outside"
+        self.fifo(entry / "gitdir")
+        self.assertTrue(self.answered(self.main, self.outside))         # adds no folder
+        self.assertFalse(self.answered(self.main, self.inside))         # the others still count
+        for name in ("config", "config.worktree"):
+            with self.subTest(file=name):
+                if name == "config.worktree":
+                    (self.main / ".git" / "config").unlink()
+                    (self.main / ".git" / "config").write_text("[extensions]\nworktreeConfig = true\n")
+                self.fifo(self.main / ".git" / name)
+                self.assertFalse(self.answered(self.inside, self.main))
+        self.fifo(self.main / ".git" / "worktrees" / "w" / "commondir")
+        self.assertTrue(self.answered(self.inside, self.main))
+        self.fifo(self.inside / ".git")
+        self.assertTrue(self.answered(self.inside, self.main))
+
+    def test_a_file_of_git_past_the_size_limit_is_not_read(self):
+        pointer = self.main / ".git" / "worktrees" / "outside" / "gitdir"
+        pointer.write_text(pointer.read_text(encoding="utf-8") + "\n" * (1 << 20), encoding="utf-8")
+        self.assertTrue(self.found(self.main, self.outside))
 
     def test_a_git_file_that_is_broken_or_points_to_nothing_adds_no_folder(self):
         broken = self.top / "broken"

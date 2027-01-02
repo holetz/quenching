@@ -102,7 +102,8 @@ class DatabricksLogin:
         # The profile the person named says the workspace and the identity: no variable changes them, nor
         # turns on a log that may hold the request and the answer.
         env = {k: v for k, v in os.environ.items()
-               if not k.upper().startswith("DATABRICKS_") or k.upper() in CLI_VARIABLES}
+               if not k.upper().startswith("DATABRICKS_")
+               or (k.upper() if os.name == "nt" else k) in CLI_VARIABLES}
         done = failed = None
         try:
             done = subprocess.run([program, *argv, "-o", "json", f"--profile={self.profile}"],

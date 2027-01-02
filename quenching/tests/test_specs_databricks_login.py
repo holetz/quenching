@@ -33,6 +33,8 @@ class Cli(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"PATH": self.fake.path, "DATABRICKS_LOG_FILE": "cli.log"})
         env.start()
         self.addCleanup(env.stop)
+        os.environ.pop("DATABRICKS_CONFIG_FILE", None)  # the machine's own would be in every answer
+        os.environ.pop("DATABRICKS_AUTH_STORAGE", None)
         for held in (databricks_login._TOKENS, databricks_login._USERS):
             patch = mock.patch.dict(held, clear=True)
             patch.start()
@@ -64,6 +66,12 @@ class Cli(unittest.TestCase):
                 "DATABRICKS_LOG_LEVEL", "DATABRICKS_LOG_FORMAT", "DATABRICKS_AUTH_TYPE", *kept)}):
             login()()                       # `DATABRICKS_LOG_FILE` is set for every test of this class
         self.assertEqual([kept] * 2, [call["env"] for call in self.fake.calls()])
+
+    @unittest.skipIf(os.name == "nt", "a variable has one name in any case there")
+    def test_a_name_in_another_case_does_not_reach_the_cli(self):
+        with mock.patch.dict(os.environ, {"databricks_auth_storage": "x", "Databricks_Config_File": "x"}):
+            login()()
+        self.assertEqual([[]] * 2, [call["env"] for call in self.fake.calls()])
 
     def test_a_cli_inside_the_repository_is_never_started(self):
         clone = self.fake.folder.parent / "clone"
