@@ -11,6 +11,7 @@ import os
 import re
 import stat
 
+from quenching.common import store_mark
 from quenching.common.git import _git, read_remote_url, remember_remote_url, remembered_remote_url
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
@@ -286,12 +287,27 @@ def repository_document(root: str) -> tuple[dict | None, dict, dict | None]:
     provider, refusal = active_provider()
     if provider is None:
         return None, {"name": None, "path": None, "present": False, "unparseable": None}, refusal
-    document, info = provider.read(find_repo_root(root))
+    document, info = _read_noting(provider, find_repo_root(root))
     return document, info, None
+
+
+def _read_noting(provider: ConfigProvider, repo: str) -> tuple[dict | None, dict]:
+    """What `provider` reads for `repo`. A file that names Postgres is remembered by the clone."""
+    document, info = provider.read(repo)
+    if provider.name == DEFAULT_PROVIDER and store_declaration(document) == "postgres":
+        store_mark.note(*governed_checkouts(repo))
+    return document, info
 
 
 # Embedded submodules git already named, `(top, config holder)`: `belongs_to` asks git for those.
 _MEMBERS: set[tuple[str, str]] = set()
+# Folder of a configuration -> the submodules and worktrees this process was asked about that it governs.
+_GOVERNED: dict[str, set[str]] = {}
+
+
+def governed_checkouts(repo: str) -> list[str]:
+    """`repo`, the folder of a configuration, and the checkouts inside it where a command ran."""
+    return [repo, *_GOVERNED.get(repo, ())]
 
 
 def _is_repository_top(path: str) -> bool:
@@ -341,6 +357,10 @@ def find_repo_root(specs_root: str) -> str:
     the repository it belongs to; a worktree beside the checkout reads only its own copy of the
     file. The search never leaves a repository nested inside an unrelated one."""
     home, nested, outer = _config_home(specs_root)
+    if home and nested:
+        _GOVERNED.setdefault(home, set()).add(nested)
+    if part := _remembered_part(specs_root, home):
+        return part
     if home:
         return home
     if folder := _lost_folder(specs_root):
@@ -374,6 +394,18 @@ def find_repo_root(specs_root: str) -> str:
     if top:
         return native_path(top)
     return os.path.dirname(start)
+
+
+def _remembered_part(root: str, home: str | None) -> str | None:
+    """The folder below `home` whose own configuration named Postgres in this clone and is lost: it goes on
+    governing while the file of `home` names no store."""
+    start = os.path.abspath(root)
+    if start == home or not (part := store_mark.part_below(start, home)):
+        return None
+    provider = active_provider()[0]
+    if home and provider and store_declaration(provider.read(home)[0]) != "undeclared":
+        return None
+    return part
 
 
 def _lost_folder(root: str) -> str | None:
@@ -896,7 +928,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     provider, refusal = active_provider()
     out["source"] = provider.name if provider else None
     out["providerRefusal"] = refusal
-    obj, info = provider.read(repo) if provider else (None, {
+    obj, info = _read_noting(provider, repo) if provider else (None, {
         "name": None, "path": path, "present": False, "unparseable": None})
     out["path"] = info["path"]
     out["present"] = info["present"]
