@@ -135,6 +135,36 @@ def printable(name: str) -> str:
     return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in name)
 
 
+# What a terminal obeys: C0, DEL and C1, but the tab and the line break (a `\r` only as part of `\r\n`).
+_TERMINAL_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)")
+
+
+class _Escaped:
+    """A stream on a terminal, whose text shows its control characters instead of sending them."""
+
+    def __init__(self, out) -> None:
+        self.out = out
+
+    def __getattr__(self, name: str):
+        return getattr(self.out, name)
+
+    def write(self, text: str) -> int:
+        self.out.write(_TERMINAL_CONTROLS.sub(lambda m: f"\\x{ord(m.group()):02x}", text))
+        return len(text)
+
+
+@contextlib.contextmanager
+def terminal_safe():
+    """Whichever of stdout and stderr is a terminal escapes what it is given; a pipe, a file and a server's own
+    streams keep the bytes."""
+    if owns_streams():
+        yield
+        return
+    with contextlib.redirect_stdout(_Escaped(sys.stdout) if sys.stdout.isatty() else sys.stdout), \
+            contextlib.redirect_stderr(_Escaped(sys.stderr) if sys.stderr.isatty() else sys.stderr):
+        yield
+
+
 class CliHelp(str):
     """An option's help read on the CLI only: the MCP schema omits it, so the descriptions it
     publishes stay under their measured ceiling."""
