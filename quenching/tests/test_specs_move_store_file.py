@@ -52,6 +52,51 @@ class File(MoveRepo):
                 self.assertTrue(self.move("postgres", "--write")["config"]["applied"])
                 self.move("git", "--write")
 
+    def test_a_repository_or_an_address_edited_meanwhile_is_not_written(self):
+        config = json.loads(self.file.read_text(encoding="utf-8"))
+        for to in ("postgres", "git"):
+            for key, value in (("repository", "acme/another"), ("port", 1)):
+                with self.subTest(to=to, key=key):
+                    edited = json.loads(self.file.read_text(encoding="utf-8"))
+                    held = edited["specs"]["store"]["postgres"][key]
+                    edited["specs"]["store"]["postgres"][key] = value
+                    text = json.dumps(edited)
+                    said = self.moved_while(lambda: self.file.write_text(text, encoding="utf-8"), 1, to=to)
+                    self.assertEqual("sp-move-config-not-set", said["code"], said)
+                    self.assertIn(f"`{config['specs']['store']['postgres']['repository']}`", said["message"])
+                    self.assertFalse(said["config"]["applied"])
+                    self.assertEqual(text, self.file.read_text(encoding="utf-8"))
+                    edited["specs"]["store"]["postgres"][key] = held
+                    self.file.write_text(json.dumps(edited), encoding="utf-8")
+                    self.assertTrue(self.move(to, "--write")["ok"])
+                    self.move("git" if to == "postgres" else "postgres", "--write")
+            if to == "postgres":
+                self.move("postgres", "--write")
+
+    def test_a_file_that_names_the_store_already_is_checked_too(self):
+        self.move("postgres", "--write")
+        held = self.file.read_text(encoding="utf-8")
+        edited = held.replace(self.repository, "acme/another")
+        said = self.moved_while(lambda: self.file.write_text(edited, encoding="utf-8"), 1)
+        self.assertEqual("sp-move-config-not-set", said["code"], said)
+        self.assertEqual(edited, self.file.read_text(encoding="utf-8"))
+
+    def test_a_legacy_file_that_appears_meanwhile_does_not_take_the_place_of_the_one_read(self):
+        legacy = self.repo / ".claude" / "quenching.json"
+        text = self.file.read_text(encoding="utf-8")
+        for name, other in (("bare", '{"shared": {}}'), ("the same", text)):
+            with self.subTest(name):
+                legacy.parent.mkdir(exist_ok=True)
+                said = self.moved_while(lambda: legacy.write_text(other, encoding="utf-8"), 1)
+                self.assertEqual("sp-move-config-not-set", said["code"], said)
+                self.assertIn(".claude/quenching.json", said["message"])
+                self.assertEqual((other, text), (legacy.read_text(encoding="utf-8"),
+                                                 self.file.read_text(encoding="utf-8")))
+                legacy.unlink()
+                self.assertTrue(self.move("postgres", "--write")["config"]["applied"])
+                self.move("git", "--write")
+                text = self.file.read_text(encoding="utf-8")
+
     def test_the_mark_of_the_clone_goes_with_the_specs_to_git_even_with_the_file_not_written(self):
         self.move("postgres", "--write")
         self.assertTrue(store_mark.held(self.root))

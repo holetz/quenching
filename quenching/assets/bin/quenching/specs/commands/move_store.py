@@ -437,20 +437,50 @@ def _judge_repository(root: str, to: str) -> None:
         raise BackendRefusal(refusal)
 
 
-def _name_store(root: str, path: str, declared: str, to: str) -> dict:
-    """Name `to` in the file as it is NOW, which the move took a while to reach: only `backend` changes. A
-    file that is gone, cannot be read, or names by now another store than `declared` is not written."""
+def database_named(address, repository: str) -> tuple:
+    """Which database, and which repository of it: what a file has to go on naming for the move to write it."""
+    return address.host, address.port, address.database, repository
+
+
+def _changed_meanwhile(root: str, path: str, declared: str, to: str, used: tuple) -> str | None:
+    """Why the file is no longer the one the move read, or no longer names the store it used: it is asked
+    as a command would ask it now."""
+    document, info, unread = repository_document(root)
+    if unread:
+        return unread["message"]
+    name = config_name(path)
+    if info["path"] != path:
+        return (f"{config_name(info['path'])} is read in the place of the {name} the move read, which was not "
+                "written")
+    if not info["present"] or info["unparseable"]:
+        return f"{name} is not there, or cannot be read"
+    same = {"undeclared": "git"}
+    now = store_declaration(document)
+    if same.get(now, now) not in (same.get(declared, declared), to):
+        return f"{name} names another store by now"
+    from quenching.specs.store import postgres_address
+    address, repository, refusal = postgres_address(root)
+    if refusal:
+        return refusal["message"]
+    if database_named(address, repository) != used:
+        return (f"{name} names another database or repository by now than the one the move used, "
+                f"`{used[-1]}`: put `specs.store.postgres` back")
+    return None
+
+
+def _name_store(root: str, path: str, declared: str, to: str, used: tuple) -> dict:
+    """Name `to` in the file as it is NOW, which the move took a while to reach: only `backend` changes. It
+    is written only while it is the file read before the copy and names the database the move used."""
     try:
-        path, text, now = planned_file(root, to)
-        same = {"undeclared": "git"}
-        if same.get(now, now) in (same.get(declared, declared), to):
-            write_text(path, text)
-            return {}
-        why = f"{config_name(path)} names another store by now"
+        why = _changed_meanwhile(root, path, declared, to, used)
+        if why is None and declared != to:
+            write_text(path, planned_file(root, to)[1])
     except BackendRefusal as refused:
         why = refused.err.get("why") or refused.err["message"]
     except OSError as cause:
         why = f"{config_name(path)} could not be written ({cause.strerror or cause})"
+    if why is None:
+        return {}
     return {"ok": False, "code": "sp-move-config-not-set", "message": (
         f'the specs are in {NAMES[to]}, and {why}; set `"backend": "{to}"` in the file, or run this again')}
 
@@ -464,6 +494,7 @@ def move_store(root: str, to: str, write: bool) -> dict:
     governed = governed_checkouts(find_repo_root(root)) if write else ()
     with both_stores(root) as stores:
         move = Move(root, to, stores)
+        used = database_named(stores["postgres"].psql.address, stores["postgres"].repository)
         if write:
             require_store_writes()
         seen = move.run() if write else move.look()
@@ -474,10 +505,10 @@ def move_store(root: str, to: str, write: bool) -> dict:
               "specs": len(specs), "open": len(specs) - archived, "archived": archived, "paths": len(files),
               "bytes": sum(map(len, files.values())),
               "config": {"file": config_name(path), "set": {"backend": to}, "changes": changes, "applied": False}}
-    if write and changes:
-        failed = _name_store(root, path, declared, to)
+    if write:
+        failed = _name_store(root, path, declared, to, used)
         report.update(failed)
-        report["config"]["applied"] = not failed
+        report["config"]["applied"] = changes and not failed
     if write:       # the specs are there by now, whether or not the file could be written
         (store_mark.note if to == "postgres" else store_mark.forget)(*governed)
     if move.left == "git":
