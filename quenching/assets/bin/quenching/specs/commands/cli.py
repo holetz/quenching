@@ -779,6 +779,18 @@ def _add_repair_set(sub) -> None:
 NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
 
 
+def _drop_target(text: str) -> int | str:
+    """A spec id, or the `milestone:<id>` or `project:<id>` whose unsent notes are discarded."""
+    kind, sep, ident = text.partition(":")
+    if sep and ident and kind in ("milestone", "project"):
+        return text
+    try:
+        return int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is no spec id, `milestone:<id>` or `project:<id>`") from None
+
+
 def _add_notes(sub) -> None:
     sp = add_json(sub.add_parser("note", help="write one note on a spec, a milestone or a project, "
                                               "or reply to one; public where the store is"))
@@ -1013,9 +1025,11 @@ def _add_inspection(sub) -> None:
 
     sp = add_json(sub.add_parser("push", help="send the git store's pending local writes in "
                                               "one push; the store branch keeps one commit"))
-    sp.add_argument("--drop", action="append", type=int, metavar="ID",
-                    help="discard this spec's pending local writes, the unsent notes on it "
-                         "included, before the push (repeatable)")
+    drop = sp.add_argument("--drop", action="append", type=_drop_target, metavar="ID",
+                           help="discard this spec's pending local writes, the unsent notes on it "
+                                "included, before the push; `milestone:<id>` or `project:<id>` "
+                                "discards the unsent notes on it (repeatable)")
+    drop.spec_id = True         # the catalog publishes it as string or integer
 
     sp = add_json(sub.add_parser("artifact", help="the text a spec carries beside its document, "
                                                  "on the store branch: list, read, write or rm"))
