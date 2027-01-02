@@ -22,8 +22,14 @@ GIT_FILE_MOST = 1 << 20
 CURRENT_FOLDER = "NoDefaultCurrentDirectoryInExePath"
 #: The value that says quenching set it, so a declared command gets the environment without it.
 OURS = "quenching"
-#: The variables whose empty and relative entries name the folder of the process that reads them.
-SEARCHED = ("PATH", "PYTHONPATH")
+#: The variables whose empty and relative entries name the folder of the process that reads them;
+#: the last one is the loader of Linux's.
+SEARCHED = ("PATH", "PYTHONPATH") + (("LD_LIBRARY_PATH",) if sys.platform.startswith("linux") else ())
+#: How an entry of `LD_LIBRARY_PATH` that is not a relative one may begin (`ld.so(8)`).
+TOKENS = ("$ORIGIN", "${ORIGIN}", "$LIB", "${LIB}", "$PLATFORM", "${PLATFORM}")
+#: The bytes one `NAME=value` may take: Windows takes 32,767 characters and Linux 128 KiB, of which a
+#: margin is left for what git puts before `PATH` for its hooks.
+MOST = 32767 if os.name == "nt" else 128 * 1024 - 4096
 #: The entries made absolute, `{variable: [as given, as written]}` in JSON, for `declared_env`.
 ANCHORED = "QUENCHING_ANCHORED"
 _which = shutil.which
@@ -40,9 +46,8 @@ def _which_of_path(cmd, mode=os.F_OK | os.X_OK, path=None):
     whatever `CURRENT_FOLDER` says. A relative or empty entry of PATH names it too."""
     if not isinstance(cmd, str) or os.path.dirname(cmd):
         return _which(cmd, mode, path)
-    added = _added("PATH") if path is None else set()
-    for folder in (os.environ.get("PATH", os.defpath) if path is None else path).split(os.pathsep):
-        if not os.path.isabs(folder) or folder in added:
+    for folder in _absolute_folders() if path is None else path.split(os.pathsep):
+        if not os.path.isabs(folder):
             continue
         for extension in _suffixes(cmd):
             found = os.path.join(folder, cmd + extension)
@@ -101,44 +106,95 @@ def as_given(name: str) -> str | None:
     return _given(_anchored(os.environ.get(ANCHORED)).get(name), os.environ.get(name))
 
 
+def _absolute_folders() -> list[str]:
+    """The folders the person wrote in full in `PATH`, in their order: never one made from an empty or
+    a relative entry."""
+    value, added = as_given("PATH"), _added("PATH")
+    return [folder for folder in (os.defpath if value is None else value).split(os.pathsep)
+            if os.path.isabs(folder) and folder not in added]
+
+
+def _entries(name: str, value: str) -> list[str]:
+    if name == "LD_LIBRARY_PATH":       # the loader takes `;` as well
+        value = value.replace(";", os.pathsep)
+    return value.split(os.pathsep)
+
+
+def _stays(name: str, entry: str) -> bool:
+    """Whether `entry` of `name` is written as it is."""
+    return (os.path.isabs(entry) or (name == "LD_LIBRARY_PATH" and entry.startswith(TOKENS))
+            or (os.name == "nt" and '"' in entry))
+
+
+def _joined(entries: list[str]) -> str | None:
+    """`entries` as one value, each folder written once, where it comes first; None for no entry."""
+    once: dict[tuple[str, ...], str] = {}
+    for entry in entries:
+        parts = os.path.normcase(entry).split(os.sep)
+        once.setdefault(tuple(part for part in parts if part not in ("", ".")), entry)
+    return os.pathsep.join(once.values()) if once else None
+
+
+def _fits(name: str, value: str | None) -> bool:
+    return value is None or len(os.fsencode(f"{name}={value}")) < MOST
+
+
+def _put(name: str, value: str | None) -> None:
+    if value is None:
+        os.environ.pop(name, None)
+    else:
+        os.environ[name] = value
+
+
 def anchor_loose_entries() -> None:
     """Make each empty or relative entry of `SEARCHED` absolute from the current folder, which is the one
     this process was started in, so that a program started in another folder reads none of it there.
-    With no such entry nothing is written.
+    A variable with no such entry is not written. One that is written names each folder once.
 
-    An entry that cannot be written so (no current folder, or one that holds the separator) is dropped,
-    and a variable left with no entry is unset: an empty `PATH` names the current folder. On Windows an
-    empty entry of `PATH` is dropped, since Windows does not search it, and an entry with quotes stays."""
+    The loose entries are dropped instead where they cannot be written so (no current folder, one that
+    holds a separator, or a `$` for the loader) or where the variable would pass `MOST`. A variable left
+    with no entry is unset: an empty `PATH` names the current folder. Where `ANCHORED` cannot hold a
+    value as given, the loose entries of that variable are dropped too, and nothing gives it back. On
+    Windows an empty entry of `PATH` is dropped, since Windows does not search it, and an entry with
+    quotes stays."""
     try:
         here = os.getcwd()
     except OSError:
-        here = ""
-    if os.pathsep in here:
         here = ""
     record = _anchored(os.environ.get(ANCHORED))
     changed = False
     for name in SEARCHED:
         value = os.environ.get(name)
-        if value is None or not (value or name == "PATH"):     # Python ignores an empty PYTHONPATH
+        if value is None or not (value or name == "PATH"):     # an empty value of the others is ignored
             continue
-        entries = []
-        for entry in value.split(os.pathsep):
-            if os.path.isabs(entry) or (os.name == "nt" and '"' in entry):
-                entries.append(entry)
-            elif here and (entry or os.name != "nt" or name != "PATH"):
-                entries.append(os.path.join(here, entry) if entry else here)
-        written = os.pathsep.join(entries) if entries else None
-        if written == value:
+        entries = _entries(name, value)
+        if all(_stays(name, entry) for entry in entries):
             continue
-        record[name] = (_given(record.get(name), value), written)
-        changed = True
-        if written is None:
-            del os.environ[name]
+        unusable = (os.pathsep, ";", "$") if name == "LD_LIBRARY_PATH" else (os.pathsep,)
+        folder = "" if any(mark in here for mark in unusable) else here
+        made = []
+        for entry in entries:
+            if _stays(name, entry):
+                made.append(entry)
+            elif folder and (entry or os.name != "nt" or name != "PATH"):
+                made.append(os.path.join(folder, entry) if entry else folder)
+        added = _added(name)
+        written_in_full = _joined([entry for entry in entries if _stays(name, entry) and entry not in added])
+        written = _joined(made)
+        if not _fits(name, written):
+            written = written_in_full
+        kept = {**record, name: (_given(record.get(name), value), written)}
+        import json
+        if _fits(ANCHORED, json.dumps(kept)):
+            record = kept
         else:
-            os.environ[name] = written
+            record.pop(name, None)
+            written = written_in_full
+        _put(name, written)
+        changed = True
     if changed:
         import json
-        os.environ[ANCHORED] = json.dumps(record)
+        _put(ANCHORED, json.dumps(record) if record else None)
 
 
 def declared_env(env: dict[str, str] | None = None) -> dict[str, str] | None:
@@ -280,9 +336,7 @@ def _outside_of(within: str | None) -> list[str]:
 
 
 def _path_folders(tops: list[str]) -> list[str]:
-    added = _added("PATH")      # what was empty or relative stays passed over once made absolute
-    return [folder for folder in os.environ.get("PATH", os.defpath).split(os.pathsep)
-            if os.path.isabs(folder) and folder not in added and not _inside(folder, tops)]
+    return [folder for folder in _absolute_folders() if not _inside(folder, tops)]
 
 
 def apart_from(within: str) -> dict:
@@ -293,9 +347,10 @@ def apart_from(within: str) -> dict:
     env = {name: value for name, value in os.environ.items()
            if not (name in ("VIRTUAL_ENV", "CONDA_PREFIX") and _inside(value, tops))}
     env["PATH"] = os.pathsep.join(_path_folders(tops))
-    pythonpath = as_given("PYTHONPATH")     # read from the home below, never from where `cq` started
-    if pythonpath is not None:
-        env["PYTHONPATH"] = pythonpath
+    for name in SEARCHED[1:]:       # read from the home below, never from where `cq` started
+        given = as_given(name)
+        if given is not None:
+            env[name] = given
     home = os.path.expanduser("~")
     return {"cwd": home if os.path.isdir(home) else os.path.abspath(os.sep), "env": env}
 

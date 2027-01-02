@@ -69,7 +69,7 @@ class Base(unittest.TestCase):
 
     def env(self, path: str | None = None, pythonpath: str | None = None, **more) -> dict[str, str]:
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(("GIT_", "QUENCHING_")) and key != "PYTHONPATH"}
+               if not key.startswith(("GIT_", "QUENCHING_")) and key not in ("PYTHONPATH", "LD_LIBRARY_PATH")}
         env.update(HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
                    XDG_CACHE_HOME=str(self.home / ".cache"), GIT_CONFIG_GLOBAL=os.devnull,
                    GIT_CONFIG_NOSYSTEM="1", OPENCODE_CONFIG="", **more)
@@ -259,6 +259,140 @@ class ADeclaredCommandGetsTheVariablesAsGiven(Base):
         self.assertEqual(["/git-exec::/usr/bin", "False"], done.stdout.splitlines(), done.stderr)
 
 
+def both_copies(variables: dict[str, str], here: str, before: str = "") -> list[tuple[dict, str | None]]:
+    """`(environment, the gh on_path answers)` after each copy anchored `variables` from `here`, and,
+    with `before`, once more with it put before `PATH`."""
+    dispatch = runpy.run_path(str(DISPATCH))
+    answers = []
+    for anchor in (tools.anchor_loose_entries, dispatch["_anchor_loose_entries"]):
+        with mock.patch.dict(os.environ, variables, clear=True), \
+                mock.patch.object(os, "getcwd", return_value=here):
+            anchor()
+            if before:
+                os.environ["PATH"] = before + os.pathsep + os.environ["PATH"]
+                anchor()
+            answers.append((dict(os.environ), tools.on_path("gh")))
+    return answers
+
+
+@unittest.skipIf(os.name == "nt", "the sizes and the loader of Linux")
+class WithinTheSizeOfOneVariable(Base):
+    COLONS = (4000, 10000)
+
+    def repo(self) -> pathlib.Path:
+        repo = self.folder("a-repository-in-a-folder-with-a-long-name-" + "x" * 60)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+        return repo
+
+    def test_cq_still_starts_git(self):
+        repo = self.repo()
+        for count in self.COLONS:
+            for name, path in (("empty", "/usr/bin:/bin" + ":" * count),
+                               ("distinct", ":".join(["/usr/bin", "/bin", *(f"r{n}" for n in range(count))]))):
+                with self.subTest(count=count, entries=name):
+                    done = self.cq(repo, self.env(path=path), "git", "state")
+                    self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+
+    def test_the_hooks_keep_the_warning_on_a_published_head(self):
+        repo, env = self.repo(), self.env()
+        commit = ["git", "-c", "user.name=t", "-c", "user.email=t@example.test"]
+        for argv in ([*commit, "commit", "-q", "--allow-empty", "-m", "one"],
+                     ["git", "init", "-q", "--bare", str(self.tmp / "origin")],
+                     ["git", "remote", "add", "origin", str(self.tmp / "origin")],
+                     ["git", "push", "-q", "-u", "origin", "HEAD"]):
+            subprocess.run(argv, cwd=repo, env=env, check=True, capture_output=True)
+        for command in ("git commit --amend", "git rebase -i HEAD~1"):
+            event = self.tmp / "event.json"
+            event.write_text(json.dumps({"tool_name": "Bash", "cwd": str(repo),
+                                         "tool_input": {"command": command}}), encoding="utf-8")
+            said = {}
+            for count in (0, *self.COLONS):
+                done = subprocess.run([sys.executable, "-I", str(DISPATCH), "guard-shell"], cwd=repo,
+                                      env=self.env(path="/usr/bin:/bin" + ":" * count),
+                                      input=event.read_text(), capture_output=True, text=True, timeout=120)
+                said[count] = json.loads(done.stdout)
+            with self.subTest(command=command):
+                self.assertTrue(said[0], "the guard says nothing with a plain PATH")
+                self.assertEqual({count: said[0] for count in said}, said)
+
+    def assert_child_starts(self, environment: dict) -> None:
+        with mock.patch.dict(os.environ, environment, clear=True):
+            subprocess.run(["/bin/sh", "-c", "exit 0"], check=True)
+
+    def test_what_does_not_fit_is_dropped_and_never_left_loose(self):
+        here = "/" + "h" * 200
+        long_path = ":".join(["/usr/bin", *(f"r{n}" for n in range(2000))])
+        for env, seen in both_copies({"PATH": long_path, "PYTHONPATH": ":" * 10000}, here):
+            self.assertEqual("/usr/bin", env["PATH"])
+            self.assertEqual(here, env["PYTHONPATH"])
+            self.assertEqual(long_path, json.loads(env["QUENCHING_ANCHORED"])["PATH"][0])
+            self.assert_child_starts(env)
+
+    def test_a_value_the_record_cannot_hold_is_not_given_back(self):
+        given = ":".join(["bin", *(f"/opt/{n:06d}" for n in range(9000))])          # under 128 KiB
+        answers = both_copies({"PATH": given, "LD_LIBRARY_PATH": ":/lib"}, "/h")
+        for env, _ in answers:
+            self.assertEqual(given.partition(":")[2], env["PATH"])
+            self.assertNotIn("PATH", json.loads(env["QUENCHING_ANCHORED"]))
+            with mock.patch.dict(os.environ, env, clear=True):
+                declared = tools.declared_env()
+            self.assertEqual((env["PATH"], ":/lib"), (declared["PATH"], declared["LD_LIBRARY_PATH"]))
+            self.assert_child_starts(env)
+        self.assertEqual(answers[0], answers[1])
+
+    def test_one_folder_is_written_once_where_it_comes_first(self):
+        for env, _ in both_copies({"PATH": "/usr/bin::.:./:/bin:/h/:/usr//bin:"}, "/h"):
+            self.assertEqual("/usr/bin:/h:/bin", env["PATH"])
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the loader of Linux")
+class TheLoaderOfLinux(Base):
+    def library_of_a_program(self) -> str:
+        done = subprocess.run(["ldd", real_git()], capture_output=True, text=True, check=True)
+        return next(line.split()[0] for line in done.stdout.splitlines() if "libpcre2" in line or "libz." in line)
+
+    def test_a_deploy_loads_no_library_of_the_target(self):
+        target = self.folder("t")
+        subprocess.run(["git", "init", "-q", str(target)], check=True, capture_output=True)
+        (target / self.library_of_a_program()).write_text("not a library\n", encoding="ascii")
+        for value in (str(self.empty) + ":", ":" + str(self.empty), str(self.empty) + ";", "."):
+            with self.subTest(value=value):
+                done = self.cq(self.home, self.env(LD_LIBRARY_PATH=value), "deploy", "--check",
+                               "--target", str(target))
+                probe = self.run_in(self.home, [sys.executable, "-c", (
+                    "import runpy, subprocess, sys; sys.path.insert(0, sys.argv[2]); "
+                    "runpy.run_path(sys.argv[1])['main'](['modules']); "
+                    "sys.exit(subprocess.run(['git', '--version'], cwd=sys.argv[3]).returncode)"),
+                    str(CQ), str(CQ.parent), str(target)], self.env(LD_LIBRARY_PATH=value))
+                self.assertNotIn("shared libraries", done.stdout + done.stderr)
+                self.assertEqual(0, probe.returncode, probe.stderr)
+
+    def test_the_copies_write_alike_and_declared_env_gives_it_back(self):
+        given = ":/a;lib:$ORIGIN/x:${ORIGIN}:$LIB:${LIB}/y:$PLATFORM:${PLATFORM}"
+        expected = "/h:/a:/h/lib:$ORIGIN/x:${ORIGIN}:$LIB:${LIB}/y:$PLATFORM:${PLATFORM}"
+        for env, _ in both_copies({"PATH": "/usr/bin", "LD_LIBRARY_PATH": given}, "/h"):
+            self.assertEqual(expected, env["LD_LIBRARY_PATH"])
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(given, tools.declared_env()["LD_LIBRARY_PATH"])
+                self.assertEqual(given, tools.apart_from("/h")["env"]["LD_LIBRARY_PATH"])
+        for value in ("/a;/b", "$ORIGIN:${LIB}", ""):
+            for env, _ in both_copies({"PATH": "/usr/bin", "LD_LIBRARY_PATH": value}, "/h"):
+                self.assertEqual({"PATH": "/usr/bin", "LD_LIBRARY_PATH": value}, env)
+        for env, _ in both_copies({"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/a:lib"}, "/h/$x"):
+            self.assertEqual("/a", env["LD_LIBRARY_PATH"])
+
+
+@unittest.skipIf(os.name == "nt", "the planted program is a shell script")
+class ASecondPass(Base):
+    def test_the_two_copies_answer_the_same(self):
+        gh = self.home / "gh"
+        gh.write_text("#!/bin/sh\n")
+        gh.chmod(0o755)
+        first, second = both_copies({"PATH": "." + os.pathsep + "/nowhere"}, str(self.home), before="bin")
+        self.assertEqual(first, second)
+        self.assertIsNone(second[1])
+
+
 class Anchoring(unittest.TestCase):
     def anchored(self, **variables):
         with mock.patch.dict(os.environ, variables, clear=True):
@@ -304,11 +438,12 @@ class Anchoring(unittest.TestCase):
     def test_cq_and_the_dispatcher_read_the_variables_alike(self):
         cq, dispatch = runpy.run_path(str(CQ)), runpy.run_path(str(DISPATCH))
         loose = {"", ":/bin", "/bin:", "/a::/b", ".", "bin", "./node_modules/.bin", "~/x", " "}
-        for name in ("PATH", "PYTHONPATH"):
+        for name in ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH"):
             for value in sorted(loose | {"/bin", "/usr/bin:/bin"}):
                 with self.subTest(name=name, value=value), \
                         mock.patch.dict(os.environ, {name: value.replace(":", os.pathsep)}, clear=True):
-                    expected = value in loose and (bool(value) or name == "PATH")
+                    expected = value in loose and (bool(value) or name == "PATH") \
+                        and (name != "LD_LIBRARY_PATH" or sys.platform.startswith("linux"))
                     if os.name != "nt":
                         self.assertEqual(expected, cq["_has_loose_entry"]())
                     self.assertEqual(cq["_has_loose_entry"](), dispatch["_has_loose_entry"]())
@@ -353,11 +488,12 @@ class ADeployWithNoPackage(Base):
         hooks = target / ".agents" / "quenching" / "assets" / "hooks"
         self.assertTrue((hooks / "dispatch.py").is_file(), done.stdout + done.stderr)
         self.assertFalse((target / ".agents" / "quenching" / "assets" / "bin" / "cq").exists())
-        env = self.env(path="bin" + os.pathsep + os.environ["PATH"])
+        system = os.pathsep.join(["/usr/bin", "/bin"])          # no folder twice: one is written once
+        env = self.env(path="bin" + os.pathsep + system)
         (hooks / "probe.py").write_text(
             "import os\ndef decide(raw):\n    return {'systemMessage': os.environ['PATH']}\n", encoding="utf-8")
         done = self.run_in(self.home, [sys.executable, "-I", str(hooks / "dispatch.py"), "probe"], env)
-        self.assertEqual(str(self.home / "bin") + os.pathsep + os.environ["PATH"],
+        self.assertEqual(str(self.home / "bin") + os.pathsep + system,
                          json.loads(done.stdout)["systemMessage"], done.stderr)
 
 

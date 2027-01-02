@@ -395,12 +395,20 @@ def _run_top_deploy(argv: list[str], command_index: int) -> int:
 
 
 def _has_loose_entry() -> bool:
-    """Whether PATH or PYTHONPATH has an empty or a relative entry. It reads no file, so the call
-    that has none pays for no module."""
-    for name in ("PATH", "PYTHONPATH"):
+    """Whether PATH, PYTHONPATH or, on Linux, LD_LIBRARY_PATH has an empty or a relative entry. It
+    reads no file, so the call that has none pays for no module."""
+    for name in ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH"):
         value = os.environ.get(name)
-        if value is not None and (value or name == "PATH") \
-                and not all(map(os.path.isabs, value.split(os.pathsep))):
+        if value is None or not (value or name == "PATH"):
+            continue
+        if name == "LD_LIBRARY_PATH":       # the loader's: Linux alone, `;` too, and its own tokens
+            if not sys.platform.startswith("linux"):
+                continue
+            if not all(entry.startswith((os.sep, "$ORIGIN", "${ORIGIN}", "$LIB", "${LIB}", "$PLATFORM",
+                                         "${PLATFORM}"))
+                       for entry in value.replace(";", os.pathsep).split(os.pathsep)):
+                return True
+        elif not all(map(os.path.isabs, value.split(os.pathsep))):
             return True
     return False
 
