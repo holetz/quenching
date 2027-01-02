@@ -28037,7 +28037,7 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env"
+     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;if(substr(v,1,1)!=\"\\047\")gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env"
     },
     "cwd": "$ROOT"
    },
@@ -28061,7 +28061,7 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' 'app/.env.local'"
+     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;if(substr(v,1,1)!=\"\\047\")gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' 'app/.env.local'"
     },
     "cwd": "$ROOT"
    },
@@ -28085,7 +28085,7 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env | cat"
+     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;if(substr(v,1,1)!=\"\\047\")gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env | cat"
     },
     "cwd": "$ROOT"
    },
@@ -28110,7 +28110,7 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env .env.local"
+     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;if(substr(v,1,1)!=\"\\047\")gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env .env.local"
     },
     "cwd": "$ROOT"
    },
@@ -28135,7 +28135,7 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env; cat .env"
+     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;if(substr(v,1,1)!=\"\\047\")gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env; cat .env"
     },
     "cwd": "$ROOT"
    },
@@ -28160,7 +28160,7 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env"
+     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print;if(substr(v,1,1)!=\"\\047\")gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env"
     },
     "cwd": "$ROOT"
    },
@@ -28185,7 +28185,32 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "awk -F= 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env"
+     "command": "awk -F= 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;if(substr(v,1,1)!=\"\\047\")gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "prints a `.env`"
+   }
+  },
+  {
+   "name": "shell: printing a .env, the listing that unescapes inside single quotes: deny",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "awk 'q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}' .env"
     },
     "cwd": "$ROOT"
    },

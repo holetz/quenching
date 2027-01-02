@@ -95,9 +95,10 @@ VALUE_OPTIONS = (*PATTERN_OPTIONS, "--include", "--exclude", "--exclude-dir", "-
 NAMES_ONLY = {"--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"}
 # The key listing the refusal recommends: the name at the start of each declaration, and no line of a value
 # that spans several (a quoted one, or an unquoted `-----BEGIN` block).
-KEY_LIST = "q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}"
+KEY_LIST = "q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;if(substr(v,1,1)!=\"\\047\")gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}"
 ENV_REASON = ("this prints a `.env` file, and what it shows stays in the session history: list the keys only "
-              f"with `awk '{KEY_LIST}' .env`, test one with `grep -q`, or load it with `set -a; . ./.env`.")
+              f"with `awk '{KEY_LIST}' .env`, test one with `grep -q`, or load it with `set -a; . ./.env`; to "
+              "compare two files, list each with that `awk` and compare the names.")
 # The whole commands that name a `.env` and print no value, which `prints_env` refuses. Each is one known
 # program with known options and literal operands, from the first character to the last: a quote, a glob, a
 # variable or a second command beside it leaves the refusal. An option that selects files is never listed.
