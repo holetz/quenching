@@ -2,12 +2,12 @@
 type: standard
 title: Views of the Postgres spec store
 description: The views of the schema quenching_v1 that a query or a dashboard may rely on, their columns, how a column is added or leaves, what they do not answer, and who reads them
-resource: quenching/assets/specs/postgres/0003-views.sql, quenching/assets/bin/quenching/specs/commands/database.py
+resource: quenching/assets/specs/postgres/0005-open-views.sql, quenching/assets/bin/quenching/specs/commands/database.py
 tags: [data-modeling, specs, postgres, views]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: spec 3381
+source: spec 3381; spec 3410
 maintainer: quenching
 ---
 
@@ -27,10 +27,23 @@ A query reads the Postgres store **through the views of `quenching_v1` alone**. 
 - `derived_by` is the fingerprint of the code that derived a row. Two values in one answer mean rows of
   two versions of `cq`.
 
+## Which repositories they show
+
+Every view but `repository` holds the rows of the repositories that are **open**. A repository whose specs
+moved to another store, or are being moved (`cq specs move-store`), keeps its rows in the tables and has
+none in these views, so a query on it after a move to git answers nothing. `repository` has one row for
+each registered name, with its `state`: `open`, `receiving` (being filled) or `moved`. A query that must
+tell an empty repository from one that left asks it.
+
+A database prepared before this goes on showing every repository until `cq specs database prepare --write`.
+The upgrade keeps every column and every grant. A reader gets `repository` with
+`cq specs database prepare --write --reader <role>`.
+
 ## The views
 
 | View | One row for | Columns, beside `repository` |
 | --- | --- | --- |
+| `repository` | a registered repository | `state` |
 | `spec` | a spec | `id`, `phase`, `title`, `stage`, `level`, `type`, `team`, `area`, `owner`, `captured`, `records`, `tasks_done`, `tasks_total`, `pending_request`, `derived_by` |
 | `section` | a section of a spec | `spec`, `heading`, `repeat`, `position` |
 | `task` | a task or member item | `spec`, `position`, `label`, `wave`, `state`, `after`, `member`, `derived_by` |
