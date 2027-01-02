@@ -29,7 +29,7 @@ from quenching.common.git import _git_run, _kill_tree
 from quenching.common.output import stderr
 from quenching.common.scopes import RECORDED_AS, SCOPES
 from quenching.common.shell_words import script_position
-from quenching.common.tools import declared_env, top_program_hint
+from quenching.common.tools import as_given, declared_env, top_program_hint
 from quenching.config.ci import GATE_RECORD, GATE_RECORD_SCHEMA
 from quenching.proof.checks import _TARGET_SLOT
 from quenching.proof.config import _cost
@@ -327,7 +327,7 @@ def run(root: str, scope: str, target: str | None = None) -> tuple[dict, int]:
     root = find_repo_root(root)
     cost, command = _declaration(root, scope, target)
     assigned, argv = split(command, target)
-    argv[0] = _program(argv[0], root, assigned.get("PATH", os.environ.get("PATH")))
+    argv[0] = _program(argv[0], root, assigned.get("PATH", as_given("PATH")))
     parent = None if cost.get("tempRoot") == "system" else temp_parent()
     recorded = scope in RECORDED_AS
     log = os.path.join(_gate_directory(root), f"{scope}.log")

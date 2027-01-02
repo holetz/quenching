@@ -337,9 +337,122 @@ def _take_stdout() -> int:
     return keep
 
 
-def _skip_current_folder() -> None:
-    """On Windows no program of the current folder starts by a bare name: `common/tools.py` says how.
-    A deploy that carries no `cq` package sets the variable alone."""
+def _from_origin(entry: str) -> bool:
+    """`common/tools.py` `_from_origin`: the entry begins with the loader's token `ORIGIN`."""
+    after = entry[len("$ORIGIN"):][:1]
+    return entry.startswith("${ORIGIN}") or (
+        entry.startswith("$ORIGIN") and not (after == "_" or (after.isascii() and after.isalnum())))
+
+
+def _has_loose_entry() -> bool:
+    """`cq`'s own test of the three variables (`bin/cq`), held equal by `test_loose_entries.py`."""
+    for name in ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH"):
+        value = os.environ.get(name)
+        if value is None or not (value or name == "PATH"):
+            continue
+        if name == "LD_LIBRARY_PATH":       # the loader's: Linux alone, `;` too, and its own tokens
+            if not sys.platform.startswith("linux"):
+                continue
+            if not all(os.path.isabs(entry) or _from_origin(entry)
+                       for entry in value.replace(";", os.pathsep).split(os.pathsep)):
+                return True
+        elif not all(map(os.path.isabs, value.split(os.pathsep))):
+            return True
+    return False
+
+
+def _anchor_loose_entries() -> None:
+    """`common/tools.py` `anchor_loose_entries`, here too because a deploy with no `cq` package carries no
+    such file; `test_loose_entries.py` holds the two equal. Each empty or relative entry becomes one of
+    the folder this process started in, within the size one variable may take, and `QUENCHING_ANCHORED`
+    keeps the values as given, for a `cq` that a hook starts."""
+    most = 32767 if os.name == "nt" else 128 * 1024 - 4096
+
+    def fits(name, value):
+        return value is None or len(os.fsencode(f"{name}={value}")) < most
+
+    def joined(entries):
+        once = {}
+        for entry in entries:
+            parts = os.path.normcase(entry).split(os.sep)
+            once.setdefault(tuple(part for part in parts if part not in ("", ".")), entry)
+        return os.pathsep.join(once.values()) if once else None
+
+    def given(pair, value):
+        if pair is None:
+            return value
+        before, written = pair
+        if value == written:
+            return before
+        if written and value and value.endswith(os.pathsep + written):
+            return value[:-len(written)] + before
+        return value
+
+    def put(name, value):
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+
+    try:
+        here = os.getcwd()
+    except OSError:
+        here = ""
+    try:
+        read = json.loads(os.environ.get("QUENCHING_ANCHORED") or "{}").items()
+        record = {name: (before, written) for name, (before, written) in read
+                  if isinstance(before, str) and (written is None or isinstance(written, str))}
+    except (ValueError, TypeError, AttributeError):
+        record = {}
+    changed = False
+    linux = sys.platform.startswith("linux")
+    for name in ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH")[:3 if linux else 2]:
+        value = os.environ.get(name)
+        if value is None or not (value or name == "PATH"):
+            continue
+        loader = name == "LD_LIBRARY_PATH"
+        entries = (value.replace(";", os.pathsep) if loader else value).split(os.pathsep)
+        stays = [os.path.isabs(entry) or (loader and _from_origin(entry))
+                 or (os.name == "nt" and '"' in entry) for entry in entries]
+        if all(stays):
+            continue
+        unusable = (os.pathsep, ";", "$") if loader else (os.pathsep,)
+        folder = "" if any(mark in here for mark in unusable) else here
+        made = []
+        for entry, stay in zip(entries, stays):
+            if stay:
+                made.append(entry)
+            elif folder and (entry or os.name != "nt" or name != "PATH"):
+                made.append(os.path.join(folder, entry) if entry else folder)
+        before = record.get(name)
+        added = set()
+        if before and before[1] is not None:
+            added = set(before[1].split(os.pathsep)) - set(before[0].split(os.pathsep))
+        written_in_full = joined([entry for entry, stay in zip(entries, stays) if stay and entry not in added])
+        written = joined(made)
+        if not fits(name, written):
+            written = written_in_full
+        kept = {**record, name: (given(before, value), written)}
+        if fits("QUENCHING_ANCHORED", json.dumps(kept)):
+            record = kept
+        else:
+            record.pop(name, None)
+            written = written_in_full
+        put(name, written)
+        changed = True
+    if changed:
+        put("QUENCHING_ANCHORED", json.dumps(record) if record else None)
+
+
+def _settle_search() -> None:
+    """Before any body starts a program: an empty or relative entry of PATH, PYTHONPATH or
+    LD_LIBRARY_PATH means the folder this process started in, not the one a body starts a program in,
+    and on Windows no program of the current folder starts by a bare name, as `common/tools.py` says."""
+    if _has_loose_entry():
+        try:
+            _anchor_loose_entries()
+        except Exception:  # fails open, as the rest of the dispatcher
+            pass
     if os.name != "nt":
         return
     os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "quenching")
@@ -356,7 +469,7 @@ def _skip_current_folder() -> None:
 
 def main() -> None:
     answered = _take_stdout()
-    _skip_current_folder()
+    _settle_search()
     deadline, merged, names = _split(sys.argv[1:])
     directory = os.path.dirname(os.path.abspath(__file__))
     answer: list[dict] = []
