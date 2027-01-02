@@ -65,7 +65,9 @@ class There(MoveRepo):
         self.assertFalse(store_mark.held(self.root))
         self.assertEqual({"git": "open", "postgres": "moved"}, self.states())
         self.assertEqual(there.files, self.whole("git").files)
-        self.assertNotIn("moved.json", self.git("ls-tree", "-r", "--name-only", "quenching", cwd=self.origin))
+        kept = self.whole("git").mark                   # the open store keeps the token, and nothing else
+        self.assertEqual({"state": "open", "move": mark["move"]}, kept)
+        self.assertEqual(mark["move"], self.whole("postgres").mark["move"])
         self.assertEqual("6", str(self.ok("specs", "new", "Sixth", stdin="## Problem\n\nlater\n")["id"]))
         self.ok("specs", "push")
 
@@ -154,6 +156,40 @@ class Refused(MoveRepo):
         self.git("update-ref", "-d", "refs/heads/quenching", cwd=self.origin)       # the way out it gives
         self.move("git", "--write")
         self.assertEqual({"git": "open", "postgres": "moved"}, self.states())
+
+    def remark(self, kind: str, mark: dict | None) -> None:
+        """Give a store the mark of the moves of another source."""
+        with self.opened(kind) as store:
+            self.assertTrue(store.put_once(store.read_whole(), mark))
+
+    def refused(self, to: str) -> None:
+        before = {kind: self.whole(kind) for kind in ("git", "postgres")}
+        said = self.move(to, "--write", code=2)
+        self.assertEqual("sp-move-destination-used", said["code"], said)
+        self.assertIn("the `quenching` branch", said["message"])
+        self.assertIn("the Postgres database", said["message"])
+        self.assertEqual(before, {kind: self.whole(kind) for kind in ("git", "postgres")})
+
+    def test_an_open_destination_of_another_source_is_not_named(self):
+        self.move("postgres", "--write")
+        for mark in ({"state": "open", "move": "another"}, None):
+            with self.subTest(mark=mark):
+                self.remark("postgres", mark)
+                self.refused("postgres")                # the same ids, and no common token
+
+    def test_a_destination_left_by_another_source_is_not_replaced(self):
+        self.move("postgres", "--write")
+        left = self.whole("git").mark
+        self.remark("git", {**left, "move": "another"})
+        self.refused("git")
+        self.remark("git", left)
+        self.move("git", "--write")
+        there = self.whole("postgres").mark
+        self.remark("postgres", {"state": "receiving", "from": "git", "move": "another"})
+        self.refused("postgres")                        # a stopped copy of another source
+        self.remark("postgres", there)
+        self.move("postgres", "--write")
+        self.assertEqual(left["move"], self.whole("git").mark["move"])
 
     def test_a_branch_with_nothing_and_a_file_with_no_address(self):
         self.declare({"backend": "git"})
