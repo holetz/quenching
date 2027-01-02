@@ -108,7 +108,7 @@
         },
         "lakebase-endpoint-host": {
           "flags": "iu",
-          "source": "\\b(?:[a-z0-9-]+\\.database\\.|ep-[a-z0-9]+(?:-[a-z0-9]+)+\\.)(?:[a-z0-9-]+\\.)*(?:databricks\\.com|azuredatabricks\\.net)\\b"
+          "source": "(?<![a-z0-9-])(?:[a-z0-9-]+\\.database\\.|ep-[a-z0-9]+(?:-[a-z0-9]+)+\\.)(?:[a-z0-9-]+\\.)*(?:databricks\\.com|azuredatabricks\\.net)\\b"
         },
         "openai-project-key": {
           "flags": "u",

@@ -151,8 +151,9 @@ class DatabricksLogin:
 
     # -- what the database says to it ----------------------------------------------- #
     def forget(self) -> None:
-        """The next login asks for a token again."""
+        """The next login asks again who the person is and for a token: they may have logged in anew."""
         _TOKENS.pop(self, None)
+        _USERS.pop(self, None)
 
     def shown_user(self, user: str) -> str:
         if self.user_written and self.user_written.startswith("env:"):

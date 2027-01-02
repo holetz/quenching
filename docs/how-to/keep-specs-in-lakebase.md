@@ -84,12 +84,12 @@ In your own `~/.config/quenching/config.json`, never in the repository:
 
 ```json
 {"specs": {"credential": {"postgres": {"source": "databricks", "profile": "<profile>",
-                                       "host": ["env:QUENCHING_PG_HOST"]}}}}
+                                       "host": ["<host of step 1>"]}}}}
 ```
 
 **Write `host` yourself.** No token is asked for, or sent, before the host the repository names is one
-you wrote, this machine included (`sp-credential-host`). Writing the host itself instead of
-`env:QUENCHING_PG_HOST` is stricter: a variable is whatever your shell holds.
+you wrote, this machine included (`sp-credential-host`). Write the host itself: `env:<NAME>` works here
+too, and is only as strict as your shell, since whatever sets that variable chooses where a token goes.
 
 `user` is left out for your own identity: `cq` asks `databricks current-user me`. Declare it for the
 two identities that command does not answer for:

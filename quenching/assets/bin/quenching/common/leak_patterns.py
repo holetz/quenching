@@ -14,7 +14,8 @@ GENERIC_PATTERNS: dict[str, re.Pattern[str]] = {
     "azure-databricks-host": re.compile(r"adb-\d{6,}\.\d+\.azuredatabricks\.net", re.IGNORECASE),
     # The address of a Lakebase endpoint names a workspace's database: under `.database.`, or an `ep-…` name.
     "lakebase-endpoint-host": re.compile(
-        r"\b(?:[a-z0-9-]+\.database\.|ep-[a-z0-9]+(?:-[a-z0-9]+)+\.)(?:[a-z0-9-]+\.)*"
+        # Begins where a label begins and nowhere inside one, so a long hyphenated run is read once.
+        r"(?<![a-z0-9-])(?:[a-z0-9-]+\.database\.|ep-[a-z0-9]+(?:-[a-z0-9]+)+\.)(?:[a-z0-9-]+\.)*"
         r"(?:databricks\.com|azuredatabricks\.net)\b", re.IGNORECASE),
     "databricks-pat": re.compile(r"\bdapi[0-9a-f]{32}\b"),
     "classic-cluster-id": re.compile(r"\b\d{4}-\d{6}-[a-z0-9]{8}\b"),
