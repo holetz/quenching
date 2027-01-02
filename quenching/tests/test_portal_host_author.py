@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _environment import environment
 import _ready
 from test_portal_host_open_writes import NAMES, OPENABLE
 from test_portal_host_postgres import ORIGIN, HostedPg
@@ -186,7 +187,7 @@ class Guard(Writes):
 
     def test_nobody_says_who_the_author_is_but_the_host(self):
         portal = self.open()
-        with mock.patch.dict("os.environ", {directory.ACTOR_ENV: "ana"}):
+        with environment({directory.ACTOR_ENV: "ana"}):
             made = self.write(portal, "tarefas/capture", {"title": "T", "problem": "P", "person": "ana", "author": "ana",
                                                           "by": "ana", "actor": "ana"}, "bruno")["spec"]
         event = self.events(spec=made)[0]

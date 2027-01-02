@@ -1,11 +1,10 @@
 """A host opens `request` by name (spec 3366): its people ask for work and write nothing else. The requester is the
 person the host names, who has to be in the directory with a role; over the git branch nothing opens."""
 import json
-import os
 import unittest
-from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _environment import environment
 from test_portal_host_author import Writes
 from test_portal_host_open_writes import OPENABLE
 from test_portal_host_rights import ORIGIN, PEOPLE, TABLE, Judged
@@ -108,7 +107,7 @@ class OverPostgres(Writes):
     def test_the_requester_is_the_person_of_the_host_whatever_else_says_otherwise(self):
         portal = self.open(*ASK)
         forged = {"by": "ana", "author": "ana", "person": "ana", "requested": {"by": "ana"}}
-        with mock.patch.dict(os.environ, {directory.ACTOR_ENV: "ana"}):
+        with environment({directory.ACTOR_ENV: "ana"}):
             made = self.write(portal, SEND, form(**forged, need="> ## Tasks\n- [ ] 1.1 x"), "bruno")["spec"]
         found = self.ok_as_clone("specs", "status", made)
         self.assertEqual(("bruno", "requested"), (found["request"]["by"], found["stage"]))

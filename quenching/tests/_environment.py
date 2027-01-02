@@ -5,6 +5,7 @@ import contextlib
 import os
 import threading
 import time
+import unittest
 from unittest import mock
 
 from quenching.specs import store_loan
@@ -63,3 +64,40 @@ def environment(values: dict):
             yield
         finally:
             settle()
+
+
+def watch():
+    """Fail the test that writes `os.environ` while `working()`, or that leaves a send alive, once for the
+    process. `conftest.py` installs it."""
+    if getattr(unittest.TestCase, "_environment_watched", False):
+        return
+    unittest.TestCase._environment_watched = True
+    written = {}        # the names in the order first written: a restore rewrites every one
+
+    def watched(real):
+        def write(name, *value):
+            if working():
+                written[os.fsdecode(name)] = None
+            real(name, *value)
+        return write
+
+    def judge():
+        names, sends = list(written)[:5], _sends()
+        written.clear()
+        if sends:
+            end_senders()       # so the next test does not answer for it
+        said = [f"wrote {', '.join(names)} while a thread that may start a program was up"] if names else []
+        said += ["left a send alive"] if sends else []
+        if said:
+            raise AssertionError(f"this test {' and '.join(said)}: use `_environment.environment` or "
+                                 "`hold_environment`")
+
+    set_up = unittest.TestCase._callSetUp
+
+    def call_set_up(test):
+        written.clear()
+        test.addCleanup(judge)      # the first added runs last, after the test's own cleanups
+        set_up(test)
+
+    os.putenv, os.unsetenv = watched(os.putenv), watched(os.unsetenv)
+    unittest.TestCase._callSetUp = call_set_up
