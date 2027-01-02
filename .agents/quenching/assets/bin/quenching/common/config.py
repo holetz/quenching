@@ -11,7 +11,6 @@ import os
 import re
 import stat
 
-from quenching.common import store_mark
 from quenching.common.git import _git, read_remote_url, remember_remote_url, remembered_remote_url
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
@@ -295,6 +294,7 @@ def _read_noting(provider: ConfigProvider, repo: str) -> tuple[dict | None, dict
     """What `provider` reads for `repo`. A file that names Postgres is remembered by the clone."""
     document, info = provider.read(repo)
     if provider.name == DEFAULT_PROVIDER and store_declaration(document) == "postgres":
+        from quenching.common import store_mark     # a repository on git never pays for it here
         store_mark.note(*governed_checkouts(repo))
     return document, info
 
@@ -400,7 +400,10 @@ def _remembered_part(root: str, home: str | None) -> str | None:
     """The folder below `home` whose own configuration named Postgres in this clone and is lost: it goes on
     governing while the file of `home` names no store."""
     start = os.path.abspath(root)
-    if start == home or not (part := store_mark.part_below(start, home)):
+    if start == home or os.path.lexists(os.path.join(start, ".git")):
+        return None                 # nothing lies between them
+    from quenching.common import store_mark         # the import budget of `cq`
+    if not (part := store_mark.part_below(start, home)):
         return None
     provider = active_provider()[0]
     if home and provider and store_declaration(provider.read(home)[0]) != "undeclared":
