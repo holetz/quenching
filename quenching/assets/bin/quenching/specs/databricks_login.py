@@ -65,6 +65,10 @@ class DatabricksLogin:
     #: For how long `pg_transport` tries to connect again: a Lakebase database suspends when idle.
     wake_s = WAKE_S
 
+    def said(self) -> dict:
+        """What `database status` and `doctor` show of this login: nothing a variable holds."""
+        return {"source": "databricks", "profile": self.profile, "endpoint": self.declared}
+
     # -- the login ---------------------------------------------------------------- #
     def __call__(self) -> dict:
         """`{user, password, options}` of one login."""
@@ -130,8 +134,8 @@ class DatabricksLogin:
             command = self._login_command()
             return _refusal("sp-databricks-login", "the Databricks CLI has no valid login for the profile "
                             f"`{self.profile}`; run `{command}` yourself", remedy=command)
-        check = shell_line([CLI, "postgres", "get-endpoint", self.declared if self.declared.startswith("env:")
-                            else self.endpoint, f"--profile={self.profile}"])
+        named = "<endpoint>" if self.declared.startswith("env:") else self.declared
+        check = shell_line([CLI, "postgres", "get-endpoint", named, f"--profile={self.profile}"])
         return _refusal("sp-databricks-failed", f"`databricks {' '.join(argv[:2])}` failed with exit "
                         f"{done.returncode}, and what it printed is left out. Check the endpoint, your access to "
                         f"the project and the network with `{check}`", remedy=check)
