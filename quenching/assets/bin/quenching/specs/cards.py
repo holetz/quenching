@@ -42,12 +42,15 @@ SUMMARY_MAX = 400
 def card_refusal(spec_id, verb: str, cause: dict, where: str | None = None) -> BackendRefusal:
     """A card write that failed AFTER the spec was written: loud, and never a rollback."""
     held = f"in {where}" if where and where != "the store" else f"on branch '{STORE_BRANCH}'"
+    way = cause.get("way")      # an item that has to be marked by hand: no later change does that
+    first = "" if cause.get("code") == "sp-card-not-a-card" else "fix the tracker access, "
+    then = f"{first}{way}, and then " if way else "fix the tracker access and "
     return BackendRefusal({
         "code": "sp-card-failed", "exit": 2, "id": spec_id, "cause": cause.get("code"),
         "message": f"spec {spec_id} is written, but its card could not be {verb}: "
                    f"{cause.get('message', 'the tracker refused')} — the spec {held} is the "
-                   "source of truth and was not rolled back; fix the "
-                   "tracker access and make any lifecycle change again to refresh the card"})
+                   f"source of truth and was not rolled back; {then}"
+                   "make any lifecycle change again to refresh the card"})
 
 
 #: The failures of the cards written after a transaction, until the command that wrote says them.
@@ -205,6 +208,10 @@ class CardClient:
         """Whether the item carries the mark of a card."""
         raise NotImplementedError
 
+    def mark_way(self, number: int) -> str:                  # pragma: no cover - interface
+        """How a person gives the item that mark, in the form its provider shows."""
+        raise NotImplementedError
+
     def close_orphan(self, number: int) -> bool:
         """Best effort: close a card whose spec was never written. True when it was closed."""
         return False
@@ -280,6 +287,9 @@ class GitHubCard(CardClient):
 
     def marked(self, number: int) -> bool:
         return bool(_MARKED.match(self.read(number)["body"]))
+
+    def mark_way(self, number: int) -> str:
+        return f"write `{CARD_MARKER}` as the very first thing of the body of issue #{number}"
 
 
 class AzureCard(CardClient):
@@ -409,6 +419,10 @@ class AzureCard(CardClient):
     def marked(self, number: int) -> bool:
         item = self._az(f"reading work item {number}", "work-item", "show", "--id", str(number))
         return bool(_MARKED.match(str(((item or {}).get("fields") or {}).get("System.Description") or "")))
+
+    def mark_way(self, number: int) -> str:
+        return (f"make `quenching-card` the first line of the Description of work item #{number} "
+                "(as HTML, `<div>quenching-card</div>`)")
 
     def read(self, number: int) -> dict:
         item = self._az(f"reading work item {number}", "work-item", "show", "--id", str(number))

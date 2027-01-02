@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -141,6 +142,30 @@ class Release(unittest.TestCase):
         self.assertIsNone(regenerate_copies(str(self.target)))
         self.assertIn("not refreshed", surface_left(str(self.target)))
         self.assertFalse(list(self.tmp.rglob("RAN")), "the target's code ran")
+
+    def test_the_cq_of_another_worktree_releases_nothing_and_names_the_one_that_does(self):
+        self.init()
+        source = self.target / "quenching"
+        copy_source(source)
+        following = self.repository(source)
+        shutil.copy(PLUGIN / "assets/modules.json", source / "assets/modules.json")
+        (self.target / ".agents/.quenching-deploy.json").unlink()
+        cq = source / "assets/bin/cq"
+        done = self.run_in(self.target, sys.executable, str(cq), "deploy", "--target", ".", "--write")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.commit(following)
+        other = self.tmp / "other"
+        self.git("worktree", "add", "-q", "--detach", str(other))
+        head = self.git("rev-parse", "HEAD")
+        done = self.run_in(self.target, sys.executable, str(other / "quenching/assets/bin/cq"), "specs",
+                           "release", following, "--json")
+        said = json.loads(done.stdout)
+        self.assertEqual((2, "sp-release-other-worktree"), (done.returncode, said.get("code")), said)
+        self.assertEqual((head, ""), (self.git("rev-parse", "HEAD"), self.git("tag", "-l")))
+        named = shlex.split(said["message"].split("`")[-2], posix=os.name != "nt")
+        done = self.run_in(self.target, *(word.strip('"') for word in named), "--json")
+        self.assertEqual(following, json.loads(done.stdout).get("newVersion"), done.stdout + done.stderr)
+        self.assertEqual(following, (self.target / ".agents/quenching/VERSION").read_text().strip())
 
     def test_the_running_source_refreshes_its_own_surface(self):
         self.init()

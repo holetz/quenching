@@ -12,7 +12,7 @@ from quenching.git.ignored import declared_regenerable
 from quenching.specs.backends.base import stamp_refusal
 from quenching.specs.commands.output import Emitter
 from quenching.specs.release import (
-    SEMVER_RE, breaking_refusal, bump_release_artifacts, dirty_paths, newly_tracked, regenerate_copies, repo_release_artifacts,
+    SEMVER_RE, breaking_refusal, bump_release_artifacts, dirty_paths, foreign_worktree, newly_tracked, regenerate_copies, repo_release_artifacts,
     rollback_release, stamp_released_version, stamp_upgrade_actions, surface_left, untracked_files,
 )
 
@@ -87,6 +87,9 @@ def cmd_release(args, root: str, out: Emitter) -> int:
                                                f"primary branch '{primary}' — the "
                                                f"bump must be committed on the primary "
                                                f"branch so the release tag carries it"})
+
+    if other := foreign_worktree(repo, new_version):
+        return out.emit_err(args.json, {"code": "sp-release-other-worktree", "exit": 2, "message": other})
 
     rules = declared_regenerable(cfg)
     try:

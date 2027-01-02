@@ -12,6 +12,7 @@ from _move_repo import MoveRepo
 
 from quenching.specs import claims
 from quenching.specs.backends import postgres
+from quenching.specs.backends.pg_transport import Psql, Unanswered
 from quenching.specs.commands import move_store
 
 
@@ -43,6 +44,28 @@ class Tells(MoveRepo):
         self.assertNotIn("nothing was", said["message"])
         self.assertIn("holds a copy of the specs and stays closed", said["message"])
         self.assertTrue(self.move("git", "--write")["config"]["applied"])
+
+    def test_a_lost_answer_of_the_opening_is_not_said_as_a_closed_store(self):
+        run, send, lost = postgres.run_script, Psql.send, []
+
+        def opening(address, sql):
+            run(address, sql)
+            if "set state = 'open' where name" in sql.rstrip().splitlines()[-1]:     # committed, and no answer
+                lost.append(True)
+                raise Unanswered({"code": "sp-pg-unanswered", "exit": 2, "message": "gave no answer"})
+
+        def gone(psql, *given):
+            if lost:
+                raise Unanswered({"code": "sp-pg-unanswered", "exit": 2, "message": "gave no answer"})
+            return send(psql, *given)
+
+        with mock.patch.object(postgres, "run_script", opening), mock.patch.object(Psql, "send", gone):
+            said = self.move("postgres", "--write", code=2)
+        self.assertNotIn("stays closed", said["message"])
+        self.assertIn("whether it opened is not known", said["message"])
+        self.assertIn("cq specs move-store --to postgres --write", said["message"])
+        self.assertTrue(self.move("postgres", "--write")["config"]["applied"])
+        self.assertEqual("open", self.states()["postgres"])
 
     def test_a_credential_lost_during_a_move_is_said_as_it_is(self):
         run = move_store.Move.run

@@ -713,7 +713,7 @@ class PostgresBackend(TreeBackend):
         rewrites that item: only one that carries the mark of a card."""
         if client.marked(number):
             return None
-        return {"code": "sp-card-not-a-card",
+        return {"code": "sp-card-not-a-card", "way": client.mark_way(number),
                 "message": f"the item #{number} does not carry the mark of a card, so nothing was written to it"}
 
     def _with_card(self, text: str, card: int | None) -> str:
@@ -754,12 +754,15 @@ class PostgresBackend(TreeBackend):
 
     def _adopt_card(self, spec_id: int, number: int) -> None:
         from quenching.specs import cards
+        client = None
         try:
             info = self._newest([spec_id])[0][spec_id]
             client = self.card()
             client.update(number, cards.card_state(info))
         except Exception as exc:
             cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
+            if client is not None:
+                cause = {**cause, "way": client.mark_way(number)}
             cards.report([cards.card_refusal(spec_id, "rewritten as a thin card", cause, self.place).err])
 
     def _newest(self, ids: list[int], holding: list[int] = ()) -> tuple[dict[int, dict], dict, list[int]]:

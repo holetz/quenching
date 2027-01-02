@@ -555,6 +555,15 @@ class FolderListingDrift(unittest.TestCase):
     def test_a_row_that_says_what_the_doc_says_is_quiet(self):
         self.assertEqual([], self._drift("How we import"))
 
+    def test_a_row_that_holds_the_comment_of_its_description_is_quiet(self):
+        described = "How we <!-- a note --> import"
+        fixture = _generated_fixture(("imports.md",), "How we import")
+        fixture["standards/code/imports.md"] = _standard("Imports", described)
+        fixture["standards/code/index.md"] = (
+            f"# code\n\n| Doc | Covers |\n| --- | --- |\n| [imports.md](imports.md) | {described} |\n")
+        self.assertEqual([], [msg for _s, rel, code, msg in _validated(fixture)
+                              if code == "generated-listing-drift" and rel == "standards/code/index.md"])
+
     def test_a_table_of_other_columns_is_not_a_listing(self):
         self.assertEqual([], self._drift("the platform team", "| Doc | Owner |"))
 

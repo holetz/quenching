@@ -36,6 +36,7 @@ from quenching.common.config import (CONFIG_FILE, CONFIG_FILES_IN_GIT, DEFAULT_P
                                      active_provider, load_config)
 from quenching.common.git import _git, _git_run
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
+from quenching.common.tools import program_from_root, top_program_hint
 from quenching.git import window
 from quenching.git.base import branch_flow
 from quenching.git.inventory import InventoryRefusal
@@ -319,11 +320,13 @@ def _called(repo: str, command: str, found: dict, timeout: int) -> tuple[str | N
     request = {"version": 1, **{k: found[k] for k in ("delivery", "kind", "commit")},
                "steps": [row["step"] for row in found["steps"]]}
     try:
-        code, out, err = _run_tree(shlex.split(command), json.dumps(request), repo, timeout)
+        argv = program_from_root(shlex.split(command), repo)
+        code, out, err = _run_tree(argv, json.dumps(request), repo, timeout)
     except subprocess.TimeoutExpired:
         return None, f"timed out after {timeout}s"
     except (OSError, ValueError) as exc:
-        return None, f"could not run: {exc}"
+        hint = top_program_hint(argv[0], repo) if isinstance(exc, FileNotFoundError) else ""
+        return None, f"could not run: {exc}{hint}"
     said = (err.strip() or out.strip())[-STDERR_LIMIT:]
     return (out, "") if code == 0 else (None, f"exited {code}" + (f": {said}" if said else ""))
 
