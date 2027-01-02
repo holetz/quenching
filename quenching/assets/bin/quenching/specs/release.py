@@ -358,7 +358,7 @@ def foreign_worktree(repo: str, version: str) -> str | None:
     from quenching.deploy.cli import _worktree_of_source
     if not _worktree_of_source(Path(repo)):
         return None
-    own = shell_line([os.path.join(repo, "quenching", "assets", "bin", "cq"), "specs", "release", version])
+    own = shell_line([sys.executable, os.path.join(repo, "quenching", "assets", "bin", "cq"), "specs", "release", version])
     return ("this is another worktree of the source that is running, and its `cq` would not refresh the "
             f"surface deployed here; nothing was written — release with the worktree's own `{own}`")
 

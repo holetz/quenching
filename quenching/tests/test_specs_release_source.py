@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -160,9 +161,10 @@ class Release(unittest.TestCase):
                            "release", following, "--json")
         said = json.loads(done.stdout)
         self.assertEqual((2, "sp-release-other-worktree"), (done.returncode, said.get("code")), said)
-        self.assertIn(f"{cq} specs release {following}", said["message"])
         self.assertEqual((head, ""), (self.git("rev-parse", "HEAD"), self.git("tag", "-l")))
-        self.assertEqual(following, self.release(following, cq)["newVersion"])
+        named = shlex.split(said["message"].split("`")[-2], posix=os.name != "nt")
+        done = self.run_in(self.target, *(word.strip('"') for word in named), "--json")
+        self.assertEqual(following, json.loads(done.stdout).get("newVersion"), done.stdout + done.stderr)
         self.assertEqual(following, (self.target / ".agents/quenching/VERSION").read_text().strip())
 
     def test_the_running_source_refreshes_its_own_surface(self):
