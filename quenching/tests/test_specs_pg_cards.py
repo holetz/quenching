@@ -153,6 +153,33 @@ class Cards(PgRepo):
             client.read = lambda number, body=body: {"body": body}
             self.assertEqual(said, client.marked(1), body)
 
+    def test_a_failed_adoption_and_the_refusal_after_it_name_the_mark_that_mends_it(self):
+        held = json.loads(self.state.read_text(encoding="utf-8"))
+        _fake_gh.add_issue(held, 7, "A bug", "It breaks.")
+        self.state.write_text(json.dumps(held), encoding="utf-8")
+        before = held["issues"]["7"]
+        way = "write `<!-- quenching-card -->` as the very first thing of the body of issue #7"
+        self.fault("update")
+        code, said = self.cq("specs", "new", "Fix it", "--card", "7")
+        (failure,) = said["cardFailures"]
+        self.assertIn(way, failure["message"])
+        spec = str(said["id"])
+        held = json.loads(self.state.read_text(encoding="utf-8"))
+        held["faults"], held["issues"]["7"] = {}, before      # the fake applies a write it then refuses
+        self.state.write_text(json.dumps(held), encoding="utf-8")
+        (failure,) = self.cq("specs", "tags", spec, "front:specs")[1]["cardFailures"]
+        self.assertEqual("sp-card-not-a-card", failure["cause"])
+        self.assertIn(way, failure["message"])
+        held = json.loads(self.state.read_text(encoding="utf-8"))
+        held["issues"]["7"]["body"] = "<!-- quenching-card -->\n" + held["issues"]["7"]["body"]
+        self.state.write_text(json.dumps(held), encoding="utf-8")
+        self.ok("specs", "tags", spec, "front:plugin")
+        self.assertIn(f"`cq specs show {spec}`", self.issues()["7"]["body"])
+        azure = AzureCard("o", "p", ".")
+        self.assertIn("`<div>quenching-card</div>`", azure.mark_way(7))
+        azure._az = lambda *argv: {"fields": {"System.Description": "<div>quenching-card</div><p>It breaks.</p>"}}
+        self.assertTrue(azure.marked(7))
+
     def test_a_composite_moves_with_the_member_its_tasks_list(self):
         member, epic = self.spec("Member"), self.ok("specs", "new", "Whole", "--level", "epic")["id"]
         self.ok("specs", "section", str(epic), "Tasks", "--write",
