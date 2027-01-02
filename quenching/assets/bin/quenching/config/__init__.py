@@ -180,6 +180,12 @@ def cmd_init(args) -> int:
             "message": f"{name} is gone from the working tree and HEAD still tracks it; init would "
                        "write over what it declares, so nothing was written",
             "remedy": f"run `{restore}`, or commit the deletion if it was meant"}, args.json)
+    if hidden := hidden_config(find_repo_root(root)):
+        return refuse({
+            "code": "cq-config-unparseable", "config": hidden,
+            "message": f"{config_name(hidden)}: {UNREADABLE}; nothing was written",
+            "remedy": "fix or remove what is there (a link to a folder that does not exist is one case), "
+                      "then run the command again"}, args.json)
     document = seed_document(root)
     if args.write:
         os.makedirs(os.path.dirname(path), exist_ok=True)
