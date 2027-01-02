@@ -69,6 +69,26 @@ class TheExemption(unittest.TestCase):
                 self.assertFalse(has_email(text))
 
 
+class TheScpRemoteOfAnotherUser(unittest.TestCase):
+    """A plain user and a path with a `/` or a `.git` end make an address of git, not an e-mail
+    (spec 3405)."""
+
+    def test_the_address_passes(self):
+        for text in ("deploy@host.example.test:repo/site.git", "ssh_ci@host.example.test:/srv/repo",
+                     "clone deploy@host.example.test:site.git now", "`ci-1@10.example.test:~ana/repo`"):
+            with self.subTest(text=text):
+                self.assertFalse(has_email(text))
+
+    def test_what_is_in_doubt_stays_an_e_mail(self):
+        for text in (f"mailto:{ADDRESS}", "mailto:deploy@host.example.test:a/b",
+                     f"{ADDRESS}:repo/site.git", "ana+x@example.test:a/b", "Ana@example.test:a/b",
+                     "ana@example.test: a/b", "ana@example.test:today", "ana@example.test:22/repo",
+                     "ana@example.test:22", "ssh://ana@example.test:22/repo",
+                     "ana@example.test:x.github.io"):
+            with self.subTest(text=text):
+                self.assertTrue(has_email(text))
+
+
 class TheLinearTime(unittest.TestCase):
     """CPU time and a ratio between two sizes, so a loaded runner changes nothing (spec 2863)."""
 
