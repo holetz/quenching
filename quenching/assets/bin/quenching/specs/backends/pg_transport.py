@@ -122,6 +122,8 @@ class Psql:
         self.address = address
         self.timeout = timeout
         self.statements = 0                     # how many were sent, for who measures a command
+        self._secrets: set[str] = set()         # what a login answered, which no message holds
+        self._role = address.user               # the one of the last login
         self._child: subprocess.Popen | None = None
         self._said: queue.Queue = queue.Queue()
         self._errors: queue.Queue = queue.Queue()
@@ -165,6 +167,8 @@ class Psql:
             why = self._shown(said) or state
             if self.address.chosen():
                 why = f"{why} (SQLSTATE {state})"
+            if state == "42501" and (token := self.address.login) and hasattr(token, "grant_command"):
+                why = f"{why}; who prepares the database runs `{token.grant_command(self._role)}`"
             raise BackendRefusal(_refusal(
                 "sp-pg-unreachable" if away else "sp-pg-denied",
                 f"the database refused the statement: {why}", sqlstate=state))
@@ -188,6 +192,9 @@ class Psql:
         self.close()
         self._said, self._errors = queue.Queue(), queue.Queue()
         at = self.address.logging_in()
+        self._role = at.user
+        if at.password:
+            self._secrets.add(at.password)
         argv = [self.address.psql, "-X", "-q", "-A", "-t", "-w", "-v", "VERBOSITY=terse", "-d",
                 at.conninfo()]
         try:
@@ -202,9 +209,8 @@ class Psql:
             _, version, _ = self._exchange(b"", ":VERSION_NUM", CONNECT_TIMEOUT_S + 5)
         except Unanswered as lost:
             self.close()
-            if at.password:
-                lost.err["message"] = lost.err["message"].replace(at.password, "***")
-            raise self._not_connected(lost) from None
+            lost.err["message"] = self._masked(lost.err["message"])
+            raise self._not_connected(lost, at.user) from None
         except BaseException:
             self.close()
             raise
@@ -252,11 +258,26 @@ class Psql:
                                    f"the database at {self.address.shown('host')} gave no answer: {why}",
                                    **({"timedOut": True} if timed_out else {})))
 
-    def _not_connected(self, lost: Unanswered) -> BackendRefusal:
+    def _masked(self, text: str) -> str:
+        for secret in (self.address.password, *self._secrets):
+            if secret:
+                text = text.replace(secret, "***")
+        return text
+
+    def _not_connected(self, lost: Unanswered, user: str) -> BackendRefusal:
         said = lost.err["message"]
         denied = any(word in said for word in _TURNED_AWAY) and not any(word in said for word in _AWAY_WORDS)
         if denied:                  # the server answered: it is the login it turned away
             said = said.replace("gave no answer", "turned the login away", 1)
+            if (token := self.address.login) and hasattr(token, "role_missing"):
+                if "permission denied" in said:
+                    command = token.grant_command(user)
+                    return BackendRefusal(_refusal(
+                        "sp-databricks-permission", f"{said}. The role has no permission on the database: who "
+                        f"prepares it runs `{command}`; nothing was read or written", remedy=command))
+                if "authentication failed" in said or ("role " in said and "does not exist" in said):
+                    code, way = token.role_missing(user)
+                    return BackendRefusal(_refusal(code, f"{said}. {way}; nothing was read or written"))
             return BackendRefusal(_refusal(
                 "sp-pg-denied", f"{said}. Check the user, the password, the database and the TLS "
                 "options of the store; nothing was read or written"))
@@ -280,9 +301,8 @@ class Psql:
             held = ", ".join(f"`{phrase}`" for phrase in _PHRASES if phrase in text)
             return (f"what `psql` said is left out, as it can repeat what {' and '.join(chosen)} holds"
                     + (f"; among its words: {held}" if held else ""))
-        if self.address.password:
-            text = text.replace(self.address.password, "***")
-        if "user" in self.address.named:
+        text = self._masked(text)
+        if "user" in self.address.named and self.address.user:
             text = text.replace(self.address.user, self.address.named["user"])
         return text
 
