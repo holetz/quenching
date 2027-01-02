@@ -151,6 +151,18 @@ class Claims(PgRepo):
                 store.swap("7", None, mine.held)
         self.assertEqual("a:1", store.read("7")[1]["holder"])
 
+    def test_a_lost_answer_whose_row_cannot_be_read_again_is_not_known(self):
+        store = claims.open_store(str(self.repo))
+        new = claims.new_lease("7", "a:1", None, 45, store.now())
+        gone = postgres.BackendRefusal({"code": "sp-pg-unreachable", "exit": 2, "message": "nothing was written"})
+        lost = postgres.Unanswered({"message": "no answer", "code": "sp-pg-unanswered", "exit": 2})
+        with mock.patch.object(store.store.psql, "send", side_effect=lost), \
+                mock.patch.object(store, "_rows", side_effect=gone), \
+                self.assertRaises(claims.ClaimError) as caught:
+            store.swap("7", new, None)
+        self.assertEqual("sp-pg-unanswered", caught.exception.code)
+        self.assertNotIn("nothing was written", str(caught.exception))
+
     def test_the_read_only_guard_and_a_closed_repository_refuse_a_claim(self):
         with mock.patch.dict("os.environ", {"QUENCHING_SPECS_READ_ONLY": "1"}):
             code, said = self.claim("acquire")

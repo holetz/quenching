@@ -19,6 +19,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 import _ready
+from _environment import end_senders, environment, hold_environment
 from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
 from quenching.common import git as common_git
@@ -47,10 +48,8 @@ def _supports(*argv) -> bool:
 class Unread(GitStoreFixture):
     def setUp(self):
         super().setUp()
-        env = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0", "QUENCHING_ACTOR": "bruno",
+        hold_environment(self, {roles.AGENT_ENV: "0", "QUENCHING_ACTOR": "bruno",
                                            git_mod.NO_FETCH_ENV: "1"})
-        env.start()
-        self.addCleanup(env.stop)
         self.path = self.clone("a")
         os.makedirs(os.path.join(self.path, ".agents"))
         with open(os.path.join(self.path, ".agents", "quenching.json"), "w") as fh:
@@ -60,6 +59,7 @@ class Unread(GitStoreFixture):
         store.write_config({"people": PEOPLE, "rolePolicy": {"mode": "enforce"}})
         store.push()
         self.addCleanup(mock.patch.stopall)
+        self.addCleanup(end_senders)        # runs before: stopall puts the environment back too
 
     def run_cli(self, *argv):
         git_mod._STORES.clear()
@@ -231,7 +231,7 @@ class Unread(GitStoreFixture):
     def test_a_permitted_write_ends_in_a_result_when_the_file_stops_naming_the_store(self):
         post = self.open_portal()
         self.rewrite_file(self.STAYED)
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+        with environment({"QUENCHING_ACTOR": "ana"}):
             with self.subTest("portal"):
                 status, answer = post("portfolio/milestone-new",
                                       {"name": "M", "due": "2027-01-01"})
@@ -248,7 +248,7 @@ class Unread(GitStoreFixture):
 
     def test_a_file_broken_between_the_write_and_the_answer_still_says_what_was_written(self):
         self.open_portal()
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+        with environment({"QUENCHING_ACTOR": "ana"}):
             for write, argv, said in (
                     ("update_element", ("milestone-set", "m1", "--name", "M"),
                      lambda a: a["milestone"]["name"] == "M"),
@@ -269,7 +269,7 @@ class Unread(GitStoreFixture):
     def test_who_the_policy_admits_still_writes_after_the_file_is_gone(self):
         post = self.open_portal()
         self.rewrite_file(None)
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+        with environment({"QUENCHING_ACTOR": "ana"}):
             status, answer = post("portfolio/milestone-new", {"id": "m1", "name": "M", "due": "2027-01-01"})
         self.assertEqual((200, True), (status, answer.get("ok")), answer)
 
@@ -375,7 +375,7 @@ class Unread(GitStoreFixture):
                 self.publish_config('{"specs": {}}')
             for text in (whole, inside, escaped):
                 with self.subTest(where=where, text=text), \
-                        mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": str(user)}):
+                        environment({"QUENCHING_USER_CONFIG": str(user)}):
                     user.write_text(f"{{{text}}}" if where == "user" else "{}", encoding="utf-8")
                     if where == "store":
                         self.publish_config(f"{{{text}}}")
@@ -448,7 +448,7 @@ class Unread(GitStoreFixture):
                         self.assertEqual(before, _sh(self.path, "for-each-ref", "refs/quenching"))
 
     def test_a_store_that_did_not_open_is_asked_again_by_the_next_command(self):
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+        with environment({"QUENCHING_ACTOR": "ana"}):
             with self.file_away_during_the_check('{"backend": "git"}', True, left='{"backend": "github"}'):
                 self.assertEqual(2, self.held("milestone-set", "m1", "--name", "M")[0])
             code, answer = self.held("milestone-set", "m1", "--name", "M")
@@ -547,7 +547,7 @@ class Unread(GitStoreFixture):
                     "storeRead": lambda: json.loads(self.run_cli("list", "--json")[1])["storeRead"]}
             for name, ask in asks.items():
                 with self.subTest(kind, answer=name), \
-                        mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: ""}):
+                        environment({git_mod.NO_FETCH_ENV: ""}):
                     shutil.rmtree(os.environ["XDG_CACHE_HOME"], True)
                     message = ask()["message"]
                     self.assertIn("<origin>", message)
@@ -626,10 +626,8 @@ class NeverRead(GitStoreFixture):
 
     def setUp(self):
         super().setUp()
-        env = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0", "QUENCHING_ACTOR": "bruno",
+        hold_environment(self, {roles.AGENT_ENV: "0", "QUENCHING_ACTOR": "bruno",
                                            git_mod.NO_FETCH_ENV: ""})
-        env.start()
-        self.addCleanup(env.stop)
 
     def checkout(self, name):
         path = self.clone(name)
@@ -786,7 +784,7 @@ class NeverRead(GitStoreFixture):
     def test_fetching_off_with_no_local_ref_refuses_the_write_and_says_the_way_out(self):
         path, _ = self.held_clone()
         before = _sh(self.tmp, "ls-remote", self.remote, "refs/heads/quenching")
-        with mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
+        with environment({git_mod.NO_FETCH_ENV: "1"}):
             code, payload = self.capture(path, "x")
         self.assertEqual((2, "sp-role-policy-unread"), (code, payload.get("code")), payload)
         self.assertIn("unset QUENCHING_SPECS_NO_FETCH", payload["message"])
@@ -795,7 +793,7 @@ class NeverRead(GitStoreFixture):
 
     def test_fetching_off_a_repository_started_here_takes_the_first_spec(self):
         for name, commit in (("off-unborn", False), ("off-committed", True)):
-            with self.subTest(name), mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
+            with self.subTest(name), environment({git_mod.NO_FETCH_ENV: "1"}):
                 code, payload = self.capture(self.started(name, commit), "first")
                 self.assertEqual(0, code, payload)
 

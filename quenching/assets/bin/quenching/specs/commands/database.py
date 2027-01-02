@@ -95,11 +95,14 @@ def _declared(root: str) -> tuple[Address | None, str, dict]:
     return address, repository, refusal
 
 
-def missing_lines(held: dict, repository: str, origin: str, base: str | None = None) -> list[str]:
+def missing_lines(held: dict, repository: str, origin: str, base: str | None = None,
+                  login=None) -> list[str]:
     known = max(shape_steps())
     if not held["schema"]:
         return [f"the shape is not prepared: `{PREPARE}`"]
     out = [f"the login may not {right}" for right in held["denied"]]
+    if out and hasattr(login, "grant_command"):
+        out.append(f"who prepares the database runs `{login.grant_command(held['user'])}`")
     if held["step"] < known and not held["denied"]:
         out.append(f"the shape is at {held['step']} and this `cq` writes at {known}: `{PREPARE}`")
     if not held["registered"] and not held["denied"]:
@@ -124,7 +127,7 @@ def _status(args, root: str, out: Emitter, address: Address, repository: str) ->
     finally:
         psql.close()
     origin = without_credentials(origin_remote(root))
-    missing = missing_lines(held, repository, origin, root)
+    missing = missing_lines(held, repository, origin, root, address.login)
     if held["step"] and (refused := too_old_refusal(held["step"], held["writer"])):
         missing = [refused.err["message"]]
     where = {"host": address.shown("host"), "port": address.shown("port"), "database": address.shown("database"),
@@ -138,6 +141,10 @@ def _status(args, root: str, out: Emitter, address: Address, repository: str) ->
              f"TLS {where['tls']})\nshape {shape['database']} of {shape['cq']}; repository {repository} "
              + ("registered" if held["registered"] else "not registered")
              + "".join(f"\n  missing: {line}" for line in missing))
+    if said := getattr(address.login, "said", None):
+        obj["login"] = said()
+        human += (f"\n  login: a token of the Databricks CLI, profile {obj['login']['profile']}, endpoint "
+                  f"{obj['login']['endpoint']}")
     out.emit(args.json, obj, human)
     return FINDINGS if missing else OK
 
