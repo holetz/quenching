@@ -169,10 +169,10 @@ def planned_file(root: str, to: str) -> tuple[str, str, str]:
 
 # -- the two stores ------------------------------------------------------------------ #
 @contextlib.contextmanager
-def both_stores(root: str):
+def both_stores(root: str, write: bool):
     """`{kind: store}`, each an instance that reads and writes a closed store too."""
     from quenching.specs.backends.postgres import open_postgres_to_move   # a git repository seldom loads it
-    database, refusal = open_postgres_to_move(root)
+    database, refusal = open_postgres_to_move(root, write)
     if refusal:
         if refusal.get("key") == "specs.store.postgres":
             refusal = {**refusal, "message": "a move needs to know the database: declare `specs.store.postgres` "
@@ -389,7 +389,7 @@ def carry(root: str, write: bool) -> dict:
     """Apply to the database what this clone had not sent to the branch. Each write lands over the document
     it was made from, and one over a document that changed stays here, beside the other text."""
     _judge_repository(root, "postgres")
-    with both_stores(root) as stores:
+    with both_stores(root, write) as stores:
         branch, database = stores["git"], stores["postgres"]
         left, there = branch.read_whole(texts=False), database.read_whole(texts=False)
         if left.state != MOVED_STATE or left.mark.get("to") != "postgres" or there.state != OPEN_STATE:
@@ -532,7 +532,7 @@ def move_store(root: str, to: str, write: bool) -> dict:
     changes = declared != to
     # Asked before the move: a file that is gone by its end no longer says which folders it governs.
     governed = governed_checkouts(find_repo_root(root)) if write else ()
-    with both_stores(root) as stores:
+    with both_stores(root, write) as stores:
         move = Move(root, to, stores)
         used = database_named(stores["postgres"].psql.address, stores["postgres"].repository)
         if write:

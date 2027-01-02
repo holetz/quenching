@@ -439,6 +439,7 @@ class PostgresBackend(TreeBackend):
             raise refused
         if held["state"] is None:
             raise self.no_repository()
+        self.opened_open = held["state"] == OPEN_STATE
         if held["state"] != OPEN_STATE and self.heeds_mark:
             raise closed_store(held["state"], self.where, self._mark()[2])
         if held["step"] < max(shape_steps()):
@@ -1311,8 +1312,9 @@ def _remember(root: str) -> None:
         store_mark.note(*governed_checkouts(find_repo_root(root)))
 
 
-def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
-    """The Postgres store for who moves a store: an instance of its own, which reads a closed one too."""
+def open_postgres_to_move(root: str, write: bool = False) -> tuple[PostgresBackend | None, dict]:
+    """The Postgres store for who moves a store: an instance of its own, which reads a closed one too.
+    Only a move that writes leaves the note of the clone, and only of an open store."""
     from quenching.specs.store import postgres_address
     address, repository, refusal = postgres_address(root)
     if refusal:
@@ -1324,7 +1326,8 @@ def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
     except BackendRefusal as refused:
         store.close()
         return None, refused.err
-    _remember(root)
+    if write and store.opened_open:
+        _remember(root)
     return store, {}
 
 
