@@ -286,17 +286,8 @@ def repository_document(root: str) -> tuple[dict | None, dict, dict | None]:
     provider, refusal = active_provider()
     if provider is None:
         return None, {"name": None, "path": None, "present": False, "unparseable": None}, refusal
-    document, info = _read_noting(provider, find_repo_root(root))
+    document, info = provider.read(find_repo_root(root))
     return document, info, None
-
-
-def _read_noting(provider: ConfigProvider, repo: str) -> tuple[dict | None, dict]:
-    """What `provider` reads for `repo`. A file that names Postgres is remembered by the clone."""
-    document, info = provider.read(repo)
-    if provider.name == DEFAULT_PROVIDER and store_declaration(document) == "postgres":
-        from quenching.common import store_mark     # a repository on git never pays for it here
-        store_mark.note(*governed_checkouts(repo))
-    return document, info
 
 
 # Embedded submodules git already named, `(top, config holder)`: `belongs_to` asks git for those.
@@ -931,7 +922,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     provider, refusal = active_provider()
     out["source"] = provider.name if provider else None
     out["providerRefusal"] = refusal
-    obj, info = _read_noting(provider, repo) if provider else (None, {
+    obj, info = provider.read(repo) if provider else (None, {
         "name": None, "path": path, "present": False, "unparseable": None})
     out["path"] = info["path"]
     out["present"] = info["present"]

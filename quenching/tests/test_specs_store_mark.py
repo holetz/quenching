@@ -12,7 +12,7 @@ from quenching.specs.backends import open_backend
 
 
 class TheMark(MarkRepo):
-    def test_a_file_that_names_postgres_is_noted_once_and_git_sees_nothing(self):
+    def test_a_clone_that_used_postgres_is_noted_once_and_git_sees_nothing(self):
         self.used_postgres()
         self.assertEqual(["at-"], self.marks())
         self.assertEqual("?? .agents/", self.git("status", "--porcelain"))
@@ -28,13 +28,13 @@ class TheMark(MarkRepo):
     def test_a_note_that_cannot_be_written_stops_nothing(self):
         self.write(POSTGRES)
         with mock.patch.object(os, "makedirs", side_effect=PermissionError("read-only")):
-            self.assertEqual("postgres", load_config(self.root)["data"]["backend"])
+            self.uses(self.root)
         self.assertEqual([], self.marks())
 
     def test_a_process_follows_a_mark_another_one_took_away(self):
         self.used_postgres()
         store_mark.forget(self.root)
-        load_config(self.root)
+        self.uses(self.root)
         self.assertEqual(["at-"], self.marks())
 
 

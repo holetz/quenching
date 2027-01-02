@@ -15,9 +15,9 @@ from unittest import mock
 import _paths  # noqa: F401
 
 from quenching.common import config as config_mod
-from quenching.common.config import load_config
 from quenching.specs import backends
 from quenching.specs.backends import git as git_mod
+from quenching.specs.backends import postgres as postgres_mod
 
 CQ = str(pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq")
 REFUSED = (2, "sp-store-was-postgres")
@@ -49,6 +49,18 @@ class MarkRepo(unittest.TestCase):
         backends._BACKEND_CACHE.clear()
         git_mod._STORES.clear()
         config_mod._GOVERNED.clear()
+        postgres_mod._OPENED.clear()
+
+    def uses(self, at) -> None:
+        """A command in `at` opened the Postgres store, and it answered: there is no server here."""
+        user = self.top / "user.json"
+        user.write_text(json.dumps({"specs": {"credential": {"postgres": {
+            "source": "env", "user": "u", "env": "QUENCHING_MARK_SECRET"}}}}), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"QUENCHING_MARK_SECRET": "x"}), \
+                mock.patch.object(postgres_mod.PostgresBackend, "opens"):
+            store, refusal = postgres_mod.open_postgres_backend(str(at))
+        self.assertIsNotNone(store, refusal)
+        user.unlink()
 
     def git(self, *argv, cwd=None) -> str:
         return subprocess.run(["git", *argv], cwd=cwd or self.repo, check=True, capture_output=True,
@@ -80,9 +92,9 @@ class MarkRepo(unittest.TestCase):
         return path
 
     def used_postgres(self, folder=None, at=None) -> pathlib.Path:
-        """The file of `folder` named Postgres while a command ran in `at`; git tracks nothing of it."""
+        """A command in `at` used the Postgres store the file of `folder` names; git tracks nothing of it."""
         path = self.write(POSTGRES, folder)
-        load_config(str(at or folder or self.repo))
+        self.uses(at or folder or self.repo)
         self.new_process()
         return path
 
