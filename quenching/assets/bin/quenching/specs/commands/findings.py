@@ -118,8 +118,11 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
         and (not path or any(w["path"] == path or w["path"].startswith(path + "/")
                              for w in r["reported"].get("where", ())))])
     if args.titles:
-        titles = [f"{r['id']} {r['status']['state']} {r['reported']['title']}" for r in rows]
-        text, listed = [model.quoted(t) for t in titles], {"reported": {"titles": titles}}
+        titles: dict[str, list[str]] = {}
+        for r in rows:
+            titles.setdefault(r["status"]["state"], []).append(r["reported"]["title"])
+        text = [f"{state}: {model.quoted(t)}" for state, held_titles in titles.items() for t in held_titles]
+        listed = {"reported": {"titles": titles}}
     else:
         text = [line for r in rows for line in model.lines(r, whole=bool(ident))]
         listed = {"findings": rows}
