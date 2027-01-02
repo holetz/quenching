@@ -7,8 +7,10 @@ configuration is neither read nor written. It runs every CLI it finds, or the on
 
 OpenCode may send its first request before an MCP server has answered. So each CLI gets one private
 server for the control and the scout: once the control is offered a quenching tool, that server's
-MCP has answered, and a scout on it that lacks its own has been refused it (spec 3429). CI has none and skips; with `QUENCHING_OPENCODE_REQUIRED=1` an
-inconclusive run is a failure. See `docs/standards/automation/agents.md`.
+MCP has answered, and a scout on it that lacks its own has been refused it (spec 3429).
+
+CI has no OpenCode and skips the live test; with `QUENCHING_OPENCODE_REQUIRED=1` an inconclusive run
+is a failure. See `docs/standards/automation/agents.md`.
 """
 
 import _paths  # noqa: F401
