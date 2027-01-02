@@ -21,6 +21,7 @@ read-only guards block: a mirror's `read_only`, and `require_store_writes`
 (`QUENCHING_SPECS_READ_ONLY`, `SpecBackend.read_only`). A fetch is a read."""
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import json
@@ -50,7 +51,7 @@ from quenching.common.leak import (DenylistRefused, declared_denylist, guard_sto
                                    scan_text, store_refusal, unwritten)
 from quenching.common.remote import without_credentials
 from quenching.common.turn import turn
-from quenching.specs.backends.base import (NO_FETCH_ENV, BackendRefusal, SpecBackend)
+from quenching.specs.backends.base import (FRESH_FETCH_S, NO_FETCH_ENV, ApprovalRead, BackendRefusal, SpecBackend)
 from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, STORE_KINDS, closed_store, read_mark,
                                            ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
                                            RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _as_bytes,
@@ -59,6 +60,7 @@ from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, STORE_KINDS, 
 from quenching.specs import activity, elements
 from quenching.specs.parse import (board_state_of, derive_info)
 from quenching.specs.parse.fields import set_frontmatter_record
+from quenching.specs.parse.records import is_revoked
 
 
 STORE_BRANCH = "quenching"
@@ -76,12 +78,10 @@ CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
 #: How long a fetch repeats itself while this `.git` will not take the tracking ref.
 LOCK_RETRY_S = 5
-#: How long a write that first re-reads the remote waits for it (`fetch_now`).
-FRESH_FETCH_S = 10
 GIT_NO_ANSWER = 127   # git did not run, or ran past the timeout
 #: The one limit on a whole `specs new`, over every network command it runs.
 CREATE_DEADLINE_S = 30
-_OUT_OF_TIME = "the time limit for creating a spec ran out before the remote answered"
+_OUT_OF_TIME = "the time limit of this command ran out before the remote answered"
 PENDING_PREFIX = "refs/quenching/pending/"
 
 # A push the remote turned down because someone else moved the branch first — the one failure
@@ -508,13 +508,15 @@ class GitBackend(TreeBackend):
                            capture_output=True, timeout=GIT_TIMEOUT_S, check=False)
         return self.remote_url
 
-    def _fetch(self, resolve: bool = True, timeout: int | None = None) -> str | None:
+    def _fetch(self, resolve: bool = True, timeout: int | None = None,
+               beside: str | None = None) -> str | None:
         """One fetch of the store branch into the tracking ref; the tip, or None when the
         remote has no store branch yet. `resolve=False` skips reading the tip back, for a
-        caller that resolves it together with the pending ref."""
+        caller that resolves it together with the pending ref. `beside`: a pattern of refs the same
+        fetch mirrors, dropping here what the remote no longer has."""
         source = self._fetch_source()
-        argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
-                source, f"+refs/heads/{self.branch}:{self.tracking_ref}")
+        argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", *(("--prune",) if beside else ()),
+                source, f"+refs/heads/{self.branch}:{self.tracking_ref}", *((beside,) if beside else ()))
         code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
         absent, answered, lost, since = False, False, 0, 0.0
         while code not in (0, GIT_NO_ANSWER):
@@ -875,6 +877,62 @@ class GitBackend(TreeBackend):
         self._fetch(resolve=False, timeout=FRESH_FETCH_S)
         self._tip_memo = None          # the next read sees what was fetched
 
+    def _leases(self, spec_id: int, ask: bool = False) -> list[str] | None:
+        """The commits of the leases of a spec, whatever zeros pad its id: as the last look at the
+        remote left them here or, with `ask`, as it names them now. None with no answer."""
+        from quenching.specs import claims          # deferred: claims reads the backends
+        prefix = claims.CLAIMS if ask else claims.REMOTE_CLAIMS
+        code, out, _ = self._git("ls-remote", "--", self._fetch_source(), f"{prefix}*{spec_id}") if ask else \
+            self._git("for-each-ref", "--format=%(objectname)%09%(refname)", f"{prefix}*{spec_id}")
+        if code != 0:
+            return None
+        rows = (line.partition("\t") for line in out.decode("utf-8", "replace").splitlines())
+        return [sha for sha, _, ref in rows
+                if ref.startswith(prefix) and claims.canonical(ref[len(prefix):]) == str(spec_id)]
+
+    def _judged_leases(self, commits: list[str] | None) -> tuple[bool, bool]:
+        """`(a revocation is under way, one of them could not be read)`."""
+        from quenching.specs import claims
+        held, at = [claims.lease_at(self.repo_root, sha) for sha in commits or ()], claims.now()
+        return any(claims.revoking(claims.view(lease, "", at)) for lease in held), not all(held)
+
+    def told_of_revocation(self, spec_id: int) -> bool:
+        """Whether the last lease of the spec this clone saw is of a revocation that may still be
+        landing, so its copy is not to be believed. It asks the remote nothing."""
+        return self._judged_leases(self._leases(spec_id))[0]
+
+    def read_for_approval(self, spec_id: int) -> ApprovalRead:
+        """The one read of the remote an approval makes, before anything is judged: the store branch
+        and the leases of the spec in one fetch, within `FRESH_FETCH_S` or a lower limit of git. What
+        the command reads after it is that tip with this clone's unsent writes over it, and no other
+        read of it fetches: with no answer it goes on from the copy."""
+        from quenching.specs import claims
+        fresh = self._fetched_fresh() or self._cache_fresh()
+        pending, copy, shared, unread = None, None, None, None
+        with contextlib.suppress(BackendRefusal):   # a copy nobody can read says nothing
+            tip, pending = self._local_heads()
+            copy = self._spec_in(self._laid_over(tip, pending), spec_id)
+        with common_git.deadline(min(FRESH_FETCH_S, common_git.git_timeout_s())):
+            try:
+                self._fetch(resolve=False,
+                            beside=f"+{claims.CLAIMS}*{spec_id}:{claims.REMOTE_CLAIMS}*{spec_id}")
+            except BackendRefusal as refused:
+                unread = self.shown_refusal(refused.err["message"])
+                if not fresh:                       # what the copy says of the configuration is old too
+                    self.read_refusal = refused.err
+            self._tip_memo = None                   # the next read sees what was fetched
+            # A lease the remote names and this clone could not bring is known, and not read.
+            leases = self._leases(spec_id, ask=True) if unread or not self._saw_branch else None
+        revoking, lease_unread = self._judged_leases(self._leases(spec_id) if leases is None else leases)
+        if not unread:
+            with contextlib.suppress(BackendRefusal):       # the read that follows says it
+                shared = self._spec_in(self._snapshot(self._local_tip()), spec_id)
+        revoked = shared["frontmatter"].get("revoked") if shared and is_revoked(shared["frontmatter"]) else None
+        held = copy["frontmatter"] if copy else {}
+        # An approval written here over that very revocation, and not sent yet, knew of it.
+        unknown = held.get("approved") and not (pending and held.get("revoked") == revoked)
+        return ApprovalRead(revoking, lease_unread, revoked if unknown else None, shared, unread)
+
     def fetched_view(self) -> dict:
         """One fetch whatever the caches say, then what a read sees with it: `{"view": path ->
         blob, "conflicts": [...], "elements": [...]}`, the last being the element values the
@@ -1014,7 +1072,9 @@ class GitBackend(TreeBackend):
     def _view(self) -> "_Tree":
         """What a read sees: the remote tip with the clone's pending writes laid over it. The
         replay is computed in memory and never moves the pending ref — reads never write."""
-        tip, pending = self._heads()
+        return self._laid_over(*self._heads())
+
+    def _laid_over(self, tip: str | None, pending: str | None) -> "_Tree":
         if pending is None:
             return self._snapshot(tip)
         held = self._replayed

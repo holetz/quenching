@@ -681,7 +681,10 @@ class TreeBackend(SpecBackend):
         """The spec as everybody sees it now, this clone's unsent writes over it; everybody's own
         document when the two conflict. None when the store holds none. A store that does not
         answer refuses."""
-        snapshot = self._fresh(spec_id)
+        return self._spec_in(self._fresh(spec_id), spec_id)
+
+    def _spec_in(self, snapshot: Snapshot, spec_id: int) -> dict | None:
+        """The spec as `snapshot` holds it, or None."""
         index = self._index(snapshot)
         if spec_id not in index:
             return None
