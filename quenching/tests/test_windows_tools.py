@@ -48,19 +48,21 @@ class SkipCurrentFolder(unittest.TestCase):
                 mock.patch.object(tools.shutil, "which", tools._which), \
                 mock.patch.object(tools.os, "name", os_name):
             tools.skip_current_folder()
-            return dict(tools.os.environ), tools.declared_env()
+            # Windows upper-cases the names `os.environ` lists, so the value is asked of it.
+            return tools.os.environ.get(tools.CURRENT_FOLDER), tools.declared_env()
 
     def test_fora_do_windows_nada_muda(self):
-        self.assertEqual(({"A": "1"}, None), self.skip("posix", {"A": "1"}))
+        self.assertEqual((None, None), self.skip("posix", {"A": "1"}))
 
     def test_o_comando_declarado_recebe_o_ambiente_sem_a_variavel_que_o_cq_pos(self):
-        environment, declared = self.skip("nt", {"A": "1"})
-        self.assertEqual("quenching", environment[tools.CURRENT_FOLDER])
+        value, declared = self.skip("nt", {"A": "1"})
+        self.assertEqual("quenching", value)
         self.assertEqual({"A": "1"}, declared)
 
     def test_a_variavel_que_ja_estava_fica(self):
-        environment, declared = self.skip("nt", {tools.CURRENT_FOLDER: "1"})
-        self.assertEqual(environment, declared)
+        value, declared = self.skip("nt", {tools.CURRENT_FOLDER: "1"})
+        self.assertEqual("1", value)
+        self.assertEqual(["1"], list(declared.values()))
 
 
 class Doctor(unittest.TestCase):
