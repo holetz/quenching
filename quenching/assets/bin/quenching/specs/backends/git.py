@@ -51,7 +51,7 @@ from quenching.common.leak import (DenylistRefused, declared_denylist, guard_sto
                                    scan_text, store_refusal, unwritten)
 from quenching.common.remote import without_credentials
 from quenching.common.turn import turn
-from quenching.specs.backends.base import (NO_FETCH_ENV, ApprovalRead, BackendRefusal, SpecBackend)
+from quenching.specs.backends.base import (FRESH_FETCH_S, NO_FETCH_ENV, ApprovalRead, BackendRefusal, SpecBackend)
 from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, STORE_KINDS, closed_store, read_mark,
                                            ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
                                            RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _as_bytes,
@@ -78,8 +78,6 @@ CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
 #: How long a fetch repeats itself while this `.git` will not take the tracking ref.
 LOCK_RETRY_S = 5
-#: How long a write that first re-reads the remote waits for it (`fetch_now`).
-FRESH_FETCH_S = 10
 GIT_NO_ANSWER = 127   # git did not run, or ran past the timeout
 #: The one limit on a whole `specs new`, over every network command it runs.
 CREATE_DEADLINE_S = 30

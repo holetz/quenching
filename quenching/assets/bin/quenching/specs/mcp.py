@@ -681,8 +681,7 @@ def _revocation_note(spec: str, root: str) -> str:
         return ""
     from quenching.common.git import deadline
     from quenching.specs.backends import open_backend
-    from quenching.specs.backends.base import BackendRefusal
-    from quenching.specs.backends.git import FRESH_FETCH_S
+    from quenching.specs.backends.base import FRESH_FETCH_S, BackendRefusal
     from quenching.specs.parse.records import is_revoked
 
     backend, err = open_backend(root)
@@ -712,7 +711,7 @@ def _preflight_record(args: dict, root: str) -> dict | None:
     if _record_name(args) != "approved" or args.get("revoke") is not None or _approved_by(args) != "human":
         return None
     from quenching.common.git import deadline
-    from quenching.specs.backends.git import FRESH_FETCH_S
+    from quenching.specs.backends.base import FRESH_FETCH_S
     from quenching.specs.parse.sections import approval_not_ready
 
     spec = _id(args, "spec", True)

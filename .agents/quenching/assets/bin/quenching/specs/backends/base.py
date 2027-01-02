@@ -269,6 +269,8 @@ READ_ONLY_ENV = "QUENCHING_SPECS_READ_ONLY"
 #: Reads answer from what this machine already has, and ask no other.
 NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 RETRY_AFTER_CAP_S = 30.0
+#: How long a write that first re-reads the remote waits for it (`fetch_now`).
+FRESH_FETCH_S = 10
 
 
 #: On while this request may only read (`store_loan.acting`); another thread or request is not touched.

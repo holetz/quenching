@@ -18,7 +18,7 @@ import test_specs_revoke as revoke_test
 from quenching.common import git as git_common
 from quenching.specs import backends as backends_mod
 from quenching.specs import claims, mcp
-from quenching.specs.backends import git as git_mod
+from quenching.specs.backends import base as base_mod, git as git_mod
 from quenching.specs.commands.cli import main
 from quenching.specs.parse.sections import approval_version, filled_bodies
 
@@ -118,7 +118,8 @@ class ARemoteThatHangs(TwoClones):
 
     def setUp(self):
         super().setUp()
-        for patched in (mock.patch.object(git_mod, "FRESH_FETCH_S", 1),
+        for patched in (mock.patch.object(git_mod, "FRESH_FETCH_S", 1),      # the verb
+                        mock.patch.object(base_mod, "FRESH_FETCH_S", 1),     # the question of the MCP server
                         mock.patch.dict(os.environ, {git_common.TIMEOUT_ENV: "8"})):
             patched.start()
             self.addCleanup(patched.stop)

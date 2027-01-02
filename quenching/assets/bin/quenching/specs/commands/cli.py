@@ -1513,8 +1513,9 @@ def main(argv: list[str]) -> int:
         limit = deadline(CREATE_DEADLINE_S)
     first = None
     if args.cmd == "record" and args.name == "approved" and args.revoke is None:
-        from quenching.specs.commands.fields import read_before_approval
-        first = functools.partial(read_before_approval, args, root)
+        # By name, as `DISPATCH` does: an import here ties every module that reaches the CLI to this one.
+        fields = importlib.import_module("quenching.specs.commands.fields")
+        first = functools.partial(fields.read_before_approval, args, root)
     guarded = roles.action_of(args.cmd, args) is not None
     with limit, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded, first) as cfg:
         try:
