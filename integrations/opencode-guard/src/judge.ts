@@ -540,9 +540,10 @@ const VALUE_OPTIONS = [...PATTERN_OPTIONS, "--include", "--exclude", "--exclude-
 const NAMES_ONLY = ["--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"]
 // A listagem de chaves que a recusa recomenda: o nome no começo de cada declaração, e nenhuma linha de um valor
 // de várias (entre aspas, ou um bloco `-----BEGIN` sem aspas). O mesmo texto do hook Python.
-const KEY_LIST = "q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}"
+const KEY_LIST = "q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;if(substr(v,1,1)!=\"\\047\")gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}"
 const ENV_REASON = "this prints a `.env` file, and what it shows stays in the session history: list the keys only " +
-  `with \`awk '${KEY_LIST}' .env\`, test one with \`grep -q\`, or load it with \`set -a; . ./.env\`.`
+  `with \`awk '${KEY_LIST}' .env\`, test one with \`grep -q\`, or load it with \`set -a; . ./.env\`; to ` +
+  "compare two files, list each with that `awk` and compare the names."
 
 // Os comandos inteiros que nomeiam um `.env` e não imprimem valor, que `printsEnv` recusa. Cada um é um programa
 // conhecido com opções conhecidas e operandos literais, do primeiro caractere ao último: aspas partidas, um glob,
