@@ -568,8 +568,11 @@ copy by variable, alias or script goes unseen. **The print rule**: a command tha
 `grep`, `rg`, `sed`, `awk`, `cut` and the other text readers, `Get-Content`/`type`, as an operand or a `<`, also
 inside `sh -c`, `eval`, `pwsh` and `cmd /c`. What shows no value passes: `ls`, `stat`, `chmod`, `wc`, `source`,
 `grep -q`/`-c`/`-l`, `cut -d= -f1`, `sed -i`, a write and output sent to a file. It reads the name, never the file.
-A command the rule would refuse passes only when **all of it**, first character to last, is one of three closed shapes, a
-known program with known options and literal operands: the **key listing** of two files,
+A command the rule would refuse passes only when **all of it**, first character to last, is one of four closed shapes, a
+known program with known options and literal operands: the **key listing** of one file, the `awk` command the
+refusal recommends, its script word for word (it prints the name at the start of each declaration and skips the
+lines of a quoted value or of an unquoted `-----BEGIN` block, where `cut -d= -f1` prints a piece of one); the
+key listing of two files,
 `diff <(cut -s -d= -f1 <path>) <(cut -s -d= -f1 <path>)`, each with `| sort` or `| sort -u` or not; `diff -q`/`--brief`
 of two paths; and `rg` with plain flags and numeric options (`-j 4`) for a text in named places, none a `.env`.
 Anything beside the shape, a quote in the middle of a word, a glob, a variable, a pipe, a second command or an
@@ -671,6 +674,15 @@ with a fragment of the message). The Python tests run every case through the bod
 TypeScript engine runs the same file. **Cost.** The reader loads the file at most once per process and
 only when a decision needs a rule, so a call that matches nothing reads no file and starts no process;
 `test_hook_rules_cost.py` asserts it.
+
+**Known limits, kept.** None of these changes a verdict; each was weighed and left. The print rule passes a file
+named by a command substitution (``cat $(ls .env)``), `tee` writing a `.env` to `/dev/stderr`, `/dev/tty` or
+`/dev/fd/2` with its output hidden, and a `.env` after a `#` that follows an escaped blank (`cat x\ #y .env`, read
+as a comment). A search in a folder called `.env/` is refused by the OpenCode guard and passed by the hook. The two
+edit guards split the lines of a patch differently on a lone CR, VT, FF, NEL or U+2028. On Windows, a trailing dot
+or a stream suffix may spell a user configuration file that does not exist yet past the edit guards. Claude Code's
+native worktree tools (`EnterWorktree`, a subagent with worktree isolation) are no shell call, so the worktree
+guard does not see them.
 
 **`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
 (`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`

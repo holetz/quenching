@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 
+from quenching.common.leak_patterns import GENERIC_PATTERNS
 from quenching.specs import activity, iterations
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import STATED
@@ -381,6 +382,11 @@ def cmd_task(args, root: str, out: Emitter) -> int:
                        "the parsed line is not a checkbox — the file changed",
                        "error: the parsed line is not a checkbox — re-read the spec",
                        task=ident, lineno=t["lineno"])
+    # The gate knows a private key by its header alone: on a line that holds one, the reason may be the body.
+    if args.reason and GENERIC_PATTERNS["private-key"].search(lines[t["lineno"]]):
+        message = (f"task {ident} holds a private key header, so its reason is neither stored nor "
+                   "repeated; take the header out of the task line and write again — nothing was written")
+        return _refuse(args, out, "sp-leak", message, f"error: {message}", status=2, task=ident)
     action = ("check" if args.check else "uncheck" if args.uncheck else
               "block" if args.block else "descope")
     mark = {"check": "x", "uncheck": " ", "block": "!", "descope": "x"}[action]
