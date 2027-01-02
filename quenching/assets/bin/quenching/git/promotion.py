@@ -58,7 +58,7 @@ import subprocess
 from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.output import OK, REFUSAL, emit, emit_err, refuse
 from quenching.common.remote import without_credentials
-from quenching.common.tools import declared_env
+from quenching.common.tools import declared_env, program_from_root, top_program_hint
 from quenching.git.copies import is_generated
 from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, copied_from,
                                      doubt_text, joint, reverted_text, waits_for)
@@ -217,12 +217,14 @@ def _regenerate(repo: str, command: str | None, globs: list[str]) -> None:
     A failure raises `git-promotion-regenerate-failed`."""
     if command:
         try:
-            proc = subprocess.run(shlex.split(command), cwd=repo, env=declared_env(), capture_output=True, text=True,
+            argv = program_from_root(shlex.split(command), repo)
+            proc = subprocess.run(argv, cwd=repo, env=declared_env(), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace",
                                   timeout=REGENERATE_TIMEOUT_S)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            hint = top_program_hint(argv[0], repo) if isinstance(exc, FileNotFoundError) else ""
             raise _stop("git-promotion-regenerate-failed",
-                        f"shared.git.regenerate could not run: {exc}", command=command)
+                        f"shared.git.regenerate could not run: {exc}{hint}", command=command)
         if proc.returncode != 0:
             raise _stop("git-promotion-regenerate-failed",
                         f"shared.git.regenerate exited {proc.returncode}", command=command,

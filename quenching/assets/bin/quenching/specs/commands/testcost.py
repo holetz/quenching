@@ -28,7 +28,7 @@ import signal
 import subprocess
 
 from quenching.common.config import config_name_for
-from quenching.common.tools import declared_env
+from quenching.common.tools import declared_env, program_from_root, top_program_hint
 from quenching.specs.commands.output import Emitter
 from quenching.specs.selective import load_release_test_config
 
@@ -125,11 +125,13 @@ def run_contract(command: str, request: dict, root: str,
         return [], why, list(dict.fromkeys(request["tests"]))
 
     try:
-        code, stdout, stderr = _run_tree(shlex.split(command), json.dumps(request), root, timeout)
+        argv = program_from_root(shlex.split(command), root)
+        code, stdout, stderr = _run_tree(argv, json.dumps(request), root, timeout)
     except subprocess.TimeoutExpired:
         return unusable(f"timed out after {timeout}s")
     except (OSError, ValueError) as exc:
-        return unusable(f"could not run: {exc}")
+        hint = top_program_hint(argv[0], root) if isinstance(exc, FileNotFoundError) else ""
+        return unusable(f"could not run: {exc}{hint}")
     stderr = (stderr or "").strip()[-STDERR_LIMIT:]
     suffix = f": {stderr}" if stderr else ""
     if code != 0:

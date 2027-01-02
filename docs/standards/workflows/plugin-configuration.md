@@ -451,7 +451,8 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
   nothing is regenerated.
 - `shared.git.regenerate` — the command that rewrites them, run without a shell at the repository
   root with a timeout, only from the repository's own file (a project key: the local layer never
-  supplies it). Absent: nothing runs.
+  supplies it). Absent: nothing runs. On Windows a bare name is looked for in `PATH` alone: write
+  `./regen.cmd` for a file at the top (inside a git hook or `shared.dispatch.bodies`, `.\regen`).
 - `shared.git.hotfix` — `{"preflight": [{"paths": ["jobs/**"], "run": "make preflight"}]}`: when a
   hotfix's diff against the primary touches a `paths` glob (`*` stays inside a path segment, `**`
   crosses them), `cq git hotfix-checks` lists its `run` and the conclude announces it to the agent
@@ -711,7 +712,7 @@ repeats it or cannot be read.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
-| `specs.release.testCost` | `{threshold: number ≥ 0, currency: 3-letter code, estimate: command, actual?: command, timeoutSeconds?: integer ≥ 1}` — an unknown sub-key or a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — no gate (`sp-test-cost-undeclared`); `timeoutSeconds` `600` | `cq specs test-cost`; see [release-flow.md](release-flow.md) |
+| `specs.release.testCost` | `{threshold: number ≥ 0, currency: 3-letter code, estimate: command, actual?: command, timeoutSeconds?: integer ≥ 1}` — an unknown sub-key or a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — no gate (`sp-test-cost-undeclared`); `timeoutSeconds` `600`. On Windows write `./estimate.cmd` for a file at the top: a bare name is looked for in `PATH` alone (inside a git hook or `shared.dispatch.bodies`, `.\estimate`) | `cq specs test-cost`; see [release-flow.md](release-flow.md) |
 | `specs.release.testIndex` | a repo-relative path carrying `{id}` (`tests/specs/{id}/tests.txt`) | absent — `--tests <file>` is required (`sp-test-index-missing`) | `cq specs test-cost` |
 | `specs.release.maxAgeDays` | an integer ≥ 1 | absent — no age alert | `cq specs flow`, `context`, `doctor` (`sp-integration-over-age`); see [release-flow.md](release-flow.md) §Age and cadence |
 | `specs.release.cadence` | `{days: integer ≥ 1, anchor: "YYYY-MM-DD"}`, no other key | absent — no reminder | `cq specs flow` and `context` (`nextRelease`, `releaseDue`) |

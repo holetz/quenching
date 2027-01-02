@@ -29,7 +29,7 @@ from quenching.common.git import _git_run, _kill_tree
 from quenching.common.output import stderr
 from quenching.common.scopes import RECORDED_AS, SCOPES
 from quenching.common.shell_words import script_position
-from quenching.common.tools import declared_env
+from quenching.common.tools import declared_env, top_program_hint
 from quenching.config.ci import GATE_RECORD, GATE_RECORD_SCHEMA
 from quenching.proof.checks import _TARGET_SLOT
 from quenching.proof.config import _cost
@@ -134,7 +134,8 @@ def _program(name: str, root: str, path: str | None) -> str:
         name = os.path.join(root, name)
     found = shutil.which(name, path=path)
     if not found:
-        raise RunRefusal("pf-run-program-missing", f"`{name}` was not found, or cannot be executed")
+        raise RunRefusal("pf-run-program-missing",
+                         f"`{name}` was not found, or cannot be executed{top_program_hint(name, root)}")
     return found
 
 

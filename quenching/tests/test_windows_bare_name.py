@@ -53,6 +53,48 @@ with open(report, "w", encoding="utf-8") as handle:
 """
 
 
+#: Runs, as `cq` does, one declared command in each place that resolves its first word.
+DECLARED = r"""
+import json, os, pathlib, sys
+command, repo, report, assets = json.loads(sys.argv[1])
+sys.path.insert(0, os.path.join(assets, "bin"))
+from quenching.common.tools import skip_current_folder
+skip_current_folder()
+from quenching.design import genre
+from quenching.git import promotion
+from quenching.proof import run
+from quenching.specs.commands import testcost
+said = {}
+
+
+def regenerate():
+    promotion._regenerate(repo, command, [])
+
+
+def engine():
+    target = pathlib.Path(report + ".out")
+    genre._render_external(command, {}, "", "html", pathlib.Path(repo), target)
+    return target.read_text().strip()
+
+
+def estimate():
+    return testcost.run_contract(command, {"tests": []}, repo, 30)[1]
+
+
+def proof():
+    return run._program(command, repo, os.environ["PATH"])
+
+
+for place, call in (("regenerate", regenerate), ("engine", engine), ("testCost", estimate), ("proof", proof)):
+    try:
+        said[place] = call()
+    except Exception as exc:
+        said[place] = f"refused: {exc}"
+with open(report, "w", encoding="utf-8") as handle:
+    json.dump(said, handle)
+"""
+
+
 def environment() -> dict:
     return {key: value for key, value in os.environ.items() if key.upper() != VARIABLE.upper()}
 
@@ -84,6 +126,45 @@ class ABareNameOnWindows(unittest.TestCase):
         print(f"[bare-name] Python {sys.version.split()[0]}, {planted} in the folder, {way}: {taken}",
               flush=True)
         return taken
+
+    def declared(self, command, current):
+        """What each place said of `command`, declared in a repository that holds `x.cmd` at its top
+        and under `tools/`, by a `cq` whose current folder is `current`; and how often it ran."""
+        repo = self.base / "declared"
+        if not repo.is_dir():
+            (self.folder("declared") / "tools").mkdir()
+            for file in (repo / "x.cmd", repo / "tools" / "x.cmd"):
+                # The variable as the command sees it, and one line of `ran.txt` for each start.
+                file.write_text(f"@echo ran>>\"{repo}\\ran.txt\"\r\n@echo [%{VARIABLE}%]\r\n",
+                                encoding="ascii")
+        (repo / "ran.txt").unlink(missing_ok=True)
+        report = self.base / "declared.json"
+        done = subprocess.run(
+            [sys.executable, "-c", DECLARED, json.dumps([command, str(repo), str(report), str(ASSETS)])],
+            cwd=current or repo, env=environment(), stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=120)
+        self.assertTrue(report.is_file(), done.stderr.decode("utf-8", "replace"))
+        said = json.loads(report.read_text(encoding="utf-8"))
+        print(f"[bare-name] declared {command!r}: {said}", flush=True)
+        ran = repo / "ran.txt"
+        return said, len(ran.read_text().split()) if ran.is_file() else 0
+
+    def test_a_declared_path_starts_from_the_root_without_the_variable(self):
+        elsewhere = self.folder("elsewhere")
+        for command in ("tools/x.cmd", "./x.cmd"):
+            with self.subTest(command=command):
+                said, ran = self.declared(command, elsewhere)
+                self.assertEqual(3, ran, said)
+                self.assertIsNone(said["regenerate"])
+                self.assertEqual("[]", said["engine"])
+                self.assertTrue(os.path.isfile(said["proof"]), said["proof"])
+
+    def test_a_declared_bare_name_of_the_top_is_refused_with_the_form_to_write(self):
+        said, ran = self.declared("x.cmd", None)
+        self.assertEqual(0, ran, said)
+        for place, text in said.items():
+            with self.subTest(place=place):
+                self.assertIn("write `./x.cmd`", text or "")
 
     def test_what_plain_python_takes(self):
         """Nothing is asserted: this is what the platform does, for the log."""

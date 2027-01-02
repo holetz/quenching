@@ -416,7 +416,8 @@ dispatcher resolves it against the root four levels above `.agents/quenching/ass
 skipping a path that resolves outside it (a symlink included). It runs with the same trust as a
 hook the repository writes into its own `.claude/settings.json`: the declaration is versioned and
 reviewed like that file, so no new grant is involved. The repository's own older entries stay
-its own; removing them is its change.
+its own; removing them is its change. On Windows a body, like a git hook that `cq` sets off, finds no
+program of the current folder by a bare name: write `.\gradlew`, not `gradlew`.
 
 **End-of-turn reminders.** `PostToolUse`, `Stop` and `SubagentStop` carry three kinds of body.
 `test-required` is the shipped one ([above](#the-test-reminder-and-the-wide-run-warning)). In this

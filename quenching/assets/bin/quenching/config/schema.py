@@ -239,9 +239,11 @@ _k("shared.git.generated", "strings", None, "git", "project", "cq git promotion-
     "regenerado."))
 _k("shared.git.regenerate", "string", None, "git", "project", "cq git promotion-branch",
    ("Regenerate command", "The command that rewrites shared.git.generated, run without a shell "
-    "at the repository root, with a timeout, by a selective promotion. Unset: nothing runs."),
+    "at the repository root, with a timeout, by a selective promotion. On Windows write a file at "
+    "the top as ./regen.cmd (in a git hook, .\\regen). Unset: nothing runs."),
    ("Comando de regeneração", "O comando que reescreve shared.git.generated, rodado sem shell na "
-    "raiz do repositório, com timeout, pela promoção seletiva. Ausente: nada roda."))
+    "raiz do repositório, com timeout, pela promoção seletiva. No Windows, escreva um arquivo do "
+    "topo como ./regen.cmd (num hook do git, .\\regen). Ausente: nada roda."))
 _k("shared.git.hotfix", "object", None, "git", "project", "cq git hotfix-checks",
    ("Hotfix preflight", "Object with `preflight`, a list of `{paths, run}`: when a hotfix touches "
     "a `paths` glob, its `run` command is announced to the agent before the PR to the primary; "

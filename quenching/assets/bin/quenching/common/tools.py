@@ -25,17 +25,21 @@ OURS = "quenching"
 _which = shutil.which
 
 
+def _suffixes(name: str) -> list[str]:
+    """What Windows may add to `name` to get the file: nothing when it ends in one of PATHEXT."""
+    extensions = [e for e in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
+    return [""] if any(name.lower().endswith(e.lower()) for e in extensions) else extensions
+
+
 def _which_of_path(cmd, mode=os.F_OK | os.X_OK, path=None):
     """`shutil.which` of Python 3.11 on Windows, without the current folder: it prepends that folder
     whatever `CURRENT_FOLDER` says. A relative or empty entry of PATH names it too."""
-    if os.path.dirname(cmd):
+    if not isinstance(cmd, str) or os.path.dirname(cmd):
         return _which(cmd, mode, path)
-    extensions = [e for e in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
-    written = any(cmd.lower().endswith(e.lower()) for e in extensions)
     for folder in (os.environ.get("PATH", os.defpath) if path is None else path).split(os.pathsep):
         if not os.path.isabs(folder):
             continue
-        for extension in [""] if written else extensions:
+        for extension in _suffixes(cmd):
             found = os.path.join(folder, cmd + extension)
             if os.path.isfile(found) and os.access(found, mode):
                 return found
@@ -60,6 +64,28 @@ def declared_env(env: dict[str, str] | None = None) -> dict[str, str] | None:
         return env
     return {key: value for key, value in (os.environ if env is None else env).items()
             if key.upper() != CURRENT_FOLDER.upper() or value != OURS}
+
+
+def program_from_root(argv: list[str], root: str) -> list[str]:
+    """The argv of a declared command with a first word that has a folder made absolute against
+    `root`, where the command runs: with `CURRENT_FOLDER` set, Windows finds a relative one only when
+    it begins with `./` or `../` or is written with a backslash. Elsewhere, and for a bare name, `argv`."""
+    if os.name != "nt" or not argv or not os.path.dirname(argv[0]):
+        return argv
+    return [os.path.abspath(os.path.join(root, argv[0])), *argv[1:]]
+
+
+def top_program_hint(name: str, root: str) -> str:
+    """The end of a refusal of the bare `name`, which Windows no longer looks for in `root`, where a
+    file of that name is; "" when there is none, and elsewhere."""
+    if os.name != "nt" or os.path.dirname(name):
+        return ""
+    for extension in _suffixes(name):
+        file = name + extension.lower()
+        if os.path.isfile(os.path.join(root, file)):
+            return (f"; `{file}` is at the top of the repository, and Windows no longer looks there "
+                    f"for a bare name: write `./{file}`")
+    return ""
 
 
 def _repository_top(folder: str) -> str | None:
