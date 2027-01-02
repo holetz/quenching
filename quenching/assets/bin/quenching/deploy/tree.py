@@ -634,15 +634,15 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     elif runtime == "vendor":
         for package in packages:
             whole("assets/bin/quenching/" + package)
-        if "controls" in packages:
-            # The evaluator behind the modules' `status` reads the catalog the opensource front owns.
-            _add_tree(tree, source, CONTROLS_CATALOG)
         # quenching_launch.py is the wheel entry point only (the build maps it to launch.py);
         # the vendored target runs the generated bin/cq, so a clone and a uvx deploy write the same tree.
         _add_tree(tree, source, "assets/bin/cq")
         _add(tree, PAYLOAD + "/bin/cq", _VENDOR_SH.encode(), 0o755)
         _add(tree, PAYLOAD + "/bin/cq.cmd", _VENDOR_CMD.encode(), 0o644)
     if runtime == "vendor":
+        if "controls" in packages:
+            # The evaluator behind the modules' `status` reads the catalog the opensource front owns.
+            _add_tree(tree, source, CONTROLS_CATALOG)
         # `_precompile` and every first import write bytecode under the payload: without this
         # ignore a target that ignores no Python versions it and dirties the tree on each `cq`.
         _add(tree, PAYLOAD + "/.gitignore", PAYLOAD_GITIGNORE.encode(), 0o644)

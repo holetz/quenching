@@ -71,6 +71,14 @@ class SelfHosted(unittest.TestCase):
         code, payload = self.deploy("--check")
         self.assertEqual((0, []), (code, payload["changes"]))
 
+    def test_only_the_runtime_leaves_the_payload(self):
+        def payload(hosted):
+            with mock.patch("quenching.deploy.tree.self_hosted", return_value=hosted):
+                self.assertEqual(0, self.deploy("--write")[0])
+            return {rel for rel in self.files(".agents/quenching") if not rel.startswith(PAYLOAD_BIN)}
+        vendored = payload(False)
+        self.assertEqual(vendored, payload(True))
+
     def test_a_worktree_gets_the_forwarder_that_runs_its_own_source(self):
         write_bootstrap(self.target)
         line = next(line for line in (self.target / forwarder.SCRIPT).read_text().splitlines()
