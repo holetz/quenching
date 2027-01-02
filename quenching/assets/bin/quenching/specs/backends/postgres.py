@@ -45,6 +45,9 @@ from quenching.specs.requests import pending_text
 MAX_ATTEMPTS = 5
 RACE_S = 10         # past its attempts, a command that other writers keep beating goes on this long
 PART_BYTES = 8_000_000  # of text in one call of a store that is written whole
+#: An answer is one `jsonb`, which the database holds to 268435455 bytes: a file above this is not given back.
+LARGEST_FILE = 268_000_000
+TOO_LARGE = "54000"     # the SQLSTATE of an answer above that
 LARGEST_ID = 2 ** 31 - 1
 INDEXED_BYTES = 2000  # a heading no longer than this is never what the index refuses
 HEADING_INDEX = "spec_section_pkey"     # the key that holds a heading, which takes some 2,600 bytes of one
@@ -149,6 +152,17 @@ class _State(Snapshot):
             raise _Moved()
         self.store.read_refusal = None
         return said["rows"]
+
+    def _ask_halving(self, rows: str, paths: list[str], *values: str, moved: bool = True) -> list:
+        """`_ask` about `paths`, which are `$2`: in halves when one answer would be too large."""
+        try:
+            return self._ask(rows, json.dumps(paths), *values, moved=moved)
+        except BackendRefusal as refused:
+            if refused.err.get("sqlstate") != TOO_LARGE or len(paths) < 2:
+                raise
+        half = len(paths) // 2
+        return (self._ask_halving(rows, paths[:half], *values, moved=moved)
+                + self._ask_halving(rows, paths[half:], *values, moved=moved))
 
     def ensure(self) -> _State:
         if self.revision is None:
@@ -261,12 +275,12 @@ class _State(Snapshot):
         one of this snapshot, whatever else moved."""
         listed = self.specs()
         wanted = {_spec_id(path): path for path in paths}
-        rows = self._ask(
+        rows = self._ask_halving(
             "select jsonb_agg(jsonb_build_array(s.id, s.phase, s.version, s.head || coalesce((select "
             "string_agg(p.text, '' order by p.position) from quenching.spec_section p where "
             "p.repository = s.repository and p.spec = s.id), ''))) from quenching.spec s "
             "where s.repository = r.name and s.id in (select g::integer from jsonb_array_elements_text($2::jsonb) g)",
-            json.dumps(list(wanted)), moved=False)
+            list(wanted), moved=False)
         for i, phase, version, text in rows:
             if listed.get(i) == (phase, version):
                 self._texts[wanted[i]] = text
@@ -275,9 +289,9 @@ class _State(Snapshot):
 
     def _read_files(self, paths: list[str]) -> None:
         """Text and version of some files, None for one that is not there."""
-        rows = self._ask("select jsonb_agg(jsonb_build_array(f.path, f.version, f.text)) from quenching.store_file f "
-                         "where f.repository = r.name and f.path in (select jsonb_array_elements_text($2::jsonb))",
-                         json.dumps(paths), moved=self._files is None)
+        rows = self._ask_halving("select jsonb_agg(jsonb_build_array(f.path, f.version, f.text)) from "
+                                 "quenching.store_file f where f.repository = r.name and f.path in "
+                                 "(select jsonb_array_elements_text($2::jsonb))", paths, moved=self._files is None)
         found = {path: (version, text) for path, version, text in rows}
         for path in paths:
             version, text = found.get(path, (None, None))
@@ -292,11 +306,11 @@ class _State(Snapshot):
         if lines:
             self.ensure()
             # A line is never changed, so the ones of this revision are there however much was added.
-            rows = self._ask(
+            rows = self._ask_halving(
                 "select jsonb_agg(jsonb_build_array(l.path, l.text, encode(l.damaged, 'hex')) order by l.path, "
                 "l.position) from quenching.store_log l where l.repository = r.name and l.revision <= $3::bigint "
                 "and l.path in (select jsonb_array_elements_text($2::jsonb))",
-                json.dumps(lines), str(self.revision), moved=False)
+                lines, str(self.revision), moved=False)
             held: dict[str, list[bytes]] = {}
             for path, text, damaged in rows:
                 held.setdefault(path, []).append(
@@ -439,6 +453,7 @@ class PostgresBackend(TreeBackend):
             raise refused
         if held["state"] is None:
             raise self.no_repository()
+        self.opened_open = held["state"] == OPEN_STATE
         if held["state"] != OPEN_STATE and self.heeds_mark:
             raise closed_store(held["state"], self.where, self._mark()[2])
         if held["step"] < max(shape_steps()):
@@ -558,6 +573,9 @@ class PostgresBackend(TreeBackend):
         for path, raw in changes.items():
             if raw is None or path == COUNTER_PATH:
                 continue
+            if part and size + len(raw) > PART_BYTES:      # a large file goes in a call of its own
+                yield self._encoded(part)
+                part, size = {}, 0
             part[path] = raw if _is_line_file(path) else raw.decode("utf-8")
             size += len(raw)
             if size >= PART_BYTES:
@@ -572,6 +590,8 @@ class PostgresBackend(TreeBackend):
             spec_id = _spec_id(path)
             if b"\0" in raw:
                 why = "it holds a NUL character"
+            elif len(raw) > LARGEST_FILE:
+                why = f"it is larger than the {LARGEST_FILE} bytes the database gives back in one answer"
             elif _is_line_file(path):
                 why = "" if raw.endswith(b"\n") else "its last line has no end, or it is empty"
             elif path == COUNTER_PATH:
@@ -1311,8 +1331,9 @@ def _remember(root: str) -> None:
         store_mark.note(*governed_checkouts(find_repo_root(root)))
 
 
-def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
-    """The Postgres store for who moves a store: an instance of its own, which reads a closed one too."""
+def open_postgres_to_move(root: str, write: bool = False) -> tuple[PostgresBackend | None, dict]:
+    """The Postgres store for who moves a store: an instance of its own, which reads a closed one too.
+    Only a move that writes leaves the note of the clone, and only of an open store."""
     from quenching.specs.store import postgres_address
     address, repository, refusal = postgres_address(root)
     if refusal:
@@ -1324,7 +1345,8 @@ def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
     except BackendRefusal as refused:
         store.close()
         return None, refused.err
-    _remember(root)
+    if write and store.opened_open:
+        _remember(root)
     return store, {}
 
 
