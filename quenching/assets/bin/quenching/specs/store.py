@@ -442,7 +442,8 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
         token, refusal = _databricks(block, login, options, name=repository_document(cwd)[1]["path"])
         if refusal:
             return None, "", refusal
-        return (Address(host, values["database"], "", int(port), named=named, login=token),
+        # `options` for who only shows the address; each login answers them again.
+        return (Address(host, values["database"], "", int(port), options=options, named=named, login=token),
                 block["repository"], {})
     return (Address(host, values["database"], login["user"], int(port), login["password"], options, named=named),
             block["repository"], {})
