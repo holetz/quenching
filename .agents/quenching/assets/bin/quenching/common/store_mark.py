@@ -29,22 +29,31 @@ def _mark(marks: str, folder: str) -> str:
     return os.path.join(marks, f"at-{name}")
 
 
-def note(*folders: str) -> None:
-    """Remember that the configuration of each of `folders` named Postgres. One that cannot be written
-    stops nothing."""
-    for folder in folders:
+def _places(home: str, checkouts: tuple[str, ...]) -> dict[str, str]:
+    """Common folder of git -> the folder noted there: `home`, and each of `checkouts` with another one. A
+    worktree of the same clone has none of its own, and would stand for the whole repository."""
+    places: dict[str, str] = {}
+    for folder in (home, *checkouts):
+        if marks := _marks(folder):
+            places.setdefault(marks, folder)
+    return places
+
+
+def note(home: str, *checkouts: str) -> None:
+    """Remember that the configuration of `home`, which governs `checkouts` too, named Postgres. A note that
+    cannot be written stops nothing."""
+    for marks, folder in _places(home, checkouts).items():
         with contextlib.suppress(OSError, ValueError):
-            if (marks := _marks(folder)) and not os.path.isfile(mark := _mark(marks, folder)):
+            if not os.path.isfile(mark := _mark(marks, folder)):
                 os.makedirs(marks, exist_ok=True)
                 with open(mark, "w", encoding="utf-8"):
                     pass
 
 
-def forget(*folders: str) -> None:
-    for folder in folders:
+def forget(home: str, *checkouts: str) -> None:
+    for marks, folder in _places(home, checkouts).items():
         with contextlib.suppress(OSError, ValueError):
-            if (marks := _marks(folder)) and os.path.isdir(marks):
-                os.unlink(_mark(marks, folder))
+            os.unlink(_mark(marks, folder))
 
 
 def held(folder: str) -> bool:

@@ -110,6 +110,12 @@ class WhereItCounts(MarkRepo):
         self.assertEqual(["at-"], self.marks())
         self.refused_everywhere(cwd=inside)
 
+    def test_a_worktree_inside_a_part_does_not_mark_the_whole(self):
+        inside = self.repo / "part" / "trees" / "inside"
+        self.git("worktree", "add", "-q", "--detach", str(inside))
+        self.used_postgres(self.repo / "part", at=inside)
+        self.assertEqual(["at-part"], self.marks())
+
     def test_a_submodule_where_a_command_ran_remembers_too(self):
         source, origin = self.make("lib")
         self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(origin), "lib")
