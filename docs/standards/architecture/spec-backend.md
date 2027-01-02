@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2027-01-01
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381/3382/3407/3378
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381/3382/3407/3378/3379
 maintainer: quenching
 ---
 
@@ -108,7 +108,9 @@ person sets one up is [keep the specs in Postgres](../../how-to/keep-specs-in-po
 
 **Where and who.** The repository file says where the database is (`specs.store.postgres`), the person's
 own layer how to log in (`specs.credential.postgres`), with the password read from a named variable at the
-call ([plugin-configuration.md](../workflows/plugin-configuration.md) §The Postgres store). `prepare`,
+call ([plugin-configuration.md](../workflows/plugin-configuration.md) §The Postgres store), or a token of
+the Databricks CLI asked for at the login (the source `databricks`, for Lakebase: the same store with
+another login). `prepare`,
 not the daily work, may propose `repository` from `origin`. The password goes to `psql` in its environment
 and is in no argument, refusal, cache file or config view, and only to a host the person wrote beside the
 credential (`sp-credential-host`, refused before any connection).
@@ -131,7 +133,28 @@ table needs it given again. Both are CLI
 only, as `rebuild` is: no agent grant reaches them. `--reader <role>` gives a role the views alone. The configuration of the specs axis stays in the store, as the
 branch's `quenching.json` does, so the same keys win over the file.
 
-**With the database out of reach.** Connecting waits 5 s, and one command does not try again.
+**Renewing and waking a connection.** These hold for the source `databricks` alone; a password login
+behaves as described below.
+
+- A token is checked at login only, so an open connection goes on. A new login asks for another token when
+  less than five minutes are left, by the wall clock, and again after the database turned one away.
+- A database that suspends when idle closes its connections. Connecting is repeated while it wakes, with a
+  growing pause, and no new attempt starts after 15 s; the refusal (`sp-pg-unreachable`) gives the time
+  waited and says to run the command again.
+- A connection is not repeated, nor said to have slept, where `psql` names the cause for certain: a login turned
+  away (TLS, certificate, `sslmode`), a host name that does not resolve (a temporary resolver failure still is
+  repeated) or a `psql` built with no SSL (`sp-pg-client`). Any other failure to reach the server is repeated.
+- Nothing was sent while connecting, so repeating it repeats no statement. A statement sent is repeated only
+  when it is a read, or a write whose id the database says it does not have.
+
+**The program that gets the secret.** `psql` and `databricks` are searched in the absolute entries of PATH
+alone (`common/tools.py` `on_path`): a relative or empty entry, and on Windows the current folder, may be a
+clone that holds a program of that name. A program whose real path is in the repository, or in that of the
+folder where `cq` runs, is passed over too. With none left, `psql` is refused as `sp-pg-client`. A claim whose
+answer was lost and whose row cannot be read again is `sp-pg-unanswered`, never "nothing was written".
+
+**With the database out of reach.** Connecting waits 5 s, and one command does not try again, the login of
+`databricks` apart.
 
 | Command | Answer |
 | --- | --- |

@@ -145,6 +145,11 @@ class NoClient(Refusals):
         err = self.refused("sp-pg-client", "refused", lambda: self.open(at).ask("select 1"))
         self.assertIn("16 or later", err["message"])
 
+    def test_the_variables_that_replace_the_trusted_roots_do_not_reach_psql(self):
+        with mock.patch.dict(os.environ, {"SSL_CERT_FILE": "roots.pem", "SSL_CERT_DIR": "roots"}):
+            held = Address("db.example.com", "d", "u", password="p").environment()
+        self.assertEqual([], [name for name in held if name.upper().startswith("SSL_CERT")])
+
     @unittest.skipIf(os.name == "nt", "the stand-in is a shell script")
     def test_an_old_psql_gets_no_statement(self):
         folder = tempfile.mkdtemp()
