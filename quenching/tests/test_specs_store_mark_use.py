@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
+from _fake_databricks import ENDPOINT, FakeDatabricks
 from _mark_repo import POSTGRES, MarkRepo
 from _pg_repo import SECRET, PgRepo, forget
 
@@ -57,6 +58,21 @@ class AUse(PgRepo):
         self.declare(repository="acme/nobody")
         self.assertEqual(2, self.cq("specs", "list")[0])
         self.assertEqual([], self.marks())
+
+    def test_a_databricks_login_that_is_missing_or_refused_marks_nothing(self):
+        fake = FakeDatabricks(self.top / "bin", token="not-the-password", userName=self.server.user)
+        (self.top / "user.json").write_text(json.dumps({"specs": {"credential": {"postgres": {
+            "source": "databricks", "profile": "team", "host": self.server.host}}}}), encoding="utf-8")
+        self.declare(endpoint=ENDPOINT)
+        with mock.patch.dict(os.environ, {"PATH": fake.path + os.pathsep + os.path.dirname(self.server.psql)}):
+            for name, state in (("refused", {}), ("missing", {"stderr": "Error: cannot configure default credentials"})):
+                with self.subTest(name):
+                    fake.set(**state)
+                    self.assertEqual(2, self.cq("specs", "list")[0])
+                    self.assertEqual([], self.marks())
+            fake.set(stderr="", token=self.server.password)
+            self.ok("specs", "list")
+        self.assertEqual(1, len(self.marks()))
 
     def test_a_move_dry_run_of_a_repository_on_git_marks_nothing(self):
         config = self.declaration()
