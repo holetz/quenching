@@ -24,9 +24,13 @@ halves of the set, and a partial bump makes one of them wrong.
 
 The release commit is self-contained: the verb refuses (exit 2, nothing written) when the tree
 has changes beyond `CHANGELOG.md`, bumps, **regenerates the copy** — only
-where `.agents/.quenching-deploy.json` exists, the bundled
-`quenching/assets/bin/cq deploy --target . --write`, so the gate's deployed surface lockstep
-holds at the new version — and commits everything with the `CHANGELOG.md` entry, so
+where `.agents/.quenching-deploy.json` exists and the repository runs from its own source (the
+`cq` running the release is its `quenching/` folder, the question a deploy asks:
+[plugin-configuration.md](/docs/standards/workflows/plugin-configuration.md)), that same `cq`,
+with `deploy --target . --write`, so the gate's deployed surface lockstep
+holds at the new version. Elsewhere the step does not exist, no file of the target's `quenching/`
+folder is run, and a repository with a deployed surface is told it was not refreshed
+(`surfaceLeft`). The verb then commits everything with the `CHANGELOG.md` entry, so
 `verify_repo.sh` is already green on the tag. A failed regeneration leaves the bump uncommitted and
 makes no commit or tag. A file that was ignored before the run and would enter the release commit,
 because regeneration rewrote the `.gitignore` that hid it, is refused (exit 2,
