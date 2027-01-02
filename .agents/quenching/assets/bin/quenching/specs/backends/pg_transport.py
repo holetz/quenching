@@ -206,7 +206,7 @@ class Psql:
             try:
                 return self._connect()
             except BackendRefusal as refused:
-                if not wake or refused.err["code"] != "sp-pg-unreachable":
+                if not wake or refused.err["code"] != "sp-pg-unreachable" or getattr(refused, "settled", False):
                     raise
                 waited = time.monotonic() - began
                 if waited + pause >= wake:
@@ -298,10 +298,21 @@ class Psql:
 
     def _not_connected(self, lost: Unanswered, user: str) -> BackendRefusal:
         said = lost.err["message"]
+        token = self.address.login if hasattr(self.address.login, "role_missing") else None
+        # What a login that waits for a database must not take for one that sleeps, where `psql` is certain.
+        if token and "invalid when SSL support is not compiled in" in lost.heard:
+            return self._no_client(f"`{self.address.psql}` was built with no SSL support, which this connection needs")
+        _, unnamed, why = lost.heard.partition("could not translate host name")
+        if token and unnamed and "temporary" not in why.lower():
+            refused = BackendRefusal(_refusal(
+                "sp-pg-unreachable", f"{said}. The host name does not resolve: check `specs.store.postgres.host` "
+                "and your network; nothing was read or written, and nothing is queued"))
+            refused.settled = True
+            return refused
         denied = any(word in said for word in _TURNED_AWAY) and not any(word in said for word in _AWAY_WORDS)
         if denied:                  # the server answered: it is the login it turned away
             said = said.replace("gave no answer", "turned the login away", 1)
-            if (token := self.address.login) and hasattr(token, "role_missing"):
+            if token:
                 if "permission denied" in lost.heard:
                     command = token.grant_command(user)
                     return BackendRefusal(_refusal(

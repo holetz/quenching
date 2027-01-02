@@ -141,6 +141,9 @@ behaves as described below.
 - A database that suspends when idle closes its connections. Connecting is repeated while it wakes, with a
   growing pause, and no new attempt starts after 15 s; the refusal (`sp-pg-unreachable`) gives the time
   waited and says to run the command again.
+- A connection is not repeated, nor said to have slept, where `psql` names the cause for certain: a login turned
+  away (TLS, certificate, `sslmode`), a host name that does not resolve (a temporary resolver failure still is
+  repeated) or a `psql` built with no SSL (`sp-pg-client`). Any other failure to reach the server is repeated.
 - Nothing was sent while connecting, so repeating it repeats no statement. A statement sent is repeated only
   when it is a read, or a write whose id the database says it does not have.
 
