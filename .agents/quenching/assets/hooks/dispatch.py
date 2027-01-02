@@ -337,9 +337,59 @@ def _take_stdout() -> int:
     return keep
 
 
-def _skip_current_folder() -> None:
-    """On Windows no program of the current folder starts by a bare name: `common/tools.py` says how.
-    A deploy that carries no `cq` package sets the variable alone."""
+def _has_loose_entry() -> bool:
+    """`cq`'s own test of PATH and PYTHONPATH (`bin/cq`), held equal by `test_loose_entries.py`."""
+    for name in ("PATH", "PYTHONPATH"):
+        value = os.environ.get(name)
+        if value is not None and (value or name == "PATH") \
+                and not all(map(os.path.isabs, value.split(os.pathsep))):
+            return True
+    return False
+
+
+def _anchor_loose_entries() -> None:
+    """`common/tools.py` `anchor_loose_entries`, here too because a deploy with no `cq` package carries no
+    such file; `test_loose_entries.py` holds the two equal. Each empty or relative entry becomes one of
+    the folder this process started in, and `QUENCHING_ANCHORED` keeps the values as given, for a `cq`
+    that a hook starts."""
+    try:
+        here = os.getcwd()
+    except OSError:
+        here = ""
+    if os.pathsep in here:
+        here = ""
+    try:
+        record = dict(json.loads(os.environ.get("QUENCHING_ANCHORED") or "{}"))
+    except (ValueError, TypeError):
+        record = {}
+    for name in ("PATH", "PYTHONPATH"):
+        value = os.environ.get(name)
+        if value is None or not (value or name == "PATH"):
+            continue
+        entries = []
+        for entry in value.split(os.pathsep):
+            if os.path.isabs(entry) or (os.name == "nt" and '"' in entry):
+                entries.append(entry)
+            elif here and (entry or os.name != "nt" or name != "PATH"):
+                entries.append(os.path.join(here, entry) if entry else here)
+        written = os.pathsep.join(entries) if entries else None
+        if written == value:
+            continue
+        before = record.get(name)
+        record[name] = (before[0] if before and before[1] == value else value, written)
+        if written is None:
+            del os.environ[name]
+        else:
+            os.environ[name] = written
+        os.environ["QUENCHING_ANCHORED"] = json.dumps(record)
+
+
+def _settle_search() -> None:
+    """Before any body starts a program: an empty or relative entry of PATH or PYTHONPATH means the
+    folder this process started in, not the one a body starts a program in, and on Windows no program
+    of the current folder starts by a bare name, as `common/tools.py` says."""
+    if _has_loose_entry():
+        _anchor_loose_entries()
     if os.name != "nt":
         return
     os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "quenching")
@@ -356,7 +406,7 @@ def _skip_current_folder() -> None:
 
 def main() -> None:
     answered = _take_stdout()
-    _skip_current_folder()
+    _settle_search()
     deadline, merged, names = _split(sys.argv[1:])
     directory = os.path.dirname(os.path.abspath(__file__))
     answer: list[dict] = []

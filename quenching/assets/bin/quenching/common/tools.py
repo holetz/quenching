@@ -22,6 +22,10 @@ GIT_FILE_MOST = 1 << 20
 CURRENT_FOLDER = "NoDefaultCurrentDirectoryInExePath"
 #: The value that says quenching set it, so a declared command gets the environment without it.
 OURS = "quenching"
+#: The variables whose empty and relative entries name the folder of the process that reads them.
+SEARCHED = ("PATH", "PYTHONPATH")
+#: The entries made absolute, `{variable: [as given, as written]}` in JSON, for `declared_env`.
+ANCHORED = "QUENCHING_ANCHORED"
 _which = shutil.which
 
 
@@ -36,8 +40,9 @@ def _which_of_path(cmd, mode=os.F_OK | os.X_OK, path=None):
     whatever `CURRENT_FOLDER` says. A relative or empty entry of PATH names it too."""
     if not isinstance(cmd, str) or os.path.dirname(cmd):
         return _which(cmd, mode, path)
+    added = _added("PATH") if path is None else set()
     for folder in (os.environ.get("PATH", os.defpath) if path is None else path).split(os.pathsep):
-        if not os.path.isabs(folder):
+        if not os.path.isabs(folder) or folder in added:
             continue
         for extension in _suffixes(cmd):
             found = os.path.join(folder, cmd + extension)
@@ -57,13 +62,101 @@ def skip_current_folder() -> None:
         shutil.which = _which_of_path
 
 
+def _anchored(text: str | None) -> dict[str, tuple[str, str | None]]:
+    """What `ANCHORED` records, `{variable: (as given, as written)}`; {} when it says nothing readable."""
+    if not text:
+        return {}
+    import json
+    try:
+        record = {name: (given, written) for name, (given, written) in json.loads(text).items()}
+    except (ValueError, TypeError, AttributeError):
+        return {}
+    return {name: pair for name, pair in record.items()
+            if isinstance(pair[0], str) and (pair[1] is None or isinstance(pair[1], str))}
+
+
+def _given(pair: tuple[str, str | None] | None, value: str | None) -> str | None:
+    """`value` of a variable as the person gave it. What something put in front of it stays in front:
+    git does so to `PATH` for its hooks. A value changed otherwise is returned as it is."""
+    if pair is None:
+        return value
+    given, written = pair
+    if value == written:
+        return given
+    if written and value and value.endswith(os.pathsep + written):
+        return value[:-len(written)] + given
+    return value
+
+
+def _added(name: str) -> set[str]:
+    """The entries of `name` that `anchor_loose_entries` made from an empty or a relative one."""
+    pair = _anchored(os.environ.get(ANCHORED)).get(name)
+    if pair is None or pair[1] is None:
+        return set()
+    return set(pair[1].split(os.pathsep)) - set(pair[0].split(os.pathsep))
+
+
+def as_given(name: str) -> str | None:
+    """The variable `name` of this process as the person gave it."""
+    return _given(_anchored(os.environ.get(ANCHORED)).get(name), os.environ.get(name))
+
+
+def anchor_loose_entries() -> None:
+    """Make each empty or relative entry of `SEARCHED` absolute from the current folder, which is the one
+    this process was started in, so that a program started in another folder reads none of it there.
+    With no such entry nothing is written.
+
+    An entry that cannot be written so (no current folder, or one that holds the separator) is dropped,
+    and a variable left with no entry is unset: an empty `PATH` names the current folder. On Windows an
+    empty entry of `PATH` is dropped, since Windows does not search it, and an entry with quotes stays."""
+    try:
+        here = os.getcwd()
+    except OSError:
+        here = ""
+    if os.pathsep in here:
+        here = ""
+    record = _anchored(os.environ.get(ANCHORED))
+    changed = False
+    for name in SEARCHED:
+        value = os.environ.get(name)
+        if value is None or not (value or name == "PATH"):     # Python ignores an empty PYTHONPATH
+            continue
+        entries = []
+        for entry in value.split(os.pathsep):
+            if os.path.isabs(entry) or (os.name == "nt" and '"' in entry):
+                entries.append(entry)
+            elif here and (entry or os.name != "nt" or name != "PATH"):
+                entries.append(os.path.join(here, entry) if entry else here)
+        written = os.pathsep.join(entries) if entries else None
+        if written == value:
+            continue
+        record[name] = (_given(record.get(name), value), written)
+        changed = True
+        if written is None:
+            del os.environ[name]
+        else:
+            os.environ[name] = written
+    if changed:
+        import json
+        os.environ[ANCHORED] = json.dumps(record)
+
+
 def declared_env(env: dict[str, str] | None = None) -> dict[str, str] | None:
-    """The `env=` of a command the repository declares: `env`, or the inherited one when None,
-    without the variable `skip_current_folder` set. One that was there before stays."""
-    if os.name != "nt":
+    """The `env=` of a command the repository declares: `env`, or the inherited one when None, with
+    `SEARCHED` as the person gave them and without the variable `skip_current_folder` set. One that was
+    there before stays."""
+    source = os.environ if env is None else env
+    if os.name != "nt" and ANCHORED not in source:
         return env
-    return {key: value for key, value in (os.environ if env is None else env).items()
-            if key.upper() != CURRENT_FOLDER.upper() or value != OURS}
+    out = {key: value for key, value in source.items()
+           if os.name != "nt" or key.upper() != CURRENT_FOLDER.upper() or value != OURS}
+    for name, pair in _anchored(out.pop(ANCHORED, None)).items():
+        value = _given(pair, out.get(name))
+        if value is None:
+            out.pop(name, None)
+        else:
+            out[name] = value
+    return out
 
 
 def program_from_root(argv: list[str], root: str) -> list[str]:
@@ -192,8 +285,9 @@ def on_path(name: str, extensions: tuple[str, ...] = (".exe",), within: str | No
     stands = (_repository_top(os.getcwd()), within and (_repository_top(within) or within))
     tops = list({os.path.normcase(os.path.realpath(folder))
                  for top in stands if top for folder in (top, *_clone_checkouts(top))})
+    added = _added("PATH")
     for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
-        if not os.path.isabs(folder) or _inside(folder, tops):
+        if not os.path.isabs(folder) or folder in added or _inside(folder, tops):
             continue
         for file in files:
             found = os.path.join(folder, file)
