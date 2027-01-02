@@ -1,10 +1,12 @@
-"""One statement to Postgres and its one answer, through a `psql` kept open for the life of the process.
+"""One statement to Postgres and its one answer, through a `psql` kept open from one to the next, and closed
+after `Address.idle` seconds with no request.
 
 Why `psql`, and what it costs, is ADR 0031 of quenching. A statement takes its values as parameters and
 answers one `jsonb`, so one line. Each way it can fail has a refusal of its own, and a statement that was
 sent and never answered is told apart from one that did nothing (`Unanswered`)."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -53,6 +55,8 @@ class Address:
     named: dict = field(default_factory=dict)
     #: `() -> {user, password, options}` of a program that answers for the login itself, asked at each one.
     login: Callable[[], dict] | None = field(default=None, repr=False, compare=False)
+    #: Seconds with no request after which the connection is closed; 0 keeps it open.
+    idle: float = 0
 
     def logging_in(self) -> Address:
         """The address of one login. What a `login` answers is in this copy alone, which its caller drops."""
@@ -131,7 +135,7 @@ def run_script(address: Address, sql: str) -> None:
 
 
 class Psql:
-    """The open `psql`. It starts at the first statement, and again after it ended."""
+    """The open `psql`. It starts at the first statement, and again after it ended or was closed as idle."""
 
     def __init__(self, address: Address, timeout: float = STATEMENT_TIMEOUT_S) -> None:
         self.address = address
@@ -142,6 +146,8 @@ class Psql:
         self._said: queue.Queue = queue.Queue()
         self._errors: queue.Queue = queue.Queue()
         self._lock = threading.RLock()
+        self._answered = 0.0                    # when the last answer ended
+        self._timer: threading.Timer | None = None
 
     # -- what a caller asks ----------------------------------------------------- #
     def ask(self, sql: str, *values: str):
@@ -168,14 +174,17 @@ class Psql:
         bound = "".join(" " + quoted(value) for value in values)
         line = f"{' '.join(sql.split())} \\bind{bound} \\g\n".encode("utf-8")
         with self._lock:
-            if self._child is None or self._child.poll() is not None:
-                self._start()
-            self.statements += 1
             try:
-                lines, state, said = self._exchange(line, ":SQLSTATE", self.timeout)
-            except BaseException:
-                self.close()            # whatever is still on the way belongs to this statement
-                raise
+                if self._child is None or self._child.poll() is not None:
+                    self._start()
+                self.statements += 1
+                try:
+                    lines, state, said = self._exchange(line, ":SQLSTATE", self.timeout)
+                except BaseException:
+                    self.close()            # whatever is still on the way belongs to this statement
+                    raise
+            finally:
+                self._rest()
         if state != "00000":
             away = state.startswith(_AWAY_STATES)
             why = self._shown(said) or state
@@ -190,6 +199,9 @@ class Psql:
 
     def close(self) -> None:
         with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
             child, self._child = self._child, None
             if child is None:
                 return
@@ -200,6 +212,35 @@ class Psql:
                     stream.close()
                 except OSError:         # a half-written line nobody will read
                     pass
+
+    # -- when nobody asks --------------------------------------------------------- #
+    def _rest(self) -> None:
+        """A request ended, under the lock: the time with no request counts from here."""
+        self._answered = time.monotonic()
+        if self.address.idle > 0 and self._child is not None and self._timer is None:
+            self._arm(self.address.idle)
+
+    def _arm(self, seconds: float) -> None:
+        timer = threading.Timer(seconds, self._expire)
+        timer.daemon = True                     # no exit waits for it
+        try:
+            timer.start()
+        except RuntimeError:                    # no thread left: the connection stays open
+            return
+        self._timer = timer
+
+    def _expire(self) -> None:
+        """The timer's thread. It raises and prints nothing: in the MCP server standard output is the protocol.
+        The lock waits out a statement or a login, and what either left is judged by its own time."""
+        with contextlib.suppress(Exception), self._lock:
+            if self._timer is not threading.current_thread():
+                return                          # cancelled too late
+            self._timer = None
+            left = self._answered + self.address.idle - time.monotonic()
+            if left > 0:
+                self._arm(left)
+            else:
+                self.close()
 
     # -- the child ---------------------------------------------------------------- #
     def _start(self) -> None:
