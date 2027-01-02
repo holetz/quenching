@@ -97,6 +97,35 @@ class File(MoveRepo):
                 self.move("git", "--write")
                 text = self.file.read_text(encoding="utf-8")
 
+    def test_a_file_broken_after_the_copy_is_answered_with_what_is_there_and_a_new_run_ends_it(self):
+        copy = move_store.Move.copy
+        for to, left in (("postgres", "git"), ("git", "postgres")):
+            with self.subTest(to):
+                good = self.file.read_text(encoding="utf-8")
+
+                def broken(move, held, there):
+                    back = copy(move, held, there)
+                    self.file.write_text("{ nobody", encoding="utf-8")
+                    return back
+
+                with mock.patch.object(move_store.Move, "copy", broken):
+                    said = self.move(to, "--write", code=2)
+                self.file.write_text(good, encoding="utf-8")
+                self.assertEqual("sp-identity-allowlist-invalid", said["code"], said)
+                self.assertNotIn("nothing was written", said["message"])
+                self.assertIn("holds a copy of the specs and stays closed", said["message"])
+                self.assertIn(f"move-store --to {to} --write", said["message"])
+                self.assertEqual("receiving", self.states()[to])
+                self.assertEqual(to == "git", "is marked as moved" in said["message"])
+                self.assertEqual("moved" if to == "git" else "open", self.states()[left])
+                self.assertTrue(self.move(to, "--write")["ok"])
+
+    def test_a_file_that_lost_its_database_meanwhile_is_not_said_to_have_written_nothing(self):
+        said = self.moved_while(lambda: self.declare({"backend": "git"}), 1)
+        self.assertEqual("sp-move-config-not-set", said["code"], said)
+        self.assertNotIn("was read or written", said["message"])
+        self.assertIn("put `specs.store.postgres` back", said["message"])
+
     def test_the_mark_of_the_clone_goes_with_the_specs_to_git_even_with_the_file_not_written(self):
         self.move("postgres", "--write")
         self.assertTrue(store_mark.held(self.root))
