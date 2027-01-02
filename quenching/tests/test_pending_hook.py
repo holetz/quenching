@@ -42,11 +42,9 @@ class Pending(unittest.TestCase):
         self.edit("quenching", "skills", "x", "SKILL.md")
         self.assertTrue(self.marker("deploy-pending"))
 
-    def test_a_runtime_only_edit_marks_nothing_but_the_one_file_still_copied(self):
-        self.edit("quenching", "assets", "bin", "quenching", "git", "release.py")
-        self.edit("quenching", "assets", "bin", "cq")
-        self.assertFalse(self.marker("deploy-pending"))
-        self.edit("quenching", "assets", "bin", "quenching", "common", "leak_patterns.py")
+    def test_a_runtime_edit_the_deploy_copies_into_a_file_still_marks(self):
+        """`deploy/tree.py` writes the launchers, so the reminder stays for the runtime (spec 3416)."""
+        self.edit("quenching", "assets", "bin", "quenching", "deploy", "tree.py")
         self.assertTrue(self.marker("deploy-pending"))
 
     def test_the_markers_themselves_and_outside_paths_mark_nothing(self):
