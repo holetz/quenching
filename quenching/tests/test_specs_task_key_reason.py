@@ -74,6 +74,7 @@ class TheReason(unittest.TestCase):
                                 "reason": BODY}, self.root, None)
             self.assertEqual((True, "sp-leak"), (failed, payload["code"]), payload)
             self.assertIn(named, payload["message"])
+            self.assertEqual(bool(record), "takes no block" in payload["message"], payload)
             self.assertNotIn(BODY, json.dumps(payload))
 
     def test_a_task_with_no_key_takes_its_reason_as_written(self):

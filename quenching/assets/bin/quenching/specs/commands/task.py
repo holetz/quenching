@@ -306,7 +306,8 @@ def _frozen_way(info: dict, ident: str) -> str:
     held = f"task {ident} holds a private key header and the approval freezes `## Tasks`, so no reason is "\
            "stored or repeated beside it; nothing was written — "
     if _started_refusal(info):
-        return held + (f"the build started, so the approval stays: say why with `{CQ} specs discover {info['id']} "
+        return held + (f"the build started, so the approval stays and the task takes no block, uncheck or "
+                       f"descope: say why with `{CQ} specs discover {info['id']} "
                        "\"blocked: <why>\"`, which holds the spec until `unblocked: <what was decided>`, and "
                        "append a task without the header for what has to change")
     return held + (f"a person takes the approval back with `{CQ} specs record {info['id']} approved --revoke "
