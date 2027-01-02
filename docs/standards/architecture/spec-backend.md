@@ -4,7 +4,7 @@ title: Spec backend interface
 description: A repository has one spec store, by default a git branch holding the canonical documents with an optional tracker card beside each, written at lifecycle transitions; how a repository that still names a tracker is refused, the Postgres store it may declare instead, what refuses a store that moved, five document primitives, one ID identity and one refusal boundary, and what the reader of an old tracker store relies on until it leaves
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/legacy/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2027-01-01
+timestamp: 2027-01-02
 audience: both
 authority: current
 source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3374; specs 3375/3376/3381/3382/3407/3378/3379
@@ -273,7 +273,8 @@ transaction landed, by the same facts as on git (`cards.lifecycle_key`); the com
 come from the task rows, and what the card says is read again, so the later of two writers leaves the
 newest. A new spec gets its card after it is written, and records its number. **Only the card a spec's
 `card` record names, of the declared provider, is written**: a number of this database says nothing of the
-tracker's. A failure is a warning and `cardFailures` beside the success, and never undoes the write. The
+tracker's. Before an item is rewritten its body has to begin with the mark of a card, unless this command just
+adopted it: anyone who writes the database chooses that number. A failure is a warning and `cardFailures` beside the success, and never undoes the write. The
 card points at `cq specs show <id>`.
 
 ## Several repositories in one database
