@@ -2,13 +2,13 @@
 
 A git store over a temporary bare remote, the only one that keeps notes; every request goes through `Portal.handle`."""
 import json
-import os
 import time
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_tarefas as tarefas_tests
+from _environment import environment
 from test_specs_git_backend import _sh
 import test_specs_backends as canonical
 from test_specs_notes import Store
@@ -35,7 +35,7 @@ class Portal(Store):
         self.portal = srv.Portal(self.a, TOKEN, lender=store_loan, port=PORT, panels=[self.panel])
 
     def call(self, method, route, body=None, actor="ana", agent=False):
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": actor, "QUENCHING_AGENT": "1" if agent else "0"}):
+        with environment({"QUENCHING_ACTOR": actor, "QUENCHING_AGENT": "1" if agent else "0"}):
             git_mod._STORES.clear()
             backends_mod._BACKEND_CACHE.clear()
             status, _, raw = self.portal.handle(method, route, HEADERS,
@@ -120,7 +120,7 @@ class Reading(Portal):
         with mock.patch("quenching.specs.commands.notes.model.parse_notes") as parse:
             self.assertEqual(200, self.waiting())
         parse.assert_not_called()   # the kept answer serves the poll while the store stands
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana", "QUENCHING_AGENT": "0"}):
+        with environment({"QUENCHING_ACTOR": "ana", "QUENCHING_AGENT": "0"}):
             for _ in range(3):      # one pass; another only when the machine, not the code, may be the cause
                 store_loan._ANSWERS.clear()
                 cold = self.timed_unread()
