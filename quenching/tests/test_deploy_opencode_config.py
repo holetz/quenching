@@ -48,6 +48,15 @@ class AGlobalDenyTheAskPrevailsOver(unittest.TestCase):
         (line,) = self.warnings({"bash": {"*finding-return*": "deny"}})
         self.assertIn("`bash` `*finding-return*`: deny", line)
 
+    def test_a_general_deny_that_covers_the_command_is_named(self):
+        for permission in ({"bash": "deny"}, {"*": "deny"}, {"bash": {"*--write*": "deny"}}):
+            with self.subTest(permission=permission):
+                (line,) = self.warnings(permission)
+                self.assertIn("deny", line)
+
+    def test_a_deny_the_person_gave_back_says_nothing(self):
+        self.assertEqual([], self.warnings({"bash": {"*": "deny", "*--write*": "allow"}}))
+
     def test_no_deny_says_nothing(self):
         self.assertEqual([], self.warnings({"bash": {"*finding-return*": "ask"}}))
         self.assertEqual([], self.warnings({"bash": {"rm *": "deny"}}))
