@@ -22,6 +22,9 @@ from quenching.specs.directory import ACTING, ROLES
 from quenching.specs.parse.fields import has_email
 
 ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign", "triage")
+#: What a host opens to let its people ask for work. It is no action: `rolePolicy` takes no `request`, any role of the
+#: directory takes it under a host, and on a machine asking is not guarded.
+REQUEST = "request"
 MODES = ("enforce", "warn", "off")
 AGENT_MODES = ("allow", "enforce")
 _PO = ["po", "agilist"]
@@ -317,7 +320,8 @@ def _hosted_refusal(action: str, policy: dict, people: list, role, reason) -> di
     machine (unknown, with no role, an agent, `warn`, `off`, an empty directory) would be anybody here."""
     acting = ACTING.get()
     person = next((p for p in people if acting and p["id"] == acting), None) or {}
-    roles, allowed = list(person.get("roles") or []), list(policy["actions"].get(action, []))
+    roles = list(person.get("roles") or [])
+    allowed = list(ROLES) if action == REQUEST else list(policy["actions"].get(action, []))
     if role is not None or reason is not None:
         return {"code": "sp-role-bad-override", "exit": 2, "action": action,
                 "message": "a write under a host takes no other role; nothing was written"}

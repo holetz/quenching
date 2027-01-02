@@ -5,7 +5,7 @@
       "type": "local",
       "command": [
         "python3",
-        ".agents/quenching/assets/bin/cq",
+        "quenching/assets/bin/cq",
         "mcp",
         "--only",
         "specs,git,components"

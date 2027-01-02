@@ -855,7 +855,8 @@ the finding; the page of a spec links to the list filtered by that spec.
 became of every request (spec 3362).
 
 - **The page** is one form and one table. The form is the verb `request`: the write `send`, an `Action` with an empty
-  action, since no role covers asking. `--read-only` and a host that answers for other people refuse it. The types and
+  action, since no role covers asking. `--read-only` refuses it, and so does a host that answers for other people and
+  does not open `request` (§A host opens writes of the core by name). The types and
   subjects are the configuration's, and "Não sei" is a subject left out. The desired date stays information: an accept
   never turns it into `due`.
 - **The table** is every request, of everyone, newest first: the pending ones `list` answers under `requests`, and the
@@ -1031,7 +1032,7 @@ answer names where the project is on disk.
 
 A host names what it opens in `embed(..., writes=[…], origin=…)` and, in each `Caller.writes`, which of them that person
 has (spec 3380, [ADR 0033](../../decisions/0033-a-host-may-open-writes.md)). The names are the actions of the role
-policy, and each opens the writes that `Action` declares with it, in the panels:
+policy and `request` (spec 3366), and each opens the writes that `Action` declares with it, in the panels:
 
 | Name | What it opens |
 | --- | --- |
@@ -1042,9 +1043,17 @@ policy, and each opens the writes that `Action` declares with it, in the panels:
 | `scope` | owner and team; the team of an accept is of `triage` |
 | `assign` | effort and contribution |
 | `triage` | accept, ask about or abandon a request |
+| `request` | send a request, `solicitacoes/send`, and nothing else |
 
-Nothing is open by default and there is no name for all of them. A write that names no action (`solicitacoes/send`) is
-open to nobody under a host, and its screen offers no form.
+Nothing is open by default and there is no name for all of them. A write that names no action and no name it is opened
+by (`Action.opens`) is open to nobody under a host.
+
+**`request` is no action of the role policy**, which covers asking nowhere: `rolePolicy` takes no `request`, and on a
+machine nothing guards it. Under a host any role of `specs.people` takes it, and who is not there or has none asks for
+nothing (`403 sp-role-no-person`), so no request is recorded as `unknown`. The requester is the directory id of the
+person the host named. The text is public input that enters a store agents read: it is kept as a quote in a pending
+request, which every write but its triage refuses, and is data until somebody accepts it. The core limits the size of
+each field and not the number of requests, which is the host's to limit.
 
 **Four answers have to be yes**, and each is asked on every request, before anything runs:
 
@@ -1053,7 +1062,7 @@ open to nobody under a host, and its screen offers no form.
 2. **The host opened it** (`403 sp-portal-not-opened`).
 3. **The caller has it** (`403 sp-portal-not-allowed`). A caller with none of the opened names gets a portal that only
    reads.
-4. **The role of `Caller.person` takes it.** For the person of a host `roles.guard_action` is access control, not the
+4. **The role of `Caller.person` takes it**, and any role takes `request`. For the person of a host `roles.guard_action` is access control, not the
    guard against mistakes it is on a machine: it reads the policy as `enforce` whatever its `mode` and `agents`, and
    refuses an empty directory, a person who is not in it or has no role (`sp-role-no-person`), a policy that cannot be
    read and any other role asked for (`sp-role-bad-override`).

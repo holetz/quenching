@@ -17,8 +17,10 @@ ORIGIN = "https://portal.example.com"
 #: `{"panel/write": Action}` of every core panel a host may serve.
 TABLE = {f"{panel.id}/{name}": write for panel in all_panels() if panel.id not in INSTALLS
          for name, write in panel.writes().items()}
-#: What the host may open of them, by the names each one needs; the rest names no action, and nobody can be given it.
-OPENABLE = {route: {write.action, *write.also} for route, write in TABLE.items() if write.action}
+#: What the host may open of them, by the names each one needs; one with no name could be given to nobody.
+OPENABLE = {route: set(write.needs({})) for route, write in TABLE.items() if write.action or write.opens}
+#: Every name a host may open: the actions of the role policy and `request`.
+NAMES = (*ACTIONS, "request")
 
 
 class Later(MemoryBackend):
@@ -46,7 +48,7 @@ class Opened(hosts.Case):
         self.ran = []
 
     def hosted(self, writes=(), has=None, **over):
-        caller = pm.Caller("ana", person="ana", writes=ACTIONS if has is None else has, actions=over.pop("actions", ()))
+        caller = pm.Caller("ana", person="ana", writes=NAMES if has is None else has, actions=over.pop("actions", ()))
         given = {"store": MemoryBackend(), "origin": ORIGIN, "extensions": (), "writes": writes,
                  "panels": [Core(p, self.ran) for p in all_panels() if p.id not in INSTALLS], **over}
         return self.make(caller=lambda request: caller, **given)
@@ -62,11 +64,11 @@ class Opened(hosts.Case):
         return set(self.ran)
 
     def test_the_table_is_what_the_screens_of_today_write(self):
-        self.assertEqual(set(ACTIONS), set().union(*OPENABLE.values()))
-        self.assertEqual({"solicitacoes/send"}, set(TABLE) - set(OPENABLE))
+        self.assertEqual(set(NAMES), set().union(*OPENABLE.values()))
+        self.assertEqual(set(), set(TABLE) - set(OPENABLE))
 
     def test_every_core_route_that_names_an_action_names_what_it_runs(self):
-        self.assertEqual([], [route for route, write in TABLE.items() if write.action and not write.runs])
+        self.assertEqual([], [route for route in OPENABLE if not TABLE[route].runs])
 
     def test_a_core_write_that_names_no_verb_it_runs_does_not_run(self):
         ran = self.ran
@@ -97,11 +99,12 @@ class Opened(hosts.Case):
         self.assertEqual(2, len(self.jobs.wrote))
 
     def test_each_name_opens_the_writes_it_says_and_no_other(self):
-        for name in ACTIONS:
+        for name in NAMES:
             with self.subTest(name=name):
                 self.assertEqual({route for route, needs in OPENABLE.items() if needs == {name}},
                                  self.passed(self.hosted((name,))))
-        self.assertEqual(set(OPENABLE), self.passed(self.hosted(ACTIONS)))
+        self.assertEqual(set(OPENABLE) - {"solicitacoes/send"}, self.passed(self.hosted(ACTIONS)))
+        self.assertEqual(set(OPENABLE), self.passed(self.hosted(NAMES)))
 
     def test_a_write_of_two_names_needs_both(self):
         for writes, ran in ((("capture",), False), (("plan",), False), (("capture", "plan"), True)):
@@ -165,7 +168,7 @@ class Start(Opened):
 
     def test_an_extension_written_for_the_contract_before_mounts(self):
         portal = self.hosted(extensions=[replace(self.extension(), contract="1.4")])
-        self.assertEqual(("1.5", "jobs"), (ex.CONTRACT, portal.panels[-1].id))
+        self.assertEqual(("1.6", "jobs"), (ex.CONTRACT, portal.panels[-1].id))
 
 
 if __name__ == "__main__":
