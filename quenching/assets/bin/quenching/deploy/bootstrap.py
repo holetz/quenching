@@ -33,8 +33,10 @@ from quenching.common import access
 from quenching.common.config import config_name_for
 from quenching.common.jsonc import jsonc_loads
 from quenching.common.output import CQArgumentParser, shell_line
+from quenching.common.tools import apart_from, on_path
 from quenching.common.version import VERSION
 from quenching.deploy.keep import keep_json
+from quenching.deploy.mcpfiles import plain
 from quenching.deploy.opencode_rules import (allow_directories, extendable, external_access,
                                              external_allowed)
 
@@ -264,14 +266,26 @@ _DEFAULT = re.compile(r"^\$\{" + PYTHON_ENV + r":-(.*)\}$")
 
 
 def _which(name: str) -> str | None:
-    return shutil.which(name)
+    """A Python or `uv` of the machine: never one of the repository being set up."""
+    return on_path(name, within=str(REPO))
+
+
+def _tool(name: str) -> str | None:
+    """As `_which`, for a command line tool that may be a `.cmd` on Windows and takes only fixed words."""
+    return on_path(name, (".exe", ".cmd"), within=str(REPO))
 
 
 def _run(argv: list[str]) -> str | None:
-    """The stripped stdout of `argv`, or None when it does not start or exits non-zero."""
+    """The stripped stdout of `argv`, or None when it does not start or exits non-zero. A program named
+    by a bare name or a full path starts apart from the repository: `uv python find` would otherwise run
+    the Python of its `.venv`."""
+    program = argv[0] if re.search(r"[\\/]", argv[0]) else _which(argv[0])
+    if not program:
+        return None
+    apart = apart_from(str(REPO)) if os.path.isabs(program) else {}
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=15)
+        done = subprocess.run([program, *argv[1:]], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=15, **apart)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.strip() if done.returncode == 0 else None
@@ -356,7 +370,13 @@ def plan_python() -> list[dict]:
     or uv's extensionless script); `--write` sets it on Windows, elsewhere the line is printed."""
     prefix, reads_variable = registered_prefix()
     shown = " ".join(prefix)
+    # The repository writes `.mcp.json`: only a plain Python it names is started.
+    named = plain(prefix)
+    unchecked = (f"{json.dumps(prefix)} was not checked: it is not a plain Python (`python`, `python3`, "
+                 "`python3.<n>` or `py -3`) and the repository names it")
     if not reads_variable:
+        if not named:
+            return [action("python", "ok", unchecked)]
         ignored = (f"the registered `.mcp.json` names `{shown}` literally and does not read "
                    f"{PYTHON_ENV}, so the bootstrap neither proposes nor sets it")
         if python_runs(prefix):
@@ -369,6 +389,8 @@ def plan_python() -> list[dict]:
     current = current if current is not None else os.environ.get(PYTHON_ENV)
     if current is not None and current.strip() and python_runs([current]):
         return [action("python", "ok", f"{PYTHON_ENV}={current} runs")]
+    if current is None and not named:
+        return [action("python", "ok", f"{unchecked}; if the MCP server fails to start, set {PYTHON_ENV}")]
     if current is None and python_runs(prefix):
         return [action("python", "ok", f"`{shown}` runs; {PYTHON_ENV} is not needed")]
     why = (f"{PYTHON_ENV} is set but empty" if current is not None and not current.strip()
@@ -873,9 +895,11 @@ def claude_installed() -> tuple[set[str], set[str]]:
     return plugins, markets
 
 
-def run_all(commands: list[list[str]]) -> None:
+def run_all(program: str, commands: list[list[str]]) -> None:
+    """Each command of `commands`, its first word started as `program`."""
     for command in commands:
-        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        done = subprocess.run([program, *command[1:]], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", **apart_from(str(REPO)))
         if done.returncode != 0:
             raise RuntimeError(f"`{' '.join(command)}` exited {done.returncode}: "
                                f"{(done.stderr or done.stdout).strip()[-300:]}")
@@ -892,11 +916,12 @@ def plan_claude_cleanup() -> list[dict]:
     if not commands:
         return []
     text = "; ".join(" ".join(c) for c in commands)
-    if shutil.which("claude") is None:
+    claude = _tool("claude")
+    if claude is None:
         return [action("claude-cleanup", "manual", "`claude` is not on PATH; run: " + text)]
     root = claude_dir()
     writes = [root / "plugins" / "installed_plugins.json", root / "settings.json"]
-    return [action("claude-cleanup", "todo", "run: " + text, writes, lambda: run_all(commands))]
+    return [action("claude-cleanup", "todo", "run: " + text, writes, lambda: run_all(claude, commands))]
 
 
 # ---- VS Code --------------------------------------------------------------------------------
@@ -937,7 +962,7 @@ VSCODE_REFUSED: dict[str, str] = {}
 def install_extensions(code: str, names: list[str]) -> None:
     for name in names:
         done = subprocess.run([code, "--install-extension", name], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace")
+                              encoding="utf-8", errors="replace", **apart_from(str(REPO)))
         if done.returncode != 0:
             text = f"{done.stdout}\n{done.stderr}"
             VSCODE_REFUSED[name.lower()] = ("built-in" if "built-in extension" in text
@@ -968,13 +993,13 @@ def plan_vscode() -> list[dict]:
             write_document(target, doc)
         out.append(action("vscode-settings", "todo", f"set chat.agent.maxRequests to {MAX_REQUESTS} in {target}",
                           [target], apply))
-    code = shutil.which("code")
+    code = _tool("code")
     if code is None:
         out.append(action("vscode-extensions", "manual", "`code` is not on PATH; install: "
                           + ", ".join(VSCODE_EXTENSIONS)))
         return out
     done = subprocess.run([code, "--list-extensions"], capture_output=True, text=True,
-                          encoding="utf-8", errors="replace")
+                          encoding="utf-8", errors="replace", **apart_from(str(REPO)))
     have = {line.strip().lower() for line in done.stdout.splitlines()} | vscode_builtin(code)
     have |= {name for name, why in VSCODE_REFUSED.items() if why == "built-in"}
     missing = [name for name in VSCODE_EXTENSIONS if name.lower() not in have]

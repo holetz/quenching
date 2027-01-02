@@ -27,7 +27,7 @@ from quenching.portal.words import tr
 
 #: The version of the panel and kit contract, apart from quenching's: the first number moves when an extension would
 #: break, the second when something is added. `js/kit.js` repeats it.
-CONTRACT = "1.4"
+CONTRACT = "1.6"
 #: The first contract under which a panel is asked for a `search` and a `card`: before it, those names were its own.
 _ASKS = (1, 2)
 #: The first contract with `settings`.

@@ -19,11 +19,13 @@ from urllib.parse import quote
 from quenching.common.dates import local_day, today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
+from quenching.common.refusal import refusal_kind
 from quenching.config import done as done_rules
 from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
                                     shown_reason, said_by)
 from quenching.portal.panels import achados, marcos, offers, projetos
 from quenching.specs.parse import execution
+from quenching.specs import requests as requests_model
 from quenching.specs.directory import WEEKLY_HOURS
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
@@ -158,7 +160,11 @@ def _where(wait: Mapping[str, Any], projects: set[str] | None = None) -> tuple[s
             return tr("sem vínculo"), "#/tarefas"
         label, href = _where(held, projects)
         quiet = wait.get("holdsNothing") or ("project" in held and gone(held["project"]))
-        return label if quiet else tr("{name} espera", name=label), href
+        said = label if quiet else tr("{name} espera", name=label)
+        if "project" not in held:     # a project the step holds beside a spec or a milestone may be gone too
+            said = " · ".join([said, *(tr("o projeto {id} não existe mais", id=i)
+                                       for i in wait.get("projects") or () if gone(i))])
+        return said, href
     if wait.get("spec"):
         return f"#{wait['spec']}", f"#/tarefas?d=spec:{wait['spec']}"
     if wait.get("finding"):
@@ -215,6 +221,21 @@ def text_fields(body: Mapping[str, Any], *names: str) -> None:
     for name in names:
         if body.get(name) is not None and not isinstance(body[name], str):
             raise Refused(400, "sp-portal-bad-type", tr("`{name}` é texto", name=name))
+
+
+def _request(status: Mapping[str, Any], bodies: Mapping[str, str], people: Mapping[str, str]) -> dict[str, Any]:
+    """`{request: …}` of a spec somebody asked for, else `{}`: who asked and when, what they wrote and how it went."""
+    held = status.get("request")
+    if not held:
+        return {}
+    problem = bodies.get("Problem", "")
+    by = str(held.get("by") or "")
+    return {"request": {
+        "by": people.get(by, by), "date": str(held.get("date") or ""), "desired": held.get("desired"),
+        "situation": held.get("situation"), "question": held.get("question"), "reason": held.get("reason"),
+        "today": requests_model.asked_text(problem, requests_model.TODAY), "need": requests_model.asked_text(problem, requests_model.NEED),
+        "log": [{"date": e["date"], "action": e["action"], "by": people.get(e["by"], e["by"]) if e["by"] else None}
+                for e in held.get("log") or ()]}}
 
 
 def _slug(title: str) -> str:
@@ -436,7 +457,7 @@ class Tarefas(Panel):
                    f"{CQ} rank", "#/tarefas/board",
                    waits=bool(waiting)),
             Metric(tr("Specs abertas"), str(len(specs)), "",
-                   tr("{triage} em triagem · {design} em desenho · {review} em revisão", triage=lanes['triage'],
+                   tr("{triage} capturadas · {design} em desenho · {review} em revisão", triage=lanes['triage'],
                       design=lanes['design'], review=lanes['review']),
                    f"{CQ} list", "#/tarefas/board",
                    (("running", lanes["build"] + lanes["review"]), ("design", lanes["triage"] + lanes["design"]))),
@@ -497,7 +518,9 @@ class Tarefas(Panel):
         shown: list[tuple[dict, str, str]] = []
         for event in reversed(events):
             spec_id = str(event.get("spec") or "")
-            row = rows.get(spec_id) or {}
+            if spec_id not in rows:   # a pending request is not in the store's listing
+                continue
+            row = rows[spec_id]
             kinds = [event.get("kind"), *(event.get("fields") or ())]
             if row.get("phase") != "archive":   # reopened since: it is not concluded now
                 kinds = [k for k in kinds if k != "archive"]
@@ -791,6 +814,7 @@ class Tarefas(Panel):
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
             "type": marcos.type_label(labels, kind), "type_id": kind,
             "assignee": people.get(who, who) if who else None, "claimed": _claimed(status.get("claim")),
+            **_request(status, bodies, people),
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": tags_of(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "untasked": list(ready.get("untasked") or ()),
@@ -817,12 +841,19 @@ class Tarefas(Panel):
             "commit_base": self._commit_base(ctx, str(status["id"])),
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
                       "pr": _http(pr.get("url")), "pr_number": str(pr.get("number") or "")},
-            "cli": f"{CQ} show {status['id']} --json",
+            "cli": f"{CQ} show {status['id']} --json", "no_code": self._no_code(ctx),
             **({"malformedTasks": lines} if (lines := _malformed((status.get("promote") or {}).get("malformedTasks")))
                else {}),
             **({"unread": unread} if unread else {}),
             **rights,
         }
+
+    def _no_code(self, ctx: PortalContext) -> str:
+        """What this portal cannot show because it has no clone of the project, or "" when it has one."""
+        held = getattr(self.loan(), "has_code", None)
+        return "" if held is None or held(ctx.root) else tr(
+            "Este portal não tem o código do projeto. Não estão disponíveis aqui: as páginas dos commits, as diferenças, "
+            "os ramos e as worktrees. O estado de um PR fica como não lido quando o provedor não responde.")
 
     def _commit_base(self, ctx: PortalContext, spec_id: str) -> str:
         """Where a task's sha links to, or "": a spec of another repository has its commits elsewhere than this
@@ -1231,16 +1262,16 @@ class Tarefas(Panel):
     # ── writes ───────────────────────────────────────────────────────────────────────────
     def writes(self):
         """Each write names its action of the role policy (`specs/roles.py` `PORTAL_ACTIONS`)."""
-        return {"capture": Action(self.capture, action="capture"),
-                "note": Action(self.note, action="capture"),
-                "approve": Action(self.approve, action="approve"),
-                "child-new": Action(self.child_new, action="capture", also=("plan",)),
-                "milestone-link": Action(self.milestone_link, action="plan"),
-                "milestone-unlink": Action(self.milestone_unlink, action="plan"),
-                "owner": Action(self.owner, action="scope"),
-                "due": Action(self.due, action="prioritize"),
-                "project-link": Action(self.project_link, action="plan"),
-                "effort": Action(self.fix_effort, action="assign")}
+        return {"capture": Action(self.capture, action="capture", when={"project": "plan"}, runs=("new", "project-set")),
+                "note": Action(self.note, action="capture", runs=("note", "discover")),
+                "approve": Action(self.approve, action="approve", runs=("record approved",)),
+                "child-new": Action(self.child_new, action="capture", also=("plan",), runs=("new", "link add")),
+                "milestone-link": Action(self.milestone_link, action="plan", runs=("milestone",)),
+                "milestone-unlink": Action(self.milestone_unlink, action="plan", runs=("milestone",)),
+                "owner": Action(self.owner, action="scope", runs=("owner",)),
+                "due": Action(self.due, action="prioritize", runs=("due",)),
+                "project-link": Action(self.project_link, action="plan", runs=("project-set",)),
+                "effort": Action(self.fix_effort, action="assign", runs=("effort",))}
 
     def project_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
@@ -1347,7 +1378,7 @@ class Tarefas(Panel):
     def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         for _ in range(ATTEMPTS):
             code, payload = self.loan().verb(ctx.root, argv)
-            if payload.get("code") != "sp-git-stale-write":
+            if refusal_kind(payload) != "stale":
                 break
         return code, payload
 

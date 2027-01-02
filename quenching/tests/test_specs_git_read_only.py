@@ -21,7 +21,7 @@ from quenching.git import preflight, window
 from quenching.mcp import catalog
 from quenching.specs import claims, mcp as specs_mcp
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
-from quenching.specs.backends import git as git_mod
+from quenching.specs.backends import tree as tree_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import agent_time, cli
 
@@ -66,6 +66,8 @@ WRITES = {
     ("record",): ["record", "1", "priority", "--set", "complexity=low"],
     ("note",): ["note", "1", "--subject", "risk", "a note"],
     ("note-read",): ["note-read", "{note}"],
+    ("request",): ["request", "Four", "--today", "a", "--need", "b"],
+    ("triage",): ["triage", "1", "abandon", "--why", "w"],
     ("depends",): ["depends", "1", "--add", "2"],
     ("discover",): ["discover", "1", "decision: a choice"],
     ("task",): ["task", "1", "--check", "1.1"],
@@ -91,6 +93,15 @@ WRITES = {
 # can run here (None: it would not return, or needs a provider that is not faked).
 OTHER = {
     "migrate": ("refused before acting: this store is already git", ["migrate", "--to", "git", "--write"]),
+    "move-store": ("writes both stores; refused here, which declares no database",
+                   ["move-store", "--to", "postgres", "--write"]),
+    "database status": ("reads a database; refused here, which declares none", ["database", "status"]),
+    "database prepare": ("writes a database and no git store; refused here, which declares none",
+                         ["database", "prepare", "--write"]),
+    "database rename-repository": ("renames a repository of a database; refused here, which declares none",
+                                   ["database", "rename-repository", "a/b", "c/d", "--write"]),
+    "database rebuild": ("writes the derived rows of a database; refused here, which declares none",
+                         ["database", "rebuild", "--write"]),
     "test-cost": ("reads: runs the estimator, writes nothing", ["test-cost", "1", "--check", "--specs", "1"]),
     "delegate": ("writes no record: the task is a fact of the provider", ["delegate", "1"]),
     "export": ("reads: writes a local directory", ["export", "--all", "--out", "{out}"]),
@@ -229,7 +240,7 @@ class ReadOnlyStore(GitStoreFixture):
         self.assertEqual(0, code, said)
         note = json.loads(said)["note"]["id"]
         GitBackend(self.path).push()
-        with mock.patch.object(git_mod, "guard_store_write", lambda text, *_: text):
+        with mock.patch.object(tree_mod, "guard_store_write", lambda text, *_: text):
             info, _ = GitBackend(self.path).read_spec(2)
             GitBackend(self.path).write_spec(info, info["text"] + f"\n{self.path}/README.md\n")
         GitBackend(self.path).push()

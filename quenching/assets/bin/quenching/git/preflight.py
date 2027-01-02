@@ -29,7 +29,8 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from quenching.common.config import (azure_repository, declared_flow, find_repo_root,
+from quenching.common import store_mark
+from quenching.common.config import (OWN_STORES, azure_repository, declared_flow, find_repo_root,
                                       origin_remote)
 from quenching.common.config import load_config as load_envelope
 from quenching.common.git import git_timeout_s, origin_head_branch, timeout_message
@@ -136,16 +137,51 @@ def _claims(cwd: str, remote: str) -> dict:
 
 
 def _claims_or_skipped(cwd: str, remote: str, probe: bool) -> dict:
-    """The reservation probe writes to the remote, so the default preflight does not run it."""
+    """The reservation probe writes to the remote, so the default preflight does not run it. A
+    repository on Postgres reserves there, and asks nothing of the remote."""
+    from quenching.specs import claims
+    if claims.in_database(find_repo_root(cwd) or cwd):
+        return _check("claims", "skipped", "the reservation is in the Postgres store, not on the remote")
     if not probe:
         return _check("claims", "skipped", "not probed: pass --probe-claims to create and delete "
                                            "one refs/quenching/claims/* ref on the remote")
+    try:
+        claims.open_store(find_repo_root(cwd) or cwd, remote)
+    except claims.ClaimError as refused:        # no reservation would go to the remote either
+        return _check("claims", "skipped", f"not probed: {refused}")
     return _claims(cwd, remote)
 
 
-def _store(cwd: str, remote: str, backend: str) -> dict:
+def _postgres_store(cwd: str) -> dict:
+    """Whether the database opens and the login may do what a write needs."""
+    from quenching.specs.backends import open_backend   # deferred: the specs pillar is heavy
+    from quenching.specs.backends.base import BackendRefusal
+    from quenching.specs.commands.database import read_database
+
+    store, refusal = open_backend(find_repo_root(cwd))
+    refusal = refusal or store.undecided
+    if not refusal:
+        try:
+            denied = read_database(store.psql, store.repository)["denied"]
+        except BackendRefusal as refused:
+            refusal = refused.err
+        else:
+            if denied:
+                return _check("store", "fail", f"the Postgres store: the login may not {', '.join(denied)}",
+                              reason="sp-pg-denied")
+    if refusal:
+        return _check("store", "fail", refusal["message"], reason=refusal["code"])
+    return _check("store", "ok", "the Postgres store answers, with the permissions a write needs")
+
+
+def _store(cwd: str, remote: str, backend: str, present: bool = True) -> dict:
+    if backend == "postgres":
+        return _postgres_store(cwd)
     if backend != "git":
         return _check("store", "unknown", f"backend {backend} is not probed")
+    from quenching.specs.backends import lost_in_head      # deferred: the specs pillar is heavy
+    if refused := lost_in_head(find_repo_root(cwd), present) or store_mark.refusal(cwd):
+        return _check("store", "fail", refused["message"], reason=refused["code"])
     ref = f"refs/heads/{STORE_BRANCH}"
     if _tool(cwd, "git", "rev-parse", "--verify", "--quiet", ref)[0] == 0:
         status, why, reason = _dry_push(cwd, remote, ref)
@@ -161,8 +197,8 @@ def _store(cwd: str, remote: str, backend: str) -> dict:
 
 
 def _types(backend: str) -> dict:
-    if backend == "git":
-        return _check("types", "skipped", "the git store has no type catalog")
+    if backend in OWN_STORES:
+        return _check("types", "skipped", f"the {backend} store has no type catalog")
     return _check("types", "unknown", f"backend {backend} catalog is not probed")
 
 
@@ -343,7 +379,7 @@ def cmd_preflight(args) -> int:
     base, _default = resolve_base(cwd, host_default=False)
     provider = cfg.get("provider")
     with ThreadPoolExecutor(max_workers=5) as pool:
-        store = pool.submit(_store, cwd, args.remote, backend)
+        store = pool.submit(_store, cwd, args.remote, backend, cfg.get("present", True))
         push = pool.submit(_push, cwd, args.remote)
         ci_auth = pool.submit(_ci_and_auth, cwd, base, provider, integration, args.remote)
         reserve = pool.submit(_claims_or_skipped, cwd, args.remote, args.probe_claims)

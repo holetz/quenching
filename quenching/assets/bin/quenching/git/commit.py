@@ -427,7 +427,7 @@ def _scope_text(warning: dict) -> str:
 
 def _tick(spec: str, ident: str, subject: str, sha: str) -> dict:
     """`cq specs task --check` in process. The commit exists: every failure is reported."""
-    from quenching.git.pull import STALE_CODES, STALE_PAUSE_S, STALE_TRIES, _Quiet
+    from quenching.git.pull import STALE_PAUSE_S, STALE_TRIES, _Quiet
     from quenching.specs.backends.base import BackendRefusal
     from quenching.specs.commands.task import cmd_task
 
@@ -440,7 +440,7 @@ def _tick(spec: str, ident: str, subject: str, sha: str) -> dict:
                 code = cmd_task(ns, find_repo_root(os.getcwd()), quiet)
                 break
             except BackendRefusal as exc:
-                if exc.err.get("code") not in STALE_CODES or attempt == STALE_TRIES - 1:
+                if exc.kind != "stale" or attempt == STALE_TRIES - 1:
                     raise
                 time.sleep(STALE_PAUSE_S)
     except Exception as exc:  # noqa: BLE001 — a tick that blew up never hides the sha

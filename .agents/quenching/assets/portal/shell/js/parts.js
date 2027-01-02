@@ -6,6 +6,7 @@ import {
   waveName, Effort, minutesText, FormDialog, writeNote, useSendKey, UNSURE, may, formatNumber, requesting, askLine,
 } from "/static/js/kit.js";
 import { LANGUAGE, tr, trn } from "/static/js/words.js";
+import { consulting } from "/static/js/address.js";
 import {
   Markdown, inline,
 } from "/static/js/markdown.js";
@@ -418,7 +419,7 @@ export function Trail({ steps }) {
 // ---- uma spec --------------------------------------------------------------------------------------------------
 
 // As abas pelo padrão do WAI-ARIA: setas, Home e End escolhem e levam o foco; só a escolhida fica na ordem do Tab.
-export function TabBar({ tabs, current, onPick }) {
+export function TabBar({ tabs, current, onPick, label = tr("Seções da spec"), name = "tab", panel = "tab-panel" }) {
   const keys = (event) => {
     const buttons = event.currentTarget.children;
     const at = Array.prototype.indexOf.call(buttons, event.target);
@@ -428,8 +429,8 @@ export function TabBar({ tabs, current, onPick }) {
     onPick(tabs[to][0]);
     buttons[to].focus();
   };
-  return html`<div class="tabs" role="tablist" aria-label=${tr("Seções da spec")} onKeyDown=${keys}>${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
-    aria-selected=${current === key} aria-controls="tab-panel" data-tab=${key} tabindex=${current === key ? 0 : -1} onClick=${() => onPick(key)}>${label}</button>`)}</div>`;
+  return html`<div class="tabs" role="tablist" aria-label=${label} onKeyDown=${keys}>${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${name + "-" + key}
+    aria-selected=${current === key} aria-controls=${panel} data-tab=${key} tabindex=${current === key ? 0 : -1} onClick=${() => onPick(key)}>${label}</button>`)}</div>`;
 }
 
 export const clip = (text, n) => (text.length > n ? text.slice(0, n - 1) + "…" : text);
@@ -669,7 +670,7 @@ export function FeatureDetail({ feature, number, steps, retry }) {
       ? html`<ul class="criteria">${feature.criteria.map((c) => html`<li><input type="checkbox" checked=${c.done} disabled aria-label=${c.done ? tr("feito") : tr("em aberto")} />${inline(c.text)}</li>`)}</ul>`
       : html`<${Markdown} text=${feature.criteria_text} />`}</div>` : null}
     ${BOTH(feature, steps)}
-    ${feature.waiting.map((w) => html`<div class="decision"><div class="decision-text"><strong>${w.kind === "question" ? tr("Responder: {title}", { title: w.title }) : tr("Decidir: {title}", { title: w.title })}</strong><p>#${w.spec} · ${w.reason}</p></div>
+    ${(consulting() ? [] : feature.waiting).map((w) => html`<div class="decision"><div class="decision-text"><strong>${w.kind === "question" ? tr("Responder: {title}", { title: w.title }) : tr("Decidir: {title}", { title: w.title })}</strong><p>#${w.spec} · ${w.reason}</p></div>
       <a class="btn btn-small btn-accent" href=${detailHref("spec", w.spec)}>${tr("Abrir a story")}</a></div>`)}
     <p class="note"><a href=${detailHref("spec", feature.spec)}>${tr("Abrir a feature")}</a> · <a href=${viewHref("board")}>${tr("Ver stories no board")}</a> · <a href="#/portfolio/gantt">${tr("Ver no Gantt")}</a></p></div><//>`;
 }

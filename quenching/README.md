@@ -275,7 +275,7 @@ below.
 ## The `specs` flow — the ten `/quenching-specs` flows
 
 The plugin's **spec-driven plan cycle** keeps each spec as a canonical document on the `quenching`
-branch of the code repository's remote, the only spec store. GitHub and Azure Boards are optional
+branch of the code repository's remote, the default spec store. GitHub and Azure Boards are optional
 mirrors: a thin **card** beside the spec as the human-facing projection, off unless
 `specs.card.provider` is declared. The conceptual model (thirteen sections, seven frontmatter
 records, derived stages) does not depend on the card, and every command drives
@@ -288,6 +288,14 @@ A repository whose `backend` still names a tracker, `github` or `azure-boards`, 
 specs onto the branch: it only reads the tracker and sets `backend` to `git` last. `cq specs
 tracker-store` answers whether specs are still kept in a tracker (exit 1 yes, 0 no, 2 when nobody
 can say).
+
+`"backend": "postgres"` keeps the specs in a Postgres database instead of the branch; a repository
+has one store. A person prepares the database with `cq specs database prepare --write`, and
+`cq specs database status` says what it holds. One database may hold several repositories
+(`prepare --share`), and `cq specs database rename-repository` renames one.
+`cq specs move-store --to postgres` and `--to git` move
+every spec between the two (a dry run unless `--write`): every byte is compared before the store that is
+left is closed, and a run that stopped is finished by the next one.
 
 The **unit of work is a spec** — ONE canonical markdown document for its whole lifecycle. It is
 `specs/<id>.md` on the branch (`specs/archive/<id>.md` once closed), written without a checkout into
@@ -620,7 +628,9 @@ command is one polyglot line that bash, PowerShell and cmd parse alike, started 
 `shared.mcp.command` prefix (else the Python the deploy finds on the machine, no version pinned; a
 `uv`/`uvx` prefix is replaced by a direct interpreter, for the hooks and the MCP server alike):
 override it with `shared.mcp.command` when a machine needs another
-([hooks.md](../docs/standards/automation/hooks.md)). Open a Copilot session with **New Worktree**
+([hooks.md](../docs/standards/automation/hooks.md)). A deploy and `cq bootstrap` start a prefix
+only when it is a plain Python (`python`, `python3`, `python3.<n>`, `py -3`) found outside the
+repository; any other is written as declared and reported as not checked. Open a Copilot session with **New Worktree**
 (or **Branch**, when you prefer it): a `SessionStart` hook runs `cq git worktree adopt` in the
 checkout the client cut — it links the declared `sharedPaths` and the declared
 `shared.regenerablePaths` directories from the primary checkout, runs the declared

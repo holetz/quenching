@@ -11,11 +11,11 @@ import os
 from quenching.common.output import answer_json, say as print
 from quenching.common.config import keeps_git_store, repository_document
 from quenching.common.io import write_text
+from quenching.specs import requests as request_model
 from quenching.specs import claims
 from quenching.specs.areas import resolve_person, scope_matches, spec_scope
-from quenching.specs.backends import open_backend
+from quenching.specs.backends import declared_store, open_backend
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import open_git_backend
 from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
@@ -27,13 +27,15 @@ from quenching.specs.completeness import derive
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import open_blocks, read_members
 from quenching.specs.parse import PHASES, derive_info, execution, spec_handle
+from quenching.specs.parse.edit import _match_heading
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
                                          block_of, hold_blocked, open_block, parse_items, presentation_level,
                                          unblock_command)
+from quenching.specs.parse.fields import redact_email
 from quenching.specs.parse.records import (is_revoked, revoked_line, spec_item, spec_records,
                                            spec_tags, sweep_owed, unreadable_evidence, unreadable_reason)
-from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
-                                            stray_headings)
+from quenching.specs.parse.sections import (gate_report, open_decisions, ready_report,
+                                            section_state, stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS, scan_phase
 from quenching.specs.parse.tasks import (malformed_field, malformed_lines, malformed_tasks,
                                          spec_progress)
@@ -71,6 +73,25 @@ def _window(items: list, args) -> tuple[list, dict]:
     end = offset + len(window)
     return window, {"returned": len(window), "offset": offset,
                     "nextOffset": end if end < len(items) else None}
+
+
+def _chosen_sections(args) -> tuple[list[str], dict | None]:
+    """The canonical headings `--sections` names, or the refusal of the ones that are not."""
+    asked = getattr(args, "sections", None)
+    if asked is None:
+        return [], None
+    named = {name: _match_heading(name) for name in asked if name}
+    stray = [name for name, heading in named.items() if heading is None]
+    if stray or not named:
+        said = f"not a canonical heading: {', '.join(stray)}" if stray else "`--sections` names no heading"
+        return [], {"code": "sp-stray-heading" if stray else "sp-no-heading", "exit": 2, "message": said,
+                    "stray": stray, "canonical": canonical_headings()}
+    return list(dict.fromkeys(named.values())), None
+
+
+def _print_sections(held: dict[str, str]) -> None:
+    for heading, text in held.items():
+        print(f"\n## {heading}\n\n{text.strip()}\n")
 
 
 SCOPE_FILTERS = ("team", "area", "owner", "assignee")
@@ -201,6 +222,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     refusal = _no_fetch_refusal(args, root, backend)
     if refusal:
         return out.emit_err(args.json, refusal)
+    wanted, refusal = _chosen_sections(args)
+    if refusal:
+        return out.emit_err(args.json, refusal)
     phase = scan_phase(getattr(args, "phase", None))
     cfg = load_specs_config(root)
     flt = scope_filters(args, root, cfg)
@@ -208,6 +232,12 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     reach = None
     # The text form prints no agent time, so it never reads the history.
     history = _agent_history(backend) if args.json else None
+    # Before the listing: a store that holds sections apart brings its rows in the same statement.
+    bodies = backend.read_sections(wanted, phase) if wanted else {}
+
+    def chosen(spec: dict) -> dict:
+        return {"sections": bodies.get(int(spec["id"]), {})} if wanted else {}
+
     # `--json` is lean unless `--full` asks for the document-derived shape: the full front is
     # megabytes, and the MCP's `specs_list` is already lean.
     if getattr(args, "lean", False) or (args.json and not getattr(args, "full", False)):
@@ -238,11 +268,14 @@ def cmd_list(args, root: str, out: Emitter) -> int:
                if infos else {}),
             **({"workItemType": epic_meta(s["id"], infos[s["id"]]["frontmatter"])["workItemType"]}
                if infos else {}),
+            **chosen(s),
         } for s in listed]
-        unavailable = ["date", "stage", "outcome", "verification",
-                       "ready", "sections", "tasks", "unreadable"]
+        unavailable = ["date", "stage", "outcome", "verification", "ready",
+                       *([] if wanted else ["sections"]), "tasks", "unreadable"]
         obj = {"ok": True, **front_fields(root), "lean": True, "count": total,
                "specs": rows, "unavailable": unavailable, **page}
+        requests = _requests(backend, cfg, root, phase)
+        obj["requests"] = requests
         if args.json:
             print(answer_json(_contracted(obj, "specList", args)))
             return 0
@@ -252,6 +285,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             kind = f"  type: {row['workItemType']}" if row["workItemType"] else ""
             print(f"  {row['id']}  {row['title']}  [{row['phase']} · {row['state']}]  "
                   f"records: {records}{kind}\n    {row['path']}")
+            _print_sections(row.get("sections", {}))
+        for row in requests:
+            print(_request_line(row))
         print(f"  unavailable: {', '.join(unavailable)}")
         return 0
     specs = backend.list_specs(phase)
@@ -315,14 +351,22 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **plan_row(info, cfg, reach),
             **service_row(info, cfg, reach, history),
             "load": load_of(info),
+            **_undecided(info, s["phase"]),
+            **({"request": request_model.view(info)}
+               if request_model.is_request(info["frontmatter"]) else {}),
+            **chosen(s),
         })
         if s["phase"] == "plans":
             seen[str(s["id"])] = info
     mark_waits(backend, rows, seen)
+    requests = _requests(backend, cfg, root, phase)
     if args.json:
-        obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
+        obj = {"ok": True, **front_fields(root), "count": total, "specs": rows,
+               "requests": requests, **page}
         print(answer_json(_contracted(obj, "specList", args)))
         return 0
+    for row in requests:
+        print(_request_line(row))
     if not rows:
         print(f"no specs on the {backend.name} front")
         return 0
@@ -346,6 +390,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             kind = f" · {r['workItemType']}" if r["workItemType"] else ""
             print(f"    {r['date']}  {str(r['id']):<8} {r['title'][:44]:<44} "
                   f"[{r['stage']}]{prog}{blk}{oc}{kind}{team}{un}")
+            _print_sections(r.get("sections", {}))
     return 0
 
 
@@ -362,8 +407,8 @@ def _no_fetch_refusal(args, root: str, backend) -> dict | None:
     if backend is None:
         if not keeps_git_store(repository_document(root)[0]):
             return None             # refused by the open, which asks nobody
-        backend = open_git_backend(root)[0]
-    if backend is not None and not backend.has_local_ref():
+        backend = declared_store(root)[0]
+    if backend is not None and hasattr(backend, "has_local_ref") and not backend.has_local_ref():
         return {"code": "sp-no-local-ref", "exit": 2,
                 "message": f"--no-fetch reads the local ref '{backend.tracking_ref}', which does not "
                            "exist here; run a command without --no-fetch once to fetch the store"}
@@ -402,7 +447,7 @@ STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "dat
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
                  "pendingReason", "claim", "composition", "objectives", "notes", "openBlock", "repair", "afterApproval",
-                 "revoked", "steps", "stepsUnread")
+                 "revoked", "steps", "stepsUnread", "request")
 
 
 def _effort(info: dict, history=None) -> dict:
@@ -527,7 +572,7 @@ def _notes(backend, spec_id) -> dict:
 def _steps(backend, spec_id) -> dict:
     """`{steps: [...]}`, or `{}`: the human steps the spec waits for (`proposed`, `open`) and the
     closed ones with what came of them. The module is imported only when the store holds a step."""
-    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    read = getattr(backend, "read_elements", None)     # never raises; a tracker reader has none
     if not read or not (any(read("step")) or backend.element_refusals.get("step")):
         return {}
     from quenching.specs.commands.steps import steps_of, unread_note
@@ -557,7 +602,7 @@ def _open_block(info: dict, inherited: dict) -> dict:
 def _objectives(backend, cfg: dict) -> dict:
     """`{objectives: n}`, or `{}` with none: a flow reads `okrs` only when the key is there. An
     element git cannot give or read keeps the key, so `okrs` is run and says why."""
-    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    read = getattr(backend, "read_elements", None)     # never raises; a tracker reader has none
     held, unreadable = read("okr") if read else ([], [])
     declared = cfg.get("okrs")
     declared = declared if isinstance(declared, list) else []
@@ -718,6 +763,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         **_steps(backend, info["id"]),
         **_open_block(info, inherited),
         **_repair(backend, info),
+        **_request(backend, info),
         **_after_approval(backend, info, records.get("approved")),
         **_objectives(backend, specs_cfg),
         **once["pending"],
@@ -728,6 +774,32 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         obj["level"] = comp.pop("level")
         obj["composition"] = comp
     return obj
+
+
+def _request(backend, info: dict) -> dict:
+    """`{request: …}` of a spec somebody asked for, or `{}`; only those read the notes."""
+    if not request_model.is_request(info["frontmatter"]):
+        return {}
+    from quenching.specs.commands.requests import request_of
+    return {"request": request_of(backend, info)}
+
+
+def _undecided(info: dict, phase: str) -> dict:
+    """`{openDecisions: […]}` of an open spec whose document leaves a choice, else `{}`."""
+    found = open_decisions(info["sections"]) if phase == "plans" else []
+    return {"openDecisions": [redact_email(t) for t in found]} if found else {}
+
+
+def _requests(backend, cfg: dict, root: str, phase: str | None) -> list[dict]:
+    """The `requests` of one `list`: every pending one, whatever the filters and the page."""
+    if phase == "archive":
+        return []
+    from quenching.specs.commands.requests import pending_rows
+    return pending_rows(backend, cfg, root)
+
+
+def _request_line(row: dict) -> str:
+    return f"  {row['id']}  {row['title'][:44]:<44} [requested · {row['situation']}]"
 
 
 def _once(backend, root: str) -> dict:
@@ -929,7 +1001,7 @@ def cmd_export(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    ids = [s["id"] for s in backend.list_specs()] if args.all else [args.spec]
+    ids = [s["id"] for s in backend.list_specs(requests=True)] if args.all else [args.spec]
     written = []
     for spec_id in ids:
         info, rerr = backend.read_spec(spec_id)

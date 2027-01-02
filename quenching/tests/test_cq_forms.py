@@ -16,9 +16,9 @@ from quenching.components.commands.cli import main as components_main
 from quenching import git
 from quenching.git import pull
 from quenching.session.commands import cli as session_cli
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import fields, granular, task
 from quenching.specs.commands import cli as specs_cli
+from _bare_store import BareStore
 
 
 def run(main, argv):
@@ -249,7 +249,7 @@ class NoOptionAsValue(Forms):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = tmp.name
-        self.backend = MemoryBackend()
+        self.backend = BareStore()
         self.backend.create_spec(
             "plans", "---\ntitle: probe\n---\n\n# probe\n\n## Problem\n\nold\n")
         self.id = str(max(self.backend.docs))

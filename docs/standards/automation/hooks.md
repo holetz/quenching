@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-29
+timestamp: 2027-01-01
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); spec 3159 (branch creation in the primary checkout); lineage in ADR 0004
@@ -393,6 +393,19 @@ The entry imports the dispatcher, so its cached bytecode is used (29 ms
 against 38 ms through `runpy`). `-S` is not used: it saves about 2 ms and takes site-packages from
 repository bodies.
 
+**A loose entry of `PATH`, `PYTHONPATH` or `LD_LIBRARY_PATH` means the folder where the process
+started.** An event names its own folder and a body may start a program there, where an empty or
+relative entry would be read, by the shell's search, by Python or, on Linux, by the loader. So, before
+any body loads, `dispatch.py` makes each such entry absolute from the folder the hook process started
+in, and `cq` does the same at its start for all that it starts. A command the repository declares gets
+the three variables as the person had them (`common/tools.py` `anchor_loose_entries`, `declared_env`).
+An entry of `LD_LIBRARY_PATH` that begins with the loader's token `$ORIGIN` or `${ORIGIN}` stays as it
+is; `$LIB`, `$PLATFORM` and a name such as `$ORIGINAL` are relative entries like any other. A variable that is written names each folder once; where it would still pass the size the
+system takes for one variable, its loose entries are dropped, and where the values as given cannot be
+kept, a declared command gets the entries written in full. With no loose entry nothing is written and
+no file is read. `dispatch.py` holds its own copy of the rewrite, because a deploy with no `cq` package
+(hosted, uvx) carries no `tools.py`; `test_loose_entries.py` holds the two equal.
+
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
 their parent died. So the dispatcher bounds itself: stdin and every body run on a worker thread,
@@ -416,7 +429,8 @@ dispatcher resolves it against the root four levels above `.agents/quenching/ass
 skipping a path that resolves outside it (a symlink included). It runs with the same trust as a
 hook the repository writes into its own `.claude/settings.json`: the declaration is versioned and
 reviewed like that file, so no new grant is involved. The repository's own older entries stay
-its own; removing them is its change.
+its own; removing them is its change. On Windows a body, like a git hook that `cq` sets off, finds no
+program of the current folder by a bare name: write `.\gradlew`, not `gradlew`.
 
 **End-of-turn reminders.** `PostToolUse`, `Stop` and `SubagentStop` carry three kinds of body.
 `test-required` is the shipped one ([above](#the-test-reminder-and-the-wide-run-warning)). In this
@@ -451,6 +465,13 @@ the harness. A Windows target is found without a
 declaration, and `python3` as only the Store alias there is skipped. The marker path
 `.agents/quenching/assets/hooks/<name>.py` stays a literal substring of the command, which is how the merge
 finds its own entry — an older `<name>.sh` entry is recognised too and rewritten in place.
+
+**A deploy starts no program a repository names.** Before it runs a prefix (the probe, the bytecode,
+`cq bootstrap` over `.mcp.json`) it asks one question, `mcpfiles.startable`: is it a plain Python
+(`python`, `python3`, `python3.<n>`, or `py` with a `-3` version), found in an absolute folder of
+`PATH` outside the repository? That program runs by its full path, from the home, with no folder of
+the repository in `PATH` (`tools.apart_from`), so neither a version manager's pin nor a `.venv` there
+chooses it. Any other prefix is still written in the files as it is, and reported as not checked.
 
 **A body reads both input shapes.** Claude Code, and Copilot's `PreToolUse` alias, send
 `tool_input.command`; Copilot's native `preToolUse` sends `toolArgs`, an object or JSON text. The
@@ -561,9 +582,27 @@ with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (als
 pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
 process, the slot rule is a copy of `common/slot_paths.slot_number` that a conformance test ties to it, and a
 destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command`, `timeout`, `nice`, `ionice`, `setsid` or `stdbuf` (the last four with the options they are known to take), called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. The options of `env` are read too (`env -i`, `env -u X`, `env -C dir`, in the directory `-C` moves to), except by the background rule; the push and the branch deletion rules read `env -S` only when the command after it is written as separate unquoted words (`env -S git push -f`): written as one quoted word (`env -S "git push -f"`, `--split-string="…"`) it goes unread; the clean rule refuses an `env -S` naming that clean in either form. A program behind an option of `sudo` is read only by the push, the branch deletion and the clean rules. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). `--git-dir`, `--work-tree` and `GIT_DIR` are not followed (the branch-switch rule reads them, below). For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
-`install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
+`install` or `mv` of a `.env*` file (not an `.example`, `.defaults`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
-copy by variable, alias or script goes unseen. Cost claim: every shell call × one regex (the
+copy by variable, alias or script goes unseen. **The print rule**: a command that prints a `.env` or
+`.env.<x>` file (the same models apart) is **denied**, on by default with no key: `cat`, `head`, `tail`, `less`,
+`grep`, `rg`, `sed`, `awk`, `cut` and the other text readers, `Get-Content`/`type`, as an operand or a `<`, also
+inside `sh -c`, `eval`, `pwsh` and `cmd /c`. What shows no value passes: `ls`, `stat`, `chmod`, `wc`, `source`,
+`grep -q`/`-c`/`-l`, `cut -d= -f1`, `sed -i`, a write and output sent to a file. It reads the name, never the file.
+A command the rule would refuse passes only when **all of it**, first character to last, is one of four closed shapes, a
+known program with known options and literal operands: the **key listing** of one file, the refusal's `awk`
+script word for word (the name that starts each declaration, no line of a quoted value or `-----BEGIN` block,
+nothing unescaped inside single quotes); the
+key listing of two files,
+`diff <(cut -s -d= -f1 <path>) <(cut -s -d= -f1 <path>)`, each with `| sort` or `| sort -u` or not; `diff -q`/`--brief`
+of two paths; and `rg` with plain flags and numeric options (`-j 4`) for a text in named places, none a `.env`.
+Anything beside the shape, a quote in the middle of a word, a glob, a variable, a pipe, a second command or an
+option that selects files (`--glob`, `--type`, `--exclude-from`), keeps the refusal. A search in a folder called
+`.env/` has no shape, because that folder may hold a `.env`: the OpenCode guard alone refuses it. Widen
+a shape only with an option that can neither select a file nor print one.
+It does not see the reading tools, a credential file of another name, a recursive search or a glob such as `*env`,
+a reader behind `xargs`, `find -exec` or a wrapper with options, a script, a variable, `git show`, or a Windows
+path with backslashes; it does refuse a read whose output is only captured (`$(…)`) or piped on. Cost claim: every shell call × one regex (the
 dispatcher's copy of the body's `FAST`, so the body is not even compiled) and, on a hit, a tokenize
 inside the shared dispatcher process; zero tokens on no-match. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
@@ -656,6 +695,19 @@ with a fragment of the message). The Python tests run every case through the bod
 TypeScript engine runs the same file. **Cost.** The reader loads the file at most once per process and
 only when a decision needs a rule, so a call that matches nothing reads no file and starts no process;
 `test_hook_rules_cost.py` asserts it.
+
+**Known limits, kept.** None of these changes a verdict; each was weighed and left. The `awk` key listing still
+prints a piece of a value of several lines that opens with no quote and no `-----BEGIN` (a `\` continuation,
+`$'…'`, `$(…)`, a quote in its middle, bare braces), under a name it does not read (`A: '…'`), or read by a
+loader that takes `\'` as an escape inside single quotes; the `cut` and `diff` key listings, which still pass,
+print a piece of any such value. The print rule passes a file
+named by a command substitution (``cat $(ls .env)``), `tee` writing a `.env` to `/dev/stderr`, `/dev/tty` or
+`/dev/fd/2` with its output hidden, and a `.env` after a `#` that follows an escaped blank (`cat x\ #y .env`, read
+as a comment). A search in a folder called `.env/` is refused by the OpenCode guard and passed by the hook. The two
+edit guards split the lines of a patch differently on a lone CR, VT, FF, NEL or U+2028. On Windows, a trailing dot
+or a stream suffix may spell a user configuration file that does not exist yet past the edit guards. Claude Code's
+native worktree tools (`EnterWorktree`, a subagent with worktree isolation) are no shell call, so the worktree
+guard does not see them.
 
 **`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
 (`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
@@ -836,7 +888,7 @@ Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xa
 
 **OpenCode always denies.** The permission event carries no mode, and `--auto` approves every permission that is not denied.
 
-`dispatch.py` forwards an `ask`: a `deny` of any body beats it, and it beats a notice. The deploy wires `guard-shell` on `*git *push*` and `*git *branch*` besides `git *`, so a wrapped command reaches it. The verdicts are identical in `guard-shell.py` and in `judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both.
+`dispatch.py` forwards an `ask`: a `deny` of any body beats it, and it beats a notice. The deploy writes `guard-shell` no `if` (above), so a wrapped command reaches it. The verdicts are identical in `guard-shell.py` and in `judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both.
 
 No shipped flow types either command (`quenching/tests/test_surface_typed_git.py` walks the texts). `cq git push` refuses the base and the primary, as `/quenching-git push` does, unless the repository declares `shared.git.protectBranches: false` or the remote has no such branch yet; the flows publish only work, promotion, back-merge and revert branches with it, and the primary leaves by `cq git release push`. `cq git push --lease` takes only the checked-out branch, never the primary, the integration or the store branch, over the full sha the remote still holds. `cq git release push` takes only the clean primary with the entry, an annotated tag on HEAD, the versions in lockstep and a fast-forward, and pushes both `--atomic`. `cq git release push` also asks a person when the caller is an agent (`is_agent_run`): over MCP through `elicitation`, pushing only on an accept; declined, unaskable or from the CLI, nothing is pushed and the answer names the command for the person's terminal. Neither `autonomous` nor the flow's sheet answers it. The one exception is the repository's own `shared.git.agentRelease: true` on the remote's default branch ([versioning-release.md](../ci-cd/versioning-release.md)): the push then asks nobody. The lease push asks nothing on its own: its confirmation is the flow's decision sheet.
 

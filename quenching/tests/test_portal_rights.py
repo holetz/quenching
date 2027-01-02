@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _environment import hold_environment
 from quenching.common import lent
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
@@ -54,9 +55,7 @@ class Rights(unittest.TestCase):
         self.configure({"people": PEOPLE})
 
     def actor(self, who):
-        env = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0", "QUENCHING_ACTOR": who})
-        env.start()
-        self.addCleanup(env.stop)
+        hold_environment(self, {roles.AGENT_ENV: "0", "QUENCHING_ACTOR": who})
 
     def configure(self, specs):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
@@ -181,9 +180,7 @@ class Rights(unittest.TestCase):
         path = os.path.join(self.root, "user.json")
         with open(path, "w", encoding="utf-8") as handle:
             json.dump({"specs": specs}, handle)
-        env = mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": path})
-        env.start()
-        self.addCleanup(env.stop)
+        hold_environment(self, {"QUENCHING_USER_CONFIG": path})
 
     def test_a_mistyped_personal_file_does_not_stop_a_repository_with_no_policy(self):
         self.configure({})

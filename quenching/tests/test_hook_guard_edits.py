@@ -6,11 +6,13 @@ included, prints `{}`.
 """
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "guard-edits.py"
@@ -18,6 +20,10 @@ HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "guard-edits.py"
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: E402,F401
+from _timing import assert_linear  # noqa: E402
+from test_hook_conformance import load  # noqa: E402
+sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+from quenching.common.config import user_config_path  # noqa: E402
 
 SKILL = "quenching/skills/quenching-git/SKILL.md"
 CYCLE = "quenching/skills/" + "quenching-specs-cycle/SKILL.md"
@@ -95,7 +101,10 @@ class GuardEdits(unittest.TestCase):
                 self.put(".agents/quenching.json", document)
                 self.assertIn("the spec store is the `quenching` branch",
                               self.reason(self.edit(".specs/plans/a.md")))
-        for document in ('{"backend": "github"}', "[]", "{"):
+        self.put(".agents/quenching.json", '{"backend": "postgres"}')
+        self.assertIn("the spec store is the Postgres database", self.reason(self.edit(".specs/plans/a.md")))
+        self.assertEqual({}, self.edit("src/a.txt"))
+        for document in ('{"backend": "github"}', '{"backend": ["git"]}', "[]", "{"):
             with self.subTest(document):
                 self.put(".agents/quenching.json", document)
                 self.assertEqual({}, self.edit(".specs/plans/a.md"))
@@ -179,6 +188,42 @@ class GuardEdits(unittest.TestCase):
         for raw in ("{garbage", "[]", '{"tool_name": "Edit", "tool_input": {"file_path": 3}}'):
             with self.subTest(raw=raw):
                 self.assertEqual({}, self.run_raw(raw))
+
+    def test_the_file_cq_reads_as_the_user_layer_is_refused(self):
+        # The guard imports no `cq`, so its names are held to the function that reads the layer.
+        home = str(self.tmp / "home")
+        for override in ("", str(self.tmp / "own.json")):
+            with self.subTest(override=override), mock.patch.dict(
+                    os.environ, {"HOME": home, "USERPROFILE": home, "QUENCHING_USER_CONFIG": override}):
+                self.assertIn("cq config set", self.reason(
+                    self.call("Write", file_path=user_config_path(), content="{}")))
+
+    @unittest.skipUnless(hasattr(os, "link"), "no hard links")
+    def test_a_second_name_of_the_user_configuration_is_refused(self):
+        own, other = self.tmp / "own.json", self.tmp / "other.json"
+        own.write_text("{}", encoding="utf-8")
+        os.link(own, other)
+        with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": str(own)}):
+            self.reason(self.call("Write", file_path=str(other), content="{}"))
+
+    def test_a_long_patch_costs_what_its_length_says(self):
+        # Past the harness timeout the call is let through, so a quadratic read opens what a rule refuses.
+        body, head = load("guard-edits"), "*** Begin Patch\n"
+        shapes = {"blank lines": ("\n", ""), "CRLF": ("\r\n", ""), "a blank and a line": (" \n", ""),
+                  "separators": ("\u2028", ""), "one line": (" ", "x"), "stars": ("***", ""), "star lines": ("***\n", ""),
+                  "after stars": ("\n", "", "***"), "blanks in a path": (" ", "b", "*** Add File: a")}
+        for name, (unit, tail, *before) in shapes.items():
+            with self.subTest(name):
+                assert_linear(self, body.decide, lambda size: json.dumps({
+                    "tool_name": "apply_patch", "cwd": str(self.root),
+                    "tool_input": {"patchText": head + "".join(before) + unit * size + tail}}), 1250)
+
+    def test_a_crash_of_another_rule_does_not_open_the_user_configuration(self):
+        body, own = load("guard-edits"), str(self.tmp / "own.json")
+        event = json.dumps({"tool_name": "Write", "tool_input": {"file_path": own, "content": "{}"}})
+        with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": own}), \
+                mock.patch.object(body, "judge", side_effect=RuntimeError):
+            self.reason(body.decide(event))
 
 
 class SlotsInBothPlaces(unittest.TestCase):

@@ -2,13 +2,13 @@
 `project-set`, through the server, so the role policy, `--read-only` and `form_key` are the ones a browser meets."""
 import io
 import json
-import os
 import shutil
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_extension_shell as extension_shell
+from _environment import environment, hold_environment
 import test_portal_honest_read as honest
 import test_portal_narrow as narrow
 import test_specs_okrs as okrs
@@ -29,6 +29,7 @@ class Portal(okrs.VerbFixture):
 
     def setUp(self):
         super().setUp()
+        hold_environment(self, {"QUENCHING_ACTOR": "ana", "QUENCHING_AGENT": "0"})
         self.fresh_stores()
         self.path = self._repo("p", {"people": [{"id": "ana", "name": "Ana", "roles": ["po"]},
                                                 {"id": "bia", "name": "Bia", "roles": ["dev"]}]})
@@ -55,7 +56,7 @@ class Portal(okrs.VerbFixture):
         return str(said["id"])
 
     def call(self, method, route, body=None, actor="ana"):
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": actor, "QUENCHING_AGENT": "0"}):
+        with environment({"QUENCHING_ACTOR": actor, "QUENCHING_AGENT": "0"}):
             self.fresh_stores()
             status, _, raw = self.portal.handle(method, route, HEADERS,
                                                 b"" if body is None else json.dumps(body).encode())
@@ -360,6 +361,12 @@ class GoneStep(Portal):
         GitBackend(self.path).update_element("project", "programa-novo", lambda _current, _specs: (None, None))
         said = "o projeto programa-novo não existe mais"
         self.assertEqual(("#/tarefas", said, "#/tarefas", said), seen())
+
+    def test_a_step_that_also_holds_a_spec_names_the_removed_project_beside_it(self):
+        wait = {"step": "s1", "specs": ["12"], "projects": ["saiu", "fica"]}
+        self.assertEqual(("#12 espera · o projeto saiu não existe mais", "#/tarefas?d=spec:12"),
+                         tarefas._where(wait, {"fica"}))
+        self.assertEqual("#12 espera", tarefas._where(wait, None)[0])
 
 
 #: A shell module of its own with every write it sends kept in `sent`, and a read of `id=p2` held until `release`.

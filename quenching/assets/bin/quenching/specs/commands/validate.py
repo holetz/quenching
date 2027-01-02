@@ -18,7 +18,7 @@ from quenching.specs.backends.base import SpecBackend
 from quenching.specs.commands.output import Emitter, front_fields, read_one
 from quenching.specs.parse import PHASES
 from quenching.specs.parse.spec import scan_phase
-from quenching.specs.members import origin_url, own_repo, read_members
+from quenching.specs.members import own_name, read_members
 from quenching.specs.parse.deps import dep_findings, deps_of, find_cycle, find_cycle_through
 from quenching.specs.parse.epics import (composition_cycle, composition_findings,
                                          deprecation_findings, has_links, is_remote,
@@ -761,7 +761,7 @@ def epic_sweep(backend: SpecBackend, read: dict, root: str | None = None) -> lis
     got, unreadable = read_members(backend, missing, root) if missing else ({}, set())
     known = {**read, **got}
     out: list[dict] = []
-    self_repo = own_repo(origin_url(root)) if root else None
+    self_repo = own_name(backend, root) if root else None
     for info in read.values():
         if has_links(info):
             out.extend(composition_findings(info, known, unreadable, self_repo))
@@ -878,7 +878,7 @@ def cmd_validate(args, root: str, out: Emitter) -> int:
     if err:
         return out.emit_err(args.json, err)
     phase = scan_phase(getattr(args, "phase", None), args.spec)
-    specs = backend.list_specs(phase)
+    specs = backend.list_specs(phase, requests=True)
     findings: list[dict] = []
 
     for ph in ([phase] if phase else PHASES):

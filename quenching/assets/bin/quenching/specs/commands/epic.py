@@ -20,13 +20,14 @@ from quenching.common.config import (azure_detect, azure_repository, declared_al
 from quenching.common.git import run_network
 from quenching.common.remote import alias_provider, azure_target, normalize_remote, remote_host
 from quenching.common.tools import spawn_argv
+from quenching.specs import requests
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
-from quenching.specs.members import open_blocks, origin_url, own_repo, read_members
+from quenching.specs.members import WHY, open_blocks, own_name, read_members
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
@@ -422,6 +423,12 @@ def pr_states(members: dict, root: str | None = None, timeout: int = 15, *,
     return out
 
 
+def _why(keys) -> str:
+    """What is known of why the stores of `keys` could not be read."""
+    said = dict.fromkeys(WHY[repo] for key in keys if (repo := split_ref(key)[0]) in WHY)
+    return f": {'; '.join(said)}" if said else ""
+
+
 def load_epic(backend, epic_id, args, out: Emitter, root: str | None = None):
     """`(info, derived, None)` for a readable spec, or `(None, None, exit_code)` after a
     refusal. Any spec may be a composite; a spec with no member derives an empty composition."""
@@ -562,7 +569,7 @@ def _link_add(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     composite_id, spec_id = str(args.epic), member_key(str(args.spec))
     if split_ref(spec_id)[0]:
-        spec_id = local_key(spec_id, own_repo(origin_url(root)))
+        spec_id = local_key(spec_id, own_name(backend, root))
     if composite_id == spec_id:
         return _refuse(out, args, "sp-link-self", "a spec cannot be its own member")
     composite, _, code = load_epic(backend, composite_id, args, out, root)
@@ -571,12 +578,14 @@ def _link_add(args, root: str, out: Emitter) -> int:
     got, unreadable = read_members(backend, [spec_id], root)
     if unreadable:
         return _refuse(out, args, "sp-link-member-unreadable",
-                       f"the store holding {spec_id} could not be read", id=spec_id)
+                       f"the store holding {spec_id} could not be read{_why([spec_id])}", id=spec_id)
     member = got.get(spec_id)
     if member is None:
         return _refuse(out, args, "sp-unknown-id", f"no spec with id '{spec_id}'", id=spec_id)
+    if requests.pending(member.get("frontmatter") or {}):
+        return out.emit_err(args.json, requests.refusal(spec_id))
     items = parse_items(composite)
-    mine = own_repo(origin_url(root))
+    mine = own_name(backend, root)
     existing = next((i for i in items
                      if i["spec"] and local_key(i["spec"], mine) == spec_id), None)
     if existing:
@@ -671,7 +680,7 @@ def _link_add_batch(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    composite_id, mine = str(args.epic), own_repo(origin_url(root))
+    composite_id, mine = str(args.epic), own_name(backend, root)
     ids = []
     for entry in entries:
         spec_id = member_key(entry["spec"])
@@ -693,9 +702,12 @@ def _link_add_batch(args, root: str, out: Emitter) -> int:
     if unreadable:
         first = sorted(unreadable)[0]
         return _refuse(out, args, "sp-link-member-unreadable",
-                       f"the store holding {first} could not be read", id=first)
+                       f"the store holding {first} could not be read{_why([first])}", id=first)
     descriptor = {k: composite[k] for k in ("id", "phase", "folder", "legacy", "path")
                   if k in composite}
+    for spec_id in ids:
+        if requests.pending((got.get(spec_id) or {}).get("frontmatter") or {}):
+            return out.emit_err(args.json, requests.refusal(spec_id))
     working, rows = composite, []
     for entry, spec_id in zip(entries, ids):
         member = got.get(spec_id)
@@ -741,11 +753,11 @@ def _link_remove(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     composite_id, spec_id = str(args.epic), member_key(str(args.spec))
     if split_ref(spec_id)[0]:
-        spec_id = local_key(spec_id, own_repo(origin_url(root)))
+        spec_id = local_key(spec_id, own_name(backend, root))
     composite, _, code = load_epic(backend, composite_id, args, out, root)
     if code is not None:
         return code
-    text, code = _without_item(composite, spec_id, args, out, own_repo(origin_url(root)))
+    text, code = _without_item(composite, spec_id, args, out, own_name(backend, root))
     if code is not None:
         return code
     if text is None:
@@ -919,7 +931,7 @@ def _link_move(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    mine = own_repo(origin_url(root))
+    mine = own_name(backend, root)
     ids = []
     for raw in args.specs:
         spec_id = member_key(str(raw))
@@ -934,7 +946,7 @@ def _link_move(args, root: str, out: Emitter) -> int:
     if unreadable:
         first = sorted(unreadable)[0]
         return _refuse(out, args, "sp-link-member-unreadable",
-                       f"the store holding {first} could not be read", id=first)
+                       f"the store holding {first} could not be read{_why([first])}", id=first)
     from quenching.specs.roles import is_agent_run
     if source and is_agent_run():   # taking a story out would release what only a person releases
         from quenching.specs.commands.steps import waits_of

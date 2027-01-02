@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sys
 import threading
 
 from quenching.specs.config import load_config
@@ -64,13 +65,17 @@ class _HeldStdout:
     def release(self) -> None:
         """Pass what was held on, saying a refused store read and local paths replaced in the stored
         document; from here on nothing is held."""
-        from quenching.specs.backends.git import refused_read
+        from quenching.specs.backends import refused_read
         self.released = True
+        cards = sys.modules.get("quenching.specs.cards")    # loaded by whoever wrote a card
+        failed = cards.take_failures() if cards else []
         text, refused = self.held.getvalue(), refused_read(self.root)
         said = {}
         if refused:
             print(f"warning: {refused['message']}", file=stderr())
             said["storeRead"] = refused
+        if failed:      # each was warned when it happened
+            said["cardFailures"] = failed
         masked = take_masked()
         if masked:
             print(f"warning: {masked} local path(s) replaced in the document as stored (may "
@@ -93,6 +98,8 @@ def said_store_read(root: str, as_json: bool):
     to the JSON object the verb printed, however it printed it. With neither, the output passes byte
     for byte."""
     take_masked()     # what a long-lived process replaced outside a verb is not this one's
+    if cards := sys.modules.get("quenching.specs.cards"):
+        cards.take_failures()
     held = _HeldStdout(stdout(), root)
     try:
         with taking_stdout(held) if as_json else contextlib.nullcontext():

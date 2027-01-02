@@ -205,7 +205,7 @@ def cmd_place(args, root: str, out: Emitter) -> int:
     if not hasattr(backend, "write_batch"):
         return _refuse(args, out, "sp-place-unsupported", "only the git store writes a batch in "
                        f"one commit; `{backend.name}` cannot, and nothing was written")
-    held = {int(s["id"]): s["phase"] for s in backend.list_specs(None)}
+    held = {int(s["id"]): s["phase"] for s in backend.list_specs(None, requests=True)}
     known = {m["id"] for m in cfg["milestones"]}
     projects: dict[str, list[str]] = {}
     for row in rows:
@@ -307,7 +307,7 @@ def scope_view(backend, root: str, cfg: dict, infos: dict, index, scope: dict,
 def scope_steps(backend, scope, milestones, projects=()) -> dict:
     """`{steps: [...]}`, or `{}`: the human steps of a milestone or a project (`steps.of_scope`),
     with the specs, milestones and projects each one holds."""
-    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    read = getattr(backend, "read_elements", None)     # never raises; a tracker reader has none
     held = read("step")[0] if read else []
     if not held:
         return {}

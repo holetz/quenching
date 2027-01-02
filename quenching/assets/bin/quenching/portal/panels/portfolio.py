@@ -504,7 +504,7 @@ class Portfolio(Panel):
                 text += " · " + (trn("{n} aguardando o provedor@@one", "{n} aguardando o provedor", missed) if asking
                                  else trn("{n} não lida", "{n} não lidas", missed))
             text += " · " + unopened if lost else ""
-            found.append(Metric(tr("Avanço dos épicos"), f"{round(100 * done / total)}%",
+            found.append(Metric(tr("Avanço dos épicos"), "?" if (floor or missed) and not done else f"{round(100 * done / total)}%",
                                 tr("nos épicos lidos") if lost else "",
                                 text, f"{CQ} status", "#/portfolio",
                                 () if floor else (("done", done), ("todo", total - done - missed), ("unknown", missed))))
@@ -545,23 +545,25 @@ class Portfolio(Panel):
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos, "projeto": self.projeto,
+                "date-changes": lambda ctx, query: marcos.date_changes(self._verb, ctx, query),
+                "simulate": lambda ctx, query: marcos.simulate(self._verb, ctx, query),
                 "projects": lambda ctx, _query: projetos.index(self._verb, ctx),
                 "project-form": lambda ctx, _query: projetos.options(self._verb, ctx),
                 "effort-milestone": lambda ctx, query: marcos.effort_totals(self._verb, ctx, query.get("id")),
                 "effort-project": lambda ctx, query: projetos.effort_totals(self._verb, ctx, query.get("id") or "")}
 
     def writes(self):
-        return {"milestone-new": Action(self.milestone_new, action="prioritize"),
-                "milestone-date": Action(self.milestone_date, action="prioritize"),
-                "milestone-owner": Action(self.milestone_owner, action="prioritize"),
-                "milestone-link": Action(self.milestone_link, action="plan"),
-                "place": Action(self.place, action="plan"),
-                "epic-team": Action(self.epic_team, action="scope"),
-                "owner": Action(self.owner, action="scope"),
-                "project-new": Action(self.project_new, action="plan"),
-                "project-edit": Action(self.project_edit, action="plan"),
-                "project-link": Action(self.project_link, action="plan"),
-                "project-remove": Action(self.project_remove, action="plan")}
+        return {"milestone-new": Action(self.milestone_new, action="prioritize", when={"project": "plan"}, runs=("milestone-set", "project-set")),
+                "milestone-date": Action(self.milestone_date, action="prioritize", runs=("milestone-set",)),
+                "milestone-owner": Action(self.milestone_owner, action="prioritize", runs=("milestone-set",)),
+                "milestone-link": Action(self.milestone_link, action="plan", runs=("milestone",)),
+                "place": Action(self.place, action="plan", runs=("place",)),
+                "epic-team": Action(self.epic_team, action="scope", runs=("team",)),
+                "owner": Action(self.owner, action="scope", runs=("owner",)),
+                "project-new": Action(self.project_new, action="plan", runs=("project-set",)),
+                "project-edit": Action(self.project_edit, action="plan", runs=("project-set",)),
+                "project-link": Action(self.project_link, action="plan", runs=("project-set",)),
+                "project-remove": Action(self.project_remove, action="plan", runs=("project-set",))}
 
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """Every open epic, feature and story as ONE list in the order of the table, each with its `level`, its
@@ -575,7 +577,9 @@ class Portfolio(Panel):
         stories_of = self._stories_of(composites, everything)
         releases = self._releases(composites)
         found = {r["id"]: r for r in epics}
+        open_stories = self._stories_of(composites, specs)
         for row in epics:
+            row["outlook"] = marcos.epic_outlook(row, specs, open_stories, milestones)
             listed = [m["spec"] for m in row["members"] if m["spec"]]
             own = [s for s in listed if s not in gone]
             below = [s for f in listed for s in stories_of.get(f, ()) if s not in gone]
@@ -718,7 +722,7 @@ class Portfolio(Panel):
         current = milestones.current(query.get("id", ""))
         linked = projetos.by_milestone(self._verb, ctx)
         cards = [{**marcos.card(m), "motive": m["motive"], "owner": m["owner"], "forecast": m["forecast"], "forecast_off": m["forecast_off"],
-                  "impediments": marcos.blocked_count(m), "projects": linked.get(m["id"], [])} for m in milestones.list]
+                  "impediments": marcos.blocked_count(m), "open": not m["delivered"], "projects": linked.get(m["id"], [])} for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
                 "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json",
                 "people": [{"id": k, "name": v} for k, v in people.items()]}
@@ -854,7 +858,10 @@ class Portfolio(Panel):
         projects = [marcos.element_id(i) for i in wanted["projects"]]
         if not (milestones or projects):
             raise Refused(422, "sp-portal-bad-input", tr("escolha um marco ou um projeto"))
-        rows = [{"spec": int(s), "milestones": milestones, "projects": projects} for s in specs]
+        try:
+            rows = [{"spec": int(s), "milestones": milestones, "projects": projects} for s in specs]
+        except ValueError:      # `owner/repo#digits` reads as a spec, and `place` takes this repository's alone
+            raise Refused(422, "sp-portal-bad-input", tr("`{name}` não é um id de spec", name="specs")) from None
         code, payload = self.loan().verb(ctx.root, ["place", f"--batch={json.dumps(rows)}"], None)
         if code != 0 or payload.get("ok") is False:
             tarefas.Tarefas._refuse(payload)
@@ -1159,7 +1166,9 @@ class Portfolio(Panel):
         listed = milestones.list
         if within is not None:
             listed = [m for m in listed if within.intersection(m["rows"])]
-            epics = [e for e in epics if e["id"] in within or any(e["id"] in i["epics"] for i in items.values())]
+            kept = [e for e in epics if e["id"] in within or any(e["id"] in i["epics"] for i in items.values())]
+            # Last, so an epic that only has the lines of a closed one below it moves no number of the others.
+            epics = kept + [e for e in epics if e not in kept and any(e["id"] in i.get("under", ()) for i in items.values())]
         return {
             "offers": offered,
             "groups": groups,
@@ -1264,6 +1273,9 @@ class Portfolio(Panel):
             listed = composites.get(spec) or []
             kind, who = row.get("workItemType"), person_of(row)
             span = dated.get(spec, (None, None))[1]
+            direct = [str(c["epic"]) for c in listed if c["level"] == "epic"]
+            # The open epics above the closed ones that list it: where its line goes when no open one does.
+            under = set().union(*(self._open_above(e, composites, specs, gone) for e in direct)).difference(direct)
             found[spec] = {
                 "id": spec, "title": str(row.get("title") or node.get("title") or ""),
                 "level": row.get("level") or "story", "type": marcos.type_label(labels, kind),
@@ -1274,10 +1286,29 @@ class Portfolio(Panel):
                 "state": self._bar_state(node, states, specs, gone), "tasks": progress(row.get("tasks")),
                 "features": [str(c["epic"]) for c in listed
                              if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows)],
-                "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
+                "epics": direct, **({"under": sorted(under)} if under else {}),
                 "start": span["start"] if span else None, "end": span["end"] if span else None,
                 "recorded": _recorded(row, node.get("phase") == "archive", closed.get(spec), today),
             }
+        return found
+
+    @staticmethod
+    def _open_above(epic: str, composites: Mapping[str, list[dict]], specs: Mapping[str, dict],
+                    gone: set[str]) -> set[str]:
+        """`epic` when it is open, else the nearest open epics above it; none when no parent leads to one. An
+        abandoned epic neither brings nor holds a spec, so the walk ends there."""
+        found: set[str] = set()
+        seen: set[str] = set()
+        ahead = [epic]
+        while ahead:
+            at = ahead.pop()
+            if at in seen or at in gone:
+                continue
+            seen.add(at)
+            if level_of(specs.get(at) or {}) == "epic":
+                found.add(at)
+            else:
+                ahead.extend(str(c["epic"]) for c in composites.get(at) or () if c["level"] == "epic")
         return found
 
     @staticmethod

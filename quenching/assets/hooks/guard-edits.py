@@ -1,9 +1,13 @@
 """PreToolUse(Edit|Write|...) block-level guard over the files an editing tool is about to write.
 It denies, with the reason:
 
+* the person's own quenching configuration (the file of the user layer), which is the person's to
+  write: the default path, the ones `XDG_CONFIG_HOME` and `QUENCHING_USER_CONFIG` give, by a link
+  or a `..` too. A path that cannot be resolved, or paths too long to read in time, are refused with it.
+  This rule runs last, on what the others let through. A shell command that writes the file is not judged;
 * a path on the generated surface: what `cq deploy` writes, as listed in the
   `generated` key of the `rules.json` the deploy leaves beside this body. No `rules.json`, nothing is denied;
-* a path under `.specs/` in a repository whose configuration file names no other store than git;
+* a path under `.specs/` in a repository whose configuration file names `git`, `postgres` or no store;
 * in a linked worktree that carries the primary-checkout marker `adopt-worktree` writes in its git
   dir, a path inside the primary checkout and outside the session's worktree;
 * in the primary checkout, a path edited by a session whose `session_id` is named by the lock of a
@@ -29,6 +33,7 @@ Code and the GitHub Copilot harness; a harness that ignores the matcher reaches 
 tool, so a call to a tool that does not edit is let through. Fails open: unparseable input or any
 crash prints `{}`.
 """
+import functools
 import importlib.util
 import json
 import os
@@ -54,7 +59,8 @@ FORK = re.compile(r"""^[ \t]*context:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", r
 FORK_KEYED = re.compile(r"""^[ \t]*(?:"context"|'context'|context(?=[ \t]))[ \t]*:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)
 HAIKU = re.compile(r"""\bmodel["']?[ \t]*[:=][ \t]*["'`]?(?:claude-)?haiku""", re.I)
 FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n(.*?)^---[ \t]*\r?$", re.M | re.S)
-PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)[ \t\r]*$")
+# Greedy up to the last character that is no blank: a lazy `.+?` is quadratic on a long run of blanks.
+PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.*[^ \t\r]|.)[ \t\r]*$")
 PATH_KEYS = ("file_path", "filePath", "path", "notebook_path")
 CONTENT_KEYS = ("content", "file_text", "new_source")
 OLD_KEYS = ("old_string", "oldString", "old_str")
@@ -63,6 +69,25 @@ FRAGMENT_KEYS = ("code", "newCode", "insert_text", *NEW_KEYS)
 PRIMARY_MARKER = "quenching-primary"
 LOCK_PREFIX = "quenching: "  # the slot lock `slots.py` writes: `quenching: <holder> · <session> · <host> · <date>`
 LOCK_SEP = " · "
+# The names `user_config_path` of `common/config.py` reads (a hook imports no `cq`), and XDG's, which
+# only refuses more.
+USER_CONFIG_ENV = "QUENCHING_USER_CONFIG"
+USER_CONFIG_NAME = ("quenching", "config.json")
+# A patch header in any spacing or case: an applier may read one that `PATCH_FILE` does not. The leading
+# blanks stop at the line: `^\s*` reads a run of blank lines again from each of them.
+LOOSE_PATCH_FILE = re.compile(r"^[^\S\n]*\*{3}\s*(?:(?:Add|Update|Delete)\s*File|Move\s*to)\s*:(.*)$", re.M | re.I)
+USER_CONFIG_REASON = ("quenching: this is the person's own quenching configuration, which an agent's edit "
+                      "tools do not write. Use `cq config set --layer user <key> <value>` for a key an "
+                      "agent may write; any other key is the person's to write.")
+UNRESOLVED_REASON = ("quenching: a path of this call cannot be resolved, so it cannot be told apart from the "
+                     "person's own quenching configuration. Write the path again without a NUL or an "
+                     "unpaired surrogate, and split a call with very long or very many paths.")
+# No file system takes a NUL, and a surrogate that reaches a path from JSON is unpaired.
+UNRESOLVABLE = re.compile("[\\x00\\ud800-\\udfff]")
+# Each folder of a path is one disk read, so the characters of one path and of all of them are bounded:
+# past the harness timeout the call would be let through.
+PATH_LIMIT = 4096
+PATHS_LIMIT = 1 << 19
 WRITE_TOOLS = frozenset(("Write", "create", "create_file", "createFile"))
 LEGACY_WORK_AREA = ".quenching"
 PRIMARY_REASON = ("quenching: this session works in a linked worktree and this path is in the "
@@ -75,6 +100,7 @@ EPHEMERAL_WARNING = ("quenching: this file is written outside the project and ou
                      "/docs/standards/agents/ephemeral-writes.md")
 
 
+@functools.lru_cache(maxsize=None)
 def _leak_patterns():
     """The leak scanner's generic patterns, loaded by path from the `cq` payload beside the hooks
     (the same layout in the source tree and in `.agents/quenching/assets/`); None when absent."""
@@ -238,13 +264,22 @@ def generated(root: str, rel: str) -> bool:
             or any(key.startswith(os.path.normcase(item)) for item in listed.get("prefixes", ())))
 
 
-def git_backend(root: str) -> bool:
+#: What holds the specs for each name of a store a repository file may give; none of them is `.specs/`.
+STORES = {"git": "the `quenching` branch", "postgres": "the Postgres database the configuration names"}
+
+
+def spec_store(root: str) -> str | None:
+    """Where the specs of `root` are kept, or None for a file that names another store or none at all."""
     for name in CONFIGS:
         path = os.path.join(root, name)
         if os.path.isfile(path):
             document = _json(path)
-            return isinstance(document, dict) and document.get("backend") in (None, "git")
-    return False
+            if not isinstance(document, dict):
+                return None
+            named = document.get("backend")
+            named = "git" if named is None else named
+            return STORES.get(named) if isinstance(named, str) else None
+    return None
 
 
 def judge(path: str, change: dict) -> str | None:
@@ -257,9 +292,9 @@ def judge(path: str, change: dict) -> str | None:
         return (f"quenching: `{rel}` is generated by `cq deploy`, so an edit there is lost on the "
                 "next deploy. Edit its source (the plugin source, or the repository's own "
                 "`.agents/skills/` or `.agents/rules/`) and run `cq deploy --write`.")
-    if rel.startswith(".specs/") and git_backend(root):
-        return (f"quenching: `{rel}` is not the spec store: the spec store is the `quenching` "
-                "branch. Write specs through `cq specs` or the `quenching` MCP tools.")
+    if rel.startswith(".specs/") and (store := spec_store(root)):
+        return (f"quenching: `{rel}` is not the spec store: the spec store is {store}. "
+                "Write specs through `cq specs` or the `quenching` MCP tools.")
     before, after, whole = texts_of(path, change)
     leaked = leak_reason(rel, before, after)
     if leaked:
@@ -278,6 +313,76 @@ def judge(path: str, change: dict) -> str | None:
                 "the human. Keep the command in the session, and delegate the reading to a "
                 "sub-agent when isolation is the goal.")
     return None
+
+
+def _folded(path: str) -> str:
+    """One spelling of `path` to compare: `/` and no case, so a file system that ignores case is covered."""
+    return os.path.normcase(path).replace(os.sep, "/").casefold()
+
+
+def _spellings(path: str) -> set[str]:
+    """`path` as written and with its links followed. The link walk reads the text before `..` is
+    collapsed, and after it too: a tool may resolve either way."""
+    flat = os.path.normpath(path)
+    return {_folded(item) for item in (flat, os.path.realpath(path), os.path.realpath(flat))}
+
+
+def _same_file(one: str, other: str) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except (OSError, ValueError):
+        return False
+
+
+def _user_config_names(base: str) -> list[tuple[str, str, set[str]]]:
+    """`(tail, name, spellings)` of each path the user layer's file may have; `tail` is empty but for a
+    relative `QUENCHING_USER_CONFIG`."""
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    override = os.environ.get(USER_CONFIG_ENV)
+    named = [os.path.join(os.path.expanduser("~"), ".config", *USER_CONFIG_NAME)]
+    named += [os.path.join(xdg, *USER_CONFIG_NAME)] if xdg else []
+    named += [override] if override else []
+    found = []
+    for name in named:
+        parts = [] if os.path.isabs(name) else _folded(os.path.normpath(name)).split("/")
+        name = os.path.join(base, name)
+        found.append(("/".join(part for part in parts if part not in ("", ".", "..")), name, _spellings(name)))
+    return found
+
+
+def is_user_config(path: str, base: str, names: list[tuple[str, str, set[str]]]) -> bool:
+    """Whether writing `path`, as the call carries it, may write the file of the user layer. In doubt,
+    yes: a relative `QUENCHING_USER_CONFIG` depends on where `cq` runs, so every path ending in it is."""
+    written = {path, path.strip()}
+    written |= {os.path.expanduser(item) for item in written}
+    written = [os.path.join(base, item) for item in written if item]
+    spelled = set().union(*map(_spellings, written))
+    return any((tail and any(item == tail or item.endswith("/" + tail) for item in spelled))
+               or spelled & spellings or any(_same_file(item, name) for item in written)
+               for tail, name, spellings in names)
+
+
+def written_paths(args: dict) -> list[str]:
+    """Every path the call may write: those of `changes_of` and of a loosely read patch header."""
+    patch = _first(args, ("input", "patch", "patchText")) or ""
+    return [path for path, _ in changes_of(args)] + [found.strip() for found in LOOSE_PATCH_FILE.findall(patch)]
+
+
+def _too_long(paths, base: str) -> bool:
+    return any(len(path) > PATH_LIMIT for path in paths) or sum(len(base) + len(path) for path in paths) > PATHS_LIMIT
+
+
+def user_config_reason(args: dict, base: str) -> str | None:
+    """The reason the user configuration rule denies the call, or None. In doubt, a denial: an exception
+    here would reach `main`, which opens the call."""
+    try:
+        paths = set(written_paths(args))
+        if _too_long(paths, base) or any(UNRESOLVABLE.search(path) for path in paths):
+            return UNRESOLVED_REASON
+        names = _user_config_names(base)
+        return USER_CONFIG_REASON if any(is_user_config(path, base, names) for path in paths) else None
+    except Exception:
+        return UNRESOLVED_REASON
 
 
 def base_of(event: dict) -> str:
@@ -397,6 +502,33 @@ def ephemeral(session_root: str | None, path: str) -> bool:
     return "scratchpad" not in os.path.normcase(path).replace("\\", "/").split("/")
 
 
+def _denied(reason: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
+def _judge_changes(event: dict, tool, args: dict, base: str) -> dict:
+    """The answer of every rule but the user configuration's."""
+    session_root = root_of(os.path.join(base, "_"))
+    warn = False
+    changes = changes_of(args)
+    # `user_config_reason` refuses these anyway, and the reads below could outlast the harness timeout.
+    if _too_long({path for path, _ in changes}, base):
+        return _denied(UNRESOLVED_REASON)
+    for path, change in changes:
+        path = os.path.normpath(os.path.join(base, path))
+        held = escapes_to_primary(session_root, path) or holder_in_primary(event, path)
+        reason = (PRIMARY_REASON if held else None) or judge(path, change)
+        if reason:
+            return _denied(reason)
+        warn = warn or (tool in WRITE_TOOLS and ephemeral(session_root, path))
+    if warn:
+        return {"systemMessage": EPHEMERAL_WARNING,
+                "hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                       "additionalContext": EPHEMERAL_WARNING}}
+    return {}
+
+
 def decide(raw: str) -> dict:
     event = json.loads(raw)
     tool = event.get("tool_name") or event.get("toolName")
@@ -406,22 +538,15 @@ def decide(raw: str) -> dict:
     if not isinstance(args, dict) or args.get("command") == "view":
         return {}
     base = base_of(event)
-    session_root = root_of(os.path.join(base, "_"))
-    warn = False
-    for path, change in changes_of(args):
-        path = os.path.normpath(os.path.join(base, path))
-        held = escapes_to_primary(session_root, path) or holder_in_primary(event, path)
-        reason = (PRIMARY_REASON if held else None) or judge(path, change)
-        if reason:
-            return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                           "permissionDecision": "deny",
-                                           "permissionDecisionReason": reason}}
-        warn = warn or (tool in WRITE_TOOLS and ephemeral(session_root, path))
-    if warn:
-        return {"systemMessage": EPHEMERAL_WARNING,
-                "hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                       "additionalContext": EPHEMERAL_WARNING}}
-    return {}
+    try:
+        out = _judge_changes(event, tool, args, base)
+    except Exception:  # a crash opens the call, as in `main`, but not for the rule below
+        out = {}
+    if out.get("hookSpecificOutput", {}).get("permissionDecision") == "deny":
+        return out
+    # Last, and only on what the rules above let through: it can add a refusal, never take one away.
+    reason = user_config_reason(args, base)
+    return _denied(reason) if reason else out
 
 
 def main() -> None:

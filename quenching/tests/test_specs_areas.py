@@ -110,10 +110,10 @@ class TheConfig(unittest.TestCase):
         self.assertEqual(["sp-area-duplicate-id"], codes(cfg["areaIssues"]))
 
     def test_the_branch_store_replaces_the_repository_value(self):
-        from quenching.specs.backends import git as git_mod
+        from quenching.specs import backends as backends_mod
         with tempfile.TemporaryDirectory() as tmp:
             root = write_repo(tmp, {"areas": [CLI]}, backend="git")
-            with mock.patch.object(git_mod, "branch_config",
+            with mock.patch.object(backends_mod, "branch_config",
                                    return_value={"areas": [KNOW], "teams": [DOCS]}):
                 cfg = load_config(root)
         self.assertEqual(["knowledge"], [a["id"] for a in cfg["areas"]])

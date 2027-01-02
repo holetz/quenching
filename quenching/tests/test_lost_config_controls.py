@@ -133,6 +133,115 @@ class Doctor(Repository):
         self.assertEqual({None}, set(declared.values()))
         self.assertIn(".claude", unreadable)
 
+    def test_the_controls_head_declares_stay_declared(self):
+        self.committed({"shared": {**IDENTITY["shared"],
+                                   "git": {"protectBranches": True, "subjectPatterns": ["^a: "]}}})
+        self.lose()
+        declared, unreadable = governance.declared_controls(self.root)
+        self.assertIsNone(unreadable)
+        self.assertEqual((True, True, True), (declared["protectBranches"], declared["subjectPatterns"],
+                                              declared["gitIdentity"]))
+
+
+class Deploy(Repository):
+    def deploy(self, *argv, target=None):
+        return self.cq("deploy", "--target", target or self.root, "--json", *argv)
+
+    def test_a_deploy_over_the_lost_file_writes_nothing_and_names_the_restore(self):
+        self.committed({"shared": {"git": {"protectBranches": True}}})
+        self.lose()
+        for argv in ((), ("--write",), ("--write", "--force")):
+            done = self.deploy(*argv)
+            self.assertEqual(2, done.returncode, done.stdout + done.stderr)
+            self.assertIn("ct-deploy-config-lost", done.stdout)
+            self.assertIn("git restore", done.stdout)
+        self.assertEqual(([".agents", ".git"], []),
+                         (sorted(os.listdir(self.root)), os.listdir(os.path.join(self.root, ".agents"))))
+
+    def test_a_committed_deletion_and_a_folder_above_do_not_refuse(self):
+        self.committed({"shared": {"git": {"protectBranches": True}}})
+        self.write("sub/main.py", "")
+        self.lose()
+        done = self.deploy(target=os.path.join(self.root, "sub"))
+        self.assertNotIn("ct-deploy-config-lost", done.stdout)
+        self.git("rm", "--quiet", NAME)
+        self.git("commit", "--quiet", "--no-verify", "-m", "drop")
+        self.assertNotIn("ct-deploy-config-lost", self.deploy().stdout)
+
+    PROTECT = '{"shared": {"git": {"protectBranches": true}}}'
+
+    def refused(self, done):
+        self.assertEqual(2, done.returncode, done.stdout + done.stderr)
+        self.assertIn("ct-deploy-config-lost", done.stdout)
+        self.assertIn("git restore", done.stdout)
+
+    def test_a_lost_file_head_tracks_refuses_whatever_its_content(self):
+        for label, text in (("byte order mark", "\ufeff" + self.PROTECT), ("broken", "{"), ("empty", ""),
+                            ("a list", "[]"), ("nested too deep", "[" * 100000)):
+            with self.subTest(label):
+                self.write(NAME, text)
+                self.git("add", NAME)
+                self.git("commit", "--quiet", "--no-verify", "-m", label)
+                self.lose()
+                self.refused(self.deploy("--write", "--force"))
+                self.assertFalse(os.path.lexists(os.path.join(self.root, NAME)))
+
+    @unittest.skipIf(os.name == "nt", "needs symbolic links")
+    def test_a_tracked_symlink_that_is_lost_refuses_with_its_target_there_or_gone(self):
+        self.write("conf/q.json", self.PROTECT)
+        link = os.path.join(self.root, NAME)
+        os.makedirs(os.path.dirname(link))
+        os.symlink("../conf/q.json", link)
+        self.git("add", NAME, "conf/q.json")
+        self.git("commit", "--quiet", "--no-verify", "-m", "a link")
+        self.lose()
+        self.refused(self.deploy("--write"))
+        os.remove(os.path.join(self.root, "conf", "q.json"))
+        self.refused(self.deploy("--write"))
+
+    def test_a_repository_with_no_commit_or_that_never_tracked_the_file_deploys_as_before(self):
+        self.assertNotIn("ct-deploy-config-lost", self.deploy().stdout)
+        self.git("commit", "--quiet", "--no-verify", "--allow-empty", "-m", "first")
+        for argv in (("--write",), ("--write",), ("--remove", "--write")):
+            done = self.deploy(*argv, "--harness", "none")
+            self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+
+    def _lost_below(self):
+        self.committed({"shared": {"git": {"protectBranches": True}}}, f"sub/{NAME}")
+        self.lose(f"sub/{NAME}")
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        return os.path.realpath(outside.name)
+
+    def test_a_subproject_named_by_a_relative_path_or_by_dot_dot_refuses(self):
+        self._lost_below()
+        for target in ("sub", os.path.join("sub", "..", "sub"), os.path.join(self.root, "sub", ".", "")):
+            with self.subTest(target):
+                self.refused(self.deploy(target=target))
+
+    @unittest.skipIf(os.name == "nt", "needs symbolic links")
+    def test_a_subproject_named_by_a_symlink_refuses(self):
+        outside = self._lost_below()
+        link = os.path.join(outside, "lnk")
+        os.symlink(os.path.join(self.root, "sub"), link)
+        self.refused(self.deploy("--write", target=link))
+        self.git("init", "--quiet", cwd=outside)     # the link now sits inside another repository
+        self.refused(self.deploy("--write", target=link))
+
+    @unittest.skipIf(os.name == "nt", "needs symbolic links")
+    def test_a_symlink_to_a_folder_head_tracks_nothing_for_does_not_refuse(self):
+        outside = self._lost_below()
+        os.mkdir(os.path.join(self.root, "src"))
+        os.symlink(os.path.join(self.root, "src"), os.path.join(outside, "lnk"))
+        self.assertNotIn("ct-deploy-config-lost", self.deploy(target=os.path.join(outside, "lnk")).stdout)
+
+    def test_a_linked_worktree_that_lost_the_file_refuses(self):
+        outside = self._lost_below()
+        linked = os.path.join(outside, "linked")
+        self.git("worktree", "add", "--quiet", "--detach", linked)
+        os.remove(os.path.join(linked, "sub", NAME))
+        self.refused(self.deploy(target=os.path.join(linked, "sub")))
+
 
 if __name__ == "__main__":
     unittest.main()

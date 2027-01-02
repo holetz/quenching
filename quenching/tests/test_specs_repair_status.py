@@ -9,6 +9,7 @@ import test_specs_repair as repair_test
 import test_specs_repair_rules as rules
 from test_specs_git_backend import _git_spawns
 from quenching.specs import repair as model
+from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 
 
@@ -56,10 +57,12 @@ class Status(repair_test.Repair):
     def test_a_spec_that_is_no_repair_has_no_block_and_reads_no_artifact(self):
         with mock.patch.object(GitBackend, "read_artifact", side_effect=AssertionError):
             self.assertIsNone(self.block("1"))
-        with _git_spawns() as before:
+        # Every read asks git for the heads and none fetches, however long a loaded machine takes between them.
+        steady = mock.patch.multiple(git_mod, TIP_MEMO_S=-1, FETCH_TTL_S=float("inf"))
+        with steady, _git_spawns() as before:
             self.block("1")
         self.opened()
-        with _git_spawns() as after:
+        with steady, _git_spawns() as after:
             self.block("1")
         self.assertEqual(before, after)
 

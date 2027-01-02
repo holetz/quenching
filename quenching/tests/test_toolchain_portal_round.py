@@ -6,6 +6,7 @@ import _paths  # noqa: F401
 import contextlib
 import http.client
 import io
+import json
 import os
 import pathlib
 import select
@@ -20,6 +21,8 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from _portal_serve import light_seed  # noqa: E402
+from quenching.specs import roles  # noqa: E402
 from scripts import portal_round  # noqa: E402
 
 
@@ -32,6 +35,16 @@ def _get(url: str, path: str, cookie: str = "") -> tuple[int, str, bytes]:
         return reply.status, (reply.getheader("Set-Cookie") or "").split(";")[0], reply.read()
     finally:
         connection.close()
+
+
+def _bytes(path: pathlib.Path) -> bytes:
+    with contextlib.suppress(OSError):
+        return path.read_bytes()
+    return b""
+
+
+# `serve` over the light store, in a process that cannot remove what it leaves behind.
+SERVE = [sys.executable, str(pathlib.Path(__file__).with_name("_portal_serve.py")), "serve"]
 
 
 class PortalRound(unittest.TestCase):
@@ -50,12 +63,44 @@ class PortalRound(unittest.TestCase):
             self.assertIn(b'<html lang="en">', _get(url, "/", cookie)[2])
         self.assertFalse(project.exists())
 
+    def test_a_hosted_store_is_served_over_postgres_with_the_writes_it_opens(self):
+        if not (os.environ.get("QUENCHING_TEST_PG_BIN") or shutil.which("initdb")):
+            self.skipTest("no Postgres: set QUENCHING_TEST_PG_BIN")
+        for writes, opens in (("", False), ("capture", True)):
+            with self.subTest(writes=writes), portal_round.served(writes) as (project, payload):
+                self.assertFalse((project / ".git").exists())
+                self.assertEqual("postgres", json.loads((project / ".agents/quenching.json").read_text())["backend"])
+                status, _, body = _get(payload["url"], "/api/panels/tarefas/board")
+                self.assertEqual(200, status, body)
+                self.assertIn(portal_round.SPECS[0].encode(), body)
+                frame = json.loads(_get(payload["url"], "/api/frame")[2])
+                self.assertEqual(opens, not frame["read_only"])
+                self.assertEqual(opens, "tarefas/approve" in frame.get("denied", {}))
+                portal_round._configure(project, "en")
+                self.assertIn(b'<html lang="en">', _get(payload["url"], "/")[2])
+                data = str(project.parent / "data")
+            self.assertFalse(project.exists())
+            if os.path.isdir("/proc"):
+                left = [e.name for e in pathlib.Path("/proc").glob("[0-9]*/cmdline") if data.encode() in _bytes(e)]
+                self.assertEqual([], left, "the database ends with the run")
+
+    def test_a_hosted_round_says_what_it_needs(self):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.assertEqual(2, portal_round.main(["serve", "--writes", "capture"]))
+            with mock.patch.dict(os.environ, {"QUENCHING_TEST_PG_BIN": ""}), \
+                    mock.patch.object(portal_round.shutil, "which", return_value=None):
+                self.assertEqual(2, portal_round.main(["serve", "--hosted"]))
+        self.assertIn("add `--hosted`", said.getvalue())
+        self.assertIn("QUENCHING_TEST_PG_BIN", said.getvalue())
+        self.assertEqual(",".join(roles.ACTIONS), portal_round.ACTIONS)
+
     def signalled(self, signum: int, ignored: bool = False, group: bool = False,
                   again: int | None = None) -> tuple[int | None, bool]:
         """`(exit code or None while it runs, the store is still there)` after `signum` reaches `serve`,
         alone or with its `group`; with `again`, that signal follows every 5 ms until it exits."""
         before = (lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)) if ignored else None
-        served = subprocess.Popen([sys.executable, portal_round.__file__, "serve"], stdout=subprocess.PIPE,
+        served = subprocess.Popen(SERVE, stdout=subprocess.PIPE,
                                   text=True, encoding="utf-8", start_new_session=True, preexec_fn=before)
         try:
             project = None
@@ -125,7 +170,8 @@ class PortalRound(unittest.TestCase):
             os.kill(os.getpid(), signal.SIGTERM)
             real(folder)
 
-        with mock.patch.object(tempfile.TemporaryDirectory, "cleanup", signalled_cleanup):
+        with mock.patch.object(portal_round, "seed", light_seed), \
+                mock.patch.object(tempfile.TemporaryDirectory, "cleanup", signalled_cleanup):
             try:
                 with portal_round.served() as (project, _):
                     pass
@@ -172,7 +218,7 @@ class PortalRound(unittest.TestCase):
             if shell == 0:
                 os.execvpe("bash", ["bash", "--norc", "-i"], env)
             try:
-                os.write(terminal, f"'{sys.executable}' '{portal_round.__file__}' serve\n".encode())
+                os.write(terminal, (" ".join(f"'{part}'" for part in SERVE) + "\n").encode())
                 said, deadline = b"", time.monotonic() + 60
                 while b"Ctrl-C to stop" not in said and time.monotonic() < deadline:
                     if select.select([terminal], [], [], 1)[0]:
@@ -188,6 +234,56 @@ class PortalRound(unittest.TestCase):
                     with contextlib.suppress(ProcessLookupError):
                         os.kill(pid, signal.SIGKILL)
                 os.waitpid(shell, 0)
+
+    def test_a_command_of_the_seed_never_reads_the_callers_stdin(self):
+        script = ("import os, pathlib, sys; sys.path.insert(0, sys.argv[1]); from scripts import portal_round; "
+                  "print(portal_round._run(pathlib.Path.cwd(), dict(os.environ), sys.executable, '-c', "
+                  "'import sys; print(len(sys.stdin.read()))'))")
+        root = pathlib.Path(portal_round.__file__).parents[1]
+        caller = subprocess.Popen([sys.executable, "-c", script, str(root)], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        try:
+            self.assertEqual(0, caller.wait(timeout=30), "the child waits on the caller's open stdin")
+            self.assertEqual("0", caller.stdout.read().strip())
+        finally:
+            caller.kill()
+            caller.wait()
+            caller.stdin.close()
+            caller.stdout.close()
+
+    def test_a_step_is_a_click_or_a_fill_of_a_data_test(self):
+        self.assertEqual(("click", "see", ""), portal_round._step("click:see"))
+        self.assertEqual(("fill", "since", "a=b:c"), portal_round._step("fill:since=a=b:c"))
+        for given in ("see", "click:", "click:see=1", "fill:since", "fill:=1", "hover:see"):
+            with self.subTest(given=given), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as refused:
+                portal_round.main(["round", "--step", given, "#/"])
+            self.assertEqual(2, refused.exception.code)
+
+    def test_the_steps_act_in_order_and_settle_before_the_shot(self):
+        page = mock.MagicMock()
+        page.locator.return_value.first.evaluate.return_value = "INPUT"
+        self.assertEqual([], portal_round._act(page, [("fill", "since", "2026-01-02"), ("click", "see", "")]))
+        target = 'locator().first'
+        self.assertEqual(['locator', f'{target}.evaluate', f'{target}.fill', 'locator', f'{target}.click',
+                          'wait_for_timeout', 'evaluate'], [name for name, _, _ in page.mock_calls])
+        self.assertEqual([mock.call('[data-test="since"]'), mock.call('[data-test="see"]')],
+                         page.locator.call_args_list)
+
+    def test_a_fill_of_a_select_picks_the_option(self):
+        page = mock.MagicMock()
+        target = page.locator.return_value.first
+        target.evaluate.return_value = "SELECT"
+        self.assertEqual([], portal_round._act(page, [("fill", "milestone", "first")]))
+        target.select_option.assert_called_once_with("first", timeout=portal_round.STEP_MS)
+        target.fill.assert_not_called()
+
+    def test_a_step_that_cannot_run_is_a_finding_and_ends_the_steps(self):
+        page = mock.MagicMock()
+        page.locator.return_value.first.click.side_effect = RuntimeError("Timeout 5000ms exceeded.\nCall log: x")
+        self.assertEqual(["step click:gone: Timeout 5000ms exceeded."],
+                         portal_round._act(page, [("click", "gone", ""), ("fill", "since", "1")]))
+        page.locator.return_value.first.fill.assert_not_called()
 
     def test_round_without_playwright_refuses_and_names_it(self):
         said = io.StringIO()

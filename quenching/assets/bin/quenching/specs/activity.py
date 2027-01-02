@@ -1,7 +1,7 @@
 """The management activity feed — append-only events kept inside the spec store.
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
-history is no trail. The store's one write path (`GitBackend._store`) therefore records its own
+history is no trail. The store's one write path (`TreeBackend._store`) therefore records its own
 events, derived from what each write changes, under
 
     specs/events/<YYYY-MM-DD>/<writer>.jsonl
@@ -12,7 +12,7 @@ period loads only the days it asks for.
 
 An event is `{id, at, kind, spec, actor, via, fields, team?, area?, override?, decisions?, agent?}`;
 the last two are on a `section` write that added `decision:` lines: their hashes, and whether an
-agent wrote them; `host` is on a write made for a person through a host (`via: host`). `kind` is the verb (`VERBS`);
+agent wrote them. `kind` is the verb (`VERBS`);
 `fields` names the frontmatter keys or headings that changed, never their values or bodies;
 `actor` is a directory person id or null. No event carries an e-mail or a section body.
 
@@ -146,19 +146,15 @@ def trace(event_id: str, at: str, spec: int) -> dict:
 
 
 def make_event(*, event_id: str, at: str, kind: str, spec: int, actor: dict,
-               fields: list[str], scope: dict, override: dict | None = None,
-               host: str | None = None) -> dict:
+               fields: list[str], scope: dict, override: dict | None = None) -> dict:
     """One event row: `actor` is the `match_actor` result, of which only the id and `via` stay.
-    `override` is the `{role, reason}` a write declared with `--as-role` (spec 756); `host` names the
-    host whose request wrote (spec 3080)."""
+    `override` is the `{role, reason}` a write declared with `--as-role` (spec 756)."""
     person = actor.get("actor") or {}
     event = {"id": event_id, "at": at, "kind": kind, "spec": int(spec),
              "actor": person.get("id"), "via": actor.get("via") if person else None,
              "fields": list(fields), **scope}
     if override:
         event["override"] = {"role": override["role"], "reason": override["reason"]}
-    if host:
-        event["host"] = host
     return event
 
 

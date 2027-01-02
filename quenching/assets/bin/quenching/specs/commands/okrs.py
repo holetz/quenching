@@ -53,7 +53,7 @@ def _objectives(root: str, cfg: dict) -> tuple[list[dict], list[str], bool, dict
     backend, err = open_backend(root)
     if err:
         return [], [], False, err
-    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    read = getattr(backend, "read_elements", None)     # never raises; a tracker reader has none
     held, unreadable = read("okr") if read else ([], [])
     short = bool(read) and bool(backend.read_refusal or backend.element_refusals.get("okr"))
     return with_elements(cfg["okrs"], held), unreadable, short, None

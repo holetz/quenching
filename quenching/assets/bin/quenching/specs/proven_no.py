@@ -11,11 +11,11 @@ import os
 import re
 from collections.abc import Callable
 
-from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config, load_config,
-                                     origin_remote, posix_path)
+from quenching.common.config import (OWN_STORES, UNREADABLE, config_name, find_repo_root, hidden_config, load_config,
+                                     origin_remote, posix_path, store_declaration)
 from quenching.common.git import GIT_LOCATION_ENV, _git_run
 from quenching.common.remote import is_network, names_its_forge
-from quenching.specs.backends import _ask_tracker, named_backend
+from quenching.specs.backends import _ask_tracker, named_backend, open_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.backends.git import open_git_backend
 
@@ -23,9 +23,10 @@ from quenching.specs.backends.git import open_git_backend
 # which step ends the refusal: nobody listed every reason a proof fails.
 PROOFS = (
     "a no needs one of these proofs: git tracks {name} and it declares the answer (`specs.card.provider` for "
-    '`card-choice`, `"backend": "git"` for `tracker-store`, right only when no spec is left in a tracker); '
-    "`origin` is the one remote, with one address to fetch and to push, and its store, with every write of "
-    "this clone sent, owes nothing; that `origin` has no store, and the tracked {name} says "
+    '`card-choice`, `"backend": "git"` (or `"postgres"`) for `tracker-store`, right only when no spec is left in a tracker); '
+    "`origin` is the one remote, with one address to fetch and to push (`git remote get-url --all origin`, and "
+    "with `--push`, print the same line; git's `insteadOf` and `pushInsteadOf` change them), and its store, with "
+    "every write of this clone sent, owes nothing; that `origin` has no store, and the tracked {name} says "
     '`"backend": "git"` or the host is a known forge with no spec in its tracker; or the repository names '
     "no remote")
 
@@ -45,8 +46,9 @@ def refuse_unreadable(root: str) -> None:
             "message": f"{name} could not be read ({why}), so nobody can say what it declares"})
 
 
-def names_git(document: dict) -> bool:
-    return named_backend(document) == "git"
+def names_own_store(document: dict) -> bool:
+    """Whether the file names a store of quenching: its specs are in no tracker."""
+    return named_backend(document) in OWN_STORES
 
 
 def shared_document(root: str) -> dict | None:
@@ -102,6 +104,11 @@ def _proven(root: str, owes_nothing, declares, tracker_empty) -> bool:
     document, repo = shared_document(root), find_repo_root(root)
     if document and declares(document):
         return True
+    if document and store_declaration(document) == "postgres":     # every clone reads one database
+        store, refusal = open_backend(root)
+        if refusal:
+            raise BackendRefusal(refusal)
+        return owes_nothing(store)
     remotes = _remotes(repo)
     if remotes is not None and not remotes:
         return True
@@ -115,7 +122,7 @@ def _proven(root: str, owes_nothing, declares, tracker_empty) -> bool:
         return False
     if store.tracked_tip() is not None:
         return owes_nothing(store)
-    return names_git(document or {}) or on_known_forge(root) and (
+    return named_backend(document) == "git" or on_known_forge(root) and (
         tracker_empty() if tracker_empty else not _ask_tracker(root, load_config(root), store))
 
 
@@ -126,6 +133,7 @@ def prove_no(root: str, owes_nothing: Callable[[SpecBackend], bool], *,
     a variable of `GIT_LOCATION_ENV` points git to another repository.
 
     1. file: the tracked configuration file declares the answer (`declares`);
+    1b. database: that file names the Postgres store, and it `owes_nothing`;
     2. store: `origin` is the one remote, with one network address to fetch and to push, its store branch
        was fetched now, this clone holds no write that it did not send, and the store `owes_nothing`;
     3. empty host: the same, with no store branch, and the tracked file names the git store or the

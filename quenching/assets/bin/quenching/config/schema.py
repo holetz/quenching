@@ -239,9 +239,11 @@ _k("shared.git.generated", "strings", None, "git", "project", "cq git promotion-
     "regenerado."))
 _k("shared.git.regenerate", "string", None, "git", "project", "cq git promotion-branch",
    ("Regenerate command", "The command that rewrites shared.git.generated, run without a shell "
-    "at the repository root, with a timeout, by a selective promotion. Unset: nothing runs."),
+    "at the repository root, with a timeout, by a selective promotion. On Windows write a file at "
+    "the top as ./regen.cmd (in a git hook, .\\regen). Unset: nothing runs."),
    ("Comando de regeneração", "O comando que reescreve shared.git.generated, rodado sem shell na "
-    "raiz do repositório, com timeout, pela promoção seletiva. Ausente: nada roda."))
+    "raiz do repositório, com timeout, pela promoção seletiva. No Windows, escreva um arquivo do "
+    "topo como ./regen.cmd (num hook do git, .\\regen). Ausente: nada roda."))
 _k("shared.git.hotfix", "object", None, "git", "project", "cq git hotfix-checks",
    ("Hotfix preflight", "Object with `preflight`, a list of `{paths, run}`: when a hotfix touches "
     "a `paths` glob, its `run` command is announced to the agent before the PR to the primary; "
@@ -378,9 +380,12 @@ _k("shared.profiles", "object", None, "autonomy", "project", "cq deploy",
 
 # — Specs and cards —
 _k("backend", "enum", "git", "specs", "project", "store selection",
-   ("Spec store", "Accepted and ignored: specs are always kept on the quenching branch."),
-   ("Armazenamento das specs", "Aceito e ignorado: as specs ficam sempre na branch quenching."),
-   choices=["git"])
+   ("Spec store", "Where the specs are kept: the quenching branch, or a Postgres database."),
+   ("Armazenamento das specs", "Onde as specs ficam: na branch quenching ou num banco Postgres."),
+   choices=["git", "postgres"])
+_k("specs.credential.postgres.host", "strings", None, "specs", "private", "the Postgres store",
+   ("Postgres hosts of your credential", "The hosts your password or token may be sent to; without one, this machine alone."),
+   ("Hosts do Postgres da sua credencial", "Os hosts para onde sua senha ou seu token podem ir; sem nenhum, só esta máquina."))
 _k("specs.card", "object", None, "specs", "project", "the card layer",
    ("Card provider", "The tracker card beside each spec, off unless declared."),
    ("Provedor de card", "O card no tracker ao lado de cada spec, desligado se não for declarado."))
@@ -476,9 +481,9 @@ _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
    choices=["low", "moderate", "high", "critical"])
 _k("specs.hostWrites", "strings", [], "specs", "project",
    "the portal, under a host that answers for people",
-   ("Writes a host may make", "No effect: no write is left for a host of the portal. `rank` is still read, so a "
+   ("Writes a host may make", "No effect: a host opens writes in its own code. `rank` is still read, so a "
                               "repository that declares it keeps working."),
-   ("Escritas de um anfitrião", "Sem efeito: não resta escrita para um anfitrião do portal. `rank` ainda é lido, "
+   ("Escritas de um anfitrião", "Sem efeito: um anfitrião abre escritas no próprio código. `rank` ainda é lido, "
                                 "para o repositório que o declara continuar funcionando."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
@@ -529,6 +534,13 @@ _k("shared.denylistFile", "string", None, "git", "private",
                                "linha, que nunca podem chegar ao store de specs, a um commit ou a um "
                                "push."),
    pattern=r"(?:~|/|[A-Za-z]:[\\/]).*", example="~/.config/quenching/denylist-<project>.txt")
+_k("shared.quenchingCheckout", "string", None, "ops", "private",
+   "cq config checkout",
+   ("Quenching checkout", "The folder of your clone of quenching: a report about quenching made in this "
+                          "repository is written to its store."),
+   ("Checkout do quenching", "A pasta do seu clone do quenching: um relato sobre o quenching feito neste "
+                             "repositório é gravado no store dele."),
+   pattern=r"(?:~|/|[A-Za-z]:[\\/]).*", example="~/Projects/quenching")
 _k("delivery.provider", "string", None, "git", "project", "the delivery front",
    ("Delivery provider", "The CI provider, declared explicitly."),
    ("Provedor de entrega", "O provedor de CI, declarado explicitamente."))
@@ -742,12 +754,16 @@ LAYERS_OF = {"project": ("project",), "machine": ("user", "project", "local"), "
              "private": ("user", "local")}
 #: A project key a person may also declare for every repository of theirs; the project's list replaces it.
 _ALSO_USER = ("shared.gitIdentity.allowedEmails",)
+#: A private key that says what a secret may do: a file inside a checkout, the local one included, never does.
+_USER_ONLY = ("specs.credential.postgres.host",)
 
 
 def layers_of(key: str) -> tuple[str, ...]:
     """The layers a registered `key` may be written in, from the weakest to the strongest. The store branch takes the
     specs keys its `quenching.json` declares."""
     from quenching.specs.config import BRANCH_CONFIG_KEYS   # deferred: specs imports config
+    if key in _USER_ONLY:
+        return ("user",)
     layers = LAYERS_OF[REGISTRY[key]["scope"]]
     if key in _ALSO_USER:
         return ("user", *layers)

@@ -28,7 +28,10 @@ def _fingerprint() -> str:
                  *(os.path.join(_PARSE_DIR, n) for n in sorted(os.listdir(_PARSE_DIR))
                    if n.endswith(".py")),
                  _schema.__file__,
-                 os.path.join(_SPECS_DIR, "backends", "git.py"),  # declares the row's fields
+                 os.path.join(_SPECS_DIR, "backends", "tree.py"),    # declares the row's fields
+                 os.path.join(_SPECS_DIR, "backends", "git.py"),     # names what a row is read from
+                 os.path.join(_SPECS_DIR, "backends", "pg_rows.py"),     # the columns beside the row
+                 *(os.path.join(_SPECS_DIR, n) for n in ("activity.py", "elements.py", "findings.py")),
                  os.path.join(_COMMON_DIR, "frontmatter.py"),
                  os.path.join(_COMMON_DIR, "text.py")]:
         try:
@@ -40,7 +43,7 @@ def _fingerprint() -> str:
 
 
 # A long-running `cq mcp` outlives edits: a later read of the disk would vouch for code it never loaded.
-_PRINT = _fingerprint()
+PRINT = _fingerprint()
 
 
 def lean_key(phase: str, blob: str) -> str:
@@ -52,7 +55,7 @@ class LeanCache:
         self.path = os.path.join(directory, _CACHE_NAME) if directory else None
         self.rows: dict[str, dict] = {}
         self.dirty = False
-        self.print = _PRINT
+        self.print = PRINT
         if self.path:
             try:
                 with open(self.path, encoding="utf-8") as fh:
@@ -87,3 +90,19 @@ class LeanCache:
                 os.unlink(tmp)
             except OSError:
                 pass
+
+
+class HeldRows(LeanCache):
+    """The rows a store keeps beside its documents, over the cache of this machine: that one is opened only
+    when the store lacks some of them, and keeps only those."""
+
+    def __init__(self, directory: str | None, held: dict[str, dict], all_held: bool) -> None:
+        super().__init__(None if all_held else directory)
+        self.held = held
+
+    def get(self, key: str, fields: Iterable[str]) -> dict | None:
+        row = self.held.get(key)
+        return row if row is not None and all(name in row for name in fields) else super().get(key, fields)
+
+    def save(self, keep: set[str]) -> None:
+        super().save(keep - self.held.keys())

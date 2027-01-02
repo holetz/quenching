@@ -5,7 +5,7 @@
 import {
   detailHref, html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented,
   ApplyPick, StepPill, MultiPick, projectLabel, heldThrough, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
-  FilterBar, useFilters, applied, passes, carried, useAwaited,
+  FilterBar, useFilters, applied, passes, carried, useAwaited, CopyCommand,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
@@ -58,6 +58,15 @@ function Progressing({ row }) {
     <span data-test="progress">${all ? trn("{done} de {total} tasks@@one", "{done} de {total} tasks", all, { done, total: all }) : tr("sem tasks ainda")}</span></span>`;
 }
 
+// O que o épico diz pelos seus marcos: a situação, a previsão e, sem ela, o motivo e o pedido ao PO para copiar.
+function Outlook({ outlook }) {
+  const said = [outlook.situation ? tr("Nos marcos: {word}", { word: outlook.situation.word }) : null,
+    outlook.forecast?.date ? tr("Previsão {date}", { date: dayMonth(outlook.forecast.date) }) : null,
+    outlook.forecast_off].filter(Boolean);
+  return said.length ? html`<span class="sub" data-test="outlook">${said.join(" · ")}</span>
+    ${outlook.command ? html`<${CopyCommand} command=${outlook.command} />` : null}` : null;
+}
+
 function State({ row }) {
   if (row.error) return html`<${Pill} tone="attention" class="pill tone-attention wrap">${tr("Sem leitura: {error}", { error: row.error })}<//>`;
   if (!row.health) return html`<${StepPill} step=${row.lane} />`;
@@ -80,7 +89,7 @@ function Row({ row, depth, folds, open, onToggle, context, team, person, pick })
     ${team ? html`<td><strong>${row.team || "—"}</strong></td>` : null}
     ${person ? html`<td>${row.person || "—"}</td>` : null}
     <td><${Progressing} row=${row} /></td>
-    <td><${State} row=${row} /></td>
+    <td><${State} row=${row} />${row.outlook ? html`<${Outlook} outlook=${row.outlook} />` : null}</td>
     <td>${row.next_milestone ? html`<strong>${row.next_milestone.name}</strong><span class="sub num">${[dayMonth(row.next_milestone.due), row.next_milestone.more ? tr("e mais {more}", { more: row.next_milestone.more }) : ""].filter(Boolean).join(" · ")}</span>`
       : html`<span class="muted">${tr("Sem marco")}</span>`}</td>
     <td class="num">${row.due ? shortDate(row.due) : "—"}</td></tr>`;
@@ -178,7 +187,7 @@ function Table({ rows, filters, offers, milestones, projects, allPeople, allTeam
       })}
         ${hits.size ? null : html`<tr><td colspan=${columns} class="muted">${rows.length ? tr("Nenhuma spec com os filtros atuais.") : tr("Nenhuma spec aberta neste store.")}</td></tr>`}</tbody></table></div>
     <div class="legend"><span><span class="swatch seg-done"></span>${tr("Stories concluídas")}</span><span><span class="swatch seg-build"></span>${tr("Execução e revisão")}</span>
-      <span><span class="swatch seg-design"></span>${tr("Desenho e triagem")}</span><span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span>
+      <span><span class="swatch seg-design"></span>${tr("Capturada e desenho")}</span><span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span>
       <span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span>
       <span class="end">${tr("A ordem é o ranking que o autopilot escreve a cada sessão; o portal só a mostra.")}</span></div></section>`;
 }

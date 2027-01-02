@@ -27,7 +27,7 @@ import time
 from collections.abc import Callable
 
 from quenching.common.config import load_config, namespace
-from quenching.common.git import _git_run, real_git_path
+from quenching.common.git import _git_run, path_text, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
 from quenching.common.links import _is_link as _is_dir_link, _linked_part
@@ -428,7 +428,7 @@ def _retire_slot(cwd: str, path: str, primary: str, write: bool = True,
     with `write=False`, would go), else why it stays. Only a clean slot whose HEAD a ref reaches,
     with no undeclared ignored content and no process in it, goes, through `git worktree remove`
     without `--force`. A check that cannot be made keeps the slot; `failed` receives `path` when
-    every check passed and git refused the removal."""
+    every check passed and its files could not be moved or git refused the removal."""
     if _dirty(path) is not False:
         return "uncommitted changes, or git status failed"
     left = _ignored_left(path, primary)
@@ -445,9 +445,15 @@ def _retire_slot(cwd: str, path: str, primary: str, write: bool = True,
         return "a process is running inside it"
     if not write:
         return None
-    _move_handoffs(path, primary)
-    _move_workarea(path, primary, None)
-    cleared = _clear_bootstrap(path)
+    try:
+        _move_handoffs(path, primary)
+        _move_workarea(path, primary, None)
+        cleared = _clear_bootstrap(path)
+    except OSError as exc:
+        if failed is not None:
+            failed.append(path)
+        return (f"its files could not be moved, {_unwritable(exc, primary)} cannot be written "
+                f"({exc}); make that folder writable and run it again")
     _unlink_shared(path, primary)
     _unlock(cwd, path)
     code, _out, err = _git_run(cwd, *SAFE, "worktree", "remove", "--", path)
@@ -511,7 +517,12 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
         for slot in candidates:
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: _unreferenced_head(slot["path"])):
-                if _dirty(slot["path"]) is False:
+                changes = _switch_changes(slot["path"], incoming)
+                if held := _repositories_touched(slot["path"], changes):
+                    stuck = stuck or _repository_refusal(slot, cap, held)
+                elif lost := _overwritten(slot["path"], view["primary"], changes):
+                    stuck = stuck or _overwrite_refusal(slot, cap, lost)
+                elif _dirty(slot["path"]) is False:
                     try:
                         slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
                         slot["bootstrap"] = _clear_bootstrap(slot["path"])
@@ -521,7 +532,8 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                         return slot
                     except OSError as exc:
                         # Nothing to take: a switch would overwrite what stayed.
-                        stuck = stuck or _move_refusal(slot, view["primary"], cap, exc)
+                        stuck = stuck or _move_refusal(slot, view["primary"], cap, exc,
+                                                       f"free slot {slot['n']}")
                 # Not taken: give it back to the pool still locked, so no cleanup can remove it.
                 _claim(cwd, slot["path"], reason, FREE_REASON)
         return None
@@ -579,28 +591,134 @@ def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
             if _claim(cwd, slot["path"], slot["locked"], reason,
                       keep=lambda: holder_state(slot["holder"]) == liveness.LIVE
                       or _unreferenced_head(slot["path"])):
+                try:
+                    # The previous spec's handoff goes to the primary checkout, never left for the
+                    # next spec and never discarded.
+                    slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
+                    slot["workarea"] = _move_workarea(slot["path"], view["primary"],
+                                                      slot["holder"].get("spec"))
+                    slot["bootstrap"] = _clear_bootstrap(slot["path"])
+                except OSError as exc:
+                    # Back to the holder whose files are still there.
+                    _claim(cwd, slot["path"], reason, slot["locked"])
+                    stuck = stuck or _move_refusal(slot, view["primary"], cap, exc,
+                                                   f"slot {slot['n']} of a merged spec")
+                    continue
                 freed.append({"path": slot["path"], "branch": slot["branch"],
                               "spec": slot["holder"].get("spec")})
-                # The previous spec's handoff goes to the primary checkout, never left for the
-                # next spec and never discarded.
-                slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
-                slot["workarea"] = _move_workarea(slot["path"], view["primary"],
-                                                  slot["holder"].get("spec"))
-                slot["bootstrap"] = _clear_bootstrap(slot["path"])
                 return slot, False, None
     return None, False, failure or stuck
 
 
-def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError) -> dict:
-    """The refusal of a free slot whose files could not be moved out of it: the folder the system
-    would not let us write (the nearest one that exists) and its reason."""
+def _switch_changes(path: str, incoming: str | None) -> list[tuple[str, str, str]]:
+    """`(old mode, status, path)` of each path that differs between `HEAD` of the slot at `path` and
+    `incoming`, the names raw."""
+    code, out, _err = _git_run(path, *SAFE, "diff", "--no-renames", "--raw", "-z",
+                               "--ignore-submodules=none", "HEAD", incoming,
+                               raw=True) if incoming else (1, "", "")
+    if code != 0:
+        return []
+    # `:<old mode> <new mode> <old> <new> <status>`, then the path.
+    fields = out.split("\0")
+    return [(meta[1:7], meta[-1], name) for meta, name in zip(fields[0::2], fields[1::2])]
+
+
+def _repositories_touched(path: str, changes: list[tuple[str, str, str]]) -> dict[str, bool]:
+    """`{folder: is a submodule}` of the submodules of `HEAD` and the nested repositories on disk
+    that a change is at, above or under. What they hold is never read: git says nothing of it from
+    here, and a submodule never initialised has no repository to ask."""
+    found: dict[str, bool] = {}
+    for mode, _status, name in changes:
+        if mode == "160000":    # a change above or under a submodule removes it, which is listed too
+            found[name] = True
+            continue
+        parts = name.split("/")
+        for end in range(1, len(parts) + 1):
+            full = os.path.join(path, *parts[:end])
+            if _is_link(full) or not os.path.isdir(full):
+                break
+            if os.path.lexists(os.path.join(full, ".git")):
+                found.setdefault("/".join(parts[:end]), False)
+                break
+        else:
+            # A folder where the branch puts something else: all it holds would go.
+            for folder, names, files in os.walk(full):
+                if ".git" in names or ".git" in files:
+                    found[os.path.relpath(folder, path).replace(os.sep, "/")] = False
+                    names.clear()
+    return found
+
+
+def _overwritten(path: str, primary: str, changes: list[tuple[str, str, str]]) -> list[str]:
+    """The ignored files of the free slot at `path` that a switch making `changes` would replace:
+    only a path the switch ADDS can be on disk there untracked. A regenerable one is no loss, and
+    neither is one under the work area, which is moved out before the switch, or a shared link."""
+    from quenching.git.worktree import _declared_paths
+
+    # What stands in the way of each added path: a file or a link at it or above it, or a folder at
+    # it, whose whole content goes.
+    found: set[str] = set()
+    for _mode, status, name in changes:
+        parts = name.split("/") if status == "A" else []
+        for end in range(1, len(parts) + 1):
+            full = os.path.join(path, *parts[:end])
+            if not os.path.lexists(full):
+                break
+            if end == len(parts) or _is_link(full) or not os.path.isdir(full):
+                found.add("/".join(parts[:end]))
+                break
+    if not found:
+        return []
+    # Of those, only what HEAD does not track: the slot is clean, so that is ignored content.
+    code, out, _err = _git_run(path, *SAFE, "--literal-pathspecs", "ls-files", "-z", "--others",
+                               "--", *sorted(found), raw=True)
+    config, areas = load_config(primary), _area_names(primary)
+    shared = {p.replace(os.sep, "/").strip("/") for p in _declared_paths(config)}
+    return [path_text(e) for e in undeclared(path, list(filter(None, out.split("\0"))),
+                                             declared_regenerable(config))
+            if not _collected(e, areas)
+            and not (e in shared and _is_link(os.path.join(path, e)))]
+
+
+def _repository_refusal(slot: dict, cap: int, held: dict[str, bool]) -> dict:
+    """The refusal of a free slot where the branch changes a submodule or a nested repository."""
+    named = {path_text(f"{folder}/"): submodule for folder, submodule in sorted(held.items())}
+    nested = [name for name, submodule in named.items() if not submodule]
+    frees = [f"move {', '.join(nested)} out of the slot"] if nested else []
+    if len(nested) < len(named):
+        frees.append("raise `shared.worktreeSlots.max`, so that another slot is cut: a slot keeps "
+                     "its submodules")
+    return {"code": "git-worktree-slot-would-overwrite", "path": slot["path"], "slot": slot["n"],
+            "max": cap, "files": list(named), "needsHuman": True,
+            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: the branch changes a "
+                       f"submodule or a nested repository of it, and the switch could delete a file "
+                       f"there: {', '.join(named)} — nothing was changed; {', and '.join(frees)}, "
+                       f"and acquire again"}
+
+
+def _overwrite_refusal(slot: dict, cap: int, lost: list[str]) -> dict:
+    """The refusal of a free slot the branch would write over."""
+    return {"code": "git-worktree-slot-would-overwrite", "path": slot["path"], "slot": slot["n"],
+            "max": cap, "files": lost, "needsHuman": True,
+            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: the branch tracks "
+                       f"ignored files it holds, which the switch would overwrite: "
+                       f"{', '.join(lost)} — nothing was changed; move them out and acquire again"}
+
+
+def _unwritable(exc: OSError, primary: str) -> str:
+    """The folder the system would not let us write: the nearest one of `exc` that exists."""
     folder = os.path.dirname(exc.filename) if isinstance(exc.filename, str) else ""
     while folder and not os.path.lexists(folder):
         folder = os.path.dirname(folder)
-    folder = folder or primary
+    return folder or primary
+
+
+def _move_refusal(slot: dict, primary: str, cap: int, exc: OSError, kind: str) -> dict:
+    """The refusal of a slot whose files could not be moved out of it."""
+    folder = _unwritable(exc, primary)
     return {"code": "git-worktree-slot-move-failed", "path": slot["path"], "slot": slot["n"],
             "max": cap, "folder": folder, "needsHuman": True,
-            "message": f"free slot {slot['n']} ({slot['path']}) was not taken: its files could not "
+            "message": f"{kind} ({slot['path']}) was not taken: its files could not "
                        f"be moved, {folder} cannot be written ({exc}) — nothing was deleted; make "
                        "that folder writable and acquire again"}
 
@@ -834,7 +952,7 @@ def acquire(args) -> int:
         return refuse(refusal or {"code": "git-worktree-ref-invalid",
                                   "message": f"the base does not resolve: {args.base}"}, args.json)
     # after the fetch, so a clone that had not seen the integration branch yet is not refused
-    if stamping and (unstampable := _record_refusal(cwd, args.branch)):
+    if stamping and (unstampable := _record_refusal(cwd, args.branch, args.spec)):
         return refuse(unstampable, args.json)
     cap = limits(view["primary"])
     reason = lock_reason(str(args.spec or args.branch), getattr(args, "session", None))
@@ -1500,8 +1618,9 @@ def release(args) -> int:
 
 def migrate(args) -> int:
     """Retire the free sibling slots of a repository whose slots now go inside it. A dry run
-    unless `--write`; a held slot is never touched, and nothing is ever moved. Exit 1 when git
-    refused the removal of a slot the dry run gives as retirable (`failed` on its `kept` entry)."""
+    unless `--write`; a held slot is never touched, and no slot is ever moved. Exit 1 when the
+    files could not be moved out, or git refused the removal, of a slot the dry run gives as
+    retirable (`failed` on its `kept` entry)."""
     view = survey(os.getcwd())
     where = location(view["primary"])
     write = bool(getattr(args, "write", False))

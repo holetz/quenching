@@ -92,6 +92,11 @@ ASSETS_BY_MODULE = {
     "quenching-opensource": ("assets/opensource",),
 }
 CONTROLS_CATALOG = "assets/opensource/controls.json"
+# The entry point in the plugin's own repository, which runs it from the source (`runs_from_source`).
+SOURCE_CQ = "quenching/assets/bin/cq"
+# The one runtime file that repository still carries in its payload: `guard-edits` loads it by a path
+# relative to itself.
+HOOK_RUNTIME = "assets/bin/quenching/common/leak_patterns.py"
 MARKDOWN_DIRS = ("references", "assets/templates", "assets/knowledge",
                  "assets/design", "assets/opensource", "assets/specs")
 IGNORE = {"__pycache__", "tests", "evals", "checks"}
@@ -111,12 +116,25 @@ def source_root() -> Path:
 
 
 def self_hosted(target: Path) -> bool:
-    """The target is the plugin's source repository: it tracks the source the deploy builds from.
-
-    Decided by the target, never by which copy of `cq` runs, so the source launcher and the
-    vendored one write the same manifest.
+    """The target holds a source of the plugin, whoever runs the deploy: what the manifest records
+    and what an upgrade asks follow it, so the source launcher and the vendored one write the same
+    manifest. It never says which code the target runs: that is `runs_from_source`.
     """
     return (target / "quenching" / "assets" / "modules.json").is_file()
+
+
+def runs_from_source(target: Path) -> bool:
+    """The deploy running now is the target's own `quenching/` folder, so the target runs it.
+
+    Decided by the running code and never by what the folder holds: any repository can carry a
+    `quenching/`, and what the launcher, the MCP and the git hooks point to is the code they run.
+    A link or a junction is not the target's own folder.
+    """
+    folder = os.path.join(os.path.realpath(target), "quenching")
+    try:
+        return os.path.realpath(folder) == folder and os.path.samefile(folder, source_root())
+    except OSError:
+        return False
 
 
 def source_commit(source: Path) -> str | None:
@@ -346,6 +364,8 @@ def _uvx_shim(version: str) -> tuple[bytes, bytes]:
     sh = ("#!/usr/bin/env sh\n"
           f"exec uvx --from \"{source}\" cq \"$@\"\n")
     cmd = ("@echo off\r\n"
+           "setlocal\r\n"
+           'if not defined NoDefaultCurrentDirectoryInExePath set "NoDefaultCurrentDirectoryInExePath=quenching"\r\n'
            f"uvx --from \"{source}\" cq %*\r\n")
     return sh.encode(), cmd.encode()
 
@@ -382,8 +402,10 @@ _VENDOR_CMD = (
     "@echo off\r\n"
     "rem cq launcher for a Windows PATH: runs ..\\assets\\bin\\cq with Python and hands back its exit code.\r\n"
     "setlocal\r\n"
+    # `cmd` looks for `py` in the current folder first, unless this is set.
+    'if not defined NoDefaultCurrentDirectoryInExePath set "NoDefaultCurrentDirectoryInExePath=quenching"\r\n'
     'set "CQ=%~dp0..\\assets\\bin\\cq"\r\n'
-    "where py >nul 2>nul\r\n"
+    "where $PATH:py >nul 2>nul\r\n"
     "if %ERRORLEVEL% EQU 0 (\r\n"
     '  py -3 "%CQ%" %*\r\n'
     ") else (\r\n"
@@ -391,6 +413,14 @@ _VENDOR_CMD = (
     ")\r\n"
     "exit /b %ERRORLEVEL%\r\n"
 )
+
+# The same two launchers for the plugin's own repository: only the entry point they run differs.
+_SOURCE_SH = _VENDOR_SH.replace(
+    'os.path.join(ROOT, "assets", "bin", "cq")',
+    'os.path.join(os.path.dirname(os.path.dirname(ROOT)), "quenching", "assets", "bin", "cq")'
+).replace("It runs `../assets/bin/cq`", f"It runs the source, `{SOURCE_CQ}`,")
+
+_SOURCE_CMD = _VENDOR_CMD.replace("..\\assets\\bin\\cq", "..\\..\\..\\quenching\\assets\\bin\\cq")
 
 
 def skill_dirs(harnesses: list[str]) -> tuple[str, ...]:
@@ -501,8 +531,8 @@ def _rules_tree(tree: dict, target: Path, harnesses: list[str],
                  copilot_document.encode("utf-8"))
 
 
-def mcp_argv(mcp: dict) -> list[str]:
-    """The Python prefix, the vendored entry point and the mount: the whole server for `all`, the
+def mcp_argv(mcp: dict, hosted: bool = False) -> list[str]:
+    """The Python prefix, the entry point (vendored, or the source's own when `hosted`) and the mount: the whole server for `all`, the
     mounted pillar's own `mcp` for `specs`, and `mcp --only <pillars>` for a named mount (`core`) or
     a comma list, with the name expanded so the registered file says which pillars it publishes."""
     from quenching.mcp import catalog
@@ -513,7 +543,7 @@ def mcp_argv(mcp: dict) -> list[str]:
         tail = ["specs", "mcp"]
     else:
         tail = ["mcp", "--only", ",".join(catalog.mount_pillars(mount))]
-    return [*mcp["command"], PAYLOAD + "/assets/bin/cq", *tail]
+    return [*mcp["command"], SOURCE_CQ if hosted else PAYLOAD + "/assets/bin/cq", *tail]
 
 
 def _declared_hooks(selected: list[dict], scopes: dict) -> list[dict]:
@@ -610,18 +640,30 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         if (source / rel).is_dir():
             sweep.append(PAYLOAD + "/" + rel)
 
+    hosted = runs_from_source(target)
+    runtime_warnings = []
+    if runtime == "vendor" and not hosted and self_hosted(target):
+        runtime_warnings.append(f"quenching/ here is not the source running this deploy, so the "
+                                f"runtime is installed in {PAYLOAD}/")
+
     # Payload: the runtime and the shared procedure the conductor reads.
-    if runtime == "vendor":
+    if runtime == "vendor" and hosted:
+        _add_tree(tree, source, HOOK_RUNTIME)
+        sweep.append(PAYLOAD + "/assets/bin")
+        _add(tree, PAYLOAD + "/bin/cq", _SOURCE_SH.encode(), 0o755)
+        _add(tree, PAYLOAD + "/bin/cq.cmd", _SOURCE_CMD.encode(), 0o644)
+    elif runtime == "vendor":
         for package in packages:
             whole("assets/bin/quenching/" + package)
-        if "controls" in packages:
-            # The evaluator behind the modules' `status` reads the catalog the opensource front owns.
-            _add_tree(tree, source, CONTROLS_CATALOG)
         # quenching_launch.py is the wheel entry point only (the build maps it to launch.py);
         # the vendored target runs the generated bin/cq, so a clone and a uvx deploy write the same tree.
         _add_tree(tree, source, "assets/bin/cq")
         _add(tree, PAYLOAD + "/bin/cq", _VENDOR_SH.encode(), 0o755)
         _add(tree, PAYLOAD + "/bin/cq.cmd", _VENDOR_CMD.encode(), 0o644)
+    if runtime == "vendor":
+        if "controls" in packages:
+            # The evaluator behind the modules' `status` reads the catalog the opensource front owns.
+            _add_tree(tree, source, CONTROLS_CATALOG)
         # `_precompile` and every first import write bytecode under the payload: without this
         # ignore a target that ignores no Python versions it and dirties the tree on each `cq`.
         _add(tree, PAYLOAD + "/.gitignore", PAYLOAD_GITIGNORE.encode(), 0o644)
@@ -693,7 +735,7 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         return present and (rel in kept_before
                             or not any(owned.startswith(rel + "/") for owned in left))
 
-    for package in _packages(outside):
+    for package in [] if hosted else _packages(outside):
         folder = "assets/bin/quenching/" + package
         if package not in packages and kept(PAYLOAD + "/" + folder, "*.py") and (source / folder).is_dir():
             before = set(tree)
@@ -776,7 +818,7 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         raise DeployError(
             f"neither the source ({source}) nor the target's installed copy provides these "
             f"skills of the selected modules: {', '.join(absent)}. A vendored copy carries no "
-            "skill source: run the plugin's own `quenching/assets/bin/cq deploy` from a checkout "
+            "skill source: run `<quenching checkout>/quenching/assets/bin/cq deploy` from a checkout "
             "(or the wheel) with this `--target`")
 
     for name, files in generated.items():
@@ -881,14 +923,14 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         seeds[".vscode/settings.json"] = workspace_snippet()
         seeds[TASKS_PATH] = tasks_snippet()
     # Written for the callers of the old path, until the next major: outside `files` (see `deploy.forwarder`).
-    bootstrap_files = forwarder.files()
+    bootstrap_files = forwarder.files(hosted)
     # The rules every hook engine reads, beside the bodies: constants, the resolved `shared.git`
     # keys and the generated surface `guard-edits` protects.
     _add(tree, deploy_rules.PATH,
          deploy_rules.document(target, generated_surface(tree),
                                seeds[".agents/quenching.json"],
                                claude_settings.body_filters([*hooks, *project])).encode("utf-8"))
-    hosted = self_hosted(target)
+    of_source = self_hosted(target)
     document = {
         "generator": "cq deploy",
         "version": VERSION,
@@ -898,11 +940,11 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         "harnesses": harnesses,
         "runtime": runtime,
         "skills": sorted(skill_names),
-        "files": {rel: SOURCE_DERIVED if hosted else hashlib.sha256(data).hexdigest()
+        "files": {rel: SOURCE_DERIVED if of_source else hashlib.sha256(data).hexdigest()
                   for rel, (data, _mode_) in sorted(tree.items())},
     }
     document["bootstrap"] = sorted(bootstrap_files)
-    commit = None if hosted else source_commit(source)
+    commit = None if of_source else source_commit(source)
     if not commit and source.resolve() == (target / PAYLOAD).resolve():
         # Deployed from the target's own copy: its bytes are the ones that commit wrote.
         commit = (read_manifest(str(target)) or {}).get("sourceCommit")
@@ -933,4 +975,4 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
                                       "permissions": []}
     return {"tree": tree, "seeds": seeds, "manifest": document, "settings": settings,
             "mirrored": sorted(set(mirrored)), "bootstrap": bootstrap_files,
-            "sweep": sorted(set(sweep)), "warnings": copilot_warnings}
+            "sweep": sorted(set(sweep)), "warnings": [*runtime_warnings, *copilot_warnings]}

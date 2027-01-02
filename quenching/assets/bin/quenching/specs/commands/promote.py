@@ -6,6 +6,7 @@ import subprocess
 
 from quenching.common.output import root_arg, shell_line
 from quenching.common.remote import without_credentials
+from quenching.specs import requests
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import epic
@@ -494,6 +495,8 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
+    if requests.pending(info["frontmatter"]):
+        return out.emit_err(args.json, requests.refusal(info["id"]))
     if info["phase"] == "archive" and args.outcome and args.to in (None, "archive"):
         return _complete_outcome(args, backend, info, root, out)
     dest = args.to or _next_phase(info["phase"])
@@ -677,18 +680,22 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
     # outcome on it.
     step = (_reopened_exit(info, backend, root, remote, unproven)
             if unproven or set(retired) - {"outcome"} else "")  # before any write: it may fail
+    # A store where a write is everybody's at once takes the two in one write, so nobody ever sees the
+    # outcome on an open spec; one where it waits for a sync keeps the outcome when the move is not sent.
     if outcome:
-        backend.write_spec(info, set_frontmatter_key(info["text"], "outcome", outcome))
-    elif retired:
+        text = set_frontmatter_key(info["text"], "outcome", outcome)
+    changed = bool(outcome or retired)
+    together = changed and getattr(backend, "commits_at_once", False)
+    if changed and not together:
         backend.write_spec(info, text)
     try:
-        backend.move_spec(info, dest)
+        backend.move_spec(info, dest, *([text] if together else []))
     except BackendRefusal as refusal:
-        if outcome:
+        if outcome and not together:
             # The first step is already on the spec; saying so keeps the retry honest.
             refusal.err["outcomeWritten"] = True
             moved = "whether the spec moved is not known; re-run promote if it did not" \
-                if refusal.err.get("code") == "sp-git-push-unanswered" \
+                if refusal.kind == "unanswered" \
                 else "the spec did not move; re-run promote"
             refusal.err["message"] = (f"{refusal.err.get('message', 'the move failed')} — the "
                                       f"outcome '{outcome}' was ALREADY written to "

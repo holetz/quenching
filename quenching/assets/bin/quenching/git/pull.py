@@ -66,7 +66,7 @@ from quenching.specs.backends.base import BackendRefusal, stamp_refusal
 from quenching.specs.commands.epic import AZURE_PR_STATE
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.git.pr import normalize_azure_pull_request
-from quenching.git.push import _specs_note, boards_gate, boards_note, stops_publication
+from quenching.git.push import _specs_note, boards_gate, boards_note, stops_publication, store_gate
 from quenching.specs.commands.push import sync_store
 from quenching.specs.parse.epics import has_links
 from quenching.specs.parse.records import record_of, sweep_owed, unreadable_reason
@@ -668,6 +668,8 @@ def _merge(args) -> int:
     if not 0 <= args.wait <= WAIT_MAX_S:
         return refuse({"code": "git-pr-wait-invalid",
                        "message": f"--wait must be between 0 and {WAIT_MAX_S} seconds"}, args.json)
+    if refusal := store_gate(os.getcwd()):
+        return refuse(refusal, args.json)
     if azure:
         return merge_azure(args, azure)
     number, spec = int(match.group(1)), getattr(args, "spec", None)
@@ -855,7 +857,6 @@ class _Quiet(Emitter):
         self.seen = obj
 
 
-STALE_CODES = ("sp-git-stale-write",)
 STALE_TRIES = 3
 STALE_PAUSE_S = 1
 
@@ -874,7 +875,7 @@ def _record_retrying(ns, quiet: "_Quiet", *, number: int | None = None, key: str
         try:
             code = cmd_record(ns, root, quiet)
         except BackendRefusal as e:
-            if e.err.get("code") not in STALE_CODES or attempt == STALE_TRIES - 1:
+            if e.kind != "stale" or attempt == STALE_TRIES - 1:
                 raise
             time.sleep(STALE_PAUSE_S)
             continue

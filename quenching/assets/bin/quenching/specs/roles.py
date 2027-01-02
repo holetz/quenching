@@ -9,6 +9,8 @@ The policy degrades to allow: with no person in the directory nothing is checked
 added to a payload; an actor who is unknown, ambiguous or holds no role writes with a warning; an
 agent run (`is_agent_run`) out of role writes with a warning unless `agents` is `enforce`. A run
 only an MCP tool call marks as an agent's gets that warning where `agents: allow` is declared.
+None of that holds for the person of a request a host answers for (`ACTING`): there the policy is access
+control, so who is in the directory with a role of the action writes, in every mode, and nobody else does.
 `--as-role <role> --reason <text>` overrides a refusal, and the feed keeps the role and the reason.
 
 Stdlib only; the config and the actor are imported where a guarded write needs them."""
@@ -16,16 +18,20 @@ from __future__ import annotations
 
 import os
 
-from quenching.specs.directory import ROLES
+from quenching.specs.directory import ACTING, ROLES
 from quenching.specs.parse.fields import has_email
 
-ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign")
+ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign", "triage")
+#: What a host opens to let its people ask for work. It is no action: `rolePolicy` takes no `request`, any role of the
+#: directory takes it under a host, and on a machine asking is not guarded.
+REQUEST = "request"
 MODES = ("enforce", "warn", "off")
 AGENT_MODES = ("allow", "enforce")
 _PO = ["po", "agilist"]
 DEFAULT_POLICY = {"mode": "enforce", "agents": "allow",
                   "actions": {"capture": list(ROLES), "prioritize": _PO, "approve": _PO,
-                              "plan": _PO, "scope": _PO, "assign": [*_PO, "dev"]}}
+                              "plan": _PO, "scope": _PO, "assign": [*_PO, "dev"],
+                              "triage": [*_PO, "dev"]}}
 # The env var that declares (`1`) or denies (`0`) an agent run, and the ones that imply it.
 AGENT_ENV = "QUENCHING_AGENT"
 AGENT_ENVS = ("CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID")
@@ -39,7 +45,7 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "okr-link": "assign", "step-set": "capture",
                   "finding-new": "capture", "finding-set": "capture",
                   "finding-return": "capture", "findings-mark": "capture",
-                  "repair-set": "capture"}
+                  "repair-set": "capture", "triage": "triage"}
 # The fields of an otherwise unguarded record that hold what a person says, with the action of the
 # verb that writes them: `record` asks the same role as that verb.
 RECORD_PERSON_FIELDS = {"humanTime": {"outside": SETTER_ACTIONS["effort"]}}
@@ -50,6 +56,7 @@ PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "note": "capture",
                   "due": "prioritize", "milestone-unlink": "plan",
                   "objective": "prioritize", "result": "prioritize", "contribution": "assign",
                   "message": "capture", "place": "plan",
+                  "triage": "triage",
                   "effort": "assign",
                   "project-new": "plan", "project-edit": "plan", "project-link": "plan", "project-remove": "plan"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
@@ -69,7 +76,8 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                    "portal project-link", "portal project-remove"],
           "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
           "assign": ["assignees", "effort", "record humanTime outside", "okr-link", "portal contribution",
-                     "portal effort"]}
+                     "portal effort"],
+          "triage": ["triage", "portal triage"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
 _TRUE, _FALSE = ("1", "true", "yes"), ("0", "false", "no")
@@ -145,7 +153,7 @@ def action_of(cmd: str | None, args) -> str | None:
     if cmd in ("new", "note"):
         return "capture"
     if cmd in ("milestone-order", "place", "okr-link", "finding-new",
-               "finding-set", "findings-mark", "repair-set"):             # no `value`: they always write
+               "finding-set", "findings-mark", "repair-set", "triage"):             # no `value`: they always write
         return SETTER_ACTIONS[cmd]
     if cmd == "finding-return":
         return SETTER_ACTIONS[cmd] if getattr(args, "write", False) else None
@@ -307,6 +315,28 @@ def _unrecognised_actor(root: str, cfg: dict) -> dict | None:
                        "own `id`"}
 
 
+def _hosted_refusal(action: str, policy: dict, people: list, role, reason) -> dict | None:
+    """Why the person a host names may not take `action`, or None. Whoever `decide` lets pass with a warning on a
+    machine (unknown, with no role, an agent, `warn`, `off`, an empty directory) would be anybody here."""
+    acting = ACTING.get()
+    person = next((p for p in people if acting and p["id"] == acting), None) or {}
+    roles = list(person.get("roles") or [])
+    allowed = list(ROLES) if action == REQUEST else list(policy["actions"].get(action, []))
+    if role is not None or reason is not None:
+        return {"code": "sp-role-bad-override", "exit": 2, "action": action,
+                "message": "a write under a host takes no other role; nothing was written"}
+    if not roles:
+        return {"code": "sp-role-no-person", "exit": 2, "action": action, "actor": person.get("id"),
+                "actorRoles": [], "allowed": allowed,
+                "message": "the person of this request " + ("has no role" if person else "is not") +
+                           " in `specs.people`; nothing was written"}
+    if set(roles) & set(allowed):
+        return None
+    return {"code": "sp-role-forbidden", "exit": 2, "action": action, "actor": person["id"], "actorRoles": roles,
+            "allowed": allowed, "message": f"`{action}` is for {', '.join(allowed) or 'no role'}; {person['id']} holds "
+                                           f"{', '.join(roles)}. Nothing was written"}
+
+
 def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool | None = None,
                  cfg: dict | None = None) -> tuple[dict | None, dict | None]:
     """`(warning, refusal)` for one action at `root`: `warning` is the verdict to show when it
@@ -318,6 +348,8 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     if unread:                      # an unread policy is not the default one
         return None, unread
     policy = cfg.get("rolePolicy") or read_role_policy({})[0]
+    if ACTING.get() is not None:
+        return None, _hosted_refusal(action, policy, cfg.get("people") or [], role, reason)
     if policy["mode"] == "off":
         return None, None
     override = None

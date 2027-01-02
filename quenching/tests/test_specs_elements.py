@@ -24,11 +24,13 @@ from quenching.specs import elements, store_loan
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends import git as git_mod
-from quenching.specs.backends.git import GitBackend, open_git_backend, refused_read
+from quenching.specs.backends import refused_read
+from quenching.specs.backends.git import GitBackend, open_git_backend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
 from quenching.specs.commands.migrate import migrate
 from quenching.specs.config import load_config
+from _bare_store import BareStore
 
 PATH = "specs/artifacts/_milestones/r1.json"
 
@@ -121,7 +123,7 @@ class Rules(unittest.TestCase):
 
     def test_a_store_without_elements_refuses(self):
         with self.assertRaises(BackendRefusal) as caught:
-            MemoryBackend().list_elements("milestone")
+            BareStore().list_elements("milestone")
         self.assertEqual("sp-element-unsupported", caught.exception.err["code"])
 
 

@@ -290,17 +290,17 @@ class TheHooksPrefix(unittest.TestCase):
     def test_a_direct_prefix_is_kept_without_a_warning(self):
         for prefix in (["python3"], ["py", "-3"], ["C:/Python312/python.exe"]):
             with self.subTest(prefix=prefix):
-                self.assertEqual((prefix, None), mcpfiles.direct_prefix(prefix))
+                self.assertEqual((prefix, None), mcpfiles.direct_prefix(prefix, None, "."))
 
     def test_uv_and_uvx_give_way_to_the_recorded_direct_prefix(self):
         for prefix in (["uv", "run", "python"], ["uvx", "python"], ["C:\\bin\\UV.EXE", "run", "python"]):
             with self.subTest(prefix=prefix):
-                chosen, warning = mcpfiles.direct_prefix(prefix, ["python"])
+                chosen, warning = mcpfiles.direct_prefix(prefix, ["python"], ".")
                 self.assertEqual(["python"], chosen)
                 self.assertIn("runs through uv", warning)
 
     def test_without_a_record_the_probe_picks_an_interpreter(self):
-        chosen, warning = mcpfiles.direct_prefix(["uv", "run", "python"], ["uv", "run", "python"])
+        chosen, warning = mcpfiles.direct_prefix(["uv", "run", "python"], ["uv", "run", "python"], ".")
         self.assertNotIn(chosen[0], ("uv", "uvx"))
         self.assertIsNotNone(warning)
 
@@ -497,21 +497,45 @@ class TheAskForTheSend(unittest.TestCase):
         self.assertEqual(["Read(~/.ssh/**)"], doc["deny"])
         self.assertEqual(["Bash(git status)", *access.CLAUDE_BASH], doc["allow"])
 
-    def test_a_rule_of_the_users_for_the_verb_stays_alone(self):
-        own = "Bash(.agents/quenching/bin/cq specs finding-return:*)"
-        for name in ("allow", "ask", "deny"):
-            merged = self.merge(json.dumps({"permissions": {name: [own]}}))
-            rest = [rule for rule in self.ASK if "finding-return" not in rule]
-            self.assertEqual(rest, merged.ask, name)
-            self.assertEqual([own, *rest] if name == "ask" else rest,
-                             load(merged)["permissions"].get("ask", []), name)
+    def left(self, verb, **rules):
+        """Whether the deploy still writes its ask for `verb` beside the user's `rules`, by list name."""
+        merged = self.merge(json.dumps({"permissions": rules}))
+        return any(verb in rule for rule in merged.ask)
 
-    def test_the_per_user_setup_asks_unless_a_rule_of_the_users_names_it(self):
+    def test_only_an_allow_of_the_whole_write_settles_the_send(self):
+        own = ".agents/quenching/bin/cq specs finding-return"
+        for allow in (f"{own}:*", f"{own} --write", f"{own} --write:*", "*finding-return*"):
+            self.assertFalse(self.left("finding-return", allow=[f"Bash({allow})"]), allow)
+        for allow in (own, f"{own} --plan:*", f"{own} --write --plan ab", f"{own} --write?", f"{own} --[w]rite",
+                      f"{own} --write # x", f"{own} --check\n--write", "my-cq specs finding-return --write",
+                      ".agents/quenching/bin/cq specs:*"):
+            self.assertTrue(self.left("finding-return", allow=[f"Bash({allow})"]), allow)
+        for name in ("ask", "deny"):
+            self.assertTrue(self.left("finding-return", **{name: [f"Bash({own}:*)"]}), name)
+
+    def test_only_an_allow_of_the_whole_write_settles_the_setup(self):
+        for allow in ("cq bootstrap:*", "cq bootstrap --write", ".agents/quenching/bin/cq bootstrap *"):
+            self.assertFalse(self.left("bootstrap", allow=[f"Bash({allow})"]), allow)
+        for allow in ("cq bootstrap --check", "cq bootstrap --target x --write",
+                      "cq bootstrap --write?", "cq bootstrap --check # --write", "cq bootstrap --check\n--write",
+                      "my-cq bootstrap --write", "npm run bootstrap",
+                      "cq bootstrap --root /home/x/R&D --write", "cq bootstrap --root=/a;b --write",
+                      "cq bootstrap --root /a|b --target x --write", "cq bootstrap * --root a&&b --write"):
+            self.assertTrue(self.left("bootstrap", allow=[f"Bash({allow})"]), allow)
+
+    def test_an_ask_or_a_deny_of_the_users_keeps_ours_beside_their_allow(self):
+        for name in ("ask", "deny"):
+            self.assertTrue(self.left("bootstrap", allow=["Bash(cq bootstrap:*)"],
+                                      **{name: ["Bash(cq bootstrap --write)"]}), name)
+            self.assertTrue(self.left("finding-return", allow=["Bash(cq specs finding-return:*)"],
+                                      **{name: ["Bash(cq specs finding-return --write)"]}), name)
+
+    def test_the_per_user_setup_asks_unless_the_user_allows_the_write(self):
         rule = f"Bash({access.BOOTSTRAP_PATTERN})"
         self.assertIn(rule, self.merge(None).ask)
-        for name, own, left in (("allow", "Bash(cq bootstrap:*)", False), ("deny", "Bash(cq bootstrap:*)", True),
-                                ("allow", "Bash(cq bootstrap --check)", True), ("allow", "Bash(npm run bootstrap)", True)):
-            self.assertEqual(left, rule in self.merge(json.dumps({"permissions": {name: [own]}})).ask, (name, own))
+        for name, left in (("allow", False), ("deny", True)):
+            merged = self.merge(json.dumps({"permissions": {name: ["Bash(cq bootstrap:*)"]}}))
+            self.assertEqual(left, rule in merged.ask, name)
 
     def test_the_setup_asks_from_its_old_folder_and_with_the_verb_in_quotes(self):
         def asked(command):

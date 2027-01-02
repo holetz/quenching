@@ -95,6 +95,16 @@ class Lender(base.Lender):
         self.sent.append(root)
 
 
+@contextlib.contextmanager
+def checked():
+    """As `host.respond` leaves a request whose header lines `host.StrictHeaders` read."""
+    token = srv._CHECKED.set(True)
+    try:
+        yield
+    finally:
+        srv._CHECKED.reset(token)
+
+
 class Case(base.Case):
     """The core of `test_portal_server` (`notes`, `broken`) with the extension `acme` beside it."""
 
@@ -127,7 +137,8 @@ class Case(base.Case):
     def ask(self, portal, target, who="ana", body=None, **headers):
         method = "GET" if body is None else "POST"
         given = {WHO: who, **JSON, **headers} if who else {**JSON, **headers}
-        status, head, raw = portal.handle(method, target, given, b"" if body is None else json.dumps(body).encode())
+        with checked():
+            status, head, raw = portal.handle(method, target, given, b"" if body is None else json.dumps(body).encode())
         return status, json.loads(raw) if head["Content-Type"].startswith("application/json") and raw else raw
 
 
@@ -332,7 +343,10 @@ class Wire(Case):
 
             def log_message(self, *args):
                 pass
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        return self.listening(Handler)
+
+    def listening(self, handler):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -369,6 +383,49 @@ class Wire(Case):
         self.assertEqual((200, None, False), self.say(port, b"X-Who: ana", b"X-B: 1"))
         self.assertEqual((401, "sp-portal-no-caller", False), self.say(port, b"X-Who: ana", b"X-Who: bia"))
 
+    def test_a_host_with_writes_open_writes_only_where_the_strict_check_ran(self):
+        """Without `host.StrictHeaders`, or with it after the standard handler, a bare LF is never seen."""
+        class Second(BaseHTTPRequestHandler, host.StrictHeaders):
+            pass
+
+        class Bare(BaseHTTPRequestHandler):
+            pass
+
+        class First(host.StrictHeaders, BaseHTTPRequestHandler):
+            pass
+
+        caller = pm.Caller("ana", {"acme:operate"}, person="ana", writes=("capture",))
+        store = MemoryBackend()
+        store.commits_at_once = True
+        opened = self.make(caller=lambda request: caller, store=store, writes=("capture",), origin="https://p.example")
+        closed = self.make(caller=lambda request: caller)
+        sent = (b"Origin: https://p.example", b"Content-Type: application/json", b"Content-Length: 2")
+
+        def served(base_class, portal):
+            def answer(handler):
+                host.respond(handler, handler.command, portal.handle)
+            return self.listening(type("Handler", (base_class,), {
+                "protocol_version": "HTTP/1.1", "do_GET": answer, "do_POST": answer, "log_message": lambda *a: None}))
+
+        def post(port, *lines):
+            return self.say(port, *sent, *lines, method=b"POST", body=b"{}", target=b"/api/panels/jobs/repair")[:2]
+
+        for base_class in (Bare, Second):
+            with self.subTest(bases=base_class.__name__):
+                port = served(base_class, opened)
+                self.assertEqual((403, "sp-portal-unchecked-headers"), post(port))
+                self.assertEqual((403, "sp-portal-unchecked-headers"), post(port, b"X-A: 1\nX-B: 2"))
+                self.assertEqual((200, None), self.say(port)[:2], "a read stays")
+                self.assertEqual((200, None), post(served(base_class, closed)), "a host with no write open")
+        self.assertEqual(2, len(self.jobs.wrote))
+        self.assertEqual((200, None), post(served(First, opened)))
+        status, head, raw = opened.handle("POST", "/api/panels/jobs/repair",
+                                          {"Origin": "https://p.example", "Content-Type": "application/json"}, b"{}")
+        said = json.loads(raw)
+        self.assertEqual((403, "sp-portal-unchecked-headers"), (status, said["code"]), "handle called by itself")
+        self.assertIn("class Handler(host.StrictHeaders, BaseHTTPRequestHandler)", said["error"] if "error" in said else said["message"])
+        self.assertEqual(3, len(self.jobs.wrote))
+
     def loopback(self):
         """`(port, the headers it takes)` of the core's own server."""
         server = srv.make_server(self.root, store=MemoryBackend(), lender=self.lender, token=base.TOKEN)
@@ -393,6 +450,27 @@ class Wire(Case):
             with self.subTest(bad=bad):
                 self.assertEqual((400, "sp-portal-bad-header", True), self.say(port, *given, bad, b"Origin: http://evil"))
         self.assertEqual((200, None, False), self.say(port, *given))
+
+    def test_the_host_of_the_how_to_refuses_it_before_it_asks_who_is_calling(self):
+        """The handler is the one docs/how-to/host-the-portal.md gives, run as it is written there."""
+        page = (pathlib.Path(__file__).resolve().parents[2] / "docs/how-to/host-the-portal.md").read_text("utf-8")
+        handler = page[page.index("class Handler("):page.index("ThreadingHTTPServer((")]
+        asked = []
+
+        def who(request):
+            asked.append(request.headers["x-who"])
+            return self.people.get(asked[-1])
+        names = {"host": host, "BaseHTTPRequestHandler": BaseHTTPRequestHandler, "portal": self.make(caller=who)}
+        exec(handler, names)
+        names["Handler"].log_message = lambda *args: None
+        port = self.listening(names["Handler"])
+        for bad in (b"X-Who: ana\n\n", b"X-Who: ana\nX-B: 2", b"X-Who: ana\rX-B: 2", b"X-Who: ana\r\r"):
+            for method, body in ((b"GET", b""), (b"POST", b"{}")):
+                with self.subTest(bad=bad, method=method):
+                    self.assertEqual((400, "sp-portal-bad-header", True),
+                                     self.say(port, b"Content-Length: %d" % len(body), bad, b"X-Who: bia", method=method, body=body))
+        self.assertEqual([], asked)
+        self.assertEqual((200, None, False), self.say(port, b"X-Who: ana"))
 
     def test_loopback_refuses_a_repeated_host_or_origin(self):
         port, given = self.loopback()
@@ -1012,7 +1090,7 @@ class Ordered(pm.Panel):
 
 
 class Grants(Case):
-    """`writes`, `origin` and `Caller.writes` are still accepted and grant nothing."""
+    """`rank`, the name of before, is still accepted with its `origin` and grants nothing."""
 
     ORIGIN = "https://portal.example.com"
     people = {"ana": pm.Caller("ana", person="ana", writes={"rank"}), "bia": pm.Caller("bia", person="bia")}
@@ -1025,7 +1103,7 @@ class Grants(Case):
         return self.ask(portal, target, who, body={"spec": "1"}, **({"Origin": origin} if origin else {}))
 
     def test_rank_is_accepted_and_any_other_write_or_a_bad_origin_refused(self):
-        for code, given in (("sp-portal-writes", {"writes": ("approve",)}), ("sp-portal-writes", {"writes": "note"}),
+        for code, given in (("sp-portal-writes", {"writes": ("rank", "all")}), ("sp-portal-writes", {"writes": "note"}),
                             ("sp-portal-origin", {"origin": "portal.example.com"}),
                             ("sp-portal-origin", {"origin": "https://a@portal.example.com"}),
                             ("sp-portal-origin", {"origin": "https://portal.example.com/app"})):
@@ -1036,7 +1114,7 @@ class Grants(Case):
         self.assertEqual("", self.hosted(origin="", name="").origin)
 
     def test_a_caller_names_no_other_write(self):
-        for writes in (("approve",), ("rank", "note")):
+        for writes in (("all",), ("rank", "note"), ("acme:operate",)):
             with self.subTest(writes=writes), self.assertRaises(pm.Refused) as refused:
                 pm.Caller("a", writes=writes)
             self.assertEqual("sp-portal-core-write", refused.exception.code)
@@ -1108,13 +1186,14 @@ class RealStore(Store):
         self.assertEqual([(None, None), ("joao", "host"), ("ana", "host"), (None, None), (None, None)], found)
 
     def test_a_host_in_a_process_of_its_own_loads_the_deployed_core(self):
-        """What a project does: the core of its `.agents/quenching`, in its own interpreter, with one extension."""
+        """What a project does: the core of its `.agents/quenching`, in its own interpreter, with one extension.
+        This repository deploys no copy of the core, so the source it would copy is loaded."""
         with tempfile.TemporaryDirectory() as tmp:
             screen = pathlib.Path(tmp, "jobs.js")
             screen.write_text("export default 1;", "utf-8")
             code = f"""
 import json, sys, pathlib
-sys.path.insert(0, {str(REPO / ".agents" / "quenching" / "assets" / "bin")!r})
+sys.path.insert(0, {str(REPO / "quenching" / "assets" / "bin")!r})
 from quenching.portal import host
 
 class Jobs(host.Panel):

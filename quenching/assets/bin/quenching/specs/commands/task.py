@@ -11,9 +11,12 @@ from __future__ import annotations
 import os
 import re
 
+from quenching.common.leak_patterns import GENERIC_PATTERNS
+from quenching.common.workspace import CQ
 from quenching.specs import activity, iterations
 from quenching.specs.backends import open_backend
-from quenching.specs.commands.fields import revoked_refusal
+from quenching.specs.backends.base import STATED
+from quenching.specs.commands.fields import _started_refusal, revoked_refusal
 from quenching.specs.commands.output import Emitter, read_one, refuse_omitted
 from quenching.specs.config import load_config
 from quenching.specs.notehint import hint_line, note_hint
@@ -124,6 +127,7 @@ def _add_files(args, out: Emitter, backend, info: dict, t: dict, ident: str, roo
         who = None      # git's name is free text: one that breaks the line or mimics a stamp is left out
     entry = (f"files-added: task {ident} + {', '.join(entries)} — {args.reason.strip()} "
              f"({', '.join(filter(None, (activity.stamp(activity.now_utc()), who)))})")
+    info[STATED] = ("Tasks",)
     backend.write_spec(info, "".join(_record_execution(info, lines, entry)))
     hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"])
     out.emit(args.json,
@@ -269,16 +273,45 @@ def _record_descope(info: dict, lines: list[str], ident: str, reason: str) -> li
     # A descoped task is closed in the checklist, but its reason belongs to the close-out
     # narrative too. Replace an empty guidance block; otherwise append without losing prior
     # outcome facts or a reason recorded for another descoped task.
-    info["text"] = "".join(lines)
-    outcome = info["sections"].get("Outcome")
+    edited_info = derive_info(info, "".join(lines))
+    outcome = edited_info["sections"].get("Outcome")
     prior = section_text("Outcome", outcome["body"]) if outcome and outcome["filled"] else ""
     entry = f"- task {ident} descoped: {reason}"
     outcome_body = f"{prior}\n\n{entry}" if prior else entry
-    edited, _ = upsert_section(info, "Outcome", f"## Outcome\n\n{outcome_body}\n")
+    edited, _ = upsert_section(edited_info, "Outcome", f"## Outcome\n\n{outcome_body}\n")
     return edited.splitlines(keepends=True)
 
 
 _DESCOPED_SUFFIX_RE = re.compile(rf"(?:\s*{DROPPED_RE.pattern})?\s*{DESCOPED_RE.pattern}.*$", re.IGNORECASE)
+
+
+def _key_header(block: list[str], reason: str) -> bool:
+    """Whether the task `block` holds a private key header, or makes one with `reason` in an order in which
+    the two are stored: right after the checkbox line (a block or a descope) or after the whole block (an
+    uncheck). A reason that holds a whole header by itself is the leak gate's, which names its line."""
+    header = GENERIC_PATTERNS["private-key"]
+    pieces = [line.strip() for line in block]
+
+    def found(*parts: str) -> bool:
+        return any(header.search(between.join(parts)) for between in ("", " "))
+
+    if found(*pieces):
+        return True
+    head = _DESCOPED_SUFFIX_RE.sub("", BLOCKED_REASON_RE.sub("", pieces[0]).rstrip()).rstrip()
+    return not header.search(reason) and (found(head, reason, *pieces[1:]) or found(*pieces, reason))
+
+
+def _frozen_way(info: dict, ident: str) -> str:
+    """The way out of an approved task that holds a key header: its text cannot be rewritten."""
+    held = f"task {ident} holds a private key header and the approval freezes `## Tasks`, so no reason is "\
+           "stored or repeated beside it; nothing was written — "
+    if _started_refusal(info):
+        return held + (f"the build started, so the approval stays and the task takes no block, uncheck or "
+                       f"descope: say why with `{CQ} specs discover {info['id']} "
+                       "\"blocked: <why>\"`, which holds the spec until `unblocked: <what was decided>`, and "
+                       "append a task without the header for what has to change")
+    return held + (f"a person takes the approval back with `{CQ} specs record {info['id']} approved --revoke "
+                   "\"<reason>\"`, the header is taken out of `## Tasks`, and the person approves the spec again")
 
 
 def _retick_line(m, args) -> str:
@@ -379,6 +412,14 @@ def cmd_task(args, root: str, out: Emitter) -> int:
                        "the parsed line is not a checkbox — the file changed",
                        "error: the parsed line is not a checkbox — re-read the spec",
                        task=ident, lineno=t["lineno"])
+    # The gate knows a private key by its header alone: beside a task that holds one, the reason may be the body.
+    if args.reason and _key_header(lines[t["lineno"]:t["blockEndLineno"]], args.reason.strip()):
+        message = (f"task {ident} with its reason holds a private key header, so the reason is neither stored "
+                   "nor repeated; take the header out of the task or of the reason and write again — nothing "
+                   "was written")
+        if info["frontmatter"].get("approved") and _key_header(lines[t["lineno"]:t["blockEndLineno"]], ""):
+            message = _frozen_way(info, ident)
+        return _refuse(args, out, "sp-leak", message, f"error: {message}", status=2, task=ident)
     action = ("check" if args.check else "uncheck" if args.uncheck else
               "block" if args.block else "descope")
     mark = {"check": "x", "uncheck": " ", "block": "!", "descope": "x"}[action]
@@ -395,6 +436,7 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     # raises `BackendRefusal`. `main()` is
     # the one place that exception becomes an exit code and an `ok: false` JSON body; nothing
     # here catches it and nothing here prints a success message before this line returns.
+    info[STATED] = ("Tasks",)
     backend.write_spec(info, "".join(lines))
 
     verb = ("checked" if args.check else "unchecked" if args.uncheck else
@@ -494,7 +536,7 @@ def cmd_discover(args, root: str, out: Emitter) -> int:
     line = args.text.strip()
     heading = execution.route(line)
     if heading is None:
-        if backend.name == "git":
+        if backend.holds_elements:
             msg = ("`blocked:` and `unblocked:` go to `## Discoveries`, `decision:` to `## Design`, "
                    "`claim:` to `## Execution`; a finding is `cq specs finding-new --stage build "
                    f"--spec {info['id']}`")

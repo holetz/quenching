@@ -11,7 +11,7 @@
 
   "frontmatter": {
     "required": ["title", "date"],
-    "optional": ["verification", "card", "priority", "refined", "approved", "revoked", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "repair", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort", "humanTime"],
+    "optional": ["verification", "card", "priority", "refined", "approved", "revoked", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "repair", "outcome", "requested", "requestLog", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort", "humanTime"],
     "verification": ["per-task", "per-section", "end-of-plan"],
     "outcome": ["done", "abandoned"],
 
@@ -259,8 +259,9 @@
       { "id": "refined",   "phase": "plans", "when": { "frontmatter": "refined" } },
       { "id": "ready",     "phase": "plans", "when": { "filled": ["Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design", "Alternatives Considered", "Open Decisions", "Risks", "Tasks"] }, "warnWhenEmpty": ["Handoff"], "gate": true },
       { "id": "approved",  "phase": "plans", "when": { "frontmatter": "approved" } },
-      { "id": "executing", "phase": "plans", "when": { "taskState": ["x", "!"] }, "label": "spec:built" }
+      { "id": "executing", "phase": "plans", "when": { "taskState": ["x", "!"] }, "label": "spec:built" },
+      { "id": "requested", "phase": "plans", "when": { "pendingRequest": true } }
     ],
-    "note": "Stages are DERIVED from heading presence and frontmatter, never declared. Declared state is forgotten on edit; derived state regresses automatically when a section empties. `ready` is the v3 replacement for the ready/ folder — the SAME ten sections that were its entryGate, resolved by computation instead of a git mv. It carries `gate: true`, which marks it as the one stage rule that is also a gate: it is the single source of the ready set, so nothing may restate those ten sections elsewhere in this file. It moves no file: a floor `execute` reports against, and `record <id> approved` refuses a spec below it. `approved` sorts after it for that reason, and `executing` sorts last because it dominates all of them. `executing`'s own `label: spec:built` is the one stage-level label — anchored on the derived stage rather than the `branch` record so a spec built in place (no isolation, no `branch` record) still reads as built."
+    "note": "Stages are DERIVED from heading presence and frontmatter, never declared. Declared state is forgotten on edit; derived state regresses automatically when a section empties. `ready` is the v3 replacement for the ready/ folder — the SAME ten sections that were its entryGate, resolved by computation instead of a git mv. It carries `gate: true`, which marks it as the one stage rule that is also a gate: it is the single source of the ready set, so nothing may restate those ten sections elsewhere in this file. It moves no file: a floor `execute` reports against, and `record <id> approved` refuses a spec below it. `approved` sorts after it for that reason, and `executing` sorts last because it dominates all of them. `requested` comes after every other rule: a pending request is that and nothing else, whatever its sections hold. `executing`'s own `label: spec:built` is the one stage-level label — anchored on the derived stage rather than the `branch` record so a spec built in place (no isolation, no `branch` record) still reads as built."
   }
 }

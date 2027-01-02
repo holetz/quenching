@@ -16,6 +16,8 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 import test_specs_git_backend as fixture
 from quenching.common import turn
 from quenching.common.git import deadline
+from quenching.specs.backends import git as git_mod
+from quenching.specs.backends.base import STATED, BackendRefusal
 from quenching.specs.backends.git import GitBackend
 
 canonical = fixture.canonical
@@ -131,6 +133,22 @@ class WriteTurn(fixture.GitStoreFixture):
                 turn.turn(root) as waited:
             self.assertFalse(waited)
 
+    def test_a_write_that_changes_nothing_is_judged_on_what_the_store_holds(self):
+        root = self.clone("a")
+        mine, other = GitBackend(root), GitBackend(root)
+        ticked = canonical._case_doc("Tick") + "\n## Tasks\n\n- [x] 1.1 the task\n"
+        mine.create_spec("plans", ticked, push=False)
+        with mock.patch.object(git_mod, "TIP_MEMO_S", 600):     # both writes within one memo
+            info, _ = mine.read_spec(1)
+            theirs, _ = other.read_spec(1)
+            other.write_spec(theirs, theirs["text"].replace("- [x] 1.1", "- [ ] 1.1"))
+            info[STATED] = ("Tasks",)
+            try:
+                mine.write_spec(info, info["text"])             # what `task --check` of a ticked task writes
+            except BackendRefusal:
+                return                                          # saying it was not written is an answer too
+        self.assertIn("- [x] 1.1", GitBackend(root).read_spec(1)[0]["text"])
+
     def test_synced_writers_of_a_slow_remote_all_land(self):
         roots = self._roots()[:1]
         hook = os.path.join(self.remote, "hooks", "pre-receive")
@@ -142,7 +160,8 @@ class WriteTurn(fixture.GitStoreFixture):
         def work(n):
             writers[n]._store(lambda view: ({f"specs/probe/{n}.txt": f"{n}\n"}, None), f"probe {n}")
 
-        self.assertEqual([], self._at_once(6, work))
+        with mock.patch.object(git_mod, "PUSH_RACE_S", 600):    # a loaded machine is no lost race
+            self.assertEqual([], self._at_once(6, work))
         for n in range(6):
             self.assertEqual(f"{n}\n", self.remote_file(f"specs/probe/{n}.txt"))
 

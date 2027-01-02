@@ -8,14 +8,14 @@ from __future__ import annotations
 import json
 import os
 
-from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE,
-                                     artifact_language, config_name,
+from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, OWN_STORES,
+                                     TRACKER_STORES, artifact_language, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
                                      load_config as load_envelope, namespace, origin_remote,
-                                     hidden_config, keeps_git_store, language_in,
-                                     lost_config, posix_path, repeated_key,
+                                     hidden_config, keeps_git_store, keeps_own_store, language_in,
+                                     lost_config, posix_path, repeated_key, repository_document,
                                      store_declaration)
 from quenching.common.git import _git
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
@@ -84,7 +84,7 @@ CONFIG_KEYS = ("backend", "worktreeSetup", "sharedPaths", "azureStates",
                "azurePlacement", "azureColumns", "subjects", "tagCatalog",
                "workItemTypes", "people", "teams", "areas", "milestones",
                "classesOfService", "flow", "rolePolicy", "okrs", "projects", "hostWrites", "weeklyHours")
-BACKENDS = ("github", "azure-boards", "git")
+BACKENDS = (*TRACKER_STORES, *OWN_STORES)
 # The specs-axis keys the `git` store's branch `quenching.json` may declare. With `"backend":
 # "git"`, each one present on the branch replaces the same key from `.agents/quenching.json`;
 # what describes the code tree stays in `.agents/quenching.json`.
@@ -114,6 +114,8 @@ AZURE_PLACEMENT_KEYS = ("areaPath", "workItemType", "discoveryTag", "team",
 # so it defaults rather than refuses; configurable only to resolve a collision with a tag the project already uses.
 AZ_DEFAULT_DISCOVERY_TAG = "quenching-spec"
 DEFAULT_BACKEND = None
+#: The store of a repository whose file names none.
+DEFAULT_STORE = "git"
 # `azureStates` has NO default, and that is the decision rather than an omission. GitHub's
 # open/closed is universal, so `github` needs no such key; an Azure Boards state is defined
 # by the project's PROCESS — Basic says To Do/Doing/Done, Agile says New/Active/Resolved/
@@ -154,14 +156,26 @@ def detect_provider(root: str) -> tuple[str | None, str | None]:
 def _store_values(out: dict, root: str) -> dict:
     """What the store branch declares; `out["configUnread"]` says it could not be read. A repository
     that declares no store and has no remote is not told of one: no store opens there."""
-    from quenching.specs.backends.git import (branch_config, held_config,   # deferred: git imports parse
-                                              origin_url)
+    from quenching.specs.backends import (branch_config, declared_store,   # deferred: backends imports config
+                                          held_config)
     values = branch_config(root)
     if not values:                      # empty, or unreadable: only the second stops a write
         values, unread = held_config(root)
-        if unread and (out["backendDeclared"] or origin_url(find_repo_root(root))):
+        if unread and (out["backendDeclared"] or declared_store(root)[0] is not None):
             out["configUnread"] = unread
     return values
+
+
+def store_unread(root: str) -> str | None:
+    """One line for a command that answers from the files, when a Postgres store did not open and its
+    configuration was therefore not read; None otherwise. It never raises."""
+    from quenching.specs.backends import declared_store, lost_store   # deferred: backends imports config
+    from quenching.specs.backends.base import unread_notice
+    document, info, _ = repository_document(root)
+    if store_declaration(document) != "postgres" and not lost_store(root, info["present"]):
+        return None
+    refusal = declared_store(root)[1]
+    return unread_notice(refusal)["message"] if refusal else None
 
 
 def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
@@ -171,9 +185,10 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
     declared, backend = store_declaration(obj), obj.get("backend")
     if declared == "unknown":
         out["unknownBackend"] = backend.strip()
-    if not keeps_git_store(obj):
+    if not keeps_own_store(obj):
         out["backend"] = out["provider"]
     else:
+        out["backend"] = "postgres" if declared == "postgres" else "git"
         branch_values = _store_values(out, root)
         for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
             if key in branch_values:
@@ -386,7 +401,7 @@ def remember_opening_file(root: str, envelope: dict) -> None:
     file was lost, or stopped naming the store, keeps what the file said when it was there."""
     document = envelope.get("document")
     if root in _FILE_ROLES and (not envelope.get("present") or (
-            _FILE_STORE.get(root) == "git" and store_declaration(document) != "git")):
+            _FILE_STORE.get(root) in OWN_STORES and store_declaration(document) != _FILE_STORE[root])):
         return
     remember_file_roles(root, document)
 
@@ -406,7 +421,7 @@ def _still_unread(root: str) -> dict | None:
                                   "names another store since")
 
 
-def _held_store(root: str) -> bool:
+def _held_store(root: str) -> str | None:
     from quenching.specs.backends import held_store   # deferred: backends imports config
     return held_store(root)
 
@@ -428,7 +443,7 @@ def _repeated_role(envelope: dict, own: dict, branch: dict, root: str,
         return [f"{space}.{key}" for key in ROLE_KEYS for space in ("specs", "shared")
                 if not any(key in layer for layer in without)]
     if git_store:
-        from quenching.specs.backends.git import store_duplicates   # deferred, like branch_config
+        from quenching.specs.backends import store_duplicates   # deferred, like branch_config
         if twice := repeated_key(store_duplicates(root), *named()):
             return STORE_CONFIG, twice
     if twice := repeated_key(envelope["duplicateKeys"], *named(branch)):
@@ -553,21 +568,25 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
            "hostWrites": [], "repeatedPeople": [],
            "legacyPath": envelope["legacyPath"], "card": {}}
     name = config_name(path)
+    opened = _held_store(root)
+    on_branch = opened in (None, DEFAULT_STORE)
+    # Why the file that is there cannot be read: the writes the policy guards stay refused for it, and
+    # a store outside the branch that this process holds open still answers the configuration.
+    broken = gone = None
     if envelope["unparseable"]:
         out["unparseable"] = envelope["unparseable"]
-        out["policyUnread"] = _file_unread(root, name, "it is not a readable JSON object "
-                                           f"({envelope['unparseable']})")
-        return out
-    opened = _held_store(root)
-    gone = None
+        broken = out["policyUnread"] = _file_unread(root, name, "it is not a readable JSON object "
+                                                    f"({envelope['unparseable']})")
+        if on_branch:
+            return out
     if not out["present"]:
         hidden = None
         if envelope["source"] == "file":
             hidden = hidden_config(find_repo_root(root))
             if hidden:
-                out["policyUnread"] = _file_unread(root, config_name(hidden), "it is there and cannot "
-                                                   "be read as a file")
-        if hidden:
+                broken = out["policyUnread"] = _file_unread(root, config_name(hidden), "it is there and "
+                                                            "cannot be read as a file")
+        if hidden and on_branch:
             language = artifact_language(root)   # the user's file still declares one
             if language:
                 out["artifactLanguage"] = language
@@ -593,13 +612,13 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     # The file is gone or stopped naming the store, and the writes still go to the store this
     # process holds open: its configuration stays in effect, with the roles the file goes on
     # declaring, or the ones it declared when it last named the store.
-    lost = not out["present"] or opened and (
-        not keeps_git_store(obj)
-        or store_declaration(obj) == "undeclared" and _FILE_STORE.get(root) == "git")
+    lost = not out["present"] or bool(opened) and (
+        ("git" if keeps_git_store(obj) else store_declaration(obj)) != opened
+        or store_declaration(obj) == "undeclared" and _FILE_STORE.get(root) in OWN_STORES)
     kept = {key: values.get(key) for key in _kept_roles(own)} if lost else {}
     # What the file DECLARES, apart from `out["backend"]`, the store in effect.
     out["backendDeclared"] = store_declaration(obj) != "undeclared"
-    branch = _read_backend(out, {**obj, "backend": "git"} if lost else obj, values, root)
+    branch = _read_backend(out, {**obj, "backend": opened or "git"} if lost else obj, values, root)
     values.update(kept)
     branch = {key: value for key, value in branch.items() if key not in kept}
     if lost:
@@ -608,7 +627,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
                 and (key != "rolePolicy" or restricts(value))}
         values.update(last)
         own.update(last)
-    elif keeps_git_store(obj):
+    elif keeps_own_store(obj):
         remember_file_roles(root, envelope["document"])
     out["backendDeclared"] = out["backendDeclared"] and not lost
     # A malformed branch value counts as undeclared, so the file's `specs` key still answers.
@@ -624,7 +643,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     if mistyped:
         top = mistyped.split(".")[0].split("[")[0]
         unread = STORE_CONFIG if top in branch else name, f"`{mistyped}` has the wrong type"
-    elif twice := _repeated_role(envelope, own, branch, root, out["backend"] == "git"):
+    elif twice := _repeated_role(envelope, own, branch, root, out["backend"] in OWN_STORES):
         unread = twice[0], f"`{twice[1]}` is declared more than once"
     elif nobody := unmatched_person(declared.get("people")):
         unread = (STORE_CONFIG if "people" in branch else name,
@@ -639,10 +658,10 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     else:
         _FILE_UNREAD.pop(root, None)
         refusal = _unread_policy(*unread) if unread else None
-    if refusal or gone:
-        out["policyUnread"] = gone or refusal
-    if out["unknownProvider"] and out["backend"] == "git":
-        # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
+    if broken or gone or refusal:
+        out["policyUnread"] = broken or gone or refusal
+    if out["unknownProvider"] and out["backend"] in OWN_STORES:
+        # A store of quenching names no code host; a GitHub card is an issue of `origin`'s repository.
         card = (out.get("card") or {}).get("provider")
         out["provider"] = declared_provider(origin_remote(root), card if card == "github" else None)
         if out["provider"]:
@@ -669,8 +688,8 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     # `sp-iterations-removed`, and every other command ignores it.
     out["iterationsDeclared"] = iterations_leftover(values)
     held, unreadable = [], []
-    if out["backend"] == "git":
-        from quenching.specs.backends.git import branch_elements   # deferred, like branch_config
+    if out["backend"] in OWN_STORES:
+        from quenching.specs.backends import branch_elements   # deferred, like branch_config
         held, unreadable = branch_elements(root, "milestone")
     united, element_issues = with_elements(values, held, unreadable)
     out["milestones"], out["planIssues"] = read_milestones(united, out["teams"])
@@ -678,8 +697,8 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     # What `specs.okrs` declares, as is: the elements are read by the verbs that need them.
     out["okrs"] = values["okrs"] if values.get("okrs") is not None else []
     out["projects"] = values["projects"] if values.get("projects") is not None else []
-    if out["backend"] == "git":
-        from quenching.specs.backends.git import refused_read
+    if out["backend"] in OWN_STORES:
+        from quenching.specs.backends import refused_read
         refused = refused_read(root)
         if refused:
             out["planIssues"].append({

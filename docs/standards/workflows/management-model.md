@@ -992,6 +992,10 @@ forecast does not read them.
   (`reviewed`) and then its `pr.date` (`pr`). The schedule's `start`/`end` are plans, not facts,
   and never date it. `abandoned` is never throughput; a done spec with no date is `undated`. Both
   are counted and reported, never silently dropped. A store with no feed reads only the records.
+- **A delivery on the portal** (spec 3365). Acompanhamento counts what a manager calls delivered, which is narrower than
+  a departure: a spec archived and not abandoned that lists no member (an epic, a release and a feature with stories are
+  containers), on the local day of its last `archive` event alone (`closings`), the day Portfólio reads. One with no such
+  day is counted apart, and a store with no feed says it cannot read them rather than showing none.
 - **The scope.** Each departure and each open item carries its effective team and area
   (`spec_scope`); `--team`/`--area` narrow the history and the items with `scope_matches`, the
   rule `list` uses.
@@ -1063,6 +1067,34 @@ forecast does not read them.
 - **What the PO agent (759) reads**: `suggestedDue` and `probabilityByDue` to propose or
   challenge a due, `--dues` for the dues at risk, and the `aging` flags to surface. It proposes; it never writes a due on its own.
 
+## Requests
+
+A **request** is a spec somebody asked for and nobody accepted: a state before `captured`, neither a
+type nor a level. Its contract:
+
+- **The document.** `requested: {by, date, desired?, reason?}` and `requestLog`, one
+  `<day> <asked|accepted|abandoned> <note id|-> <who>` line per answer. `## Problem` holds
+  `### Today` and `### Need`, the requester's words as a blockquote. It stays in `specs/`.
+- **Pending** is `requested` with no `accepted` line: stage `requested`. After the accept the stage
+  reads as `captured` and `date` stays the day it was asked. Accepting never approves.
+- **Situation.** `requested`, `waiting-information` (the last line is `asked` and its `question`
+  note has no reply; the requester answers by replying to that note), `accepted`, `abandoned`. An
+  abandoned request stays pending for every reader, with its reason.
+- **Verbs.** `cq specs request <title> --today --need [--type] [--subject] [--desired]` and
+  `cq specs triage <id> accept|ask|abandon`: `accept` takes `--type` (unless the request has one),
+  `--team` (where teams are declared), `--owner` and `--milestone`; `ask` takes `--question`;
+  `abandon` takes `--why`. No verb changes or withdraws a request.
+- **Where it is triaged.** The portal's Triagem page runs `triage` for the three decisions (spec 3363); the first
+  step of the board is named Capturada, so the page and the step do not share a name.
+- **What reads it.** `list` leaves a pending request out of `specs` and `count` and answers it under
+  `requests`, whatever the filters and the page; `status` carries `request`, accepted ones
+  included, as does an accepted row of `list --full`.
+- **The exclusion is the store's listing.** `list_specs` leaves a pending request out unless asked,
+  so a reader of open work is correct by default; a caller that asks for it (`requests=True`) reads
+  every document, not open work. Every other write of that document refuses with
+  `sp-spec-requested`.
+- **The window.** A `cq` older than this contract reads a pending request as `captured`.
+
 ## Roles and the write policy
 
 A role is a **guard against mistakes, not access control**: anyone who edits the store's
@@ -1070,15 +1102,17 @@ A role is a **guard against mistakes, not access control**: anyone who edits the
 the honest slip — a developer reordering another team's backlog, someone outside the PO role
 stamping an approval.
 
-- **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
+- **Actions, not verbs.** The policy speaks of seven actions, and `quenching.specs.roles.action_of`
   maps each invocation to one: `capture` (`new`, `type`, `step-set`, the portal's capture and note), `prioritize` (the
   `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, `milestone-order`), `approve` (the
   `approved` record, the portal's approve), `plan` (`milestone`, `link move`, the one `link` verb guarded), `scope` (`team`,
-  `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
+  `area`, `owner`), `assign` (`assignees`) and `triage` (`triage`, the decision on a request,
+  with the team, owner and milestone an accept sets). `request` is guarded by no role: asking is
+  open to anyone the store lets write. A setter called without a value, `--clear` or
   `--infer` reads and is never guarded; the build's own writes (tasks, sections, the `refined`,
   `branch`, `pr`, `run` and `reviewed` records, `promote`, `push`) are outside the policy.
 - **The defaults.** `capture` admits every role; `prioritize`, `approve`, `plan` and `scope`
-  admit `po` and `agilist`; `assign` admits `po`, `agilist` and `dev`.
+  admit `po` and `agilist`; `assign` and `triage` admit `po`, `agilist` and `dev`.
 - **The policy** is `specs.rolePolicy` in the branch store's `quenching.json` (or
   `.agents/quenching.json`): `{mode, agents, actions}`. `mode` is `enforce` (default), `warn` or
   `off`; `agents` is `allow` (default) or `enforce`; `actions` replaces the role list of each
@@ -1284,14 +1318,14 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   attempt, so one removed by another clone while the batch was being sent refuses it too. `doctor`
   names a spec linked to a milestone that does not exist (`sp-milestone-unknown`). It only adds, never removes,
   is guarded by `plan`, and needs the git store (`sp-place-unsupported`). In the portal, the Portfólio's selection bar
-  calls it (spec 3264) and Revisão does not (spec 3262).
-- **The read mark belongs to the PO flow alone.** The portal's Revisão only reads (spec 3262). After the person answers, the review marks, with
+  calls it (spec 3264) and Triagem does not (spec 3262).
+- **The read mark belongs to the PO flow alone.** The portal's Triagem marks nothing (specs 3262 and 3363). After the person answers, the review marks, with
   `note_read`, the ids of the notes it showed and of the replies it wrote, and no other; what was put off stays unread. An
   agent is not refused and its mark says `agent: true`. No answer writes and marks nothing. An
   open question closes only with the person's literal answer (§Notes).
 - **A copied request is not an approval.** The lines copied from the portal (`#<id> <field>: <value>`) are rows of
   the proposal, each beside the current value, and wait for the person's answer as any other. The request of the
-  Entregas screen names a delivery by its id alone (`marco <id>`, `épico #<id>`, or the English words): the flow reads
+  Marcos screen names a delivery by its id alone (`marco <id>`, `épico #<id>`, or the English words): the flow reads
   the delivery by that id, says its name to the person and proposes the write. No name or title of the store travels
   in a request, because an agent reads the paste (spec 3297).
 - **The proposal.** Every write is one row of ONE table per round — the spec, the `specs_write`
@@ -1374,7 +1408,7 @@ through the client. It is judged by the role action `approve`.
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
 history is no trail. The git store records its own **append-only events** in the tree, written by
-its one write path (`GitBackend._store`): every write that changes a spec document lands its events
+its one write path (`TreeBackend._store`): every write that changes a spec document lands its events
 in the same commit, so no command logs anything and no new verb can forget to.
 
 - **Where.** `specs/events/<YYYY-MM-DD>/<writer>.jsonl`, one JSON object per line. `writer` is a

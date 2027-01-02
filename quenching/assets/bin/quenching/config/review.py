@@ -24,8 +24,8 @@ from quenching.common.worktree_list import worktree_list
 from quenching.config.effective import effective
 from quenching.config.schema import REGISTRY, near_keys, registry_leaves, unknown_leaves
 from quenching.config.seed import flatten, read_repository, seed_document, unset_leaf
-from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import NO_FETCH_ENV, open_git_backend
+from quenching.specs.backends import declared_store
+from quenching.specs.backends.base import NO_FETCH_ENV, BackendRefusal
 
 MAX_BYTES = 2048
 GUARDS = ("shared.git.protectBranches", "shared.git.worktreeGuard")
@@ -109,7 +109,7 @@ def _redundant(root: str, document: dict) -> list[dict]:
 
 def _specs(root: str) -> list[dict] | None:
     """The frontmatter of every spec of the store as this clone holds it; None without a store."""
-    backend, err = open_git_backend(root)
+    backend, err = declared_store(root)
     if err or backend is None:
         return None
     return [parse_frontmatter(text) for text in backend.documents()]

@@ -1,7 +1,7 @@
 # AGENTS.md — claude-quenching
 
 Language: pt-BR — the contract is /docs/standards/agents/communication.md.
-Ephemeral writes: .quenching/ — the contract is /docs/standards/agents/ephemeral-writes.md
+Ephemeral writes: .tmp/ — the contract is /docs/standards/agents/ephemeral-writes.md
 
 This repository is the source of quenching, which `cq deploy` installs into target repositories. It
 has no application build: command bodies and references are executable prose, while a few Python tools provide the local checks. Treat command-body edits like code.
@@ -37,8 +37,10 @@ Three tiers, one gate — pick the narrowest that answers the question:
   `QUENCHING_FULL_GATE=1` forces it locally.
 
 This repository runs its own deployed surface: `.agents/quenching/`, `.agents/skills/`, the Claude
-bridge and the OpenCode subagents are generated from `quenching/`. After changing a command
-body, a reference or the shipped payload, refresh it with
+bridge and the OpenCode subagents are generated from `quenching/`. The runtime is not copied:
+`.agents/quenching/bin/cq`, the MCP server and the bootstrap forwarders run `quenching/assets/bin/cq`.
+After changing a command body, a reference or anything else the payload still carries (hooks,
+templates, portal, `common/leak_patterns.py`), refresh it with
 `python3 quenching/assets/bin/cq deploy --target . --write`; the gate's `deployed surface
 lockstep` check is what refuses a stale install.
 

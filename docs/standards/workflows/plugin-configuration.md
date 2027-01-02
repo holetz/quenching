@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-29
+timestamp: 2027-01-02
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250, 3376, 3379, 3419
 maintainer: quenching
 ---
 
@@ -87,8 +87,8 @@ default in code does not appear. The verb only reads: an unreadable layer is rep
 
 ## `specs.hostWrites` has no effect
 
-No write of the core is left for a host of the portal (spec 3263): the portal shows the order and the
-autopilot writes it. A declared `specs.hostWrites` is still read without error, grants nothing, and
+The portal no longer ranks (spec 3263): it shows the order and the autopilot writes it. A host opens the
+other writes in its own code (spec 3380), never in this file. A declared `specs.hostWrites` is still read without error, grants nothing, and
 `cq specs doctor` warns `sp-host-writes-no-effect`.
 
 ## The local layer and the key scopes
@@ -112,12 +112,19 @@ Where a local value lands depends on the key's **scope**, declared once in the k
 - `either` — a preference the team may fix: `shared.autonomy`,
   the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`. The repository wins; the local value fills a leaf the
   repository leaves out, and beats the user layer.
-- `private` — one person's, on one machine, and a leak or wrong for others if committed: `shared.denylistFile`. The local
-  layer wins, then the primary checkout's local layer, then the user layer. In the versioned file it
-  is refused: `cq config check` exits 2, `show` leaves the value out and names the key in `warnings`,
+- `private` — one person's, on one machine, and a leak or wrong for others if committed: `shared.denylistFile` and
+  `shared.quenchingCheckout`. The local
+  layer wins, then the primary checkout's local layer, then the user layer. In the versioned file `set`
+  refuses both; for the denylist `cq config check` also exits 2, `show` leaves the value out and names the key in `warnings`,
   and every store write stops ([security-pillar.md](../architecture/security-pillar.md) §The leak
   gate). `shared.machineGuard` is `private` too, because it describes a machine: the same three
   layers, and a block in the versioned file is ignored ([machine-guard.md](machine-guard.md)).
+
+`shared.quenchingCheckout` names what a report about quenching runs, so its one reader,
+`cq config checkout`, is stricter: it takes a layer file only when git ignores it and every symlink of the
+repository on the way to it, never reads the versioned file or the store branch, and refuses a folder anywhere
+inside the git repository (not only under the configured folder), a shallow or partial clone, and an `origin`
+other than quenching's.
 
 The local layer merges **leaf by leaf** at the registry's granularity — a local
 `shared.worktreeSlots.max` changes that leaf and keeps the repository's `min` — unlike the user
@@ -140,8 +147,8 @@ denylist stops no write.
 | the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
 | `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
 
-A file that is **missing**, or that names no `backend`, never sends a write to a tracker: the only store is
-the `quenching` branch, and what happens while it does not exist yet is in
+A file that is **missing**, or that names no `backend`, never sends a write to a tracker: the store is
+the `quenching` branch, unless `HEAD` names `postgres` for a file that is gone, which refuses; and what happens while it does not exist yet is in
 [spec-backend.md](../architecture/spec-backend.md) §The git store is the source of truth.
 
 "There and not a readable file" is a directory, a broken link (of the file or of its
@@ -325,7 +332,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
-| root | `backend` | `git` is accepted and changes nothing; a tracker name is refused by every spec command, and until it is changed it still says which host an SSH alias stands for |
+| root | `backend` | `git` is the default and changes nothing; `postgres` declares a Postgres store (§The Postgres store); a tracker name is refused by every spec command, and until it is changed it still says which host an SSH alias stands for |
 | `shared` | `artifactLanguage`, `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
@@ -444,7 +451,8 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
   nothing is regenerated.
 - `shared.git.regenerate` — the command that rewrites them, run without a shell at the repository
   root with a timeout, only from the repository's own file (a project key: the local layer never
-  supplies it). Absent: nothing runs.
+  supplies it). Absent: nothing runs. On Windows a bare name is looked for in `PATH` alone: write
+  `./regen.cmd` for a file at the top (inside a git hook or `shared.dispatch.bodies`, `.\regen`).
 - `shared.git.hotfix` — `{"preflight": [{"paths": ["jobs/**"], "run": "make preflight"}]}`: when a
   hotfix's diff against the primary touches a `paths` glob (`*` stays inside a path segment, `**`
   crosses them), `cq git hotfix-checks` lists its `run` and the conclude announces it to the agent
@@ -562,7 +570,13 @@ Python — for example `["python3"]` or `["py", "-3"]`. Deploy appends the vendo
 the mount, so the generated argv is `<command...> .agents/quenching/assets/bin/cq
 mcp`, `<command...> .agents/quenching/assets/bin/cq specs mcp` under `mount: "specs"`, and
 `<command...> .agents/quenching/assets/bin/cq mcp --only <pillars>` for a named set or a list, the
-name expanded into the pillars it publishes. A mount naming no pillar the router has is refused
+name expanded into the pillars it publishes. The source repository of the plugin is the one
+exception: it carries no runtime copy, so its argv, launcher and bootstrap forwarders run
+`quenching/assets/bin/cq`. A target is that exception only while the deploy that runs is its own
+`quenching/` folder, a folder and no link: what a repository holds there never makes the deploy
+point at it. Any other deploy installs the runtime, and says so when the folder looks like a source.
+The forwarders a worktree slot gets at acquire also run the source when the `cq` writing them runs
+from a checkout of the same git repository. A mount naming no pillar the router has is refused
 before anything is written (`ct-deploy-mcp`), and
 `cq config set` and the Configuração screen refuse it at the write (`cq-config-value-invalid`). Without a
 `command`, deploy takes the prefix the last deploy recorded, else the first of `python3`, `python`
@@ -653,6 +667,7 @@ explicit flag wins over the key.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
+| `shared.quenchingCheckout` | an absolute path or one starting with `~`; `private` | absent | `cq config checkout` (§The local layer and the key scopes) |
 | `shared.workArea` | one repo-relative path (`.tmp`) | absent — the legacy `.quenching/` of the current checkout | `cq git workarea` resolves it in the primary checkout and creates one subject folder (`specs/<id>/`, `handoffs/`, `improve/<date>/`, `etc/<YYYYMMDD_HHMMSS>_<slug>/`); `cq git worktree link` links it beside `sharedPaths`; `cq specs handoff write` falls back to its `handoffs/`; `cq components doctor` warns (`sk-harness-workarea-line`) when the root `AGENTS.md` does not name it — see [ephemeral-writes.md](../agents/ephemeral-writes.md#the-work-area) |
 | `shared.okfValidate` | `{warnAsError: boolean, ignoreGlobs: list of strings}` | `false`, `[]` | `cq knowledge validate`; wins key by key over `.claude/hooks/hooks-config.local.json` and `hooks-config.json` |
 | `shared.contextBudgets` | `{main, worker, conductor}`, positive integers | `200000` / `200000` / `150000` | `cq components session context` per role: the worker number is a **size estimate**, measured and never a stop, the conductor's is a stop checked between waves, and the main number is an offer; `cq specs estimate --worker-budget` uses `worker` |
@@ -697,7 +712,7 @@ repeats it or cannot be read.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
-| `specs.release.testCost` | `{threshold: number ≥ 0, currency: 3-letter code, estimate: command, actual?: command, timeoutSeconds?: integer ≥ 1}` — an unknown sub-key or a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — no gate (`sp-test-cost-undeclared`); `timeoutSeconds` `600` | `cq specs test-cost`; see [release-flow.md](release-flow.md) |
+| `specs.release.testCost` | `{threshold: number ≥ 0, currency: 3-letter code, estimate: command, actual?: command, timeoutSeconds?: integer ≥ 1}` — an unknown sub-key or a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — no gate (`sp-test-cost-undeclared`); `timeoutSeconds` `600`. On Windows write `./estimate.cmd` for a file at the top: a bare name is looked for in `PATH` alone (inside a git hook or `shared.dispatch.bodies`, `.\estimate`) | `cq specs test-cost`; see [release-flow.md](release-flow.md) |
 | `specs.release.testIndex` | a repo-relative path carrying `{id}` (`tests/specs/{id}/tests.txt`) | absent — `--tests <file>` is required (`sp-test-index-missing`) | `cq specs test-cost` |
 | `specs.release.maxAgeDays` | an integer ≥ 1 | absent — no age alert | `cq specs flow`, `context`, `doctor` (`sp-integration-over-age`); see [release-flow.md](release-flow.md) §Age and cadence |
 | `specs.release.cadence` | `{days: integer ≥ 1, anchor: "YYYY-MM-DD"}`, no other key | absent — no reminder | `cq specs flow` and `context` (`nextRelease`, `releaseDue`) |
@@ -758,6 +773,66 @@ A root `backend` that names a tracker is refused by every spec command, and an u
 The alias is never resolved with `ssh -G`: reading the SSH configuration runs its `Match exec`
 commands. `az --detect` recognizes no alias and falls back to the machine's default organization,
 which is why the target is read from `origin`.
+
+<!-- rules -->
+
+## The Postgres store
+
+```json
+// .agents/quenching.json
+{"backend": "postgres",
+ "specs": {"store": {"postgres": {"host": "localhost", "port": 5432, "database": "quenching",
+                                  "repository": "<owner>/<name>"}}}}
+
+// ~/.config/quenching/config.json (user layer)
+{"specs": {"credential": {"postgres": {"source": "env", "user": "<role>", "env": "<VARIABLE_NAME>"}}}}
+{"specs": {"credential": {"postgres": {"source": "databricks", "profile": "<profile>", "host": "<host>"}}}}
+```
+
+- **`specs.store.postgres`** takes `host`, `port` (5432 when left out), `database` and `repository`, and
+  `endpoint` for the source `databricks`. `host`, `port`, `database` and `endpoint` also take `env:<NAME>`
+  (`sp-store-env-missing` when unset). `host` is one name, address or socket folder. `repository` is written
+  as `<owner>/<name>`.
+- **`specs.store.postgres.idleSeconds`** is how long a connection with no request stays open: a whole number from
+  0, which keeps it open, to 86400, written as a number and never `env:<NAME>` (`sp-store-invalid` otherwise). Left
+  out, it is 60 with the source `databricks` and 0 with any other login, a host's included
+  ([spec-backend](../architecture/spec-backend.md) §A Postgres store).
+- **`specs.credential.postgres`** takes `source` (`env` or `databricks`) and `rootCert`, the path of a
+  private authority, absolute or from `~` (a relative one is `sp-credential-source`). With `env`: `user` (also `env:<NAME>`) and `env`, the variable that holds the password.
+  With `databricks`: `profile`, a profile of the Databricks CLI, and `user` only for a service principal or
+  a group. `databricks` is a source of Postgres alone: `azure` and `github` refuse it.
+- **`databricks` asks the CLI for a token**: `databricks postgres generate-database-credential <endpoint>
+  -o json --profile=<profile>`, and `databricks current-user me` for the user when none is declared. The
+  program comes from an absolute entry of PATH outside the repository and every checkout of its clone, and runs with no shell, its input closed, in the person's
+  home (a `databricks.yml` of a clone would name its own workspace), for at most 30 s, and of the
+  `DATABRICKS_*` variables only `DATABRICKS_CONFIG_FILE` and `DATABRICKS_AUTH_STORAGE`; what it prints is never shown. The endpoint is refused unless it reads
+  `projects/<p>/branches/<b>/endpoints/<e>`, so the repository passes no flag to the CLI.
+- **A token is asked for and sent only to a host the person wrote**, this machine included: `host` is
+  required with `databricks`, and the host is checked before the CLI runs.
+- **Each failure of `databricks` has its code and way out:** `sp-databricks-no-cli`, `sp-databricks-login`
+  (`databricks auth login --profile <profile>`), `sp-databricks-failed`, `sp-databricks-answer`,
+  `sp-databricks-role` (the SQL an owner runs) and `sp-databricks-permission` (`prepare --grant`).
+- **The token stays in the memory of the process** and reaches `psql` in the environment of that child
+  alone, as a password does.
+- **A credential serves only the host the person wrote beside it.** `specs.credential.postgres.host`, one
+  name or a list, each also `env:<NAME>`, is a key of the user layer alone; without it the credential serves
+  this machine (`localhost`, loopback, a socket folder). A declared host outside it is refused
+  (`sp-credential-host`) before any connection, naming both and the command that writes it. Names compare
+  without case or final dot and nothing is resolved. A `database` or `user` that reads as a connection string
+  is refused. No flag and no repository file turns it off.
+- **No message shows what a variable the repository chose holds.** A `host`, `port` or `database` read from
+  `env:<NAME>` is shown as written, in refusals, `database status` and `doctor`, and in place of the words of
+  `psql` and Postgres only known phrases are said: a long name comes back cut and a host as its address, so
+  replacing the value would not find it. `user` is shown as written too.
+- **An agent does not write `specs.credential`.** In an agent's run every door of the user layer refuses the
+  key, whatever the tool, with `cq-config-role-agent`; a person in a terminal writes it, and reading goes on.
+- **An agent's edit tools do not write the user layer's file**, on Claude Code, Copilot and OpenCode: the
+  default path, the ones `XDG_CONFIG_HOME` and `QUENCHING_USER_CONFIG` give, by a link, another letter case
+  or a `..` too; `cq config set --layer user` goes on writing the keys an agent may write. **A shell command
+  that writes the file is not covered**, and neither is a variable set for `cq` alone.
+- **TLS is required unless the host is this machine**, and the certificate is checked with the roots of the
+  system or `rootCert`; `SSL_CERT_FILE` and `SSL_CERT_DIR` do not reach `psql`. Nothing turns the check off.
+- The rules of a secret below hold: refused in the repository file, read or minted at the call, never printed.
 
 The `specs` namespace does not name a local specs root, archive, or storage branch.
 The retired `specsBranch` key is no longer read.

@@ -21,7 +21,7 @@ from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_path
                                       denylist_declaration, find_repo_root,
                                       hidden_config, layer_warnings,
                                       local_config_path, posix_path, repository_document,
-                                      language_in, store_declaration, user_config_path)
+                                      language_in, lost_at, store_declaration, user_config_path)
 from quenching.common.git import _git, real_git_path
 from quenching.common.io import duplicate_keys_message, loads_noting_duplicates, write_text
 from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable,
@@ -173,6 +173,13 @@ def cmd_init(args) -> int:
             "message": f"{config_name(path)} already exists; init will not overwrite it",
             "remedy": "run `cq config check` to list the seeded keys it lacks, and add them by hand",
         }, args.json)
+    if args.write and (held := lost_at(find_repo_root(root))):
+        name, restore = held
+        return refuse({
+            "code": "cq-config-lost", "config": name,
+            "message": f"{name} is gone from the working tree and HEAD still tracks it; init would "
+                       "write over what it declares, so nothing was written",
+            "remedy": f"run `{restore}`, or commit the deletion if it was meant"}, args.json)
     document = seed_document(root)
     if args.write:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -264,6 +271,10 @@ def cmd_check(args) -> int:
     if "backend" in document and store_declaration(document) == "git":
         named["ignored"] = ["backend"]
         human += "\n" + STORE_KEY_IGNORED
+    from quenching.specs.config import store_unread   # deferred: the specs pillar is heavy
+    if unread := store_unread(root):
+        named["storeRead"] = unread
+        human += "\n" + unread
     found = bool(missing or unknown or malformed)
     from quenching.config.review import review_rows    # deferred: it loads the store and git
     rows = review_rows(root, document)     # advice with its numbers, never part of the exit code
@@ -304,6 +315,17 @@ def _reported_unknown(document: dict, key: str) -> bool:
              if leaf == key or leaf.startswith(key + ".")]
     return printable(key) in reported or bool(under) and all(printable(leaf) in reported
                                                             for leaf in under)
+
+
+def cmd_checkout(args) -> int:
+    """The quenching checkout this person declared, checked; a refusal says the command that fixes it."""
+    from quenching.config.checkout import resolve   # deferred: only this verb needs the leak gate's reader
+
+    answer = resolve(resolve_root(args.root))
+    if not answer["ok"]:
+        return refuse(answer, args.json)
+    emit(args.json, answer, answer["path"])
+    return OK
 
 
 def _parse_value(raw: str):
@@ -473,6 +495,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="wait for a hold to clear; silent unless held, exit 75 when still held")
     mp.add_argument("--gpu", action="store_true", help="read the GPU too, and count it")
     mp.add_argument("--json", action="store_true", help="machine-readable output")
+    cp = sub.add_parser("checkout", help="print the quenching checkout your own layers declare, once checked")
+    cp.add_argument("--json", action="store_true", help="machine-readable output")
     xp = sub.add_parser("export", help="print the repository layer as the envelope a service would hold")
     xp.add_argument("--json", action="store_true", help="machine-readable output")
     ip = sub.add_parser("init", help="seed .agents/quenching.json with every adjustable default")
@@ -514,5 +538,5 @@ def main(argv: list[str]) -> int:
         parser.print_usage(sys.stderr)
         return REFUSAL
     return {"host": cmd_host, "machine": cmd_machine, "export": cmd_export, "init": cmd_init,
-            "check": cmd_check,
+            "check": cmd_check, "checkout": cmd_checkout,
             "schema": cmd_schema, "set": cmd_set, "unset": cmd_set}.get(args.cmd, cmd_show)(args)

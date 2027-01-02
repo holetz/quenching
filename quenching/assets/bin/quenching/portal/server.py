@@ -75,11 +75,12 @@ from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.common.output import OK, emit, printable, refuse, stdout
 from quenching.portal.extension import ENDS, FAILURES, Extension, Guest, HostRefused, mount, plain, tell
-from quenching.portal.panel import (ACTIONS, HOST_WRITES, Action, Caller, Panel, PortalContext, Refused, Request,
+from quenching.portal.panel import (ACTIONS, HOST_WRITES, OPENABLE, REQUEST, Action, Caller, Panel, PortalContext, Refused, Request,
                                     _log, check, kept_reason, said_by, shown_reason,
                                     weight)
 from quenching.portal.panels import all_panels
-from quenching.portal.words import Written, language as spoken, noted, speaking, tr
+from quenching.portal.panels.reading import spec_ref
+from quenching.portal.words import Written, language as spoken, noted, shown_day, speaking, tr
 
 CHECKED_WAIT = 25.0   # how long `GET /api/checked` holds the page
 STORE = "portal.store"  # the capability name `cq` lends under
@@ -136,6 +137,10 @@ def assets_dir() -> Path | None:
 
 
 _MAIL_DOMAIN = re.compile(r"(?<=[^\s@<(])@[^\s@<>()]+")
+
+
+#: The code of a refusal that says somebody else wrote first.
+_MOVED = re.compile(r"-changed$|stale|conflict|write-once|expected")
 
 
 def _without_mail(name: str) -> str:
@@ -278,6 +283,7 @@ class Portal:
         if language is not None and language not in LANGUAGES:
             raise HostRefused("sp-portal-language", f"the portal has no words in {language!r}",
                               f"choose from {', '.join(LANGUAGES)}")
+        self.opened = self._declared_writes(writes, store, caller is not None)
         self.origin = self._declared_origin(writes, origin)
         self.language = language
         self.root, self.token, self.read_only = root, token or "", read_only
@@ -302,14 +308,32 @@ class Portal:
         self._keeping = threading.Lock()    # held only to change the four above
 
     @staticmethod
-    def _declared_origin(writes, origin: str) -> str:
-        """`writes` is accepted and grants nothing: no write of the core is left for a host. The `origin` a host
-        declares with it still gates its POSTs; a malformed one is refused."""
+    def _declared_writes(writes, store, hosted: bool) -> frozenset[str]:
+        """The names the host opens, actions of the role policy and `request`, none by default. A store whose write is not everybody's when
+        it answers opens none: what is pending there is shared by all, and nobody could take their own back."""
         given = {writes} if isinstance(writes, str) else set(writes)
         if unknown := given.difference(HOST_WRITES):
-            raise HostRefused("sp-portal-writes", f"no host may be granted {', '.join(sorted(map(str, unknown)))}",
-                              f"`{'`, `'.join(HOST_WRITES)}` is accepted, with no effect")
-        if not given or not origin:
+            raise HostRefused("sp-portal-writes", f"no write is called {', '.join(sorted(map(str, unknown)))}",
+                              f"choose from {', '.join(OPENABLE)}; `rank` is accepted with no effect")
+        opened = frozenset(given.intersection(OPENABLE))
+        if opened and not hosted:
+            raise HostRefused("sp-portal-writes", "only a host that answers for other people opens writes by name")
+        if opened and not getattr(store, "commits_at_once", False):
+            raise HostRefused("sp-portal-writes-store", f"this host opens {', '.join(sorted(opened))}, and a write to the "
+                                                        "specs store of this project waits in the clone to be sent, for "
+                                                        "everybody at once",
+                              "a hosted write needs the Postgres store: declare one, or leave `writes` out")
+        return opened
+
+    @staticmethod
+    def _declared_origin(writes, origin: str) -> str:
+        """The public address every POST of a host that names `writes` has to come from. One that opens a write has to
+        declare it, and a malformed one is refused."""
+        given = {writes} if isinstance(writes, str) else set(writes)
+        if given.intersection(OPENABLE) and not origin:
+            raise HostRefused("sp-portal-origin", "a host that opens a write says where its page is served from, and a "
+                                                  "write from any other page is refused", "`origin='https://host'`")
+        if not origin:
             return ""
         if not (public := _origin(origin)):
             raise HostRefused("sp-portal-origin", "the origin of a host is its public address",
@@ -395,18 +419,35 @@ class Portal:
     def writes_blocked(self, guest: bool = False) -> str:
         """Why no write runs, "" when they do; `guest` asks for the panels of an extension."""
         if self.caller_of is not None:
-            return "the host opened the portal to read only" if self.read_only else \
-                "" if guest else "the work screens only read under a host that answers for other people"
+            if self.read_only:
+                return "the host opened the portal to read only"
+            if guest:
+                return ""
+            if not self.opened:
+                return "the work screens only read under a host that answers for other people"
+            if why := getattr(self.lender, "store_locked", self.lender.writes_blocked)():
+                return why
+            caller = _CALLER.get()
+            return "" if caller and self.opened & caller.writes else "the host of this portal gave you no write"
         if self.read_only:
             return "the portal was started with --read-only"
         return self.lender.writes_blocked() if self.lender is not None else ""
 
-    def _ungranted(self, write: Action) -> tuple[str, str] | None:
-        """`(code, why)` when the host did not give this person what an extension's write takes. A write that names no
-        action is given to nobody, and one of the role policy writes to the store, which only reads here."""
+    def _ungranted(self, write: Action, guest: bool, body: dict) -> tuple[str, str] | None:
+        """`(code, why)` when the host did not give this person what a write takes. A write that names no action, nor a
+        name it is opened by, is given to nobody. One of the core takes every name it needs from the host and from the caller; an extension's
+        that names an action of the role policy would write to the store outside them, and never runs here."""
         if self.caller_of is None:
             return None
-        caller, needed = _CALLER.get(), {write.action, *write.also}
+        caller, needed = _CALLER.get(), set(write.needs(body))
+        if not guest:
+            if not write.runs:      # the store would take no verb of it, and what else it does nobody judged
+                return "sp-portal-not-opened", "this write names no verb it runs, and a host does not run it"
+            if not needed <= self.opened:
+                return "sp-portal-not-opened", "the host of this portal did not open this write"
+            if caller is None or not needed <= caller.writes:
+                return "sp-portal-not-allowed", "the host of this portal does not allow you to do this"
+            return None
         if needed.intersection(ACTIONS):
             return "sp-read-only", "writes to the store are disabled under a host that answers for other people"
         if caller is None or not write.action or not needed <= caller.actions:
@@ -597,6 +638,8 @@ class Portal:
                 return _error(415, "sp-portal-content-type", "send application/json")
             return _json(200, self.refresh())
         resend = method == "POST" and route == ["send"]
+        if resend and self.caller_of is not None:
+            return _error(403, "sp-read-only", "writes are disabled: nothing waits to be sent under a host")
         if not resend and (len(route) != 3 or route[0] != "panels" or not all(_NAME.match(r) for r in route[1:])):
             return _error(404, "sp-portal-not-found", f"no such route: {path}")
         panel_id, name = ("", "") if resend else (route[1], route[2])
@@ -902,11 +945,13 @@ class Portal:
             if closed[guest] and not guest:
                 continue
             for name, write in panel.writes().items():
-                if closed[guest] or guest and self._ungranted(write):
+                if closed[guest] or self._ungranted(write, guest, {}):
                     missing = [tr("ninguém: este portal só lê") if closed[guest]
                                else tr("quem o anfitrião do portal autorizar")]
                 else:
-                    missing = [who(a) for a in (write.action, *write.also) if guard and a in ACTIONS and who(a)]
+                    # only a host is asked who may take `request`: on this machine nothing guards asking
+                    first = write.action or (write.opens if self.caller_of is not None else "")
+                    missing = [who(a) for a in (first, *write.also) if guard and a in OPENABLE and who(a)]
                 if missing:
                     denied[f"{panel.id}/{name}"] = tr(" e ").join(dict.fromkeys(missing))
         return {"denied": denied} if denied else {}
@@ -1046,19 +1091,48 @@ class Portal:
                 return
             held -= self._answered.pop(key)[2]
 
+    def _opening(self, write: Action, guest: bool):
+        """What opens the store for the verbs of a judged write of the core under a host, and for nothing else."""
+        opens = None if guest or self.caller_of is None else getattr(self.lender, "writing", None)
+        return contextlib.nullcontext() if opens is None else opens(write.runs)
+
+    def _with_who(self, refused: Refused, data: dict) -> Refused:
+        """A conflict under a host, with who wrote last to the spec it is about and when, as the feed says: there the
+        other person is not at this machine to be asked."""
+        if self.caller_of is None or refused.status != 409 or not _MOVED.search(refused.code):
+            return refused
+        try:
+            several = data.get("specs")
+            spec = spec_ref(data.get("spec") or (several[0] if isinstance(several, list) and several else ""), "spec")
+            code, feed = self.lender.verb(self.root, ["activity", "--spec", spec, "--since", "30d", "--limit", "1"])
+            last = feed["events"][-1] if code == 0 and feed.get("events") else None
+            if not last or not last.get("actor"):
+                return refused
+            who = _without_mail(self.lender.person_name(self.root, "", "", last["actor"]) or last["actor"])
+            at = f"{shown_day(last['at'][:10])} {last['at'][11:16]} UTC"      # the day of whoever reads is not known here
+        except Exception:  # noqa: BLE001 — the refusal stands without it
+            return refused
+        return refused if not who else Refused(
+            refused.status, refused.code, tr("{said} (quem gravou por último na #{id}: {who}, {at})", said=refused.message,
+                                             id=spec, who=who, at=at), refused.extra)
+
     def _write(self, panel_id: str, name: str, data: dict):
         panel = self.panel(panel_id)
         action = None if panel is None else panel.writes().get(name)
         if action is None:
             return _error(404, "sp-portal-not-found", f"no write {name} on panel {panel_id}")
+        # only a host opens writes by name, and a bare LF it never saw may have hidden who is writing
+        if self.opened and not _CHECKED.get():
+            return _error(403, "sp-portal-unchecked-headers", UNCHECKED)
         guest = isinstance(panel, Guest)
-        if refused := guest and self._ungranted(action):
+        if refused := self._ungranted(action, guest, data):
             return _error(403, *refused)
         warning = None
         _log.cache_clear()      # what this write is refused for is printed, said before or not
-        # a core write checks its further actions itself; an extension's has them checked here
-        for named in (action.action, *(action.also if guest else ())):
-            if self.lender is None or named not in ACTIONS:
+        # a core write on this machine checks its further actions itself; under a host, and for an extension, they are
+        # checked here, before anything runs
+        for named in action.needs(data) if guest or self.caller_of is not None else (action.action,):
+            if self.lender is None or not (named in ACTIONS or named == REQUEST and self.caller_of is not None):
                 continue
             said, refusal = self.lender.guard(named, self.root)
             warning = warning or said
@@ -1067,14 +1141,15 @@ class Portal:
                                         str(refusal.get("message") or ""),
                                         {k: v for k, v in refusal.items() if k not in ("ok", "exit", "code", "message")}))
         try:
-            with panel.writing if guest else self.lock:
+            with panel.writing if guest else self.lock, self._opening(action, guest):
                 payload = self._once((panel_id, name), lambda: action.run(self.context(guest), data), data, guest)
         except Refused as refused:
-            return _refusal(refused, guest)
+            return _refusal(refused if guest else self._with_who(refused, data), guest)
         except FAILURES as exc:  # noqa: BLE001 — see `_broke`
             if guest or not (err := getattr(exc, "err", None)):
                 return self._broke(panel, name, exc)
-            return _refusal(Refused(409, str(err.get("code")), str(err.get("message")), said_by(err)))  # of the store
+            return _refusal(self._with_who(Refused(409, str(err.get("code")), str(err.get("message")),
+                                                   said_by(err)), data))  # of the store
         finally:
             if self.caller_of is None:
                 self._send()        # a refused write may have written part of it
@@ -1120,11 +1195,14 @@ def respond(request, method: str, handle) -> None:
         status, headers, payload = _error(400, "sp-portal-bad-header", "a line of the headers cannot be read")
     else:
         body = request.rfile.read(min(length, MAX_BODY + 1)) if length else b""
+        checked = _CHECKED.set(getattr(request.headers, "lines_checked", False) is True)
         try:
             status, headers, payload = handle(method, request.path, _joined(request.headers), body)
         except FAILURES as exc:  # noqa: BLE001 — named in the answer and on stderr
             tell(method, exc)
             status, headers, payload = _error(500, "sp-portal-failure", f"the portal failed: {type(exc).__name__}")
+        finally:
+            _CHECKED.reset(checked)
     try:
         request.send_response(status)
         for key, value in headers.items():
@@ -1169,6 +1247,30 @@ class _Lines:
         return line
 
 
+#: Whether `StrictHeaders` read the header lines of the request `handle` is answering, set by `respond`.
+_CHECKED = ContextVar("quenching_portal_checked_headers", default=False)
+UNCHECKED = ("nothing was written: the header lines of this request were not checked. Answer it with `host.respond`, in a "
+             "handler that has `host.StrictHeaders` before `BaseHTTPRequestHandler` in its bases: "
+             "`class Handler(host.StrictHeaders, BaseHTTPRequestHandler)`")
+
+
+class StrictHeaders:
+    """For a handler, before `BaseHTTPRequestHandler` in its bases: `respond` then refuses a header line that a bare LF
+    or a bare CR ends. It has to be there while the lines are read, for the parser leaves no trace of either."""
+
+    def parse_request(self) -> bool:
+        lines = self.rfile = _Lines(self.rfile)
+        try:
+            read = super().parse_request()
+        finally:
+            self.rfile = lines.rfile
+        if read:
+            self.headers.lines_checked = True      # of this request alone: the next one has headers of its own
+        if read and lines.bare:
+            self.headers.defects.append(errors.InvalidHeaderDefect("a bare LF or CR ends a line"))
+        return read
+
+
 def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bool = False, *,
                 store=None, lender=None, token: str | None = None, extensions: Iterable[Extension] = (),
                 core: Iterable[str] | None = None, language: str | None = None):
@@ -1178,20 +1280,10 @@ def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bo
     portal = Portal(root, token or secrets.token_urlsafe(24), store=store, lender=lender,
                     read_only=read_only, host=host, extensions=extensions, core=core, language=language)
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(StrictHeaders, BaseHTTPRequestHandler):
         server_version = "quenching-portal"
         protocol_version = "HTTP/1.1"
         disable_nagle_algorithm = True      # headers and body leave in two writes
-
-        def parse_request(self) -> bool:
-            lines = self.rfile = _Lines(self.rfile)
-            try:
-                read = super().parse_request()
-            finally:
-                self.rfile = lines.rfile
-            if read and lines.bare:
-                self.headers.defects.append(errors.InvalidHeaderDefect("a bare LF or CR ends a line"))
-            return read
 
         def _run(self, method: str) -> None:
             respond(self, method, portal.handle)

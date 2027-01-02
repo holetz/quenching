@@ -24,9 +24,9 @@ import sys
 from quenching.common.leak import DenylistRefused
 from quenching.common.output import say as print
 from quenching.common.output import (CQArgumentParser, OK, owns_streams, _positional_at, _takes_value,
-                                     fold_option, refuse, verb_at, comma_list)
+                                     fold_option, refuse, terminal_safe, verb_at, comma_list)
 from quenching.common.version import VERSION
-from quenching.specs.backends import opened_once
+from quenching.specs.backends import opened_once, unread_store
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
@@ -196,6 +196,26 @@ def _read_aliases(argv: list[str], parser) -> list[str]:
     return argv
 
 
+def _add_requests(sub) -> None:
+    sp = add_json(sub.add_parser("request", help="ask for work; it waits for a triage"))
+    sp.add_argument("title")
+    sp.add_argument("--today", required=True, help="what happens today")
+    sp.add_argument("--need", required=True, help="what the person needs")
+    sp.add_argument("--type", help="a key from `workItemTypes`")
+    sp.add_argument("--subject", help="a key from `azurePlacement.subjects`; omit when unsure")
+    sp.add_argument("--desired", help="the date wished for, YYYY-MM-DD")
+
+    sp = add_json(sub.add_parser("triage", help="accept, ask about or abandon a request"))
+    sp.add_argument("spec", help="the request's id")
+    sp.add_argument("decision", choices=["accept", "ask", "abandon"])
+    sp.add_argument("--type", help="accept: a key from `workItemTypes`")
+    sp.add_argument("--team", help="accept: a team id of `specs.teams`")
+    sp.add_argument("--owner", help="accept: a person of the directory")
+    sp.add_argument("--milestone", help="accept: a milestone id")
+    sp.add_argument("--question", help="ask: the information that is missing")
+    sp.add_argument("--why", help="abandon: the reason, kept readable")
+
+
 def _add_new(sub) -> None:
     sp = add_json(sub.add_parser("new", help="capture a spec into plans/"))
     sp.add_argument("name")
@@ -258,6 +278,9 @@ def _add_read(sub) -> None:
                          "(`--json` is lean unless `--full`)")
     sp.add_argument("--full", action="store_true",
                     help="with --json, the complete document-derived shape (stage, tasks)")
+    sp.add_argument("--sections", type=comma_list, metavar="HEADINGS",
+                    help="comma-separated canonical headings (Problem,Proposal): their text in "
+                         "`sections` of each row, a heading the spec lacks left out")
     sp.add_argument("--limit", type=_bounded(1, 200), metavar="N",
                     help="page size, 1-200 (default 50 once --offset is given); "
                          "absent, every row is listed")
@@ -631,6 +654,9 @@ def _add_findings(sub) -> None:
     sp.add_argument("--overdue", action="store_true",
                     help="only the ones more than 30 days with no destination that leads "
                          "somewhere")
+    sp.add_argument("--titles", action="store_true",
+                    help="only titles; by state, under `reported`, so the closed ones fit "
+                         "one answer")
     sp.add_argument("--count", action="store_true",
                     help="only the numbers: open, waiting and overdue")
     sp.add_argument("--held", action="store_true",
@@ -754,6 +780,18 @@ def _add_repair_set(sub) -> None:
 # `notes.SUBJECTS`, restated so parsing a command does not import the notes module (a test holds
 # the two equal).
 NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
+
+
+def _drop_target(text: str) -> int | str:
+    """A spec id, or the `milestone:<id>` or `project:<id>` whose unsent notes are discarded."""
+    kind, sep, ident = text.partition(":")
+    if sep and ident and kind in ("milestone", "project"):
+        return text
+    try:
+        return int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is no spec id, `milestone:<id>` or `project:<id>`") from None
 
 
 def _add_notes(sub) -> None:
@@ -947,9 +985,9 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--overwrite", action="append", metavar="ID[,ID]",
                     help="discard the stored numbers of these specs' records with no per-session detail")
     sp.add_argument("--opencode-db", help="the OpenCode database (default: the client's own)")
-    sp.add_argument("--time-limit", type=float, default=90, metavar="SECONDS",
+    sp.add_argument("--time-limit", type=float, default=300, metavar="SECONDS",
                     help="give up reading the sessions after this long and write nothing "
-                         "(default 90, 0 for no limit)")
+                         "(default 300, 0 for no limit)")
 
     sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
                                                    "declared estimator or actual-cost reader, or "
@@ -990,9 +1028,11 @@ def _add_inspection(sub) -> None:
 
     sp = add_json(sub.add_parser("push", help="send the git store's pending local writes in "
                                               "one push; the store branch keeps one commit"))
-    sp.add_argument("--drop", action="append", type=int, metavar="ID",
-                    help="discard this spec's pending local writes, the unsent notes on it "
-                         "included, before the push (repeatable)")
+    drop = sp.add_argument("--drop", action="append", type=_drop_target, metavar="ID",
+                           help="discard this spec's pending local writes, the unsent notes on it "
+                                "included, before the push; `milestone:<id>` or `project:<id>` "
+                                "discards the unsent notes on it (repeatable)")
+    drop.spec_id = True         # the catalog publishes it as string or integer
 
     sp = add_json(sub.add_parser("artifact", help="the text a spec carries beside its document, "
                                                  "on the store branch: list, read, write or rm"))
@@ -1173,6 +1213,41 @@ def _add_migrate_export_serve(sub) -> None:
                          "differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
+    sp = add_json(sub.add_parser("move-store", help="move every spec between the `quenching` branch and the "
+                                                    "Postgres database; dry run unless --write"))
+    what = sp.add_mutually_exclusive_group(required=True)
+    what.add_argument("--to", choices=["git", "postgres"], help="the store the specs go to")
+    what.add_argument("--carry", action="store_true",
+                      help="take to the database the writes this clone had not sent when the branch was left")
+    sp.add_argument("--write", action="store_true",
+                    help="copy, compare every byte, close the store that is left, open the new one and name it in "
+                         "the configuration; run again, it finishes one that stopped (default: report only)")
+
+    sp = add_json(sub.add_parser("database", help="the Postgres store's database: status, prepare "
+                                                  "(which also upgrades it), rebuild or rename-repository"))
+    dsub = sp.add_subparsers(dest="database_cmd", metavar="VERB", required=True)
+    add_json(dsub.add_parser("status", help="the address, who is connected, the version of the shape and "
+                                            "what is missing; a read"))
+    pad = add_json(dsub.add_parser("prepare", help="print the SQL that prepares or upgrades the database "
+                                                   "and registers this repository; --write runs it"))
+    pad.add_argument("--write", action="store_true", help="run it (default: print it)")
+    pad.add_argument("--grant", metavar="ROLE", help="give ROLE read and write on the rows, nothing on "
+                                                     "the shape")
+    pad.add_argument("--reader", metavar="ROLE", help="give ROLE the views of quenching_v1, and nothing else")
+    pad.add_argument("--share", action="store_true", help="register this repository in a database that "
+                                                          "holds others: who connects reads all of them")
+    ren = add_json(dsub.add_parser("rename-repository", help="say what renaming a repository of the database "
+                                                             "changes; the same name twice keeps the `origin` "
+                                                             "of this clone; --write applies it"))
+    ren.add_argument("old", metavar="OLD", help="<owner>/<name> as the database holds it")
+    ren.add_argument("new", metavar="NEW", help="<owner>/<name> from now on")
+    ren.add_argument("--write", action="store_true", help="apply it (default: show)")
+    pad.add_argument("--with-texts", action="store_true", dest="with_texts",
+                     help="with --reader: the views that hold the texts of the documents too")
+    reb = add_json(dsub.add_parser("rebuild", help="say how many derived rows are stale; --write derives every "
+                                                   "one again from the documents"))
+    reb.add_argument("--write", action="store_true", help="run it (default: count)")
+
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "
                                                 "write-only, nothing reads it back"))
     grp = sp.add_mutually_exclusive_group(required=True)
@@ -1237,6 +1312,7 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]
                          "dependencies); refuses with --spec")
 
     _add_new(sub)
+    _add_requests(sub)
     _add_read(sub)
     _add_section_and_fields(sub)
     _add_record_promote_task(sub)
@@ -1293,6 +1369,8 @@ DISPATCH: dict = _LazyDispatch({
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
     "verify-ran": "quenching.specs.commands.verify_ran:cmd_verify_ran",
     "new": "quenching.specs.commands.create:cmd_new",
+    "request": "quenching.specs.commands.requests:cmd_request",
+    "triage": "quenching.specs.commands.requests:cmd_triage",
     "list": "quenching.specs.commands.read:cmd_list",
     "status": "quenching.specs.commands.read:cmd_status",
     "show": "quenching.specs.commands.granular:cmd_show",
@@ -1370,11 +1448,19 @@ DISPATCH: dict = _LazyDispatch({
     "tracker-store": "quenching.specs.commands.tracker_store:cmd_tracker_store",
     "card-choice": "quenching.specs.commands.card_choice:cmd_card_choice",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
+    "move-store": "quenching.specs.commands.move_store:cmd_move_store",
+    "database": "quenching.specs.commands.database:cmd_database",
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",
     "mcp": "quenching.specs.mcp:cmd_mcp",
     "claim": "quenching.specs.commands.claim:cmd_claim",
 })
+
+
+#: The verbs that answer from the files or from git, or that are about the store itself.
+#: Every other one answers with what the store holds, and refuses when a database was not read.
+FROM_FILES = frozenset({"config", "doctor", "tracker-store", "card-choice", "handoff", "database",
+                        "migrate", "move-store", "verify-ran", "mcp", "serve"})
 
 
 def _force_utf8_output() -> None:
@@ -1442,9 +1528,17 @@ def main(argv: list[str]) -> int:
         from quenching.common.git import deadline
         from quenching.specs.backends.git import CREATE_DEADLINE_S
         limit = deadline(CREATE_DEADLINE_S)
+    first = None
+    if args.cmd == "record" and args.name == "approved" and args.revoke is None:
+        # By name, as `DISPATCH` does: an import here ties every module that reaches the CLI to this one.
+        fields = importlib.import_module("quenching.specs.commands.fields")
+        first = functools.partial(fields.read_before_approval, args, root)
     guarded = roles.action_of(args.cmd, args) is not None
-    with limit, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded) as cfg:
+    shown = contextlib.nullcontext() if args.json or args.cmd == "mcp" else terminal_safe()
+    with limit, shown, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded, first) as cfg:
         try:
+            if args.cmd not in FROM_FILES and (refusal := unread_store(root)):
+                return out.emit_err(args.json, refusal)
             # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
             warning, refusal = roles.guard(args.cmd, args, root, cfg)
             if refusal:

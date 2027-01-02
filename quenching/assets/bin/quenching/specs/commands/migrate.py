@@ -18,6 +18,7 @@ import json
 import os
 import re
 
+from quenching.common import store_mark
 from quenching.common.config import (DEFAULT_PROVIDER, config_path, find_repo_root,
                                      personal_layers, repository_document, store_declaration)
 from quenching.common.config import load_config as load_envelope
@@ -76,7 +77,7 @@ def comparable(info: dict) -> dict:
 def read_front(backend) -> tuple[list[dict], list[dict]]:
     """`(infos, unreadable)` for the whole front, in listing order."""
     infos, unreadable = [], []
-    for row in backend.list_specs():
+    for row in backend.list_specs(requests=True):
         info, err = backend.read_spec(row["id"])
         if err or info is None:
             unreadable.append({"id": row["id"], "code": (err or {}).get("code")})
@@ -345,7 +346,7 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
               "problems": problems, "rewritten": rewritten,
               "ids": [i for i, _, _ in items], "keptOnBranch": kept,
               "notChecked": list(getattr(source, "unchecked", ())),
-              "onlyOnBranch": [int(row["id"]) for row in target.list_specs()
+              "onlyOnBranch": [int(row["id"]) for row in target.list_specs(requests=True)
                                if int(row["id"]) not in ids],
               "branchConfig": config,
               "configChange": {"file": CONFIG_FILE, "set": {"backend": "git"}, "applied": False,
@@ -499,6 +500,13 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
             "code": "sp-migrate-already-git", "exit": 2,
             "message": "the repository already uses the `git` store; when a tracker still holds "
                        "specs, name it: --from github or --from azure-boards"})
+    if store_declaration(repository_document(root)[0]) == "postgres":
+        return out.emit_err(args.json, {
+            "code": "sp-migrate-other-store", "exit": 2,
+            "message": "the repository names the `postgres` store; `migrate --to git` moves a tracker "
+                       "onto the `quenching` branch and does not move it"})
+    if err := store_mark.refusal(root):
+        return out.emit_err(args.json, err)
     source, err = open_source(root, named or cfg.get("provider"))
     if err:
         return out.emit_err(args.json, err)

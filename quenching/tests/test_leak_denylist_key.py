@@ -10,6 +10,8 @@ import io
 import json
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 import sys
 import unittest
@@ -404,15 +406,34 @@ class PendingNotes(Case):
         self.assertEqual(["late", "other", "sent"], sorted(self.ids()))
         self.assertTrue(sync_store(self.root)["ok"])
 
-    def test_a_note_on_no_spec_is_told_apart_and_no_drop_is_offered(self):
-        self.note(self.backend, "loose", {"kind": "milestone", "id": "m1"}, f"org {TERM}")
+    def test_the_notes_of_a_milestone_or_project_are_discarded_by_name(self):
+        self.note(self.backend, "listed", {"kind": "milestone", "id": "m1"}, f"org {TERM}")
+        self.note(self.backend, "other", {"kind": "project", "id": "p1"}, "clean")
+        self.declare(self.terms)
+        self.assertIn("cq specs push --drop milestone:m1`", self.refusal()["message"])
+        parsed = cli.build_parser()[0].parse_args(["push", "--drop", "milestone:m1", "--drop", "7"])
+        self.assertEqual(["milestone:m1", 7], parsed.drop)
+        got = self.backend.push(drop=("milestone:m1",))
+        self.assertEqual([["listed"]], [e["notes"] for e in got["discarded"]])
+        self.assertEqual(["other", "sent"], sorted(self.ids()))
+        self.assertTrue(sync_store(self.root)["ok"])
+
+    def test_the_one_command_given_clears_a_spec_note_and_a_milestone_note(self):
+        self.note(self.backend, "listed", {"kind": "spec", "id": 1}, f"org {TERM}")
+        self.note(self.backend, "also", {"kind": "milestone", "id": "m1"}, f"org {TERM}")
+        self.declare(self.terms)
+        command, = re.findall(r"`(cq specs push [^`]*)`", self.refusal()["message"])
+        given = cli.build_parser()[0].parse_args(shlex.split(command)[2:])
+        self.backend.push(drop=tuple(given.drop))
+        self.assertEqual(["sent"], self.ids())
+        self.assertTrue(sync_store(self.root)["ok"])
+
+    def test_a_note_whose_target_the_list_matches_gets_no_command(self):
+        self.note(self.backend, "loose", {"kind": "milestone", "id": TERM}, f"org {TERM}")
         self.declare(self.terms)
         message = self.refusal()["message"]
         self.assertNotIn("--drop", message)
         self.assertIn(self.backend.pending_ref, message)
-        subprocess.run(["git", "update-ref", "-d", self.backend.pending_ref], cwd=self.root,
-                       check=True)
-        self.assertTrue(sync_store(self.root)["ok"])
 
 
 class Refusals(Case):

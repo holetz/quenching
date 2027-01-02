@@ -18,8 +18,8 @@ from quenching.common import git as common_git
 from quenching.specs import findings as model
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
+from _bare_store import BareStore
 
 WORD = ("--by", "human-in-context")
 SEEN = "9817bd515"
@@ -207,6 +207,17 @@ class Listing(Verbs):
             self.refused("sp-scope-conflict", "findings", *argv)
         self.refused("sp-unknown-finding", "findings", "nope")
         self.assertEqual("dismissed", self.state(three))
+
+    def test_the_titles_form_lists_the_titles_by_state_alone(self):
+        self.new("one", "low", "review", "1", "--theme", "guard")
+        two = self.new("two", "medium", "session")
+        self.ok("finding-set", two, "--dismiss", "seen twice")
+        said = self.ok("findings", "--closed", "--titles")
+        self.assertEqual({"titles": {"dismissed": ["two"], "open": ["one"]}}, said["reported"])
+        self.assertNotIn("findings", said)
+        self.assertEqual({"open": ["one"]},
+                         self.ok("findings", "--titles", "--theme", "guard")["reported"]["titles"])
+        self.refused("sp-scope-conflict", "findings", "--count", "--titles")
 
     def test_an_old_one_and_an_archived_destination(self):
         old = self.new("old", "low", "session")
@@ -430,7 +441,7 @@ class TwoClones(Verbs):
 class Elsewhere(Verbs):
     def test_a_store_that_is_not_git_refuses_the_three(self):
         with mock.patch("quenching.specs.commands.findings.open_backend",
-                        return_value=(MemoryBackend(), {})):
+                        return_value=(BareStore(), {})):
             for argv in (("findings",), ("findings", "--count"), self.argv("a"),
                          ("finding-set", "x", "--reopen", "again")):
                 self.refused("sp-element-unsupported", *argv)

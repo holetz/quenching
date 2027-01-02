@@ -386,9 +386,9 @@ def _merge_permissions(doc: dict, wanted: list[str] | None, recorded: list[str],
 
 def _merge_ask(doc: dict, wanted: list[str] | None, recorded: list[str], out: Merged) -> None:
     """Append the `permissions.ask` rules, and take out only the recorded ones no longer wanted.
-    What a rule of the user's settles is their choice, and nothing is added for it: one in any list that
-    names `finding-return`, only an `allow` that covers the write for `cq bootstrap` (`access.ASKS`). A
-    recorded `ask` is the deploy's, so an older pattern gives way to the new one."""
+    What the user's rules settle is their choice, and nothing is added for it: an `allow` that covers
+    the whole write, with no `ask` or `deny` of theirs naming the verb (`access.ASKS`). A recorded
+    `ask` is the deploy's, so an older pattern gives way to the new one."""
     if not wanted and not recorded:
         return
     current = doc.get("permissions")

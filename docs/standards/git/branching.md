@@ -123,7 +123,9 @@ doubt. Until then the other id is not delivered, whatever its own merges say:
   chosen, and refuse an id that lives only in another spec's merge, naming that spec;
 - `release status` keeps such a member in `waiting`, with the pair in `signal.joint`.
 
-A squash (one parent) and a merge inside the merged branch are not read for this.
+A squash (one parent) and a merge inside the merged branch are not read for this. The limit: a
+reapply still pending after a revert does not hold the second id of the joint merge it brings back,
+unless the reapply's own merge names it, so `released` passes on it.
 
 **A copy in part** (`selective` only; `merge` mode trusts the trailer, whole or not). A trailer proves
 a commit promoted when some copy naming it is **whole**: path by path, it adds and removes all the
@@ -208,6 +210,8 @@ it in `reverted`, the promotion branch refuses it, and a person promotes it by h
   list, unless the copy brought it in part, and then the row carries `doubts`; its next work is
   listed there again.
 - A revert that reaches no spec stays in `unowned`.
+- The limit: under `selective`, a revert copied to the primary again after the copy of its reapply takes
+  the work out, and nothing lists it.
 
 **The promotion branch** (`cq git promotion-branch`, `git_write(verb="promotion_branch")`) is cut
 from `<remote>/<release>` under the name the caller composes (`gitConventions.branchName`), and
@@ -246,7 +250,8 @@ the copy is `discarded` by whatever route it came out empty.
 - A record with no `conflicted` key is an older version's (release 14.0.0): every empty copy on its
   branch, noted or committed by hand, is of unknown origin, held, reported and answered as a
   discarded one. Only a copy the current run itself finds empty is declared.
-- The limit: in a clone without the record, an empty commit made by hand is not told from a declaration.
+- The limit: an empty commit made by hand counts as delivery unless a run of the verb meets it with a
+  record of its branch that saw its source conflict, or an older version's record.
 
 **The PR into the primary.** `/quenching-git promote` under `selective` takes the chosen ids, builds
 the branch, pushes it and opens its PR under `shared.ci.enforce` and a `full` record, stamps

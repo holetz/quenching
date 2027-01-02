@@ -4,10 +4,10 @@ title: Spec claims contract
 description: A build reserves its spec with a lease on the `origin` (`refs/quenching/claims/<id>`, compare-and-swap by push), so two machines never build the same spec — only execute acquires, it renews per task, conclude, a blocked or failed runner and the autopilot's round end release, the reconcile deletes terminal leases, an expired lease frees itself, and taking a live one is the human's call
 resource: quenching/assets/bin/quenching/specs/claims.py, quenching/assets/bin/quenching/specs/commands/claim.py, quenching/assets/bin/quenching/specs/commands/reconcile.py, quenching/assets/bin/quenching/specs/commands/fields.py, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-specs/references/autopilot.md, quenching/agents/spec-runner.md, quenching/agents/spec-orchestrator.md
 tags: [workflows, specs, claims, lease, autonomy]
-timestamp: 2026-12-27
+timestamp: 2027-01-01
 audience: both
 authority: current
-source: epic 404 (specs 405, 406, 407), reservation of specs across machines; epic 749 (spec 752), claim versus responsible person; spec 3200, the revoked approval
+source: epic 404 (specs 405, 406, 407), reservation of specs across machines; epic 749 (spec 752), claim versus responsible person; spec 3200, the revoked approval; spec 3386, the one read of an approval
 maintainer: quenching
 ---
 
@@ -100,9 +100,21 @@ build from starting meanwhile.
   answer. A store that cannot be fetched is exit 2 and keeps no new lease: a live one that was
   replaced is put back, and kept as replaced when the remote refuses that too.
 - **The `branch` stamp refuses too** (`sp-record-revoking`, `sp-record-revoked`), which covers a
-  branch cut with no claim. An `approved` stamp is refused with `sp-record-revoking` too, before it
-  can answer that the approval already stands. A task tick (`check`, `descope`) and a `pr` record are refused with the
+  branch cut with no claim. A task tick (`check`, `descope`) and a `pr` record are refused with the
   same sentence, judged on the document already read, with no fetch of their own.
+- **An `approved` stamp reads the remote once, before anything is judged** (spec 3386): the store
+  branch and the leases of the spec in one fetch of at most 10 s (a lower `QUENCHING_GIT_TIMEOUT_S`
+  holds). What it judges, compares with `--expect` and writes is that state with the clone's unsent
+  writes over it. On Postgres the lease is read first and the document after it.
+  - A revocation under way is `sp-record-revoking`, before any answer that the approval stands.
+  - A lease known to be there and not read is `sp-record-lease-unread`: it never counts as none.
+  - A revocation the clone's copy did not hold is `sp-record-revoked` with its reason, once; after
+    that a person approves again, and nobody else does (`sp-approved-revoked`).
+  - With no answer the stamp goes on from the copy and says so (a warning, and `notChecked` in the
+    JSON), unless the last lease this clone saw is of a revocation that may still be landing.
+  - A plain read of `record <id> approved` keeps the 30 s copy, except after such a lease. The
+    question the MCP server puts to a person waits the same 10 s, and `branch` and `claim` keep the
+    limit of git.
 - **No remote, no revocation** (`sp-revoke-remote`). A build goes on unreserved when the remote does
   not answer; a revocation does not, since nothing would protect it.
 - **Not covered:** a build whose lease lapsed and whose `branch` stamp is still unsent looks not

@@ -25,6 +25,7 @@ from typing import Any, Callable, Iterable, Mapping
 from quenching.common.leak import shown_error
 from quenching.common.config import config_name, posix_path
 from quenching.common.language import DEFAULT
+from quenching.common.refusal import refusal_kind
 from quenching.portal.words import Written, noted, tr
 
 #: The states of a summary, lightest first: the aggregate of many panels is the heaviest of them.
@@ -33,10 +34,16 @@ STATES = ("ok", "unknown", "running", "attention", "critical")
 SECTIONS = ("overview", "work", "settings")
 #: The role-policy actions a write may name (`quenching.specs.roles.ACTIONS`, repeated: this pillar
 #: never imports `specs`).
-ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign")
+ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign", "triage")
+#: Asking for work: no action of the role policy covers it, so a host opens it by a name of its own
+#: (the role module of the specs pillar repeats it).
+REQUEST = "request"
+#: The names that open a write of the core to a host.
+OPENABLE = (*ACTIONS, REQUEST)
+#: What a host may name in `embed(writes=…)` and `Caller.writes`: the actions of the role policy and `request`, each one
+#: opening the writes of the core it names, and `rank`, accepted with no effect. None of them stands for all.
+HOST_WRITES = (*OPENABLE, "rank")
 #: An extension's own action, `<extension>:<name>`: outside the role policy, granted by the host (`Caller.actions`).
-#: The names `Caller.writes` and `embed(writes=…)` still accept, with no effect: no write of the core is left for a host.
-HOST_WRITES = ("rank",)
 _OWN_ACTION = re.compile(r"[a-z0-9-]+:[a-z0-9-]+")
 _WEIGHT = {state: weight for weight, state in enumerate(STATES)}
 
@@ -71,6 +78,9 @@ _SAID = {code: said for codes, said in {
     ("sp-role-forbidden",):
         noted("o seu papel não permite esta ação: peça a quem tem o papel; o detalhe está no terminal "
               "do portal"),
+    ("sp-role-no-person",):
+        noted("você não tem um papel no diretório de pessoas deste projeto, e nada foi gravado: peça a quem cuida do "
+              "diretório; o detalhe está no terminal do portal"),
     ("sp-role-policy-unread", "sp-role-policy-malformed"):
         noted("a política de papéis não pôde ser lida e nada foi gravado: confira "
               "{file} e o acesso ao remoto; o detalhe está no terminal do "
@@ -137,6 +147,16 @@ _SAID = {code: said for codes, said in {
     ("sp-deploy-refused", "sp-deploy-bad-modules", "sp-deploy-output", "sp-modules-source"):
         noted("o deploy foi recusado: confira os módulos escolhidos e os conflitos do plano; o detalhe "
               "está no terminal do portal"),
+    ("sp-request-decided", "sp-request-not-requested"):
+        noted("este pedido já foi decidido e nada foi gravado: recarregue; o detalhe está no terminal do portal"),
+    ("sp-request-missing-field",):
+        noted("falta um campo para decidir o pedido: preencha tipo, time, pergunta ou motivo e envie de novo; o "
+              "detalhe está no terminal do portal"),
+    ("sp-request-reason",):
+        noted("abandonar pede um motivo curto, sem e-mail: escreva-o e envie de novo; o detalhe está no terminal "
+              "do portal"),
+    ("sp-request-email",):
+        noted("um pedido não leva endereço de e-mail: remova e envie de novo; o detalhe está no terminal do portal"),
     ("sp-milestone-bad-date",):
         noted("um marco tem uma data que não é um dia: escreva-a como AAAA-MM-DD; o detalhe está no terminal do portal"),
     ("sp-milestone-bad-order",):
@@ -170,6 +190,8 @@ _UNCLAIMED = {code: said for codes, said in {
         noted("a política de papéis não pôde ser lida: confira {file} e o acesso ao remoto; o detalhe está no "
               "terminal do portal"),
 }.items() for code in codes}
+#: The code whose sentence says what happened to a call of each kind, for a code that has none of its own.
+_TYPICAL = {"stale": "sp-git-stale-write", "unanswered": "sp-git-push-unanswered", "unreachable": "sp-git-fetch-failed"}
 #: What of `extra` stays with a refusal whose words are hidden: what the page acts on.
 _KEPT = ("created", "changed", "conflicts", "plan", "unknown", "action", "actor", "actorRoles", "allowed")
 #: What a verb's refusal says in quenching's own words, kept for a code of the list: the roles that may act and what
@@ -183,6 +205,11 @@ _READ = 2000
 def _log(line: str) -> None:
     with contextlib.suppress(Exception):
         print(f"quenching portal: refused: {line}", file=sys.stderr)
+
+
+def _sentence(code: str) -> str:
+    """The code to look up: this one, or the typical one of its kind."""
+    return code if code in _SAID else _TYPICAL.get(refusal_kind({"code": code}), code)
 
 
 def said_by(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -204,13 +231,14 @@ def shown_reason(message: object, code: str = "", config: str | None = None,
     if code == "sp-role-forbidden" and allowed:
         return tr("esta ação é de {roles}: peça a quem tem o papel; o detalhe está no terminal do portal",
                   roles=tr(" ou ").join(allowed))
-    return tr(_SAID.get(code, _UNKNOWN), file=posix_path(config_name(config)))      # a name, never a path
+    return tr(_SAID.get(_sentence(code), _UNKNOWN), file=posix_path(config_name(config)))      # a name, never a path
 
 
 def kept_reason(message: object, code: str) -> Written:
     """`shown_reason` of a failure that came after a write was kept: it never says that nothing was written."""
     said = shown_reason(message, code)
-    return tr(_UNCLAIMED[code], file=posix_path(config_name(None))) if code in _UNCLAIMED else said
+    held = _UNCLAIMED.get(_sentence(code))
+    return tr(held, file=posix_path(config_name(None))) if held else said
 
 
 class Refused(Exception):
@@ -227,7 +255,7 @@ class Refused(Exception):
         self.extra = dict(extra or {})
         self.given_extra = self.extra
         if not isinstance(message, Written):
-            self.extra = {k: v for k, v in self.extra.items() if k in _KEPT or k == "remedy" and code in _SAID}
+            self.extra = {k: v for k, v in self.extra.items() if k in _KEPT or k == "remedy" and _sentence(code) in _SAID}
             if isinstance(self.extra.get("remedy"), str):
                 self.extra["remedy"] = shown_error(self.extra["remedy"])       # no path of this machine
 
@@ -256,7 +284,8 @@ class Caller:
     already sent one would gain writes on the day the core takes them.
     `person` is their id in `specs.people`, given only when the host knows it: a login that happens to equal somebody's
     handle is never taken for them. `credential` is for the host's own panels; the core neither reads nor shows it.
-    `writes` is accepted and grants nothing: `rank` is the one name, and no write of the core is left for a host."""
+    `writes` is which of the actions the host opened (`embed(writes=…)`) this person has, none by default; one the host
+    did not open stays closed. A write also needs `person`, and their role."""
 
     id: str
     actions: frozenset[str] = frozenset()
@@ -285,7 +314,7 @@ class Caller:
             raise ValueError("a caller's writes must be a set of names")
         if unknown := sorted(set(writes).difference(HOST_WRITES)):
             raise Refused(500, "sp-portal-core-write", Written(
-                f"the host names {', '.join(unknown)} in `Caller.writes`, and the only name accepted there is "
+                f"the host names {', '.join(unknown)} in `Caller.writes`, and the names accepted there are "
                 f"{', '.join(HOST_WRITES)}"))
         object.__setattr__(self, "writes", frozenset(writes))
 
@@ -476,15 +505,31 @@ class Action:
     `--read-only` still guard it, and an embedding host can grant it to nobody. `<extension>:<name>` is an action of an
     extension's own.
 
-    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`)."""
+    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`), and
+    `when` the ones it takes only with a field of the body: `{"project": "plan"}` for a form that links a project.
+    `runs` names the verbs a write of the core calls: under a host the store takes those and no other, so a write that
+    names none writes nothing there.
+
+    `opens` is the name a host opens a write by when no action of the role policy covers it: `request` alone, on a write
+    with an empty `action`."""
 
     run: Run
     action: str = "capture"
     also: tuple[str, ...] = ()
+    when: Mapping[str, str] = field(default_factory=dict, hash=False)
+    runs: tuple[str, ...] = ()
+    opens: str = ""
+
+    def needs(self, body: Mapping[str, Any]) -> tuple[str, ...]:
+        """Every action this write takes with `body`, and the name it is opened by when it has no action."""
+        return tuple(dict.fromkeys((self.action or self.opens, *self.also, *(a for name, a in self.when.items() if body.get(name)))))
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "also", tuple(self.also))      # judged again on every write
-        for extra in self.also:
+        object.__setattr__(self, "runs", tuple(self.runs))
+        if self.opens and (self.opens != REQUEST or self.action):
+            raise ValueError(f"a write is opened by a name of its own only as `{REQUEST}`, with an empty action")
+        for extra in (*self.also, *self.when.values()):
             if extra not in ACTIONS and not _OWN_ACTION.fullmatch(extra):
                 raise ValueError(f"a write's further action must be one of {', '.join(ACTIONS)}, not {extra!r}")
         if self.action and self.action not in ACTIONS and not _OWN_ACTION.fullmatch(self.action):

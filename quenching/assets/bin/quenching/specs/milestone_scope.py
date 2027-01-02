@@ -256,7 +256,7 @@ def load_scope(backend, cfg: dict, wanted: str | None = None) -> ScopeIndex | No
 def content_key(infos) -> tuple | None:
     """What names the content of the documents `infos`, or None when one of them was not read from
     a store that names it."""
-    key = tuple((i.get("id"), i.get("phase"), i.get("_git_blob")) for i in infos)
+    key = tuple((i.get("id"), i.get("phase"), i.get("_version")) for i in infos)
     return key if all(blob for *_, blob in key) else None
 
 

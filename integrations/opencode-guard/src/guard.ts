@@ -5,9 +5,9 @@
 import { homedir, hostname } from "node:os"
 import { basename, dirname, extname, join } from "node:path"
 import {
-  changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, judgeTestRun, repository, testRun,
+  currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditCall, judgeShell, judgeTestRun, judgeUserConfig, repository, testRun,
   testScopes, verdict,
-  NOBODY, type Env, type Found,
+  NOBODY, WORKER_AGENT, type Env, type Found,
 } from "./judge.ts"
 import { stripNoise } from "./shell.ts"
 import { isAbsolute, resolve } from "node:path"
@@ -36,6 +36,8 @@ export interface PermissionEvaluation {
 export interface ToolCall {
   readonly tool: string
   readonly sessionID: string
+  /** O agente que chama: só o nome do worker de uma spec muda o veredito (`WORKER_AGENT`). */
+  readonly agent?: string
   readonly messageID?: string
   readonly codemode?: boolean
   input: unknown
@@ -91,7 +93,7 @@ const WORKTREE_REFUSAL =
 const SURFACE = ["quenching/skills/", "quenching/references/", "quenching/assets/"]
 const DEPLOYED = /\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b/
 const PENDING_REASONS = {
-  deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
+  deploy: "a source of the deployed surface changed: run `python3 <quenching checkout>/quenching/assets/bin/cq deploy --target . --write`",
   gate: "code changed and no test ran since: run",
 }
 
@@ -413,8 +415,8 @@ export function guard(
 
   // --- a shell: o comando cru, em `execute.before` ----------------------------------------------
 
-  const judge = (command: string, cwd: string): Found =>
-    merge(judgeShell(env, command, cwd, base), judgeCoauthor(env, command, cwd))
+  const judge = (command: string, cwd: string, worker = false): Found =>
+    merge(judgeShell(env, command, cwd, base, worker), judgeCoauthor(env, command, cwd))
   // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
   const refusal = ({ decision, text }: ReturnType<typeof verdict>): string | null =>
     decision === "deny" ? text : decision === "ask" ? `${text} ${NOBODY}` : null
@@ -440,7 +442,7 @@ export function guard(
     const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown }
     const command = asText(input.command)
     if (!command) return
-    const found = judge(command, workdirOf(input, base))
+    const found = judge(command, workdirOf(input, base), WORKER_AGENT.test(event.agent ?? ""))
     const refused = refusal(verdict(found))
     if (refused !== null) {
       void begin(event.sessionID)
@@ -473,6 +475,7 @@ export function guard(
         if (edited.some((path) => escapesToPrimary(event.sessionID, path) || holderInPrimary(event.sessionID, path))) {
           found.deny.push(PRIMARY_REASON)
         }
+        if (!found.deny.length) found = merge(found, judgeUserConfig(env, edited, directoryOf(event, base)))
       }
       if (!found) return
       const refused = refusal(verdict(found))
@@ -490,9 +493,7 @@ export function guard(
       }
       if (SHELL_TOOL.test(event.tool)) return shellCall(event)
       if (!EDIT_TOOL.test(event.tool)) return
-      const changes = changesOf(event.input)
-      if (!changes.length) return
-      const { decision, text } = verdict(judgeEditContent(env, changes, base))
+      const { decision, text } = verdict(judgeEditCall(env, event.input, base))
       if (decision === "deny") throw new Error(text)
     },
     shell(event) {

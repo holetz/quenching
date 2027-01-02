@@ -150,6 +150,9 @@ after the merge — detached at the remote base and re-locked as free under `que
   only fast-forwarded to the base is never taken. A slot taken again, free ones included, has its
   `.quenching/handoff/` and work area moved to the primary checkout, as `release` does; a free
   slot keeps a person's bootstrap file the next branch does not track.
+- A free slot is passed over when the branch would overwrite an ignored file in it, or changes a path
+  at, above or under a submodule or a nested repository of it, whatever that holds. With no other
+  slot, `git-worktree-slot-would-overwrite` names the folder and what frees it.
 - A reused slot, free or taken from a merged holder, gets its bootstrap forwarders anew: the files
   `cq deploy` generated in `.quenching/bootstrap/` are removed (`bootstrapCleared` in the payload),
   since a previous branch's copy reads as drift to `cq deploy --check`, and after the switch they

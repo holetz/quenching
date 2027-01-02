@@ -173,6 +173,10 @@ regresses automatically when a section empties, which declared state never does:
 
 `captured` → `proposed` → `designed` → `refined` → `ready` → `approved` → `executing`
 
+`requested` comes before them all and overrides them: a spec somebody asked for that no triage has
+accepted is that and nothing else, and no execute, develop or autopilot takes it
+([management-model.md](management-model.md#requests)).
+
 `ready` is the v3 replacement for the `ready/` folder: the **same ten sections** that were its
 entry gate (`## Problem` through `## Risks`, plus `## Tasks`), resolved by computation instead of
 a `git mv`. Its rule in `schema.json` carries `gate: true` and is the single source of the ready

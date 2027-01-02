@@ -5,7 +5,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_marcos as marcos_case
-from quenching.common.remote import commit_base, github_slug
+from quenching.common.remote import commit_base, github_slug, is_github
 from quenching.specs import store_loan
 
 
@@ -28,6 +28,26 @@ class CommitBase(unittest.TestCase):
         for remote in ("ssh://git@ssh.github.com:443/o/n.git", "ssh://git@ssh.github.com:443/o/n"):
             with self.subTest(remote=remote):
                 self.assertEqual(github_slug(remote), "o/n")
+
+    def test_the_default_port_of_the_scheme_names_the_repository(self):
+        for remote in ("https://github.com:443/o/n", "http://github.com:80/o/n", "ssh://git@github.com:22/o/n",
+                       "ssh://git@ssh.github.com:22/o/n", "https://u:t@github.com:443/o/n.git"):
+            with self.subTest(remote=remote):
+                self.assertEqual(github_slug(remote), "o/n")
+        for remote in ("ssh://git@ssh.github.com:2222/o/n", "ssh://git@github.com:443/o/n",
+                       "https://github.com:8443/o/n"):
+            with self.subTest(remote=remote):
+                self.assertEqual(github_slug(remote), "")
+        self.assertEqual(github_slug("git@github.com:443/n"), "443/n")  # the scp form has no port
+
+    def test_the_forge_name_in_the_path_or_query_of_another_host_is_not_github(self):
+        for remote in ("https://evil.example/a@github.com/o/n", "http://evil.example/x?y=@github.com:o/n",
+                       "https://evil.example/@github.com/o/n.git", "evil.example:a@github.com/o/n",
+                       "https://evil.example/github.com/o/n"):
+            with self.subTest(remote=remote):
+                self.assertFalse(is_github(remote))
+                self.assertEqual(github_slug(remote), "")
+        self.assertEqual(github_slug("https://github.com/o/n?u=github.com/x/y"), "")
 
     def test_another_host_a_bracket_or_a_second_at_gives_no_repository(self):
         for remote in ("ssh://git@example.com:443/o/n", "ssh://git@ssh.github.com.example.com:443/o/n",

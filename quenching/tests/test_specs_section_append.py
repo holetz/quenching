@@ -64,6 +64,9 @@ class TheAppend(_Workspace):
         self.assertEqual(self.body("Design"),
                          "O desenho.\n\n- 2026-01-01: a primeira.\n- 2026-01-02: a segunda.")
 
+    def test_answers_appended_not_replaced(self):
+        self.assertEqual("appended", self.append("Design", "Mais.\n")[1]["action"])
+
     def test_prose_is_joined_with_a_blank_line(self):
         self.append("Design", "Mais prosa.\n")
         self.assertTrue(self.body("Design").endswith("a primeira.\n\nMais prosa."))

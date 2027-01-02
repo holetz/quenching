@@ -23,7 +23,7 @@ RULES_DIR = ROOT / ".agents" / "rules"
 
 REQUIRED_AGENTS = {
     "Language line": r"(?m)^Language: [A-Za-z]{2,3}(-[A-Za-z0-9]+)* — the contract is /docs/standards/agents/[a-z-]+\.md\.?$",
-    "Ephemeral writes line": r"(?m)^Ephemeral writes: \.quenching/ — the contract is /docs/standards/agents/[a-z-]+\.md$",
+    "Ephemeral writes line": r"(?m)^Ephemeral writes: \.tmp/ — the contract is /docs/standards/agents/[a-z-]+\.md$",
     "single gate": r"bash scripts/verify_repo\.sh",
 }
 STALE = ("stale-doc` is advisory", "This size check measures CLAUDE.md only")

@@ -18,6 +18,7 @@ from datetime import date
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _environment import environment, hold_environment, settle
 import test_specs_okrs as okr_tests
 from test_portal_marcos import in_another_day
 from quenching.common.config import find_repo_root
@@ -32,9 +33,9 @@ from quenching.specs import effort, claims, roles, store_loan
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import _STORES
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
+from _bare_store import BareStore
 
 TOKEN, PORT = "t0ken", 4321
 AUTH = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN}
@@ -76,14 +77,12 @@ class StoreCase(unittest.TestCase):
     """A memory store with a captured spec, a ready one, a blocked one and an epic over them."""
 
     def setUp(self):
-        person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})     # a person runs the server
-        person.start()
-        self.addCleanup(person.stop)
+        hold_environment(self, {roles.AGENT_ENV: "0"})     # a person runs the server
         tmp = tempfile.mkdtemp(prefix="quenching-tarefas-")
         self.addCleanup(shutil.rmtree, tmp, True)
         subprocess.run(["git", "init", "-q", tmp], check=True)
         self.root = find_repo_root(os.path.realpath(tmp))
-        self.backend = MemoryBackend()
+        self.backend = BareStore()
         backends_mod._BACKEND_CACHE.clear()
         backends_mod._BACKEND_CACHE[self.root] = self.backend
         self.addCleanup(backends_mod._BACKEND_CACHE.clear)
@@ -116,9 +115,7 @@ class CaptureRefusals(okr_tests.VerbFixture):
 
     def setUp(self):
         super().setUp()
-        person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})
-        person.start()
-        self.addCleanup(person.stop)
+        hold_environment(self, {roles.AGENT_ENV: "0"})
         self.panel, self.ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
 
     def count(self):
@@ -244,9 +241,7 @@ class SpecFindings(okr_tests.VerbFixture):
 
     def setUp(self):
         super().setUp()
-        person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})
-        person.start()
-        self.addCleanup(person.stop)
+        hold_environment(self, {roles.AGENT_ENV: "0"})
         ident = GitBackend(self.path).create_spec("plans", READY.format(title="Alfa"))
         self.ident = ident.rsplit("/", 1)[1].split(".")[0]
         self.panel, self.ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
@@ -280,7 +275,7 @@ class SpecFindings(okr_tests.VerbFixture):
         run("record", self.ident, "approved", "--by", "human-in-context")
         self.fresh_read()
         self.assertEqual({}, self.panel.spec(self.ctx, {"id": self.ident})["after_approval"])
-        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):
+        with environment({roles.AGENT_ENV: "1"}):
             run("discover", self.ident, "decision: B no escopo")
         run("discover", self.ident, "decision: A cai")
         self.fresh_read()
@@ -494,7 +489,7 @@ class Reads(StoreCase):
         data = self.board()
         cards = self.cards(data)
         self.assertEqual([(step["title"], step["cards"]) for step in data["lanes"]],
-                         [("Triagem", [self.alfa]), ("Desenho", [self.beta]), ("Execução", [self.gama]),
+                         [("Capturada", [self.alfa]), ("Desenho", [self.beta]), ("Execução", [self.gama]),
                           ("Revisão", [])])  # a blocked spec keeps its step
         self.assertEqual(cards[self.gama]["epic"], {"id": self.epic, "title": "Programa", "wave": 2})
         self.assertEqual(cards[self.gama]["tasks"], {"done": 1, "total": 2})
@@ -568,7 +563,7 @@ class Reads(StoreCase):
         self.cli("depends", "--spec", self.beta, "--add", self.alfa)
         data = self.panel.spec(self.ctx, {"id": self.beta})
         self.assertEqual([(s["title"], s["state"]) for s in data["trail"]],
-                         [("Captura", "done"), ("Triagem", "done"), ("Desenho", "current"), ("Execução", "todo"),
+                         [("Captura", "done"), ("Capturada", "done"), ("Desenho", "current"), ("Execução", "todo"),
                           ("Revisão", "todo"), ("Concluída", "todo")])
         self.assertEqual((data["trail"][0]["note"], data["trail"][3]["note"]), ("2026-01-01", ""))
         self.assertEqual((data["lane"], data["epic"]["id"], data["open"]), ("design", self.epic, 3))
@@ -976,9 +971,7 @@ class OverHttp(StoreCase):
 
     def setUp(self):
         super().setUp()
-        env = mock.patch.dict(os.environ)
-        env.start()
-        self.addCleanup(env.stop)
+        hold_environment(self, {})
         lent = mock.patch.object(tarefas.PANEL, "_loan", store_loan)     # as `cq portal serve` lends it
         lent.start()
         self.addCleanup(lent.stop)
@@ -989,6 +982,7 @@ class OverHttp(StoreCase):
         self.environ({roles.AGENT_ENV: "0"})
 
     def environ(self, markers):
+        settle()        # the send a write scheduled may be starting git
         for name in (roles.AGENT_ENV, *roles.AGENT_ENVS):
             os.environ.pop(name, None)
         os.environ.update(markers)

@@ -49,7 +49,7 @@ Runs **after** `## Outcome` is written, as the command's distillation step:
 1. **Harvest candidates.** Read the spec's sections (`## Problem`, `## Proposal`,
    `## Design`, `## Outcome`, and `findings --spec <id>`) and the conversation's own context, and check what
    `/docs/` already received — during execution, and at the emergent moment above. For each
-   finding of the spec and each branch-review finding, search the closed findings (`findings --closed`)
+   finding of the spec and each branch-review finding, search the closed findings (`findings --closed --titles`; narrow an answer that says `truncated` with `--path` or `--theme`, which also find the row of a title without `--titles`)
    and the `## Outcome` of the archived specs for the same finding code or correction: a second occurrence makes it a
    **recurring finding**, listed as *promover a check* with its owner command. A rule born of an incident follows the order of `components-command-new/doctrine.md` §The destination of a directive: code that refuses first, then an edit of the rule that already exists, then a higher effort, and a new line last; each candidate names which of the four it takes. List each
    **remaining** candidate as *one line*: what it is → proposed home + `type` + path (per the table

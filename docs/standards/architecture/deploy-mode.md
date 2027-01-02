@@ -110,7 +110,9 @@ exists, else `.agents/quenching.json`), so one that exists and cannot be read â€
 UTF-8, or a root that is not an object â€” refuses the plan, `--check` and `--write` alike
 (`ct-deploy-config`, exit 2), naming the file and, for bad JSON, the line and column. Nothing is
 written and the installed rules stand: writing them would empty the `shared.git` block and switch the
-guard of the primary off. `--force` does not override it. A missing file is the defaults; `--remove`
+guard of the primary off. `--force` does not override it. A missing file is the defaults, unless
+`HEAD` tracks the target's own: then the plan refuses the same way (`ct-deploy-config-lost`, exit 2),
+naming the command that restores it, until the file is back or its deletion is committed. `--remove`
 does not read the file.
 
 The plan is **three-way**: the bytes on disk, the sha256 the manifest recorded, the new bytes. An
@@ -396,10 +398,13 @@ rule whose action and resource match decides (v2.4.5). So **a deploy never turns
 
 The `ask` follows the same care. Two things leave one out:
 
-- **A rule of the user's file that settles it.** For the send, any rule that names `finding-return`. For
-  the setup, an `allow` that names it and covers `cq bootstrap --write` (`cq bootstrap *`, or one with
-  `--write` after the verb). One for every `cq` command, for the dry run or for a forwarder does not, and
-  neither does a `deny` or an `ask`, which leaves the other spellings open.
+- **An `allow` of the user's file that covers the whole write**, for the send
+  (`cq specs finding-return --write`) as for the setup (`cq bootstrap --write`), with only `*` read as
+  a wildcard; `--root`, and a `*` before `--write`, leave the write whole. One for every `cq` command,
+  for the dry run, for a narrower write or for a forwarder does not, and neither does a rule with a
+  comment or a second line. A `deny` or an `ask` of the user's that
+  names the verb settles nothing and keeps the deploy's `ask`, since it leaves the other spellings
+  open.
 - **An earlier `deny` that overlaps its pattern,** so that no `deny` becomes an `ask`. `*bootstrap*--write*`
   overlaps a `deny` for another command too, such as `rm *`; it counts only when OpenCode reads it before
   the last of the deploy's allows.

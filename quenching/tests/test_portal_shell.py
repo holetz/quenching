@@ -115,10 +115,11 @@ class Page(unittest.TestCase):
         screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
         kit = (SHELL / "js" / "kit.js").read_text("utf-8")
         self.assertIn('const BASE = "/api/panels/revisao"', screen)
-        self.assertEqual({"revisao"}, set(re.findall(r'"/api/panels/([a-z0-9-]+)', screen + kit.split("// ---- notas")[1])))
-        self.assertNotRegex(screen, r"writeNote|write\(")
-        # the one write of the notes left is the reply: nothing marks
-        self.assertEqual(["message"], re.findall(r'writeNote\("([a-z-]+)"', screen + kit))
+        self.assertEqual({"revisao"}, set(re.findall(r'"/api/panels/([a-z0-9-]+)', screen + kit.split("// ---- a triagem")[1])))
+        self.assertNotIn("note-read", screen + kit)
+        # the writes of the page are the triage and the reply: nothing marks
+        self.assertEqual({"message"}, set(re.findall(r'writeNote\("([a-z-]+)"', screen + kit)))
+        self.assertEqual(["triage"], re.findall(r"\$\{TRIAGE\}/([a-z]+)`, \{ method", kit))
         for owner in ("../js/detail.js", "portfolio/projeto.js"):    # a milestone is the panel's
             self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
         self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))
@@ -306,6 +307,11 @@ class Page(unittest.TestCase):
         """A `.sr-only` is absolute: with no positioned scroll box it widens the whole page on a narrow screen."""
         sheet = (SHELL / "portal.css").read_text("utf-8")
         self.assertIn("position: relative", re.search(r"^\.scroll-x \{([^}]*)\}", sheet, re.M).group(1))
+
+    def test_the_row_header_of_acompanhamento_draws_the_same_line_as_its_cells(self):
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        line = re.search(r"^\.table td \{[^}]*(border-top: [^;]+;)", sheet, re.M).group(1)
+        self.assertIn(line, re.search(r'^\.ac-blocks th\[scope="row"\], \.ac-list th\[scope="row"\] \{([^}]*)\}', sheet, re.M).group(1))
 
     def test_a_measure_reaches_the_page_as_a_style_object_never_as_a_style_string(self):
         texts = {p.name: p.read_text("utf-8") for p in OWN_JS}

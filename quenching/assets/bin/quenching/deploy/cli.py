@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 from quenching.common import access
 from quenching.common import upgrade
 from quenching.common import workarea
+from quenching.common.checkouts import _common_dir
 from quenching.common.git import _git_run, real_git_path, without_git_location
 from quenching.common.links import (_exclude_link, _git_folders, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
@@ -25,9 +26,10 @@ from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecod
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report, hooks_call
 from quenching.common import workspace as workspace_settings
-from quenching.common.config import config_name_for, repository_document
+from quenching.common.config import config_name_for, lost_at, repository_document
 from quenching.common.io import duplicate_keys_message
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable, refuse, shell_line
+from quenching.common.tools import apart_from
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge as bridge_cmd
 from quenching.components.commands import migrate as migrate_cmd
@@ -769,6 +771,19 @@ def _legacy_refusal(target: Path) -> dict | None:
     return None
 
 
+def _lost_config_refusal(target: Path) -> dict | None:
+    """The repository's own configuration is gone and `HEAD` tracks it: a deploy would seed an empty
+    one and rewrite `rules.json` with no branch rule, so it refuses."""
+    held = lost_at(str(target))
+    if not held:
+        return None
+    name, restore = held
+    return {"code": "ct-deploy-config-lost", "path": name,
+            "message": f"{name} is gone from the working tree and HEAD still tracks it; a deploy would "
+                       "write the rules without what it declares, so nothing was written",
+            "remedy": f"run `{restore}`, or commit the deletion if it was meant"}
+
+
 def _seed_plan(target: Path, seeds: dict[str, str],
                modules: list[str]) -> tuple[list[dict], list[str]]:
     changes, warnings = [], []
@@ -1319,13 +1334,19 @@ def _precompile(target: Path, python: list[str]) -> str | None:
     runs under that prefix, never this process. The bytecode is a cache: no manifest entry, no
     `--check`, and a failure is a warning, never a refusal of a write that already landed.
     """
-    assets = target / deploy_tree.PAYLOAD / "assets"
+    assets = (target / deploy_tree.PAYLOAD / "assets").absolute()
     if not assets.is_dir():
         return None
+    argv = mcpfiles.startable(python, str(target))
+    if argv is None:
+        if mcpfiles.unchecked(python, str(target)):
+            return None     # the plan already said it
+        return f"the payload bytecode was not precompiled: there is no `{python[0]}` on PATH"
     try:
-        done = subprocess.run([*python, "-m", "compileall", "-q", str(assets)],
+        # `-P`: without it `-m` imports first from the current directory, the home here.
+        done = subprocess.run([*argv, "-P", "-m", "compileall", "-q", str(assets)],
                               capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=120)
+                              errors="replace", timeout=120, **apart_from(str(target)))
     except (OSError, subprocess.SubprocessError) as exc:
         return f"the payload bytecode was not precompiled with `{shell_line(python)}`: {exc}"
     if done.returncode != 0:
@@ -1468,7 +1489,7 @@ def _guard_missing(harnesses: list[str], built: dict, previous: dict | None) -> 
     return {"code": "ct-deploy-guard-missing",
             "message": "the target carries the quenching-guard plugin and this source does not; "
                        "the deploy would remove it, so nothing was written",
-            "remedy": "deploy from a complete quenching checkout (`python3 quenching/assets/bin/cq "
+            "remedy": "deploy from a complete quenching checkout (`python3 <quenching checkout>/quenching/assets/bin/cq "
                       "deploy`) or a wheel that carries the plugin"}
 
 
@@ -1552,6 +1573,9 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
                 "message": f"{target / name}: {why}; nothing was written and the installed rules "
                            "stand",
                 "remedy": f"fix {name}, or remove it for the defaults, and run the deploy again"}, None
+    lost = _lost_config_refusal(target)
+    if lost:
+        return lost, None
     # An explicit flag, then what the manifest recorded, then every harness.
     harnesses = (_split(args.harness) or recorded(previous, "harnesses")
                  or list(HARNESSES))
@@ -1587,12 +1611,12 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     mcpfiles.forget_probes()
     declared_command = declared.get("command") if declared else None
     recorded_command = recorded_mcp.get("command") if isinstance(recorded_mcp, dict) else None
-    python = mcpfiles.python_prefix(declared_command, recorded_command)
+    python = mcpfiles.python_prefix(declared_command, recorded_command, str(target))
     recorded_settings = (previous or {}).get("claudeSettings")
     recorded_hooks = recorded_settings.get("command") if isinstance(recorded_settings, dict) else None
     # The hooks and the MCP server share one direct interpreter: `uv run` never starts either.
     hooks_python, hooks_warning = mcpfiles.direct_prefix(
-        python, recorded_hooks if isinstance(recorded_hooks, list) else None)
+        python, recorded_hooks if isinstance(recorded_hooks, list) else None, str(target))
     # Registered by default, the whole server; `shared.mcp` only overrides the mount and the
     # prefix. A uvx runtime carries no vendored entry point to call, so there the registration is
     # skipped, not refused.
@@ -1606,9 +1630,12 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         mcp_warnings.append(hooks_warning)
     # A kept prefix wins over the probe, so one that does not run here only warns; a probed one
     # already runs, or nothing does and the fallback has no better advice.
-    if (declared_command or recorded_command or recorded_hooks) and harnesses \
+    skipped = mcpfiles.unchecked(hooks_python, str(target))
+    if skipped:
+        mcp_warnings.append(skipped)
+    elif (declared_command or recorded_command or recorded_hooks) and harnesses \
             and (mcp or "claude" in harnesses):
-        unrunnable = mcpfiles.unrunnable_warning(hooks_python, config_name_for(str(target)))
+        unrunnable = mcpfiles.unrunnable_warning(hooks_python, str(target), config_name_for(str(target)))
         if unrunnable:
             mcp_warnings.append(unrunnable)
     try:
@@ -1638,8 +1665,8 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         return {"code": "ct-deploy-settings", "path": SETTINGS,
                 "message": f"{target / SETTINGS} cannot be merged: {exc}; nothing was written",
                 "remedy": "fix the file by hand, or remove it, then run the same deploy again"}, None
-    wanted = {rel: deploy_tree.mcp_argv(mcp) for rel in built["manifest"].get("mcpFiles", [])} \
-        if mcp else {}
+    argv = deploy_tree.mcp_argv(mcp, deploy_tree.runs_from_source(target)) if mcp else []
+    wanted = {rel: argv for rel in built["manifest"].get("mcpFiles", [])} if mcp else {}
     built["mcpMerge"] = _mcp_merge(target, wanted, previous, keep_patterns=args.check)
     if built["mcpMerge"]["opencode"]:
         # What the deploy wrote into the user's `opencode.json`, so a later run takes it out.
@@ -1723,11 +1750,24 @@ def per_user_config(target: Path) -> tuple[list[str], bool]:
                            or "github" in _projections_option(target)[0])
 
 
+def _worktree_of_source(target: Path) -> bool:
+    """`target` is another worktree of the repository that runs from the source now running: the
+    slot a `cq` of one checkout prepares for a build, which runs the source it holds. Only git's own
+    directory says so, which a clone does not share."""
+    home = deploy_tree.source_root().parent
+    folder = os.path.join(os.path.realpath(target), "quenching")
+    if not ((home / ".git").exists() and deploy_tree.runs_from_source(home)):
+        return False
+    shared = _common_dir(str(home))
+    return shared is not None and _common_dir(str(target)) == shared and os.path.realpath(folder) == folder
+
+
 def write_bootstrap(target: Path, written: list[str] | None = None,
                     skip: set[str] | frozenset[str] = frozenset()) -> list[str]:
     """Write the bootstrap forwarders of `target`, and nothing else, leaving the paths in `skip` as
     they are."""
-    files = {rel: item for rel, item in forwarder.files().items() if rel not in skip}
+    hosted = deploy_tree.runs_from_source(target) or _worktree_of_source(target)
+    files = {rel: item for rel, item in forwarder.files(hosted).items() if rel not in skip}
     return _write_bootstrap(target, {"bootstrap": files}, written)
 
 

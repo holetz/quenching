@@ -17,7 +17,7 @@ from quenching.common.git import _git_run
 from quenching.common.workspace import CQ
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
-from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.base import ApprovalRead, BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one, stderr
 from quenching.specs.config import load_config, resolve_type_key
 from quenching.specs.parse import derive_info, execution
@@ -518,18 +518,18 @@ def _revoke_under_lease(args, root: str, backend, info: dict, reason: str, by: s
     """The record written, with the spec's lease held from before the read to after the push;
     raises `BackendRefusal`."""
     try:
-        store = claims.Store(root)
-        if store.scope != "remote":
+        store = claims.open_store(root)
+        if store.scope not in ("remote", "store"):
             raise BackendRefusal(_unreachable("there is no `origin`"))
         me = claims.holder_of(claims.machine_id(root), claims.session_id())
         sha, lease = store.read(info["id"])
-        at = claims.now()
+        at = store.now()
         current = claims.view(lease, me, at) if sha else None
         if current and current["live"]:
             raise BackendRefusal(_started(f"{current['holder']} holds a live lease until "
                                           f"{current['expires']}"))
-        mine = store.make(claims.new_lease(info["id"], me, None, claims.REVOKE_MINUTES, at,
-                                           stage=claims.REVOKE_STAGE))
+        mine = claims.new_lease(info["id"], me, None, claims.REVOKE_MINUTES, at,
+                                stage=claims.REVOKE_STAGE)
         if not store.swap(info["id"], mine, sha):
             raise BackendRefusal(_started("another writer just took the lease"))
     except claims.ClaimError as refused:
@@ -552,7 +552,7 @@ def _revoke_under_lease(args, root: str, backend, info: dict, reason: str, by: s
         backend.write_spec_now(int(info["id"]), judge)
     finally:
         try:
-            store.swap(info["id"], None, mine)
+            store.swap(info["id"], None, mine.held)
         except claims.ClaimError as refused:
             print(f"warning: the revocation's lease stays until it expires: {refused}",
                   file=stderr())
@@ -582,16 +582,69 @@ def _cmd_revoke(args, root: str, out: Emitter, backend, info: dict) -> int:
     return 0
 
 
-def _reapproval_refusal(backend, info: dict, by: str) -> dict | None:
+def read_before_approval(args, root: str) -> None:
+    """Make the one read of the remote of `record <id> approved` and leave it in `args`, before the
+    command reads anything of the store. A plain read makes it only in a clone that was told a
+    revocation is under way."""
+    spec = str(args.spec).lstrip("#")
+    backend, err = open_backend(root)
+    if err or not spec.isdigit():
+        return
+    told = getattr(backend, "told_of_revocation", None)
+    if args.set or (told and told(int(spec))):
+        args.approval_read = _approval_read(root, backend, spec)
+
+
+def _approval_read(root: str, backend, spec: str) -> ApprovalRead:
+    """A store with no copy in this clone answers its lease alone: the document is read after it, so
+    a revocation that ends between the two shows there."""
+    if own := getattr(backend, "read_for_approval", None):
+        read = own(int(spec))
+    else:
+        try:
+            store = claims.open_store(root)
+            sha, lease = store.read(spec)
+            read = ApprovalRead(revoking=bool(sha) and claims.revoking(claims.view(lease, "", store.now())),
+                                lease_unread=bool(sha) and not lease)
+        except claims.ClaimError as refused:
+            read = ApprovalRead(unread=str(refused))
+    if read.unread:
+        print(f"warning: whether the approval of spec {spec} was taken back, or is being, was not "
+              f"checked, and the answer is from what this machine holds: {read.unread}", file=stderr())
+    return read
+
+
+def _approval_refusal(read: ApprovalRead, info: dict, expect: str | None) -> dict | None:
+    """Why `approved` is not stamped on what the one read of the remote found."""
+    if read.revoking:
+        return REVOKING
+    if read.lease_unread:
+        return {"code": "sp-record-lease-unread",
+                "message": f"spec {info['id']} has a lease that could not be read, so nobody can say "
+                           "whether its approval is being revoked, and nothing was approved; run it again, "
+                           f"and if it stays so, replace the lease with `{CQ} specs claim acquire "
+                           f"{info['id']}` and free it with `{CQ} specs claim release {info['id']}`"}
+    told, held = read.told, info["frontmatter"].get("revoked")
+    # Who answers with `--expect` already said what they read, this revocation included.
+    if not told or (expect is not None and held == told):
+        return None
+    told = told if isinstance(told, dict) else {}
+    again = "a person who still wants the build approves it again" if held == read.told else \
+        f"this clone holds unsent writes on the spec that conflict with it: `{CQ} specs push` names them"
+    return {"code": "sp-record-revoked", "revoked": read.told,
+            "message": f"the approval of spec {info['id']} was revoked on {told.get('date') or 'no date'} by "
+                       f"{told.get('person') or told.get('by') or 'nobody recorded'}: "
+                       f"{told.get('reason') or 'no reason recorded'}. This clone did not hold that until "
+                       f"now, so nothing was written; {again}"}
+
+
+def _reapproval_refusal(shared: dict | None, info: dict, by: str) -> dict | None:
     """After a revocation only a person approves, so no autonomous run undoes it. A stamp that
-    claims none is judged on the fetched spec too: this clone may not know the revocation."""
+    claims none is judged on everybody's document too: this clone's may conflict with it."""
     if by in PERSON_BY:
         return None
-    if not info["frontmatter"].get("revoked") and str(info["id"]).isdigit():
-        try:
-            info = backend.read_spec_fetched(int(info["id"])) or info
-        except (AttributeError, BackendRefusal):
-            pass
+    if not info["frontmatter"].get("revoked"):
+        info = shared or info
     if not info["frontmatter"].get("revoked"):
         return None
     return {"code": "sp-approved-revoked",
@@ -599,17 +652,22 @@ def _reapproval_refusal(backend, info: dict, by: str) -> dict | None:
                        f"approves it: by={' or by='.join(PERSON_BY)}, not by={by}"}
 
 
+REVOKING = {"code": "sp-record-revoking",
+            "message": "the approval is being revoked now; read the spec again"}
+
+
 def _revoking_refusal(root: str, info: dict) -> dict | None:
-    """Why neither `approved:` nor `branch:` is stamped while a revocation is under way. A remote
+    """Why `branch:` is not stamped while a revocation is under way. A remote
     that does not answer refuses nothing, as an unreserved build goes on."""
     if str(info["id"]).isdigit():
         try:
-            sha, lease = claims.Store(root).read(info["id"])
+            store = claims.open_store(root)
+            sha, lease = store.read(info["id"])
+            at = store.now()
         except claims.ClaimError:
             return None
-        if sha and claims.revoking(claims.view(lease, "", claims.now())):
-            return {"code": "sp-record-revoking",
-                    "message": "the approval is being revoked now; read the spec again"}
+        if sha and claims.revoking(claims.view(lease, "", at)):
+            return REVOKING
     return None
 
 
@@ -719,7 +777,14 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                      f"refused: {refusal['message']}")
             return 2
 
+    read = getattr(args, "approval_read", None)
     if not args.set:
+        if read and read.unread and read.revoking:
+            message = ("the approval was being revoked when the remote last answered, and it does not "
+                       "answer now, so this clone's copy does not say whether the approval stands")
+            out.emit(args.json, {"ok": False, "record": args.name, **REVOKING, "message": message},
+                     f"refused: {message}")
+            return 2
         if args.json:
             print(json.dumps({"ok": current is not None, "id": info["id"],
                               "record": args.name, "value": current},
@@ -738,13 +803,18 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                  f"refused: `{args.name}:` is not written through this command")
         return 2
     # Before the write-once answer: the approval being taken back still reads as given.
-    if args.name == "approved" and (refusal := _revoking_refusal(root, info)):
-        out.emit(args.json, {"ok": False, "record": args.name, **refusal},
-                 f"refused: {refusal['message']}")
-        return 2
+    if args.name == "approved":
+        if read is None:
+            read = _approval_read(root, backend, str(info["id"])) if str(info["id"]).isdigit() else ApprovalRead()
+        if refusal := _approval_refusal(read, info, expect):
+            out.emit(args.json, {"ok": False, "record": args.name, **refusal},
+                     f"refused: {refusal['message']}")
+            return 2
+    unchecked = {"notChecked": read.unread} if read and read.unread else {}
     if rspec.get("writeOnce") and current and supersede is None:
         if _restates(current, args.set):
-            out.emit(args.json, {"ok": True, "id": info["id"], "record": args.name, "value": current},
+            out.emit(args.json, {"ok": True, "id": info["id"], "record": args.name, "value": current,
+                                 **unchecked},
                      f"{info['id']} — {args.name}: {current}  (unchanged)")
             return 0
         out.emit(args.json,
@@ -840,7 +910,7 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                       "given": merged.get("until"), "message": message},
                      f"refused: {message}")
             return 2
-    if args.name == "approved" and (refusal := _reapproval_refusal(backend, info,
+    if args.name == "approved" and (refusal := _reapproval_refusal(read.shared, info,
                                                                    merged.get("by", "human"))):
         out.emit(args.json, {"ok": False, "record": args.name, **refusal},
                  f"refused: {refusal['message']}")
@@ -888,7 +958,7 @@ def cmd_record(args, root: str, out: Emitter) -> int:
         text = drop_frontmatter_record(text, "reviewed")
     backend.write_spec(info, text)
     out.emit(args.json,
-             {"ok": True, "id": info["id"], "record": args.name, "value": ordered},
+             {"ok": True, "id": info["id"], "record": args.name, "value": ordered, **unchecked},
              f"{info['id']} — {args.name}: "
              f"{{{', '.join(f'{k}: {v}' for k, v in ordered.items())}}}")
     return 0

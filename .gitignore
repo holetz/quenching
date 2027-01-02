@@ -20,6 +20,9 @@ settings.local.json
 # Documentation pipeline plan-of-record (target-repo scratch, outside docs_dir)
 .quenching/
 
+# The shared work area (`shared.workArea`): a link in every checkout, so no trailing slash.
+.tmp
+
 # Local caches.
 .cache/
 # Throwaway experiment directories.

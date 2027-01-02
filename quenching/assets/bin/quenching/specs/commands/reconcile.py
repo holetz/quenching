@@ -173,7 +173,7 @@ def _release_terminal_claims(backend, root: str, remote: str, write: bool,
     has a `merge` record that cannot be read, or is in `unproven`, the ids whose merge the
     records or the git do not prove. Git that cannot answer is `available: False`."""
     try:
-        store = claims.Store(root, remote)
+        store = claims.open_store(root, remote)
         heads = store.heads()
     except (claims.ClaimError, OSError, subprocess.SubprocessError):
         return {"available": False, "released": []}

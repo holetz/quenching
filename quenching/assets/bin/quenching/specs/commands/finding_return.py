@@ -103,7 +103,7 @@ def cmd_finding_return(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, _refusal(
             "sp-scope-conflict", "`--plan` and `--by` go with `--write`; nothing was sent"))
     backend = _store(root)
-    if backend.name != "git":
+    if not backend.holds_elements:
         return answer()
     if model.is_home(origin_url(find_repo_root(root))):
         return answer(home=True)
@@ -147,5 +147,5 @@ def cmd_finding_return(args, root: str, out: Emitter) -> int:
     except BackendRefusal as refused:
         code = refused.err["code"]
         return answer(kept=f"the store of quenching: {code}: {refused.err['message']}",
-                      unconfirmed=code == "sp-git-push-unanswered")
+                      unconfirmed=refused.kind == "unanswered")
     return answer(**done, waiting=[])

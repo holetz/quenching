@@ -154,7 +154,9 @@ def _list(args: dict) -> list[str]:
     phase = _choice(args, "phase", (*PHASES, "all"))
     plan = [arg for key in PLAN for arg in (f"--{key}", _text(args, key)) if _text(args, key)]
     unplaced = ["--unplaced"] if _flag(args, "unplaced") else []
+    sections = _headings(args, "sections")
     return (argv + (["--phase", phase] if phase else []) + _scope(args) + plan + unplaced
+            + (["--sections", sections] if sections else [])
             + _contract(args))
 
 
@@ -200,10 +202,9 @@ def _show(args: dict) -> list[str]:
     return argv + (["--full"] if full else [])
 
 
-def _headings(args: dict) -> str | None:
-    """`headings` as the CLI's one comma-separated argument, given a string or a list of headings."""
-    key = "headings"
-    if args.get("heading") is not None:
+def _headings(args: dict, key: str = "headings") -> str | None:
+    """`key` as the CLI's one comma-separated argument, given a string or a list of headings."""
+    if key == "headings" and args.get("heading") is not None:
         if args.get("headings") is not None:
             raise ToolArgs("give `headings` or `heading`, not both")
         key = "heading"
@@ -315,9 +316,11 @@ TOOLS: dict[str, tuple] = {
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
         "`team`, `area`, `owner`, `assignee` narrow it to a scope, `milestone` to a "
         "plan, and add both to each row; `type` to one `workItemType`; `unplaced` to the open "
-        "specs with no milestone, project or due.",
+        "specs with no milestone, project or due. `sections` (headings) adds their text.",
         _schema({"phase": {"type": "string", "enum": [*PHASES, "all"]}, **PAGE, **SCOPE, **PLAN,
-                 "unplaced": {"type": "boolean"}, **CONTRACT}),
+                 "unplaced": {"type": "boolean"},
+                 "sections": {"type": ["string", "array"], "items": {"type": "string"},
+                              "maxItems": MAX_SECTIONS}, **CONTRACT}),
         _list,
         "specs"),
     "specs_status": (
@@ -672,11 +675,13 @@ def _gate_record(args: dict, root: str | None = None) -> str | None:
 
 def _revocation_note(spec: str, root: str) -> str:
     """What the person confirming an approval must know: that it was revoked, read after a fetch.
-    A remote that does not answer is said, never taken for no revocation."""
+    A remote that does not answer in the time an approval waits is said, never taken for no
+    revocation."""
     if not str(spec).isdigit():
         return ""
+    from quenching.common.git import deadline
     from quenching.specs.backends import open_backend
-    from quenching.specs.backends.base import BackendRefusal
+    from quenching.specs.backends.base import FRESH_FETCH_S, BackendRefusal
     from quenching.specs.parse.records import is_revoked
 
     backend, err = open_backend(root)
@@ -685,7 +690,8 @@ def _revocation_note(spec: str, root: str) -> str:
         return ""
     unseen = ""
     try:
-        info = fetched(int(spec))
+        with deadline(FRESH_FETCH_S):
+            info = fetched(int(spec))
     except BackendRefusal:
         unseen = ("The remote could not be read, so a revocation sent from another machine may "
                   "not show here. ")
@@ -700,14 +706,23 @@ def _revocation_note(spec: str, root: str) -> str:
 
 
 def _preflight_record(args: dict, root: str) -> dict | None:
-    """`approved` only on a spec that met the ready gate: refuse before asking the human."""
-    if _record_name(args) != "approved" or args.get("revoke") is not None:
+    """`approved` only on a spec that met the ready gate: refuse before asking the human. Who is
+    not asked is judged by the verb itself, whose one read of the remote comes first."""
+    if _record_name(args) != "approved" or args.get("revoke") is not None or _approved_by(args) != "human":
         return None
-    code, payload, stderr = run_core(["status", "--spec", _id(args, "spec", True)], root)
-    if payload is None or code > 1:
-        return payload or {"ok": False, "code": "mcp-core-failure", "message": stderr}
+    from quenching.common.git import deadline
+    from quenching.specs.backends.base import FRESH_FETCH_S
     from quenching.specs.parse.sections import approval_not_ready
 
+    spec = _id(args, "spec", True)
+    with deadline(FRESH_FETCH_S):       # these fields ask the store alone, and no lease
+        code, payload, stderr = run_core(["status", "--specs", spec, "--fields", "phase,ready"], root)
+    if code == 0 and payload:
+        payload = payload["specs"][0]
+        if payload.get("found") is False:       # `status` of the spec alone says why
+            code, payload, stderr = run_core(["status", "--spec", spec], root)
+    if payload is None or code > 1:
+        return payload or {"ok": False, "code": "mcp-core-failure", "message": stderr}
     refusal = approval_not_ready(payload.get("phase"), payload.get("ready") or {})
     return {"ok": False, **refusal} if refusal else None
 

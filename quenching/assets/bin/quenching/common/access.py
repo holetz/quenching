@@ -85,30 +85,40 @@ RETURN_PATTERNS = tuple(f"{prefix} *specs *{RETURN_VERB}*--write*" for prefix in
 BOOTSTRAP_PATTERN = "*bootstrap*--write*"
 
 
-def _allows_setup(rule: str) -> bool:
-    """Whether an `allow` names the setup and covers `cq bootstrap --write`: the rule, with its entry
-    point and the options it spells taken out, is matched against that command."""
+def _covers(rule: str, verb: str, command: str) -> bool:
+    """Whether an `allow` names `verb` and covers the whole write `command`: the rule, with its `cq`
+    entry point rewritten and `--root` taken out, is matched against it. Only `*` is read as a
+    wildcard, and a rule with a comment or a second line covers nothing."""
+    if "#" in rule or "\n" in rule:
+        return False
     text = re.sub(r":\*$", " *", rule.removeprefix("Bash(").removesuffix(")"))
-    text = re.sub(r"^(?:python3? )?\S*\bcq(?:\.cmd)?(?: --root[= ]\S+)?(?= )", "cq", text)
-    text = re.sub(r"bootstrap [^;&|]*--write", "bootstrap --write", text)
-    # The final space is for `--write *`, which also takes the command with nothing after it.
-    return "bootstrap" in text and any(fnmatch.fnmatchcase(f"cq bootstrap --write{end}", text) for end in ("", " "))
+    text = re.sub(r"^(?:python3? )?(?:\S*[/\\])?cq(?:\.cmd)?(?: --root[= ]\S+)?(?= )", "cq", text)
+    # `--root` or any options at all before `--write` leave the write whole.
+    text = re.sub(r"bootstrap(?: --root[= ][^\s;&|]+| \*)+(?= --write)", "bootstrap", text)
+    text = text.replace("[", "[[]").replace("?", "[?]")
+    # The final space is for a trailing ` *`, which also takes the command with nothing after it.
+    return verb in text and any(fnmatch.fnmatchcase(f"{command}{end}", text) for end in ("", " "))
 
 
-# Which rule of the person's, `(effect, rule)`, settles which patterns: nothing is added beside it. For
-# the setup a `deny` or an `ask` of one spelling leaves the others open, and so does an `allow` of less
-# than the write.
-ASKS = ((lambda _effect, rule: RETURN_VERB in rule, RETURN_PATTERNS),
-        (lambda effect, rule: effect == "allow" and _allows_setup(rule), (BOOTSTRAP_PATTERN,)))
-ASK_PATTERNS = tuple(pattern for _settles, patterns_ in ASKS for pattern in patterns_)
+def _settles(verb: str, command: str, rules: list[tuple[str, str]]) -> bool:
+    """An `allow` of the person's covers the write, and no `ask` or `deny` of theirs names the verb."""
+    return (any(effect == "allow" and _covers(rule, verb, command) for effect, rule in rules)
+            and not any(effect != "allow" and verb in rule for effect, rule in rules))
+
+
+# Which rules of the person's, `(effect, rule)`, settle which patterns: nothing is added beside them. A
+# `deny` or an `ask` of one spelling leaves the others open, and so does an `allow` of less than the write.
+ASKS = ((RETURN_VERB, f"cq specs {RETURN_VERB} --write", RETURN_PATTERNS),
+        ("bootstrap", "cq bootstrap --write", (BOOTSTRAP_PATTERN,)))
+ASK_PATTERNS = tuple(pattern for _verb, _command, patterns_ in ASKS for pattern in patterns_)
 CLAUDE_ASK = tuple(f"Bash({pattern})" for pattern in ASK_PATTERNS)
 
 _TIMEOUT = 15
 
 
 def settled(rules: list[tuple[str, str]]) -> set[str]:
-    """The patterns of `ASK_PATTERNS` that a rule of the person's, `(effect, rule)`, already answers."""
-    return {pattern for settles, patterns_ in ASKS if any(settles(effect, rule) for effect, rule in rules)
+    """The patterns of `ASK_PATTERNS` that the person's rules, `(effect, rule)`, already answer."""
+    return {pattern for verb, command, patterns_ in ASKS if _settles(verb, command, rules)
             for pattern in patterns_}
 
 

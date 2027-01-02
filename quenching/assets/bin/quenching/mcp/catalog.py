@@ -124,7 +124,7 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "external", "window open", "window close"),
     "git_window_show": Row("git", ("window", "show"), "read", open_world=True),
     "git_window_check": Row("git", ("window", "check"), "read", open_world=True),
-    **_rows("config", "read", "show", "check", "host", "machine"),
+    **_rows("config", "read", "show", "check", "checkout", "host", "machine"),
     **_rows("config", "write", "init"),
     **_rows("ops", "read", "doctor", "status"),
     **_rows("ops", "write", "registry"),
@@ -177,6 +177,7 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "projects"),
     # Notes between the agents and the managers, with each person's read marks (spec 2792).
     **_rows("specs", "write", "note", "note-read"),
+    **_rows("specs", "write", "request", "triage"),
     **_rows("specs", "read", "notes"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),

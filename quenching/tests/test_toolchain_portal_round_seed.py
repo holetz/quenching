@@ -48,6 +48,13 @@ class PortalRoundSeed(unittest.TestCase):
         self.assertEqual(len(portal_round.DELIVERED), len(days), events)
         self.assertLess(max(days), datetime.datetime.now(datetime.timezone.utc).date().isoformat())
 
+    def test_a_request_is_seeded_in_each_situation(self):
+        listed = self.read("list", "--full", "--phase", "all")
+        rows = [*listed["requests"], *(r["request"] | r for r in listed["specs"] if r.get("request"))]
+        self.assertEqual({"accepted", "abandoned", "waiting-information", "requested"},
+                         {r["situation"] for r in rows})
+        self.assertEqual({title for title, _ in portal_round.REQUESTS}, {r["title"] for r in rows})
+
 
 if __name__ == "__main__":
     unittest.main()

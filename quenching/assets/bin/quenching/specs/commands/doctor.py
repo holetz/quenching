@@ -6,15 +6,16 @@ specs. `doctor`'s contract is to reach the end and report, never to refuse."""
 from __future__ import annotations
 
 import json
-from quenching.common.config import (STORE_KEY_IGNORED, config_name, repository_document,
+from quenching.common import store_mark
+from quenching.common.config import (OWN_STORES, STORE_KEY_IGNORED, config_name, repository_document,
                                      store_declaration)
 from quenching.common.output import flag_value, say as print, shell_line
 from quenching.config.schema import unknown_leaves
 from quenching.common.doctor import configuration_warnings
 from quenching.common.io import duplicate_keys_message
-from quenching.specs.backends import open_backend
+from quenching.specs.backends import open_backend, store_duplicates
+from quenching.specs.backends.pg_transport import Psql
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import store_duplicates
 from quenching.specs.cards import card_choice
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.commands.validate import _finding
@@ -56,13 +57,91 @@ def _element_command(verb: str, ident: str | None) -> str:
     return shell_line(["cq", "specs", verb, *(["--"] if ident.startswith("-") else []), ident])
 
 
+def _postgres_findings(root: str) -> list[dict]:
+    """Whether the database answers, as whom, with which shape and what is missing, and the branch
+    beside it: nothing marked it as moved, or somebody wrote there after the move."""
+    from quenching.common.config import origin_remote
+    from quenching.common.remote import without_credentials
+    from quenching.specs.backends import unmarked_branch
+    from quenching.specs.backends.postgres import DERIVED_STEP, REBUILD
+    from quenching.specs.commands.database import missing_lines, read_database
+    from quenching.specs.commands.move_store import named, written_late
+    from quenching.specs.store import postgres_address
+
+    findings = []
+    if unmarked_branch(root):
+        findings.append(_finding(
+            "sp-store-branch-unmarked", "warn",
+            "the repository names the Postgres store and still has a `quenching` branch that nothing "
+            "marks as moved: what is only there is not read, and an older clone may still write it",
+            path=CONFIG_FILE, remedy="check that its specs are in the database before you delete the branch"))
+    late, ref = written_late(root)
+    if late:
+        findings.append(_finding(
+            "sp-store-late-writes", "warn",
+            f"{len(late)} file(s) of the `quenching` branch changed after its specs moved to the database, by a `cq` "
+            f"that does not know the mark: {named(late)}. Nothing reads them there", path=CONFIG_FILE, paths=late,
+            remedy=f"upgrade that clone; read each with `{shell_line(['git', 'show', f'{ref}:{late[0]}'])}`, take what "
+                   "is worth keeping to the database by the ordinary verbs, and then delete the branch on the "
+                   "remote, or protect it against every push"))
+    address, repository, refusal = postgres_address(root)
+    if refusal:
+        return [*findings, _finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,
+                                    remedy="declare the store and the login it names")]
+    backend, err = open_backend(root)
+    refusal = err or getattr(backend, "undecided", None)
+    if refusal:
+        findings.append(_finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,
+                                 remedy=refusal.get("remedy") or "repair it and run `cq specs doctor` again"))
+    # A login the CLI or the database turned away is not asked for twice.
+    if err and (err["code"] in ("sp-pg-unreachable", "sp-pg-client") or err["code"].startswith("sp-databricks-")):
+        return findings
+    psql = Psql(address)
+    try:
+        held = read_database(psql, repository)
+        stale = backend.stale() if not err and held["step"] >= DERIVED_STEP and not held["denied"] else {}
+    except BackendRefusal as refused:
+        return findings if err else [*findings, _finding(refused.err["code"], "error", refused.err["message"],
+                                                         path=CONFIG_FILE, remedy="run `cq specs database status`")]
+    finally:
+        psql.close()
+    user = address.named.get("user", held["user"])
+    said = getattr(address.login, "said", None)
+    token = f", logged in with a token of the Databricks CLI (profile {said()['profile']})" if said else ""
+    findings.append(_finding(
+        "sp-pg-status", "info",
+        f"the database at {address.shown('host')}:{address.shown('port')}/{address.shown('database')} answers as "
+        f"{user}{token}: Postgres {held['server']}, shape {held['step']}", path=CONFIG_FILE, user=user,
+        shape=held["step"], server=held["server"], remedy="nothing to do"))
+    for line in missing_lines(held, repository, without_credentials(origin_remote(root)), root, address.login):
+        if err and not held["denied"]:
+            break                       # the refusal above says it
+        findings.append(_finding("sp-pg-missing", "warn", line, path=CONFIG_FILE,
+                                 remedy="a person runs `cq specs database prepare`"))
+    if any(stale.values()):
+        said = ", ".join(f"{count} {name}" for name, count in stale.items())
+        findings.append(_finding(
+            "sp-pg-derived-stale", "warn", "rows that the views of `quenching_v1` read were derived by another "
+            f"version of `cq`, or by none: {said}", path=CONFIG_FILE, stale=stale,
+            remedy=f"a person runs `{REBUILD}`"))
+    return findings
+
+
 def _store_findings(root: str) -> list[dict]:
     """Why the one store does not open, the specs a tracker still holds beside it, and the card nobody
     decided about. Reaching the tracker is this diagnostic's alone: no other verb asks it once the
     branch is there."""
+    if store_declaration(repository_document(root)[0]) == "postgres":
+        return _postgres_findings(root)
     backend, err = open_backend(root)
     refusal = err or getattr(backend, "undecided", None)
     if refusal:
+        if refusal["code"] == "sp-store-config-lost":
+            return [_finding(refusal["code"], "error", refusal["message"], path=refusal["config"],
+                             remedy=f"run `{refusal['remedy']}`, or {store_mark.way_out(root)}")]
+        if refusal["code"] == "sp-store-was-postgres":
+            return [_finding(refusal["code"], "error", refusal["message"], path=refusal["config"],
+                             remedy=refusal["remedy"])]
         if not refusal["code"].startswith("sp-store-tracker-"):
             return []                   # said by the configuration findings
         return [_finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,
@@ -255,7 +334,7 @@ def _step_findings(root: str, cfg: dict) -> list[dict]:
         return []
     from quenching.specs import steps
     try:
-        specs = {str(s["id"]) for s in backend.list_specs(None)}
+        specs = {str(s["id"]) for s in backend.list_specs(None, requests=True)}
     except BackendRefusal:
         specs = None
     known, lost = backend.read_elements("project")
@@ -397,7 +476,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  path=CONFIG_FILE, key=key,
                                  remedy="compare it with the keys `cq config schema` lists, "
                                         "or remove it"))
-    twice = store_duplicates(root) if cfg["backend"] == "git" else []
+    twice = store_duplicates(root) if cfg["backend"] in OWN_STORES else []
     for said in [*configuration_warnings(root),
                  *([duplicate_keys_message("quenching:quenching.json", twice)] if twice else [])]:
         findings.append(_finding("sp-config-layer", "warn", said, path=CONFIG_FILE,
@@ -427,7 +506,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     if cfg.get("hostWrites"):
         findings.append(_finding(
             "sp-host-writes-no-effect", "warn",
-            "`specs.hostWrites` has no effect: the portal no longer ranks, and no write is left for a host",
+            "`specs.hostWrites` has no effect: the portal no longer ranks, and a host opens writes in its own code",
             path=CONFIG_FILE, remedy="remove `specs.hostWrites`; give the direction to "
                                      "`/quenching-specs autopilot` instead"))
     for key in RESERVED_TYPES:
@@ -456,7 +535,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  f"which is not supported and will be refused — no backend "
                                  f"is in effect",
                                  path=CONFIG_FILE, backend=cfg["unknownBackend"],
-                                 remedy="remove the key: the only spec store is `git`"))
+                                 remedy="remove the key, or name `git` or `postgres`"))
     # The config moved to `.claude/`, and a repo that upgrades without moving its file is the
     # one shape where every command keeps working while nothing it declared is read — the
     # silence the two findings above exist to prevent, reappearing one directory over. Named

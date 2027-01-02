@@ -226,7 +226,7 @@ assert.equal(fold.attrs["aria-label"], "Dependências de Dois");
 assert.equal(page.all((n) => "data-ties" in n.attrs).length, 0);
 fold.click(); await rest();
 const [open] = page.all((n) => "data-ties" in n.attrs);
-assert.match(open.text.replace(/\\s+/g, " "), /Depende de Alfa Triagem Libera Gama Bloqueada/);
+assert.match(open.text.replace(/\\s+/g, " "), /Depende de Alfa Capturada Libera Gama Bloqueada/);
 """, EPIC=self.panel.epic(self.ctx, {"id": self.epic}))
 
 
@@ -524,11 +524,11 @@ assert.equal(bar.title, bar["aria-label"]);
 """
         self.draw(look + """
 assert.equal(shown, "? de ao menos 2");
-assert.equal(bar["aria-label"], shown + " concluídas, ao menos 2 em desenho e triagem · fora as de 1 feature não lida");
+assert.equal(bar["aria-label"], shown + " concluídas, ao menos 2 capturadas e em desenho · fora as de 1 feature não lida");
 """, lambda argv: argv[:2] == ["status", self.broken])
         self.draw(look + """
 assert.equal(shown, "0 de 4");
-assert.equal(bar["aria-label"], "4 em desenho e triagem");
+assert.equal(bar["aria-label"], "4 capturadas e em desenho");
 """, lambda argv: False)
 
     def test_with_no_story_read_the_count_is_not_known(self):

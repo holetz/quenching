@@ -19,9 +19,9 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
 from _timing import assert_linear
 from quenching.mcp import cli as mcp_cli
 from quenching.specs import okrs, roles
-from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import task as task_mod
 from quenching.specs.parse.fields import has_email, redact_email
+from _bare_store import BareStore
 
 ADDRESS = "ana.souza@example.test"
 REMOTE = "git@github.com:acme/site.git"
@@ -67,6 +67,26 @@ class TheExemption(unittest.TestCase):
                      "git@example.com:./repo"):
             with self.subTest(text=text):
                 self.assertFalse(has_email(text))
+
+
+class TheScpRemoteOfAnotherUser(unittest.TestCase):
+    """A plain user and a path with a `/` or a `.git` end make an address of git, not an e-mail
+    (spec 3405)."""
+
+    def test_the_address_passes(self):
+        for text in ("deploy@host.example.test:repo/site.git", "ssh_ci@host.example.test:/srv/repo",
+                     "clone deploy@host.example.test:site.git now", "`ci-1@10.example.test:~ana/repo`"):
+            with self.subTest(text=text):
+                self.assertFalse(has_email(text))
+
+    def test_what_is_in_doubt_stays_an_e_mail(self):
+        for text in (f"mailto:{ADDRESS}", "mailto:deploy@host.example.test:a/b",
+                     f"{ADDRESS}:repo/site.git", "ana+x@example.test:a/b", "Ana@example.test:a/b",
+                     "ana@example.test: a/b", "ana@example.test:today", "ana@example.test:22/repo",
+                     "ana@example.test:22", "ssh://ana@example.test:22/repo",
+                     "ana@example.test:x.github.io"):
+            with self.subTest(text=text):
+                self.assertTrue(has_email(text))
 
 
 class TheLinearTime(unittest.TestCase):
@@ -202,7 +222,7 @@ class TheVerbs(unittest.TestCase):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w",
                   encoding="utf-8") as fh:
             json.dump({"specs": {}}, fh)
-        self.backend = MemoryBackend()
+        self.backend = BareStore()
         self.backend.create_spec("plans", SPEC)
         patcher = mock.patch.object(task_mod, "open_backend", return_value=(self.backend, None))
         patcher.start()

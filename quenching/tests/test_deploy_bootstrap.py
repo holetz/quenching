@@ -167,9 +167,10 @@ class TheVerb(Deployed):
         super().setUp()
         self.deploy("--write", "--harness", "claude")
         shutil.rmtree(self.target / ".quenching")  # a fresh clone never has it
-        self.home, self.bin = self.target / "home", self.target / "path"
-        for folder in (self.home, self.bin):
-            folder.mkdir()
+        machine = tempfile.TemporaryDirectory()  # outside the clone: its own programs are not started
+        self.addCleanup(machine.cleanup)
+        self.home, self.bin = self.target / "home", pathlib.Path(machine.name)
+        self.home.mkdir()
         for name, real in (("python3", sys.executable), ("git", shutil.which("git")),
                            ("dirname", shutil.which("dirname"))):
             (self.bin / name).symlink_to(real)

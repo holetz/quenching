@@ -95,7 +95,7 @@ class ConfigFields(unittest.TestCase):
 
     def test_a_store_configuration_that_was_not_read_is_named_without_being_asked(self):
         unread = {"code": "sp-role-policy-unread", "exit": 2, "message": "not read"}
-        with mock.patch("quenching.specs.backends.git.held_config", lambda root: ({}, unread)):
+        with mock.patch("quenching.specs.backends.held_config", lambda root: ({}, unread)):
             code, out = self.run_cq("--fields", "people")
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(out), {"ok": True, "people": [], "configUnread": unread})

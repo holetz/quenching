@@ -12,8 +12,8 @@ from quenching.git.ignored import declared_regenerable
 from quenching.specs.backends.base import stamp_refusal
 from quenching.specs.commands.output import Emitter
 from quenching.specs.release import (
-    SEMVER_RE, breaking_refusal, bump_release_artifacts, dirty_paths, newly_tracked, regenerate_copies, repo_release_artifacts,
-    rollback_release, stamp_released_version, stamp_upgrade_actions, untracked_files,
+    SEMVER_RE, breaking_refusal, bump_release_artifacts, dirty_paths, foreign_worktree, newly_tracked, regenerate_copies, repo_release_artifacts,
+    rollback_release, stamp_released_version, stamp_upgrade_actions, surface_left, untracked_files,
 )
 
 
@@ -87,6 +87,9 @@ def cmd_release(args, root: str, out: Emitter) -> int:
                                                f"primary branch '{primary}' — the "
                                                f"bump must be committed on the primary "
                                                f"branch so the release tag carries it"})
+
+    if other := foreign_worktree(repo, new_version):
+        return out.emit_err(args.json, {"code": "sp-release-other-worktree", "exit": 2, "message": other})
 
     rules = declared_regenerable(cfg)
     try:
@@ -200,11 +203,13 @@ def cmd_release(args, root: str, out: Emitter) -> int:
                                                    "(published or no longer HEAD); not undone"})
 
     released = _stamp_version(root, new_version)
+    left = surface_left(repo)
     out.emit(args.json,
              {"ok": True, "oldVersion": result["oldVersion"], "newVersion": new_version,
               "branch": primary, "commit": commit_hash,
               "artifacts": result["artifacts"], "tag": new_version, "subject": subject, "notes": notes,
-              "releasedVersion": released, "upgradeActions": upgrades},
+              "releasedVersion": released, "upgradeActions": upgrades,
+              **({"surfaceLeft": left} if left else {})},
              f"release: {result['oldVersion']} -> {new_version}, tagged {new_version}; "
-             f"released.version on {len(released['stamped'])} spec(s)")
+             f"released.version on {len(released['stamped'])} spec(s)" + (f"\n{left}" if left else ""))
     return 0

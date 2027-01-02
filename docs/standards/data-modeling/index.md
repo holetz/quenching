@@ -8,6 +8,10 @@ How the data is modeled — grain, keys, joins, catalog/schema choice, historiza
 [catalog/](../../catalog/index.md). One standard per file (files, not sub-folders); each
 carries `type: standard` + a derived `resource:`; add each to [../index.md](../index.md).
 
+## Standards
+
+- [Views of the Postgres spec store](spec-store-views.md) — what a query may rely on, and how it changes.
+
 ## Candidate sub-standards
 
 Break this subject **one concept per file**. The method evaluates each candidate against

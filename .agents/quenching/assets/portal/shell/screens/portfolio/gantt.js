@@ -20,7 +20,7 @@ const MONTH = [tr("jan"), tr("fev"), tr("mar"), tr("abr"), tr("mai"), tr("jun"),
 // Em inglês o ano vai inteiro: "Dec 26" seria um dia.
 const monthYear = (d) => `${MONTH[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(LANGUAGE === "en" ? 0 : 2)}`;
 const weekStart = (d) => (LANGUAGE === "en" ? `${MONTH[d.getUTCMonth()]} ${d.getUTCDate()}` : `${iso(d).slice(8)}.${iso(d).slice(5, 7)}`);
-export const STATE = { done: tr("Concluída"), build: tr("Execução e revisão"), design: tr("Desenho e triagem"), blocked: tr("Bloqueada"), unmerged: tr("Sem merge"), unread: tr("Não lida"), dropped: tr("Abandonada") };
+export const STATE = { done: tr("Concluída"), build: tr("Execução e revisão"), design: tr("Capturada e desenho"), blocked: tr("Bloqueada"), unmerged: tr("Sem merge"), unread: tr("Não lida"), dropped: tr("Abandonada") };
 const FILL = { done: "ok", build: "running", design: "", blocked: "critical", unmerged: "attention", unread: "", dropped: "" };
 const MODES = [["marcos", tr("Marcos")], ["epicos", tr("Épicos")], ["times", tr("Times")], ["carga", tr("Carga")]];
 // Os filtros de cada modo. A saúde fica fora: esta leitura não a tem.
@@ -102,8 +102,8 @@ const linesText = (rows, hidden) => [trn("{n} linha", "{n} linhas", rows.length)
 // grupo inteiro; um filtro escolhe as linhas dele, e o grupo fica enquanto tem uma escolhida, mesmo que escondida.
 export function groupsOf(data, mode, filters) {
   const items = data.items;
-  const { [GROUP_BY[mode]]: group, ...own } = filters;
-  const narrow = choosing(own);
+  const { [GROUP_BY[mode]]: group, ...others } = filters;
+  const narrow = choosing(others);
   // A linha passa por todos, o que escolhe o grupo também: uma story de outro time não segura a feature no grupo.
   const keep = (i) => passes(i, filters);
   const picked = (groups) => (group ? groups.filter((g) => g.key === group) : groups);
@@ -151,7 +151,7 @@ export function groupsOf(data, mode, filters) {
     .sort((a, b) => (b.level === "feature") - (a.level === "feature"))
     .map((i) => (i.level === "feature" ? featureRow(i.id) : storyRow(i)));
   // Uma feature fica por ela ou por uma story dela.
-  const kept = (rows) => rows.filter(({ item: i }) => keep(i) || (i.level === "feature" && i.state !== "dropped" && features.get(i.id).some(keep)));
+  const kept = (rows, by = keep) => rows.filter(({ item: i }) => by(i) || (i.level === "feature" && i.state !== "dropped" && features.get(i.id).some(by)));
   const groupBar = (rows) => {
     const range = union(rows.map((r) => shown(r.item)));
     // A contagem do Portfólio: cada story uma vez, uma feature valendo pelas dela.
@@ -168,6 +168,14 @@ export function groupsOf(data, mode, filters) {
   const counted = (members) => rowsOf(members).filter((r) => unhidden(r.item) || r.item.state !== "dropped");
   const concealed = (rows) => rows.length - visible(rows).length;
   if (mode === "epicos") {
+    // Fora de épico: a spec sem épico e a que só tem épicos já concluídos, que nenhum grupo desenha.
+    const drawn = new Set(data.epics.map((e) => e.id));
+    const through = (i, name) => [i, ...i.features.map((f) => items[f])].flatMap((x) => (x && x[name]) || []);
+    const loose = Object.values(items).filter((i) => i.level !== "epic" && !through(i, "epics").some((id) => drawn.has(id)));
+    // Dessas, a linha cujo épico concluído está sob um aberto (`under`) é desenhada no aberto, e não entra nas contas dele.
+    const looseRows = visible(rowsOf(loose.filter(seen)));
+    const above = (r) => through(r.item, "under").filter((id) => drawn.has(id));
+    const moved = new Set(looseRows.filter((r) => above(r).length).map((r) => r.item.id));
     const byEpic = data.epics.map((e, n) => {
       const listed = Object.values(items).filter((i) => i.epics.includes(e.id));
       // Uma feature abandonada sai das contas; as stories dela entram no épico como linhas próprias.
@@ -183,17 +191,13 @@ export function groupsOf(data, mode, filters) {
       // Como no Portfólio: só o que falta segura a data do épico.
       const next = data.milestones.find((m) => !m.done && m.due && m.stories.some((id) => items[id] && !["done", "dropped"].includes(items[id].state)
         && members.some((x) => x.id === id || items[id].features.includes(x.id))));
+      // O filtro de épico já escolheu o grupo: estas linhas passam pelos outros.
+      const brought = kept(looseRows.filter((r) => above(r).includes(e.id)), (i) => passes(i, others));
       return { key: e.id, date: String(n + 1).padStart(2, "0"), title: e.title, sub: [lead, counts, bar ? `${Math.round(bar.share * 100)}%` : ""].filter(Boolean).join(" · "),
-        bar, rows: visible(kept(rows)), chosen: kept(rows).length, due: next && next.due, href: detailHref("spec", e.id) };
+        bar, rows: [...visible(kept(rows)), ...brought], chosen: kept(rows).length + brought.length, due: next && next.due, href: detailHref("spec", e.id) };
     }).filter((g) => g.chosen);
-    // Fora de épico: a spec sem épico e a aberta cujos épicos já foram concluídos, que nenhum grupo acima desenha.
-    const drawn = new Set(data.epics.map((e) => e.id));
-    const loose = Object.values(items).filter((i) => {
-      const held = [...i.epics, ...i.features.flatMap((f) => (items[f] ? items[f].epics : []))];
-      return i.level !== "epic" && (isConcluded(i) ? !held.length : !held.some((id) => drawn.has(id)));
-    });
-    const rows = visible(rowsOf(loose.filter(seen)));
-    const all = counted(loose);
+    const rows = looseRows.filter((r) => !moved.has(r.item.id));
+    const all = counted(loose).filter((r) => !moved.has(r.item.id));
     const outside = { key: "none", title: tr("Fora de épico"), sub: linesText(rows, concealed(all)), bar: groupBar(rows), rows: kept(rows) };
     return picked(kept(all).length ? [...byEpic, outside] : byEpic);
   }

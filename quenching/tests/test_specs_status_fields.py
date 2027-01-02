@@ -72,7 +72,7 @@ class StatusFields(unittest.TestCase):
     def test_the_declared_fields_are_the_payload_keys(self):
         full = json.loads(self.run_cq("1", "--json")[1])
         self.assertEqual(set(full) | {"composition", "objectives", "notes", "openBlock", "repair", "afterApproval", "revoked",
-                                      "steps", "stepsUnread"}, set(STATUS_FIELDS))
+                                      "steps", "stepsUnread", "request"}, set(STATUS_FIELDS))
 
     def test_steps_is_a_field_though_a_spec_without_steps_has_none(self):
         code, out = self.run_cq("1", "--fields", "steps,stepsUnread")

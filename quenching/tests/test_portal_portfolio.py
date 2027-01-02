@@ -75,12 +75,14 @@ x
 class StoreCase(unittest.TestCase):
     """Three specs with dates (one blocked) under an epic, a second epic with no members, and one undated spec."""
 
+    STORE = MemoryBackend
+
     def setUp(self):
         tmp = tempfile.mkdtemp(prefix="quenching-portfolio-")
         self.addCleanup(shutil.rmtree, tmp, True)
         subprocess.run(["git", "init", "-q", tmp], check=True)
         self.root = find_repo_root(os.path.realpath(tmp))
-        self.backend = MemoryBackend()
+        self.backend = self.STORE()
         backends_mod._BACKEND_CACHE.clear()
         backends_mod._BACKEND_CACHE[self.root] = self.backend
         self.addCleanup(backends_mod._BACKEND_CACHE.clear)
@@ -123,11 +125,28 @@ class Contract(StoreCase):
                           "project-new": "plan", "project-edit": "plan", "project-link": "plan",
                           "project-remove": "plan"})
         self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos", "projeto", "effort-milestone",
-                                                   "effort-project", "projects", "project-form"})
+                                                   "effort-project", "projects", "project-form", "date-changes", "simulate"})
 
     def test_without_the_store_loan_the_panel_is_unavailable(self):
         self.assertTrue(portfolio.Portfolio(loan=object()).available(self.ctx))
         self.assertIsNone(self.panel.available(self.ctx))
+
+
+class PlaceElsewhere(StoreCase):
+    def test_a_spec_of_another_repository_is_a_422_and_nothing_is_written(self):
+        asked = []
+
+        class Loan:
+            def verb(self, root, argv, stdin=None):
+                asked.append(argv[0])
+                return store_loan.verb(root, argv, stdin)
+
+        for chosen in (["acme/secret#1"], [self.alfa, "acme/secret#1"]):
+            with self.subTest(specs=chosen):
+                with self.assertRaises(pm.Refused) as refused:
+                    portfolio.Portfolio(loan=Loan()).place(self.ctx, {"specs": chosen, "milestones": ["m1"]})
+                self.assertEqual((422, "sp-portal-bad-input"), (refused.exception.status, refused.exception.code))
+        self.assertNotIn("place", asked)
 
 
 class Portfolio(StoreCase):
@@ -253,6 +272,7 @@ class Unread(StoreCase):
         self.assertEqual(["unread"], [s["lane"] for s in seen["loose_stories"]])
         progress, = (m for m in self.panel.summary(self.ctx).metrics if m.label == "Avanço dos épicos")
         self.assertRegex(progress.text, r"^\? de \d+ stories concluídas · 1 não lida$")
+        self.assertEqual("?", progress.value)
 
     def test_the_home_number_is_a_floor_without_an_epic_that_was_not_read(self):
         def progress(refuse):
@@ -260,10 +280,11 @@ class Unread(StoreCase):
             return next(m for m in metrics if m.label == "Avanço dos épicos")
 
         whole = progress(lambda argv: False)
-        self.assertEqual(("", "0 de 3 stories concluídas", (("done", 0), ("todo", 3), ("unknown", 0))), (whole.unit, whole.text, whole.bar))
+        self.assertEqual(("0%", "", "0 de 3 stories concluídas", (("done", 0), ("todo", 3), ("unknown", 0))),
+                         (whole.value, whole.unit, whole.text, whole.bar))
         lost = progress(lambda argv: argv[:2] == ["status", self.empty])
-        self.assertEqual(("nos épicos lidos", "? de ao menos 3 stories concluídas · 1 épico não lido", ()),
-                         (lost.unit, lost.text, lost.bar))
+        self.assertEqual(("?", "nos épicos lidos", "? de ao menos 3 stories concluídas · 1 épico não lido", ()),
+                         (lost.value, lost.unit, lost.text, lost.bar))
 
 
     def test_the_summary_is_partial_only_when_an_epic_or_a_member_was_not_read(self):

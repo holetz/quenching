@@ -422,6 +422,10 @@ has a limit: a test that unsets one of them, or builds a child's environment by 
 home can still reach the real store, and so can a module run alone through `unittest` without
 importing `_paths`.
 
+**A test does not change `os.environ` while a thread it started may start a program**: the start fails
+with EFAULT (spec 3406). A test that serves writes it through `quenching/tests/_environment.py`,
+and `conftest.py` fails by name the test that writes it while such a thread is up, or leaves a send alive (spec 3409).
+
 **The next slowest are not worth a cut for time alone.** In the same run (3.11 / 3.13; suite wall
 851 / 508 s, 3149 / 1865 summed test seconds) the longest tests are the three of
 `test_functional_checks_isolation.py` at 31-33 / 18 s each, 95 / 55 s together,
@@ -482,6 +486,9 @@ reports them with the command that closes them instead of editing the runner.
 `.quenching/gate/<scope>.log` and prints only the end, so a session does not pay for the log. Declare
 `"rerun"` beside `scopes` with the command that repeats only what failed (`npx jest
 --onlyFailures`): a red run names it.
+
+On Windows a scope's program written as a bare name is looked for in `PATH` alone: write
+`./gradlew.bat` for a file at the top (inside a git hook or `shared.dispatch.bodies`, `.\gradlew`).
 
 On a clean tree, `close` and `ci` also leave the record that `cq git pr merge` accepts where the
 project does not demand CI (`shared.ci.enforce`): `ci` for any branch, `close` only for the

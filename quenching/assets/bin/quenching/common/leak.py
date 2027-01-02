@@ -62,6 +62,8 @@ DENYLIST_ENV = "QUENCHING_DENYLIST_FILE"
 ZERO_SHA = "0" * 40
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 EXCERPT_CHARS = 160
+# The footer that closes the key `private-key` knows by its header: what lies between is its body.
+_KEY_END = re.compile(r"-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----")
 # What would let a printed name make a line of its own, or write over one.
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -199,11 +201,16 @@ def _declared_path(root: str, declared: dict) -> Path:
 
 
 def _committable(root: str, path: str) -> bool:
-    """Whether `path` is in a checkout of the repository and git does not ignore it. Only a path
-    inside one costs a process."""
+    """Whether the file `path` ends at is in a checkout of the repository and git does not ignore it.
+    Only a path inside one costs a process."""
+    return _unignored(root, os.path.realpath(path))
+
+
+def _unignored(root: str, real: str) -> bool:
+    """`_committable` of a path whose folder is already resolved: a symlink named here is asked
+    about as itself."""
     # Deferred: only a declared list needs it.
     from quenching.common.checkouts import _checkout_root, belongs_to, primary_twin
-    real = os.path.realpath(path)
     inner = _checkout_root(os.path.dirname(real))
     linked = inner and os.path.isfile(os.path.join(inner, ".git")) and belongs_to(inner, root)
     # The innermost checkout first: the primary ignores the folder its linked worktrees live in.
@@ -322,23 +329,39 @@ def patterns(root: str | None = None, *, generic_only: bool = False,
 
 
 def scan_text(where: str, text: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
-    """Every pattern match in `text`, one finding per line and label."""
+    """Every pattern match in `text`, one finding per line and label. A line inside a private key, after
+    its header and down to its footer, shows none of itself."""
     # A generic pattern that is nowhere in the text is in none of its lines. The other sets are
     # tried line by line: a term of the private list may be anchored to one.
     pats = {label: pattern for label, pattern in pats.items()
             if GENERIC_PATTERNS.get(label) is not pattern or pattern.search(text)}
     findings: list[Finding] = []
+    key = pats.get("private-key")
+    inside = False
     for number, line in enumerate(text.splitlines(), start=1):
         matched = [label for label, pattern in pats.items() if pattern.search(line)]
         if matched:
-            excerpt = _masked(line, pats).strip()[:EXCERPT_CHARS]
+            excerpt = "***" if inside else _masked(line, pats).strip()[:EXCERPT_CHARS]
             findings.extend(Finding(where, number, label, excerpt) for label in matched)
+        if key is not None:
+            inside = _key_open(line, key, inside)
     return findings
 
 
+def _key_open(line: str, header: re.Pattern[str], inside: bool) -> bool:
+    """Whether a private key is still open after `line`: its last header comes after its last footer."""
+    opened = max((m.end() for m in header.finditer(line)), default=None)
+    closed = max((m.end() for m in _KEY_END.finditer(line)), default=None)
+    if opened is None:
+        return inside and closed is None
+    return closed is None or opened > closed
+
+
 def _masked(line: str, pats: dict[str, re.Pattern[str]]) -> str:
-    """`line` with every non-empty span any pattern matches replaced by a mask."""
-    spans = sorted((m.start(), m.end()) for pattern in pats.values()
+    """`line` with every non-empty span any pattern matches replaced by a mask; from a private key
+    header on, the whole rest of the line, which may be the body of the key."""
+    spans = sorted((m.start(), len(line) if label == "private-key" else m.end())
+                   for label, pattern in pats.items()
                    for m in pattern.finditer(line) if m.end() > m.start())
     out, cursor = [], 0
     for start, end in spans:
@@ -551,24 +574,30 @@ def guard_store_name(path: str, root: str | None, refusal: type[Exception]) -> N
 
 
 def pending_refusal(findings: list[Finding], specs: list[int], *, loose_artifact: bool = False,
-                    loose_note: bool = False, ref: str = "", listed: str = "") -> dict:
+                    loose_note: bool = False, targets: list[str] = (), ref: str = "",
+                    listed: str = "") -> dict:
     """The refusal of a store sync whose pending writes match the declared denylist, with what
-    takes each kind out: a spec's writes, an artifact of no spec, a note on no spec. `listed` is
+    takes each kind out: a spec's writes, an artifact of no spec, the notes on a milestone or
+    project (`targets`). `listed` is
     what the drop would delete, one line each."""
     first = findings[0]
     spot = f"at line {first.line} of {first.where}" if first.line else \
         f"in the name of {first.where}"
     ways = []
-    if specs:
-        drop = shell_line(["cq", "specs", "push", *(w for s in specs for w in ("--drop", str(s)))])
-        ways.append(f"`{drop}` discards every unsent write of the spec, its notes included")
+    if specs or targets:
+        # One command: a drop of some of them alone is refused again for the rest.
+        drop = shell_line(["cq", "specs", "push",
+                           *(w for s in (*specs, *targets) for w in ("--drop", str(s)))])
+        what = ["every unsent write of the spec, its notes included"] if specs else []
+        what += ["every unsent note on the milestone or project"] if targets else []
+        ways.append(f"`{drop}` discards {' and '.join(what)}")
     if loose_artifact:
         names = shell_line(["cq", "specs", "artifact", "list"])
         remove = shell_line(["cq", "specs", "artifact", "rm"])
         ways.append(f"`{remove} --name <name>` removes an artifact of no spec (`{names}` names "
                     "it)")
     if loose_note:
-        ways.append("no command discards a note on a milestone, project, objective or step: "
+        ways.append("no command discards a line of no spec, milestone or project: "
                     "whoever keeps the list narrows the term, or deletes the local ref "
                     f"`{ref}`, which loses EVERY unsent write of this clone")
     return {
@@ -701,12 +730,13 @@ def scan_staged(root: str, pats: dict[str, re.Pattern[str]],
     blobs = [(meta.split()[3], path) for meta, path in zip(staged[::2], staged[1::2])
              if meta.split()[1] != "160000"]
     reader = _Reader(pats, unread)
-    for path, blob in _blobs(root, blobs):
+    for path, blob in _blobs(root, blobs, pats):
         findings.extend(reader.scan(path, blob))
     return findings
 
 
-def _blobs(root: str, wanted: list[tuple[str, str]]) -> Iterator[tuple[str, bytes]]:
+def _blobs(root: str, wanted: list[tuple[str, str]],
+           pats: dict[str, re.Pattern[str]]) -> Iterator[tuple[str, bytes]]:
     """`(path, content)` of each `(sha, path)`, one at a time from a single git process."""
     if not wanted:
         return
@@ -719,7 +749,7 @@ def _blobs(root: str, wanted: list[tuple[str, str]]) -> Iterator[tuple[str, byte
             header = reader.stdout.readline().split()
             if len(header) != 3:        # `<sha> missing`, or git ended
                 raise subprocess.CalledProcessError(
-                    128, argv, stderr=f"fatal: cannot read the staged content of {_printable(path)}")
+                    128, argv, stderr=f"fatal: cannot read the staged content of {masked_name(path, pats)}")
             yield path, reader.stdout.read(int(header[2]))
             reader.stdout.read(1)       # the newline that ends each object
 
@@ -813,7 +843,7 @@ def _scan_binary(root: str, commit: str, patch: str, reader: _Reader,
     changes = [change for change in _binary_changes(patch) if change not in judged]
     wanted = [(sha, path) for path, parents, new in changes
               for sha in (new, *parents) if not _is_zero(sha)]
-    read = _blobs(root, wanted)     # one git process for the commit, however many files
+    read = _blobs(root, wanted, reader.pats)     # one git process for the commit, however many files
     for path, parents, new in changes:
         where = f"commit {commit}: {path}"
         try:
@@ -822,7 +852,7 @@ def _scan_binary(root: str, commit: str, patch: str, reader: _Reader,
             reader.skip(where)
             read.close()
             wanted = wanted[_read_past(wanted, new, path):]
-            read = _blobs(root, wanted)
+            read = _blobs(root, wanted, reader.pats)
             continue
         texts = (reader.texts(where, blobs[0]) if _is_binary(blobs[0]) or _wide(blobs[0])
                  else [blobs[0].decode("utf-8", errors="replace")])

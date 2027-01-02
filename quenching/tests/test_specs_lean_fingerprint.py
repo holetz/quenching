@@ -53,7 +53,8 @@ class OldProcessRows(unittest.TestCase):
         self.assertIn("old derivation", self.served_after_editing(None))
 
     def test_a_row_of_older_code_is_not_served(self):
-        for source in ("specs/backends/git.py", "specs/parse/derive.py",
+        for source in ("specs/backends/git.py", "specs/backends/tree.py", "specs/backends/pg_rows.py", "specs/parse/derive.py",
+                       "specs/findings.py", "specs/elements.py", "specs/activity.py",
                        "common/frontmatter.py", "common/text.py"):
             with self.subTest(source=source):
                 self.assertEqual(self.served_after_editing(source), "None")

@@ -50,6 +50,33 @@ class ExcerptMasked(unittest.TestCase):
         self.assertTrue(all("plain text" in f.excerpt for f in found))
 
 
+class KeyMasked(unittest.TestCase):
+    """A refusal shows nothing of a private key: its body is no pattern of its own (spec 3422)."""
+    BEGIN = "-----BEGIN PRIVATE" + " KEY-----"
+    END = "-----END PRIVATE" + " KEY-----"
+    BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKc"
+
+    def scan(self, text: str) -> list:
+        return leak.scan_text("spec", text, dict(leak.GENERIC_PATTERNS))
+
+    def test_the_rest_of_the_header_line_is_masked_and_the_label_and_line_stay(self) -> None:
+        found = self.scan(f"first\nreason {self.BEGIN} {self.BODY}\\n{self.BODY} cpf {CPF}\n")
+        self.assertEqual({("brazilian-cpf", 2), ("private-key", 2)}, {(f.label, f.line) for f in found})
+        for finding in found:
+            self.assertEqual("reason ***", finding.excerpt)
+
+    def test_a_later_line_of_the_key_is_not_repeated_and_one_after_it_is(self) -> None:
+        text = f"{self.BEGIN}\n{self.BODY} {CPF}\n{self.END}\nowner {CPF} here\n"
+        found = self.scan(text)
+        self.assertEqual([("brazilian-cpf", 2, "***"), ("brazilian-cpf", 4, "owner *** here"),
+                          ("private-key", 1, "***")],
+                         sorted((f.label, f.line, f.excerpt) for f in found))
+
+    def test_a_key_opened_after_one_that_closed_on_its_line_is_still_open(self) -> None:
+        found = self.scan(f"{self.BEGIN} x {self.END} {self.BEGIN}\n{self.BODY} {CPF}\n")
+        self.assertEqual(["***"], [f.excerpt for f in found if f.line == 2])
+
+
 class PathMasked(unittest.TestCase):
     """A content finding shows the path masked, as the finding about a name does (spec 3338)."""
 
@@ -89,6 +116,27 @@ class PathMasked(unittest.TestCase):
         pushed = leak.scan_push(self.root, f"refs/heads/m {sha} refs/heads/m {leak.ZERO_SHA}\n", pats)
         # The text files share the patch's one finding per added line; each binary is its own.
         self.check(pushed, secrets, 4)
+
+
+class RemovedLineBeforeAnAddedOne(PathMasked):
+    test_staged_all_and_push_show_no_secret_of_a_file_or_folder_name = None
+
+    def test_push_refuses_a_key_added_after_a_removed_line_that_ends_in_a_line_break(self) -> None:
+        # `-- old` then `++ id <key>` reads as `--- old` and `+++ id <key>`, the head of a file, unless
+        # the line break that ends the removed line is a row of its own.
+        file = pathlib.Path(self.root, "a.md")
+        for number, ending in enumerate(("\x0c", "\u2028")):
+            with self.subTest(ending=repr(ending)):
+                file.write_bytes(f"-- old{number}{ending}\n".encode())
+                self.git("add", "-A")
+                self.git("commit", "-q", "--no-verify", "-m", "old")
+                old = self.git("rev-parse", "HEAD").strip()
+                file.write_bytes(f"++ id {PAT}\n".encode())
+                self.git("commit", "-qam", "new", "--no-verify")
+                new = self.git("rev-parse", "HEAD").strip()
+                found = leak.scan_push(self.root, f"refs/heads/m {new} refs/heads/m {old}\n",
+                                       dict(leak.GENERIC_PATTERNS))
+                self.assertEqual(["databricks-pat"], [f.label for f in found])
 
 
 class LooseApostrophe(unittest.TestCase):

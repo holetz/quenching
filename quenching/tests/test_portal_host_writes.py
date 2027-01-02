@@ -1,5 +1,6 @@
-"""A host that still asks to rank (`writes=("rank",)`, `specs.hostWrites`): the portal starts, offers no write and
-keeps the store as it was. Real portal, real loan and a temporary bare remote."""
+"""A host over a git store opens no write: one that still asks to rank (`writes=("rank",)`, `specs.hostWrites`) starts,
+offers none and keeps the store as it was, and one that names a write does not start. Real portal, real loan and a
+temporary bare remote."""
 
 import contextlib
 import io
@@ -12,17 +13,12 @@ from test_specs_store_loan_write import SHARED, Hosted
 from quenching.common import lent
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
-from quenching.specs import store_loan
+from quenching.portal.extension import HostRefused
+from quenching.specs import roles, store_loan
 
 ORIGIN = "https://portal.example.com"
-#: Every write the portal has or had: each is refused or gone.
-WRITES = ("tarefas/rank", "portfolio/rank", "portfolio/milestone-order", "tarefas/capture", "portfolio/epic-new",
-          "portfolio/epic-team", "portfolio/owner", "portfolio/place",
-          "tarefas/owner", "tarefas/due", "tarefas/milestone-unlink",
-          "tarefas/approve", "tarefas/note", "tarefas/effort", "tarefas/milestone-link", "tarefas/child-new",
-          "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-owner",
-          "portfolio/milestone-link", "okrs/objective",
-          "revisao/message")
+#: The writes the portal had: each is gone. The ones it has come from the panels.
+GONE = ("tarefas/rank", "portfolio/rank", "portfolio/milestone-order", "portfolio/epic-new")
 
 
 class AHostThatAsksToRank(Hosted):
@@ -40,6 +36,15 @@ class AHostThatAsksToRank(Hosted):
         self.portal = srv.Portal(self.root, store=backend, lender=store_loan, writes=("rank",), origin=ORIGIN,
                                  name="Portal", caller=lambda request: bruno)
 
+    def test_a_host_that_opens_a_write_does_not_start_and_is_told_why(self):
+        for name in roles.ACTIONS:
+            with self.subTest(write=name), self.assertRaises(HostRefused) as refused:
+                srv.Portal(self.root, store=self.portal.store, lender=store_loan, writes=(name,), origin=ORIGIN,
+                           caller=lambda request: None)
+            self.assertEqual("sp-portal-writes-store", refused.exception.code)
+            self.assertIn(name, refused.exception.message)
+            self.assertIn("Postgres", refused.exception.remedy)
+
     def test_it_starts_and_no_screen_offers_a_write(self):
         status, _, raw = self.portal.handle("GET", "/api/panels/tarefas/board", {})
         self.assertEqual(200, status, raw[:300])
@@ -55,7 +60,9 @@ class AHostThatAsksToRank(Hosted):
 
     def test_every_write_is_refused_or_gone_and_the_store_stays(self):
         headers = {"Content-Type": "application/json", "Origin": ORIGIN}
-        for route in WRITES:
+        writes = [f"{panel.id}/{name}" for panel in self.portal.panels for name in panel.writes()]
+        self.assertGreater(len(writes), 25)
+        for route in (*writes, *GONE):
             with self.subTest(route=route):
                 status, _, raw = self.portal.handle("POST", f"/api/panels/{route}", headers, b"{}")
                 self.assertIn((status, json.loads(raw)["code"]), ((403, "sp-read-only"), (404, "sp-portal-not-found")))

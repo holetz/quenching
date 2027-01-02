@@ -133,11 +133,11 @@ def hidden_config(repo_root: str) -> str | None:
     return next(filter(something_at, paths), None)
 
 
-def lost_config(root: str) -> tuple[str, dict, str] | None:
-    """`(name, document, restore)` of a configuration `HEAD` tracks from `root` up to the top of its
-    repository: its path from the top, what `HEAD` holds and the command that brings it back. Ask it
+def tracked_config(root: str) -> tuple[str, str] | None:
+    """`(name, restore)` of a configuration `HEAD` tracks from `root` up to the top of its
+    repository, whatever it holds: its path from the top and the command that brings it back. Ask it
     only with no file to read: it costs git processes."""
-    parts = _git(root, "rev-parse", "--show-prefix").strip().split("/")[:-1]
+    parts = _git(root, "rev-parse", "--show-prefix").removesuffix("\n").split("/")[:-1]
     paths = ["".join(f"{part}/" for part in parts[:depth]) + name
              for depth in range(len(parts), -1, -1)
              for name in reversed(CONFIG_FILES_IN_GIT)]                     # legacy first
@@ -145,17 +145,55 @@ def lost_config(root: str) -> tuple[str, dict, str] | None:
     name = next((path for path in paths if path in held), None)
     if not name:
         return None
+    # `:/` is the git top: right from any folder, with no path of this machine; `--source=HEAD`
+    # brings back a deletion already staged, and the last flag a path a sparse checkout leaves out.
+    return name, _restore_line(name)
+
+
+def _restore_line(name: str) -> str:
+    return shell_line(["git", "restore", "--ignore-skip-worktree-bits", "--source=HEAD",
+                       "--staged", "--worktree", "--", f":/{name}"])
+
+
+def lost_at(folder: str) -> tuple[str, str] | None:
+    """`(name, restore)` of the configuration of `folder` itself that `HEAD` tracks and the tree
+    lost, for what would write a fresh one over it: the deploy and `config init`. A linked
+    `.agents` or `.claude` is followed. Costs git processes only with no file there."""
+    if any(something_at(os.path.join(folder, name)) for name in CONFIG_FILES):
+        return None
+    real = os.path.realpath(folder)
+    top = real
+    while not os.path.lexists(os.path.join(top, ".git")):
+        if os.path.dirname(top) == top:
+            return None
+        top = os.path.dirname(top)
+    held = tracked_config(real)
+    # One `HEAD` tracks for a folder above `folder` is that folder's.
+    if held and os.path.realpath(os.path.dirname(os.path.dirname(os.path.join(top, held[0])))) == real:
+        return held
+    for name in CONFIG_FILES:
+        parent = os.path.join(real, os.path.dirname(name))
+        if not os.path.islink(parent):
+            continue
+        linked = os.path.join(os.path.realpath(parent), os.path.basename(name))
+        inside = posix_path(os.path.relpath(linked, top))
+        if inside != ".." and not inside.startswith("../") and inside in _git(
+                real, "ls-tree", "-z", "--full-tree", "--name-only", "HEAD", "--", inside).split("\0"):
+            return inside, _restore_line(inside)
+    return None
+
+
+def lost_config(root: str) -> tuple[str, dict, str] | None:
+    """`(name, document, restore)` of `tracked_config`, for the readers that judge by what `HEAD`
+    holds: None when that is not an object they can read."""
+    if not (tracked := tracked_config(root)):
+        return None
+    name, restore = tracked
     try:
         document = json.loads(_git(root, "cat-file", "blob", f"HEAD:{name}"))
     except (ValueError, RecursionError):
         return None
-    if not isinstance(document, dict):
-        return None
-    # `:/` is the git top: right from any folder, with no path of this machine; `--source=HEAD`
-    # brings back a deletion already staged, and the last flag a path a sparse checkout leaves out.
-    restore = shell_line(["git", "restore", "--ignore-skip-worktree-bits", "--source=HEAD",
-                          "--staged", "--worktree", "--", f":/{name}"])
-    return name, document, restore
+    return (name, document, restore) if isinstance(document, dict) else None
 
 
 def passed_over_config(root: str) -> tuple[str, str | None] | None:
@@ -286,6 +324,13 @@ def repository_document(root: str) -> tuple[dict | None, dict, dict | None]:
 
 # Embedded submodules git already named, `(top, config holder)`: `belongs_to` asks git for those.
 _MEMBERS: set[tuple[str, str]] = set()
+# Folder of a configuration -> the submodules and worktrees this process was asked about that it governs.
+_GOVERNED: dict[str, set[str]] = {}
+
+
+def governed_checkouts(repo: str) -> list[str]:
+    """`repo`, the folder of a configuration, and the checkouts inside it where a command ran."""
+    return [repo, *_GOVERNED.get(repo, ())]
 
 
 def _is_repository_top(path: str) -> bool:
@@ -335,6 +380,10 @@ def find_repo_root(specs_root: str) -> str:
     the repository it belongs to; a worktree beside the checkout reads only its own copy of the
     file. The search never leaves a repository nested inside an unrelated one."""
     home, nested, outer = _config_home(specs_root)
+    if home and nested:
+        _GOVERNED.setdefault(home, set()).add(nested)
+    if part := _remembered_part(specs_root, home):
+        return part
     if home:
         return home
     if folder := _lost_folder(specs_root):
@@ -368,6 +417,21 @@ def find_repo_root(specs_root: str) -> str:
     if top:
         return native_path(top)
     return os.path.dirname(start)
+
+
+def _remembered_part(root: str, home: str | None) -> str | None:
+    """The folder below `home` whose own configuration named Postgres in this clone and is lost: it goes on
+    governing while the file of `home` names no store."""
+    start = os.path.abspath(root)
+    if start == home or os.path.lexists(os.path.join(start, ".git")):
+        return None                 # nothing lies between them
+    from quenching.common import store_mark         # the import budget of `cq`
+    if not (part := store_mark.part_below(start, home)):
+        return None
+    provider = active_provider()[0]
+    if home and provider and store_declaration(provider.read(home)[0]) != "undeclared":
+        return None
+    return part
 
 
 def _lost_folder(root: str) -> str | None:
@@ -417,18 +481,29 @@ STORE_KEY_IGNORED = "`backend: git` changes nothing: specs are always kept on th
 
 
 def store_declaration(document: dict | None) -> str:
-    """Which spec store `document`, the repository's own file, declares: `git`, `tracker`, or
-    `undeclared` when it names none. A name nobody supports is `unknown`: no store is taken for it."""
+    """Which spec store `document`, the repository's own file, declares: `git`, `postgres`, `tracker`,
+    or `undeclared` when it names none. A name nobody supports is `unknown`: no store is taken for it."""
     named = (document or {}).get("backend")
     named = named.strip() if isinstance(named, str) else ""
     if named in TRACKER_STORES:
         return "tracker"
-    return "git" if named == "git" else "unknown" if named else "undeclared"
+    return named if named in ("git", "postgres") else "unknown" if named else "undeclared"
 
 
 def keeps_git_store(document: dict | None) -> bool:
     """Whether the specs of the repository are on its store branch: it says so, or names no store."""
     return store_declaration(document) in ("git", "undeclared")
+
+
+#: The names of the spec stores quenching opens: the store branch and a Postgres database. A test of
+#: one name alone is a test about that store (the branch's push, the database's login).
+OWN_STORES = ("git", "postgres")
+
+
+def keeps_own_store(document: dict | None) -> bool:
+    """Whether a store quenching opens holds the specs of the repository, and with them their
+    configuration. Of a store already resolved, ask `name in OWN_STORES`."""
+    return store_declaration(document) in (*OWN_STORES, "undeclared")
 
 
 def declared_host(document: dict | None) -> str | None:
@@ -963,8 +1038,8 @@ def artifact_language(root: str) -> str | None:
     if shared:
         return shared
     values = namespace(envelope, "specs")
-    if keeps_git_store(envelope["data"]):
-        from quenching.specs.backends.git import branch_config   # deferred: specs imports this
+    if keeps_own_store(envelope["data"]):
+        from quenching.specs.backends import branch_config   # deferred: specs imports this
         return language_in(branch_config(root)) or language_in(values)
     return language_in(values)
 

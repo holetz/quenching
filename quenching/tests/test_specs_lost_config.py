@@ -36,6 +36,7 @@ from quenching.specs import roles, store_loan
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
+from _environment import end_senders, environment, hold_environment
 from _legacy_hybrid import hybrid_wrap
 from quenching.specs.commands import cli, fields
 # Both take `_spec_vs_*` by name: imported here, before `pull` is patched.
@@ -67,10 +68,8 @@ class Hosted(GitStoreFixture):
                            ("ssh.variant", "simple")):
             _sh(self.path, "config", key, value)
         os.makedirs(os.path.join(self.path, ".agents"))
-        env = mock.patch.dict(os.environ, {
+        hold_environment(self, {
             roles.AGENT_ENV: "0", "QUENCHING_ACTOR": "bruno", "HOME": self.tmp, "USERPROFILE": self.tmp})
-        env.start()
-        self.addCleanup(env.stop)
         self.asked = []
         self.real_run = subprocess.run
         run = mock.patch.object(subprocess, "run", self.run_tool)
@@ -148,6 +147,7 @@ class Hosted(GitStoreFixture):
             with contextlib.redirect_stderr(None):
                 status, _, raw = portal.handle("POST", f"/api/panels/{write}", headers,
                                                json.dumps(body).encode())
+            end_senders()       # no test here reads what the send does, and `pending` must stay
             return status, json.loads(raw)
         return post
 
@@ -253,7 +253,7 @@ class TheStoreKeepsItsPolicy(Hosted):
         self.file(self.declared(STRICT))
         self.open_portal()
         self.file(None)
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+        with environment({"QUENCHING_ACTOR": "ana"}):
             code, answer = self.cli("new", "x")
         self.assertEqual((0, True, []), (code, bool(self.pending()), self.writes()), answer)
 
@@ -279,7 +279,7 @@ class WhoGrantsAHostItsWrites(Hosted):
         own = os.path.join(self.tmp, "own.json")
         with open(own, "w", encoding="utf-8") as handle:
             json.dump({"specs": {"hostWrites": ["rank"]}}, handle)
-        with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": own}):
+        with environment({"QUENCHING_USER_CONFIG": own}):
             self.assertEqual([], self.granted())
 
     def test_nothing_is_granted_once_the_file_is_gone_or_cannot_be_read(self):
@@ -338,7 +338,7 @@ class AStoreNobodyDeclared(Hosted):
         self.store_branch()
         self.file({"specs": STRICT})
         self.refused(self.open_portal(), "sp-role-forbidden")
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+        with environment({"QUENCHING_ACTOR": "ana"}):
             self.assertEqual(0, self.cli("new", "x")[0])
 
     def test_no_file_can_make_the_host_the_store(self):
@@ -575,7 +575,7 @@ class WhoeverHasOnlyAMailAddress(Hosted):
         self.file(self.document)
 
     def acting(self, who):
-        return mock.patch.dict(os.environ, {"QUENCHING_ACTOR": who})
+        return environment({"QUENCHING_ACTOR": who})
 
     def test_whoever_matches_somebody_writes(self):
         for who in ("bruno", "carla"):
@@ -682,7 +682,7 @@ class APolicyInAPersonsOwnFile(Hosted):
         self.addCleanup(reached.stop)
         own = os.path.join(self.tmp, "own.json")
         for space in ("specs", "shared"):
-            with self.subTest(space), mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": own}):
+            with self.subTest(space), environment({"QUENCHING_USER_CONFIG": own}):
                 with open(own, "w", encoding="utf-8") as handle:
                     json.dump({space: {"rolePolicy": {"mode": "off"}}}, handle)
                 code, answer = self.cli("record", "1", "approved", "--by", "session")
@@ -690,6 +690,22 @@ class APolicyInAPersonsOwnFile(Hosted):
                 self.assertEqual([f"{space}.rolePolicy"], load_envelope(self.path)["userConfig"]["ignoredKeys"])
                 self.assertIn(f"user layer: {space}.rolePolicy is a project key (ignored)",
                               effective(self.path)["warnings"])
+
+
+class TheReadersOfTheConfiguration(Hosted):
+    """An undeclared Azure repository whose remote has no store."""
+    ORIGIN = AZURE
+
+    def test_they_answer_and_ask_no_tracker(self):
+        self.file({})
+        self.assertEqual({}, backends_mod.branch_config(self.path))
+        self.assertEqual(({}, None), backends_mod.held_config(self.path))
+        self.assertEqual(([], []), backends_mod.branch_elements(self.path, "milestone"))
+        self.assertEqual([], backends_mod.store_duplicates(self.path))
+        self.assertIsNone(backends_mod.refused_read(self.path))
+        self.assertEqual(([], {}), (self.asked, backends_mod._ANSWERS))
+        backends_mod.open_backend(self.path)        # the one that does ask, so the silence is theirs
+        self.assertEqual([self.path], list(backends_mod._ANSWERS))
 
 
 if __name__ == "__main__":

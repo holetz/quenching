@@ -10,7 +10,8 @@ from __future__ import annotations
 from quenching.common.config import (config_name, keeps_git_store, repository_document,
                                      store_declaration)
 from quenching.common.output import OK
-from quenching.specs.backends import config_refusal, named_backend, retired_refusal
+from quenching.specs.backends import (config_refusal, lost_store, named_backend, open_backend,
+                                      retired_refusal)
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import (discard_lines,
                                           open_git_backend)
@@ -27,11 +28,23 @@ def _git_store(root: str):
         return None, retired_refusal(named_backend(document), config_name(info["path"])) \
             if store_declaration(document) == "tracker" \
             else config_refusal(root, {"document": document, "data": document})
+    if refusal := lost_store(root, info["present"]):
+        return None, refusal
     return open_git_backend(root)
+
+
+#: What a sync says of a store where a write is everybody's when it answers.
+NOTHING_WAITS = "every write is already saved"
+
+
+def _commits_at_once(root: str) -> bool:
+    return store_declaration(repository_document(root)[0]) == "postgres"
 
 
 def sync_store(root: str) -> dict:
     """The code-side sync: send what is pending, never raise. `{ok, ...}` for the payload."""
+    if _commits_at_once(root):
+        return {"ok": True, "skipped": NOTHING_WAITS, "saved": True}
     try:
         backend, err = _git_store(root)
         if err:
@@ -72,7 +85,15 @@ def _after_push(backend, result: dict) -> tuple[bool, str]:
 
 def cmd_push(args, root: str, out: Emitter) -> int:
     """Send every pending write of the clone in one push that leaves the store branch a single
-    parentless commit; `--drop <id>` discards that spec's local writes first."""
+    parentless commit; `--drop <id>` discards that spec's local writes first. The Postgres store
+    has none: the command only proves it opens."""
+    if _commits_at_once(root):
+        err = open_backend(root)[1]
+        if err:
+            return out.emit_err(args.json, err)
+        out.emit(args.json, {"ok": True, "sent": [], "artifacts": 0, "dropped": []},
+                 f"nothing pending: {NOTHING_WAITS}")
+        return OK
     backend, err = _git_store(root)
     if err:
         return out.emit_err(args.json, err)

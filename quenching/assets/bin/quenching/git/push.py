@@ -33,7 +33,7 @@ import re
 import sys
 
 from quenching.common.config import (GitFlowRefusal, config_name, declared_flow, load_config,
-                                     repeated_key, repository_document)
+                                     repeated_key, repository_document, store_declaration)
 from quenching.common.git import _git_run
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.remote import without_credentials
@@ -56,6 +56,22 @@ def remote_ok(cwd: str, remote: str) -> bool:
     return remote_probe(cwd, remote) is True
 
 
+def store_gate(cwd: str) -> dict:
+    """`{}`, or why the spec store of this repository does not open, asked before a publication where
+    it is a database: after it, a stamp or a card of a spec would be lost. A git repository pays
+    nothing, its writes waiting in the clone."""
+    from quenching.common.config import find_repo_root
+    root = find_repo_root(cwd) or cwd
+    document, info, _ = repository_document(root)
+    if store_declaration(document) != "postgres" and info["present"]:
+        from quenching.common import store_mark
+        return store_mark.refusal(root) or {}
+    from quenching.specs.backends import lost_store, open_backend   # deferred: the specs pillar is heavy
+    if store_declaration(document) != "postgres":
+        return lost_store(root, False) or {}
+    return open_backend(root)[1]
+
+
 def boards_gate(cwd: str) -> dict:
     """`{}`, or the refusal that stops a publication before it happens: when this repository
     keeps the cards of its specs on Azure Boards, the identity must read those Boards now.
@@ -66,6 +82,8 @@ def boards_gate(cwd: str) -> dict:
     from quenching.common.config import find_repo_root
     from quenching.specs.config import load_config
     root = find_repo_root(cwd) or cwd
+    if refusal := store_gate(cwd):
+        return refusal
     try:
         cfg = load_config(root)
     except Exception:   # an unreadable config is refused by the store verbs, not here
@@ -211,6 +229,8 @@ def _specs_note(specs: dict) -> str:
     """The human tail a sync point adds: what the store sync sent, or why it did not."""
     if not specs.get("ok"):
         return f"; spec store not synced: {specs.get('message', '')}"
+    if specs.get("saved"):
+        return f"; {specs['skipped']}"
     note = (f"; spec store synced ({len(specs.get('sent', []))} spec(s) sent)"
             if specs.get("commit") else "")
     return note + "".join(f"; warning: {failure.get('message', '')}"
