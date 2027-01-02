@@ -167,6 +167,20 @@ def in_database(root: str) -> bool:
     return store_declaration(repository_document(root)[0]) == "postgres"
 
 
+def lease_at(root: str, sha: str) -> Lease:
+    """The lease of the commit `sha`, empty when it cannot be read."""
+    code, out, _ = _git_run(root, "cat-file", "blob", f"{sha}:{LEASE_FILE}")
+    value = None
+    if code == 0:
+        try:
+            value = json.loads(out)
+        except ValueError:
+            pass
+    lease = Lease(value if isinstance(value, dict) else {})
+    lease.held = sha
+    return lease
+
+
 def open_store(root: str, remote: str = "origin"):
     """The claims of the store the repository declares. A repository file that is gone is not a
     choice of git: two places for claims would let two builds each believe it holds one."""
@@ -236,17 +250,7 @@ class Store:
         return now()
 
     def lease(self, sha: str) -> Lease:
-        """The lease of the commit `sha`, empty when it cannot be read."""
-        code, out, _ = _git_run(self.root, "cat-file", "blob", f"{sha}:{LEASE_FILE}")
-        value = None
-        if code == 0:
-            try:
-                value = json.loads(out)
-            except ValueError:
-                pass
-        lease = Lease(value if isinstance(value, dict) else {})
-        lease.held = sha
-        return lease
+        return lease_at(self.root, sha)
 
     def read(self, spec_id: str, me: str = "", own: bool = False) -> tuple[str | None, dict]:
         """The one lease that speaks for the spec. With more than one ref: a revocation under way,

@@ -1511,8 +1511,12 @@ def main(argv: list[str]) -> int:
         from quenching.common.git import deadline
         from quenching.specs.backends.git import CREATE_DEADLINE_S
         limit = deadline(CREATE_DEADLINE_S)
+    first = None
+    if args.cmd == "record" and args.name == "approved" and args.revoke is None:
+        from quenching.specs.commands.fields import read_before_approval
+        first = functools.partial(read_before_approval, args, root)
     guarded = roles.action_of(args.cmd, args) is not None
-    with limit, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded) as cfg:
+    with limit, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded, first) as cfg:
         try:
             if args.cmd not in FROM_FILES and (refusal := unread_store(root)):
                 return out.emit_err(args.json, refusal)

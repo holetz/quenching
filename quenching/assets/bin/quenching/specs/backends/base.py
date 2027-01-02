@@ -234,6 +234,17 @@ def unread_notice(refusal: dict) -> dict:
                        f"included): {refusal.get('message')}"}
 
 
+class ApprovalRead:
+    """What the one read of the remote of an approval found. `revoking`: a revocation is under way;
+    `lease_unread`: a lease is there and could not be read; `told`: the revocation this clone's copy
+    did not hold; `shared`: the spec as everybody sees it; `unread`: why there was no answer."""
+
+    def __init__(self, revoking: bool = False, lease_unread: bool = False, told=None,
+                 shared: dict | None = None, unread: str | None = None) -> None:
+        self.revoking, self.lease_unread, self.told = revoking, lease_unread, told
+        self.shared, self.unread = shared, unread
+
+
 class BackendRefusal(Exception):
     """An external backend's call that failed, carried to the CLI boundary as a
     ready-to-emit refusal. Shared by `github` and `azure-boards`.

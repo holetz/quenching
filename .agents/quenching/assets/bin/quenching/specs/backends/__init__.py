@@ -107,18 +107,23 @@ def lost_in_head(root: str, present: bool) -> dict | None:
 
 
 @contextlib.contextmanager
-def opened_once(root: str, guarded: bool):
+def opened_once(root: str, guarded: bool, first=None):
     """For the length of one command. A guarded write opens its store here, before the role check,
     and gets the configuration to judge: the one read that opened the store. A store that did not
     open stays shut until the command ends, so a file that comes back after the check opens none.
-    Yields None, the check reading the configuration itself, when the store was already open."""
+    Yields None, the check reading the configuration itself, when the store was already open.
+    `first()` runs once the store can be opened and before anything of it is read."""
+    first = first or (lambda: None)
     if not guarded or root in _BACKEND_CACHE:
+        first()
         yield None
         return
     from quenching.specs.config import load_config as load_policy   # config imports this package
     envelope, cfg = load_config(root), None
     try:
         _, refusal = open_backend(root, envelope)
+        if not refusal:
+            first()
         cfg = load_policy(root, envelope=envelope)
     except BackendRefusal as refused:
         refusal = refused.err

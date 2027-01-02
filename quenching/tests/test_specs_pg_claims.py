@@ -2,7 +2,9 @@
 clock. The real `cq` over two clones of one repository, and no ref under `refs/quenching/`."""
 from __future__ import annotations
 
+import contextlib
 import datetime
+import io
 import json
 import shutil
 import subprocess
@@ -14,8 +16,9 @@ import _paths  # noqa: F401
 import _postgres
 from _pg_repo import CQ, PgRepo
 
-from quenching.specs import claims
+from quenching.specs import backends, claims
 from quenching.specs.backends import postgres
+from quenching.specs.commands.cli import main
 
 BODIES = {"Problem": "P.", "Proposal": "Q.", "Out of Scope": "O.", "Impact": "I.", "Validation": "`true`",
           "Design": "D.", "Alternatives Considered": "None.", "Open Decisions": "None.", "Risks": "None.",
@@ -190,6 +193,46 @@ class Claims(PgRepo):
         self.assertEqual((1, "revoked"), (code, said["reason"]), said)
         self.assertEqual("0", self.rows())
         self.no_refs()
+
+    def test_an_approval_is_judged_on_the_stores_claim_and_on_the_newest_document(self):
+        self.ok("specs", "new", "Greet", "--complexity", "low")
+        for heading, body in BODIES.items():
+            self.ok("specs", "section", "1", heading, "--write", stdin=body + "\n")
+        approve = ("specs", "record", "1", "approved", "--set")
+        self.ok(*approve, "by=human-in-context")
+        store = claims.open_store(str(self.repo))
+        held = claims.new_lease("1", "a:1", None, claims.REVOKE_MINUTES, store.now(), stage=claims.REVOKE_STAGE)
+        self.assertTrue(store.swap("1", held, None))
+        for by in ("by=human-in-context", "by=session"):
+            code, said = self.cq(*approve, by, cwd=self.other)
+            self.assertEqual((2, "sp-record-revoking"), (code, said["code"]), said)
+        self.assertTrue(store.swap("1", None, held.held))
+        code, said = self.cq(*approve, "by=human-in-context", cwd=self.other)
+        self.assertEqual((0, "human-in-context"), (code, said["value"]["by"]), said)
+        self.assertEqual(0, self.cq(*REVOKE)[0])
+        code, said = self.cq(*approve, "by=session", cwd=self.other)
+        self.assertEqual((2, "sp-approved-revoked"), (code, said["code"]), said)
+        self.ok(*approve, "by=human-in-context")
+        self.no_refs()
+
+    def test_a_revocation_that_ends_between_the_lease_and_the_document_shows(self):
+        self.ok("specs", "new", "Greet", "--complexity", "low")
+        for heading, body in BODIES.items():
+            self.ok("specs", "section", "1", heading, "--write", stdin=body + "\n")
+        self.ok("specs", "record", "1", "approved", "--set", "by=session")
+        read, raced = postgres.PostgresClaims.read, []
+
+        def then_revoked(store, *argv, **how):
+            answer = read(store, *argv, **how)
+            if not raced:
+                raced.append(self.cq(*REVOKE, cwd=self.other)[0])
+            return answer
+
+        backends._BACKEND_CACHE.clear()
+        out = io.StringIO()
+        with mock.patch.object(postgres.PostgresClaims, "read", then_revoked), contextlib.redirect_stdout(out):
+            code = main(["--root", str(self.repo), "record", "1", "approved", "--set", "by=session", "--json"])
+        self.assertEqual(([0], 2, "sp-approved-revoked"), (raced, code, json.loads(out.getvalue())["code"]))
 
 
 if __name__ == "__main__":
