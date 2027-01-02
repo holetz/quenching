@@ -50,6 +50,33 @@ class ExcerptMasked(unittest.TestCase):
         self.assertTrue(all("plain text" in f.excerpt for f in found))
 
 
+class KeyMasked(unittest.TestCase):
+    """A refusal shows nothing of a private key: its body is no pattern of its own (spec 3422)."""
+    BEGIN = "-----BEGIN PRIVATE" + " KEY-----"
+    END = "-----END PRIVATE" + " KEY-----"
+    BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKc"
+
+    def scan(self, text: str) -> list:
+        return leak.scan_text("spec", text, dict(leak.GENERIC_PATTERNS))
+
+    def test_the_rest_of_the_header_line_is_masked_and_the_label_and_line_stay(self) -> None:
+        found = self.scan(f"first\nreason {self.BEGIN} {self.BODY}\\n{self.BODY} cpf {CPF}\n")
+        self.assertEqual({("brazilian-cpf", 2), ("private-key", 2)}, {(f.label, f.line) for f in found})
+        for finding in found:
+            self.assertEqual("reason ***", finding.excerpt)
+
+    def test_a_later_line_of_the_key_is_not_repeated_and_one_after_it_is(self) -> None:
+        text = f"{self.BEGIN}\n{self.BODY} {CPF}\n{self.END}\nowner {CPF} here\n"
+        found = self.scan(text)
+        self.assertEqual([("brazilian-cpf", 2, "***"), ("brazilian-cpf", 4, "owner *** here"),
+                          ("private-key", 1, "***")],
+                         sorted((f.label, f.line, f.excerpt) for f in found))
+
+    def test_a_key_opened_after_one_that_closed_on_its_line_is_still_open(self) -> None:
+        found = self.scan(f"{self.BEGIN} x {self.END} {self.BEGIN}\n{self.BODY} {CPF}\n")
+        self.assertEqual(["***"], [f.excerpt for f in found if f.line == 2])
+
+
 class PathMasked(unittest.TestCase):
     """A content finding shows the path masked, as the finding about a name does (spec 3338)."""
 

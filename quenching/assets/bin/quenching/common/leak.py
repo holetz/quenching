@@ -62,6 +62,8 @@ DENYLIST_ENV = "QUENCHING_DENYLIST_FILE"
 ZERO_SHA = "0" * 40
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 EXCERPT_CHARS = 160
+# The footer that closes the key `private-key` knows by its header: what lies between is its body.
+_KEY_END = re.compile(r"-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----")
 # What would let a printed name make a line of its own, or write over one.
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -327,23 +329,39 @@ def patterns(root: str | None = None, *, generic_only: bool = False,
 
 
 def scan_text(where: str, text: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
-    """Every pattern match in `text`, one finding per line and label."""
+    """Every pattern match in `text`, one finding per line and label. A line inside a private key, after
+    its header and down to its footer, shows none of itself."""
     # A generic pattern that is nowhere in the text is in none of its lines. The other sets are
     # tried line by line: a term of the private list may be anchored to one.
     pats = {label: pattern for label, pattern in pats.items()
             if GENERIC_PATTERNS.get(label) is not pattern or pattern.search(text)}
     findings: list[Finding] = []
+    key = pats.get("private-key")
+    inside = False
     for number, line in enumerate(text.splitlines(), start=1):
         matched = [label for label, pattern in pats.items() if pattern.search(line)]
         if matched:
-            excerpt = _masked(line, pats).strip()[:EXCERPT_CHARS]
+            excerpt = "***" if inside else _masked(line, pats).strip()[:EXCERPT_CHARS]
             findings.extend(Finding(where, number, label, excerpt) for label in matched)
+        if key is not None:
+            inside = _key_open(line, key, inside)
     return findings
 
 
+def _key_open(line: str, header: re.Pattern[str], inside: bool) -> bool:
+    """Whether a private key is still open after `line`: its last header comes after its last footer."""
+    opened = max((m.end() for m in header.finditer(line)), default=None)
+    closed = max((m.end() for m in _KEY_END.finditer(line)), default=None)
+    if opened is None:
+        return inside and closed is None
+    return closed is None or opened > closed
+
+
 def _masked(line: str, pats: dict[str, re.Pattern[str]]) -> str:
-    """`line` with every non-empty span any pattern matches replaced by a mask."""
-    spans = sorted((m.start(), m.end()) for pattern in pats.values()
+    """`line` with every non-empty span any pattern matches replaced by a mask; from a private key
+    header on, the whole rest of the line, which may be the body of the key."""
+    spans = sorted((m.start(), len(line) if label == "private-key" else m.end())
+                   for label, pattern in pats.items()
                    for m in pattern.finditer(line) if m.end() > m.start())
     out, cursor = [], 0
     for start, end in spans:
