@@ -27,7 +27,7 @@ export {
 
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
-export const CONTRACT = "1.5";
+export const CONTRACT = "1.6";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {

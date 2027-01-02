@@ -75,7 +75,7 @@ from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.common.output import OK, emit, printable, refuse, stdout
 from quenching.portal.extension import ENDS, FAILURES, Extension, Guest, HostRefused, mount, plain, tell
-from quenching.portal.panel import (ACTIONS, HOST_WRITES, Action, Caller, Panel, PortalContext, Refused, Request,
+from quenching.portal.panel import (ACTIONS, HOST_WRITES, OPENABLE, REQUEST, Action, Caller, Panel, PortalContext, Refused, Request,
                                     _log, check, kept_reason, said_by, shown_reason,
                                     weight)
 from quenching.portal.panels import all_panels
@@ -309,13 +309,13 @@ class Portal:
 
     @staticmethod
     def _declared_writes(writes, store, hosted: bool) -> frozenset[str]:
-        """The actions of the role policy the host opens, none by default. A store whose write is not everybody's when
+        """The names the host opens, actions of the role policy and `request`, none by default. A store whose write is not everybody's when
         it answers opens none: what is pending there is shared by all, and nobody could take their own back."""
         given = {writes} if isinstance(writes, str) else set(writes)
         if unknown := given.difference(HOST_WRITES):
             raise HostRefused("sp-portal-writes", f"no write is called {', '.join(sorted(map(str, unknown)))}",
-                              f"choose from {', '.join(ACTIONS)}; `rank` is accepted with no effect")
-        opened = frozenset(given.intersection(ACTIONS))
+                              f"choose from {', '.join(OPENABLE)}; `rank` is accepted with no effect")
+        opened = frozenset(given.intersection(OPENABLE))
         if opened and not hosted:
             raise HostRefused("sp-portal-writes", "only a host that answers for other people opens writes by name")
         if opened and not getattr(store, "commits_at_once", False):
@@ -330,7 +330,7 @@ class Portal:
         """The public address every POST of a host that names `writes` has to come from. One that opens a write has to
         declare it, and a malformed one is refused."""
         given = {writes} if isinstance(writes, str) else set(writes)
-        if given.intersection(ACTIONS) and not origin:
+        if given.intersection(OPENABLE) and not origin:
             raise HostRefused("sp-portal-origin", "a host that opens a write says where its page is served from, and a "
                                                   "write from any other page is refused", "`origin='https://host'`")
         if not origin:
@@ -434,8 +434,8 @@ class Portal:
         return self.lender.writes_blocked() if self.lender is not None else ""
 
     def _ungranted(self, write: Action, guest: bool, body: dict) -> tuple[str, str] | None:
-        """`(code, why)` when the host did not give this person what a write takes. A write that names no action is
-        given to nobody. One of the core takes every name it needs from the host and from the caller; an extension's
+        """`(code, why)` when the host did not give this person what a write takes. A write that names no action, nor a
+        name it is opened by, is given to nobody. One of the core takes every name it needs from the host and from the caller; an extension's
         that names an action of the role policy would write to the store outside them, and never runs here."""
         if self.caller_of is None:
             return None
@@ -949,7 +949,9 @@ class Portal:
                     missing = [tr("ninguém: este portal só lê") if closed[guest]
                                else tr("quem o anfitrião do portal autorizar")]
                 else:
-                    missing = [who(a) for a in (write.action, *write.also) if guard and a in ACTIONS and who(a)]
+                    # only a host is asked who may take `request`: on this machine nothing guards asking
+                    first = write.action or (write.opens if self.caller_of is not None else "")
+                    missing = [who(a) for a in (first, *write.also) if guard and a in OPENABLE and who(a)]
                 if missing:
                     denied[f"{panel.id}/{name}"] = tr(" e ").join(dict.fromkeys(missing))
         return {"denied": denied} if denied else {}
@@ -1130,7 +1132,7 @@ class Portal:
         # a core write on this machine checks its further actions itself; under a host, and for an extension, they are
         # checked here, before anything runs
         for named in action.needs(data) if guest or self.caller_of is not None else (action.action,):
-            if self.lender is None or named not in ACTIONS:
+            if self.lender is None or not (named in ACTIONS or named == REQUEST and self.caller_of is not None):
                 continue
             said, refusal = self.lender.guard(named, self.root)
             warning = warning or said

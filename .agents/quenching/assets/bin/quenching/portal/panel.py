@@ -35,9 +35,14 @@ SECTIONS = ("overview", "work", "settings")
 #: The role-policy actions a write may name (`quenching.specs.roles.ACTIONS`, repeated: this pillar
 #: never imports `specs`).
 ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign", "triage")
-#: What a host may name in `embed(writes=…)` and `Caller.writes`: the actions of the role policy, each one opening the
-#: writes of the core it names, and `rank`, accepted with no effect. None of them stands for all.
-HOST_WRITES = (*ACTIONS, "rank")
+#: Asking for work: no action of the role policy covers it, so a host opens it by a name of its own
+#: (the role module of the specs pillar repeats it).
+REQUEST = "request"
+#: The names that open a write of the core to a host.
+OPENABLE = (*ACTIONS, REQUEST)
+#: What a host may name in `embed(writes=…)` and `Caller.writes`: the actions of the role policy and `request`, each one
+#: opening the writes of the core it names, and `rank`, accepted with no effect. None of them stands for all.
+HOST_WRITES = (*OPENABLE, "rank")
 #: An extension's own action, `<extension>:<name>`: outside the role policy, granted by the host (`Caller.actions`).
 _OWN_ACTION = re.compile(r"[a-z0-9-]+:[a-z0-9-]+")
 _WEIGHT = {state: weight for weight, state in enumerate(STATES)}
@@ -503,21 +508,27 @@ class Action:
     `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`), and
     `when` the ones it takes only with a field of the body: `{"project": "plan"}` for a form that links a project.
     `runs` names the verbs a write of the core calls: under a host the store takes those and no other, so a write that
-    names none writes nothing there."""
+    names none writes nothing there.
+
+    `opens` is the name a host opens a write by when no action of the role policy covers it: `request` alone, on a write
+    with an empty `action`."""
 
     run: Run
     action: str = "capture"
     also: tuple[str, ...] = ()
     when: Mapping[str, str] = field(default_factory=dict, hash=False)
     runs: tuple[str, ...] = ()
+    opens: str = ""
 
     def needs(self, body: Mapping[str, Any]) -> tuple[str, ...]:
-        """Every action this write takes with `body`."""
-        return tuple(dict.fromkeys((self.action, *self.also, *(a for name, a in self.when.items() if body.get(name)))))
+        """Every action this write takes with `body`, and the name it is opened by when it has no action."""
+        return tuple(dict.fromkeys((self.action or self.opens, *self.also, *(a for name, a in self.when.items() if body.get(name)))))
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "also", tuple(self.also))      # judged again on every write
         object.__setattr__(self, "runs", tuple(self.runs))
+        if self.opens and (self.opens != REQUEST or self.action):
+            raise ValueError(f"a write is opened by a name of its own only as `{REQUEST}`, with an empty action")
         for extra in (*self.also, *self.when.values()):
             if extra not in ACTIONS and not _OWN_ACTION.fullmatch(extra):
                 raise ValueError(f"a write's further action must be one of {', '.join(ACTIONS)}, not {extra!r}")

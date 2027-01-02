@@ -168,7 +168,7 @@ class Start(Opened):
 
     def test_an_extension_written_for_the_contract_before_mounts(self):
         portal = self.hosted(extensions=[replace(self.extension(), contract="1.4")])
-        self.assertEqual(("1.5", "jobs"), (ex.CONTRACT, portal.panels[-1].id))
+        self.assertEqual(("1.6", "jobs"), (ex.CONTRACT, portal.panels[-1].id))
 
 
 if __name__ == "__main__":
