@@ -107,6 +107,23 @@ class Declared(unittest.TestCase):
         self.declare(None)
         self.refuses("sp-store-unknown-key")
 
+    def test_a_root_certificate_is_an_absolute_path_or_one_from_home(self):
+        self.declare({**DATABASE, "host": "db.example.com"})
+        token = {"source": "databricks", "profile": "team", "host": HOSTS}
+        for entry in ({**LOGIN, "host": HOSTS}, token):
+            for path in ("ca.pem", "certs/ca.pem", "./ca.pem", "system"):
+                with self.subTest(source=entry["source"], path=path):
+                    self.log_in({**entry, "rootCert": path})
+                    self.refuses("sp-credential-source")
+        self.log_in({**LOGIN, "host": HOSTS, "rootCert": "~/ca.pem"})
+        self.assertEqual(os.path.expanduser("~/ca.pem"), self.address()[0].options["sslrootcert"])
+
+    def test_a_nul_in_a_name_of_the_repository_file_is_refused(self):
+        for key in ("host", "port", "database", "repository", "endpoint"):
+            with self.subTest(key=key):
+                self.declare({**DATABASE, key: "a\x00b"})
+                self.refuses("sp-store-invalid")
+
     def test_a_login_nobody_declared_says_what_to_write(self):
         for entry in (None, {"source": "login"}, {**LOGIN, "env": "not a name"}, {**LOGIN, "user": " "},
                       {**LOGIN, "rootCert": 1}):

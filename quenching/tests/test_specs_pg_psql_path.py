@@ -46,6 +46,30 @@ class PsqlOnPath(unittest.TestCase):
             self.assertIn("no `psql` in an absolute folder of PATH", self.refused(call))
         self.assertFalse(self.started.exists())
 
+    def test_a_psql_inside_the_repository_is_passed_over_by_an_absolute_entry_too(self):
+        (self.clone / ".git").mkdir()
+        os.environ["PATH"] = os.pathsep.join((str(self.clone), str(self.clone / "rel")))
+        elsewhere = self.clone.parent / "elsewhere"
+        (elsewhere / ".git").mkdir(parents=True)
+        for stands_in, within in ((self.clone, None), (elsewhere, str(self.clone))):
+            with self.subTest(within=within):
+                os.chdir(stands_in)
+                address = Address("127.0.0.1", "d", "u", password="never-handed-over",
+                                  **({"within": within} if within else {}))
+                self.assertIn("no `psql`", self.refused(lambda: run_script(address, "select 1")))
+        os.chdir(self.clone)                        # `TemporaryDirectory` is removed from outside it
+        self.assertFalse(self.started.exists())
+
+    @unittest.skipIf(os.name == "nt", "a link needs a privilege there")
+    def test_a_link_from_outside_to_a_psql_of_the_repository_is_not_started(self):
+        (self.clone / ".git").mkdir()
+        outside = self.clone.parent / "outside"
+        outside.mkdir()
+        (outside / "psql").symlink_to(self.clone / "psql")
+        os.environ["PATH"] = str(outside)
+        self.refused(lambda: run_script(self.address, "select 1"))
+        self.assertFalse(self.started.exists())
+
     @unittest.skipIf(os.name == "nt", "the stand-in is a shell script")
     def test_the_psql_of_an_absolute_entry_is_the_one_started(self):
         trusted = self.clone.parent / "trusted"

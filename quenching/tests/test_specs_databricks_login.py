@@ -47,15 +47,31 @@ class Cli(unittest.TestCase):
             error = error.__context__
         return caught.exception.err
 
-    def test_asks_for_the_endpoint_with_input_closed_in_the_home_and_no_cli_log(self):
+    def test_asks_for_the_endpoint_with_input_closed_in_the_home(self):
         answer = login()()
         self.assertEqual(("ana@example.com", TOKEN), (answer["user"], answer["password"]))
         first = self.fake.calls()[0]
         self.assertEqual(["postgres", "generate-database-credential", ENDPOINT, "-o", "json", "--profile=team"],
                          first["argv"])
-        self.assertEqual(("", None, os.path.realpath(os.path.expanduser("~"))),
-                         (first["input"], first["log"], os.path.realpath(first["cwd"])))
+        self.assertEqual(("", os.path.realpath(os.path.expanduser("~"))),
+                         (first["input"], os.path.realpath(first["cwd"])))
         self.assertNotIn(TOKEN, json.dumps(dict(os.environ)))
+
+    def test_of_the_databricks_variables_only_the_config_file_reaches_the_cli(self):
+        with mock.patch.dict(os.environ, {name: "elsewhere" for name in (
+                "DATABRICKS_HOST", "DATABRICKS_TOKEN", "DATABRICKS_CONFIG_PROFILE", "DATABRICKS_CLIENT_SECRET",
+                "DATABRICKS_CONFIG_FILE")}):
+            login()()
+        self.assertEqual([["DATABRICKS_CONFIG_FILE"]] * 2, [call["env"] for call in self.fake.calls()])
+
+    def test_a_cli_inside_the_repository_is_never_started(self):
+        clone = self.fake.folder.parent / "clone"
+        (clone / ".git").mkdir(parents=True)
+        inside = FakeDatabricks(clone / "bin")
+        os.environ["PATH"] = str(inside.folder)
+        refusal = self.refused(login(within=str(clone)))
+        self.assertEqual("sp-databricks-no-cli", refusal["code"])
+        self.assertEqual([], inside.calls())
 
     def test_a_declared_role_is_the_user_and_the_cli_is_not_asked_who_it_is(self):
         self.assertEqual("team readers", login(user="team readers")()["user"])

@@ -53,6 +53,7 @@ class DatabricksLogin:
     user: str | None
     user_written: str | None    # `env:<NAME>` or the role as written
     options: tuple              # libpq's TLS options, as pairs
+    within: str | None = None   # the top of the repository, which supplies no program
     #: For how long `pg_transport` tries to connect again: a Lakebase database suspends when idle.
     wake_s = WAKE_S
 
@@ -90,14 +91,16 @@ class DatabricksLogin:
     def _ask(self, *argv: str) -> dict:
         """The JSON one command of the CLI answers. It runs with no shell, its input closed and in the
         person's home: a `databricks.yml` of a clone would name a workspace of its own."""
-        program = on_path(CLI, (".exe", ".cmd"))
+        program = on_path(CLI, (".exe", ".cmd"), within=self.within)
         if program is None:
             raise _refusal("sp-databricks-no-cli", "the credential `databricks` needs the Databricks CLI, and "
-                           "there is no `databricks` on PATH; install it "
+                           "there is no `databricks` in an absolute folder of PATH outside the repository; install it "
                            "(https://docs.databricks.com/dev-tools/cli/install) and log in with "
                            f"`{self._login_command()}`")
-        # Its log may hold the request and the answer.
-        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("DATABRICKS_LOG")}
+        # The profile the person named says the workspace and the identity: no variable changes them, nor
+        # turns on a log that may hold the request and the answer.
+        env = {k: v for k, v in os.environ.items()
+               if not k.upper().startswith("DATABRICKS_") or k.upper() == "DATABRICKS_CONFIG_FILE"}
         done = failed = None
         try:
             done = subprocess.run([program, *argv, "-o", "json", f"--profile={self.profile}"],

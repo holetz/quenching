@@ -47,6 +47,8 @@ class Address:
     password: str | None = field(default=None, repr=False)
     options: dict = field(default_factory=dict)
     psql: str = "psql"
+    #: The top of the repository that names this database: no program in it is started.
+    within: str | None = None
     #: `{part: "env:<NAME>"}` of the host, port, database and user read from a variable.
     named: dict = field(default_factory=dict)
     #: `() -> {user, password, options}` of a program that answers for the login itself, asked at each one.
@@ -76,7 +78,9 @@ class Address:
 
     def environment(self) -> dict[str, str]:
         """The child's environment: nothing of libpq's that the person has set, and the password."""
-        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PG", "PSQL"))}
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PG", "PSQL"))
+               # these replace the roots a remote login trusts; `rootCert` is the way for a private authority
+               and k.upper() not in ("SSL_CERT_FILE", "SSL_CERT_DIR")}
         nowhere = os.path.join(os.devnull, "none")      # a path that cannot exist
         env.update(PGPASSFILE=nowhere, PGSERVICEFILE=nowhere, PGCLIENTENCODING="UTF8", LC_ALL="C")
         if self.password is not None:
@@ -101,17 +105,17 @@ def quoted(value: str) -> str:
     return f"'{value}'"
 
 
-def _psql(named: str) -> str:
+def _psql(named: str, within: str | None) -> str:
     """The `psql` to start: a bare name is searched in the absolute entries of PATH alone, as it gets the
     password or the token."""
-    if found := named if os.path.isabs(named) else on_path(named):
+    if found := named if os.path.isabs(named) else on_path(named, within=within):
         return found
-    raise Psql._no_client(f"there is no `{named}` in an absolute folder of PATH")
+    raise Psql._no_client(f"there is no `{named}` in an absolute folder of PATH outside the repository")
 
 
 def run_script(address: Address, sql: str) -> None:
     """A whole script in one transaction, through a `psql` of its own: all of it happens or none of it."""
-    argv = [_psql(address.psql), "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse",
+    argv = [_psql(address.psql, address.within), "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse",
             "--single-transaction", "-f", "-", "-d", (at := address.logging_in()).conninfo()]
     try:
         done = subprocess.run(argv, input=sql.encode("utf-8"), capture_output=True, env=at.environment(),
@@ -219,7 +223,7 @@ class Psql:
     def _connect(self) -> None:
         self.close()
         self._said, self._errors = queue.Queue(), queue.Queue()
-        program = _psql(self.address.psql)          # before a token is asked for one that is not there
+        program = _psql(self.address.psql, self.address.within)          # before a token is asked for one that is not there
         at = self.address.logging_in()
         if hasattr(self.address.login, "role_missing"):
             self._role = at.user

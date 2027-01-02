@@ -154,6 +154,10 @@ def _postgres_block(block: dict, name: str) -> tuple[dict, dict]:
                 "sp-store-invalid",
                 f"{name} `specs.store.postgres.{key}` must be a non-empty string. No spec was read "
                 "or written", key=f"specs.store.postgres.{key}")
+        if "\0" in value:
+            return {}, _refusal(
+                "sp-store-invalid", f"{name} `specs.store.postgres.{key}` holds a NUL character. No spec was "
+                "read or written", key=f"specs.store.postgres.{key}")
         values[key] = value.strip()
     if not _REPO.match(values["repository"]):
         return {}, _refusal(
@@ -289,7 +293,9 @@ def _postgres_login() -> tuple[dict, dict]:
     hosts, refusal = _written_hosts(entry)
     if refusal:
         return {}, refusal
-    root_cert = os.path.expanduser(root_cert.strip()) if root_cert else None
+    root_cert = _root_cert(root_cert) if root_cert else None
+    if root_cert == "":
+        return bad("user layer `specs.credential.postgres.rootCert` must be an absolute path, or one from `~`")
     if token:
         return {"source": source, "user": user, "userWritten": written, "password": None, "hosts": hosts or [],
                 "rootCert": root_cert, "profile": profile.strip()}, {}
@@ -339,8 +345,17 @@ def _host_answer(credential: Callable[[], Mapping]) -> dict:
     if hosts is not None and (not isinstance(hosts, (list, tuple)) or
                               not all(isinstance(h, str) and h.strip() for h in hosts)):
         raise bad("must answer a host name, or a list of them, as `host`")
+    if root_cert is not None and not (root_cert := _root_cert(root_cert)):
+        raise bad("must answer an absolute path, or one from `~`, as `rootCert`")
     return {"user": said["user"].strip(), "password": said["password"],
             "hosts": None if hosts is None else [(h.strip(), h.strip()) for h in hosts], "rootCert": root_cert}
+
+
+def _root_cert(written: str) -> str:
+    """The certificate file a login names; "" when it is relative, which libpq would read from the folder
+    `cq` runs in, so a clone would say whom to trust."""
+    path = os.path.expanduser(written.strip())
+    return path if os.path.isabs(path) and "\0" not in path else ""
 
 
 def _tls(host: str, root_cert: str | None) -> dict:
@@ -367,7 +382,7 @@ class _HostLogin(NamedTuple):
         return {"user": login["user"], "password": login["password"], "options": _tls(self.host, login["rootCert"])}
 
 
-def _databricks(block: dict, login: dict, options: dict, name: str):
+def _databricks(block: dict, login: dict, options: dict, name: str, cwd: str):
     """`(login, refusal)` of the credential `databricks` for the endpoint the repository declares. The
     endpoint goes to the CLI, so only the shape of a resource name passes."""
     from quenching.specs.databricks_login import ENDPOINT, DatabricksLogin   # only this source loads it
@@ -385,7 +400,7 @@ def _databricks(block: dict, login: dict, options: dict, name: str):
             "sp-store-invalid", f"`{key}` is not `projects/<project>/branches/<branch>/endpoints/<endpoint>`. "
             "No spec was read or written", key=key)
     return DatabricksLogin(login["profile"], endpoint, block["endpoint"], login["user"], login["userWritten"],
-                           tuple(options.items())), {}
+                           tuple(options.items()), find_repo_root(cwd)), {}
 
 
 def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
@@ -423,7 +438,7 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
     named = {key: block[key] for key in ("host", "port", "database") if block[key].startswith(_ENV)}
     answer = _HOST_LOGINS.get(find_repo_root(cwd)) if _HOST_LOGINS else None
     if answer is not None:
-        return (Address(host, values["database"], "", int(port), named=named,
+        return (Address(host, values["database"], "", int(port), named=named, within=find_repo_root(cwd),
                         login=_HostLogin(answer, host, block["host"])), block["repository"], {})
     login, refusal = _postgres_login()
     if refusal:
@@ -439,13 +454,15 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
     if (login["userWritten"] or "").startswith(_ENV):
         named["user"] = login["userWritten"]
     if login["source"] == "databricks":
-        token, refusal = _databricks(block, login, options, name=repository_document(cwd)[1]["path"])
+        token, refusal = _databricks(block, login, options, name=repository_document(cwd)[1]["path"], cwd=cwd)
         if refusal:
             return None, "", refusal
         # `options` for who only shows the address; each login answers them again.
-        return (Address(host, values["database"], "", int(port), options=options, named=named, login=token),
+        return (Address(host, values["database"], "", int(port), options=options, named=named, login=token,
+                        within=find_repo_root(cwd)),
                 block["repository"], {})
-    return (Address(host, values["database"], login["user"], int(port), login["password"], options, named=named),
+    return (Address(host, values["database"], login["user"], int(port), login["password"], options, named=named,
+                    within=find_repo_root(cwd)),
             block["repository"], {})
 
 
