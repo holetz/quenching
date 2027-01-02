@@ -2806,7 +2806,7 @@ class GitBackend(TreeBackend):
             except OSError as error:
                 if error.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
                     raise
-                raise _refusal("sp-git-read-only", f"the git object folder {normalize_paths(self._objects_dir())} "
+                raise _refusal("sp-git-read-only", f"the object folder {normalize_paths(self._objects_dir())} "
                                f"cannot be written ({error.strerror}); nothing was written: give your user write "
                                "access to it, then run the command again") from None
         return sha
