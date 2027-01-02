@@ -12,6 +12,7 @@ import _paths  # noqa: F401
 from _move_repo import MoveRepo
 from _pg_repo import CQ
 
+from quenching.common import store_mark
 from quenching.specs.backends.git import open_git_to_move
 from quenching.specs.backends.postgres import PostgresBackend
 from quenching.specs.backends.tree import TreeBackend
@@ -190,6 +191,9 @@ class OlderBranch(MoveRepo):
         self.git("worktree", "add", "-q", "-b", "older", str(older))
         self.move("postgres", "--write")
         tip = self.git("rev-parse", "quenching", cwd=self.origin)
+        code, said = self.cq("specs", "new", "Late", cwd=older)     # its clone saw the move
+        self.assertEqual((2, "sp-store-was-postgres"), (code, said["code"]))
+        store_mark.forget(self.root)
         for argv in (("list",), ("discover", "1", "decision: late"), ("new", "Late")):
             with self.subTest(argv):
                 code, said = self.cq("specs", *argv, cwd=older)
