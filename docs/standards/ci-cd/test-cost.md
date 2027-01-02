@@ -422,6 +422,9 @@ has a limit: a test that unsets one of them, or builds a child's environment by 
 home can still reach the real store, and so can a module run alone through `unittest` without
 importing `_paths`.
 
+**A test does not change `os.environ` while a thread it started may start a program**: the start fails
+with EFAULT (spec 3406). A test that serves writes it through `quenching/tests/_environment.py`.
+
 **The next slowest are not worth a cut for time alone.** In the same run (3.11 / 3.13; suite wall
 851 / 508 s, 3149 / 1865 summed test seconds) the longest tests are the three of
 `test_functional_checks_isolation.py` at 31-33 / 18 s each, 95 / 55 s together,
