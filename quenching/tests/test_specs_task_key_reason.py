@@ -56,6 +56,17 @@ class TheReason(unittest.TestCase):
             self.refused(f"{end} {BODY}", f"- [ ] 1.1 Rotate {start}\n      files: a.py\n")
         self.refused(BODY, "- [ ] 1.1 Rotate -----BEGIN PRIVATE\n      KEY-----\n      files: a.py\n")
 
+    def test_a_header_after_a_blank_line_of_the_task_text_refuses_the_reason(self):
+        self.refused(BODY, f"- [ ] 1.1 Rotate\n      files: a.py\n\n      the key starts {HEADER}\n")
+        self.refused(BODY, f"- [ ] 1.1 Rotate\n\nat the margin {HEADER}\n- [ ] 1.2 Next\n")
+
+    def test_a_header_past_the_next_task_or_heading_is_not_of_this_task(self):
+        for after in ("- [ ] 1.2 Next\n", "### 2. B\n\n", "## Handoff\n\n"):
+            with self.subTest(after):
+                _, payload, failed = self.write("block", "the key is absent",
+                                                f"- [ ] 1.1 Rotate\n\n{after}{HEADER}\n")
+                self.assertFalse(failed, payload)
+
     def test_a_header_in_the_reason_alone_is_named_by_its_line_and_repeats_no_body(self):
         for action in ("uncheck", "block", "descope"):
             with self.subTest(action=action):
