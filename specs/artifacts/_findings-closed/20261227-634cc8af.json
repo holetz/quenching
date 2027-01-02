@@ -1,0 +1,48 @@
+{
+  "id": "20261227-634cc8af",
+  "title": "components migrate refuses the shortcuts quenching itself once generated",
+  "severity": "low",
+  "effect": "The several-line shortcut of commit 096a676a88 is content for the reader, so a person must trim it before grouping. Nothing is lost.",
+  "recommendation": "Recognise that exact generated text, whole, if a target still holds it.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3226,
+    "commit": "a0cd9feee1e2d2b541045a600a7d40a16541f798",
+    "key": "migrate-generated-shortcut"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T19:40:13Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "The refusal is safe: a person trims the old generated shortcut before the grouping, and nothing is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:40:13Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:14:11Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T19:40:13Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "The refusal is safe: a person trims the old generated shortcut before the grouping, and nothing is lost."
+      },
+      "why": "The refusal is safe: a person trims the old generated shortcut before the grouping, and nothing is lost."
+    }
+  ]
+}

@@ -1,0 +1,1432 @@
+{
+  "base": "c2e725bb5b5cd98b82fcc1695fe07f6ef2611677",
+  "cases": [
+    {
+      "finding": "20270101-846eb326",
+      "kind": "report",
+      "side": "refuse",
+      "input": "Postgres store: milestone-set k1, then milestones, then milestone 1 k1",
+      "expect": "k1 listed and cited",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_store_comparison.py::BothStores::test_a_milestone_of_postgres_is_read_back_and_cited",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-846eb326",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "create, list, cite, change, remove of milestones, objectives, projects and the directory on both stores",
+      "expect": "the same answers",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_store_comparison.py::BothStores::test_the_configuration_is_created_listed_cited_changed_and_removed",
+      "base": "red",
+      "varies": "the element and the verb"
+    },
+    {
+      "finding": "20270101-846eb326",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "git store: milestone-set k1, milestones, milestone 1 k1",
+      "expect": "k1 listed and cited",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_store_comparison.py::BothStores::test_a_milestone_of_git_is_read_back_and_cited",
+      "base": "green",
+      "varies": "the store"
+    },
+    {
+      "finding": "20270101-38777f79",
+      "kind": "report",
+      "side": "refuse",
+      "input": "cq specs tracker-store on a healthy Postgres repository",
+      "expect": "exit 0, inUse false, reason postgres",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_store_comparison.py::BothStores::test_tracker_store_answers_on_a_healthy_postgres_store",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-38777f79",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "the file names github",
+      "expect": "exit 1, inUse true, declared",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_store_comparison.py::BothStores::test_a_tracker_named_by_no_store_is_still_said",
+      "base": "green",
+      "varies": "the declared store"
+    },
+    {
+      "finding": "20270101-ba7bad4b",
+      "kind": "report",
+      "side": "refuse",
+      "input": "cq git state with no login declared",
+      "expect": "exit 0 and one line saying the store was not read",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_git_state_says_a_store_refused_before_the_connection",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-ba7bad4b",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "cq git state with the server down",
+      "expect": "exit 0 and the same line",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_git_state_says_a_store_that_did_not_answer",
+      "base": "green",
+      "varies": "the reason: refused at the connection, not before it"
+    },
+    {
+      "finding": "20270101-a3929b61",
+      "kind": "report",
+      "side": "refuse",
+      "input": "cq specs teams with no login declared",
+      "expect": "exit 2, sp-credential-source",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_teams_refuses_when_nobody_can_log_in",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-a3929b61",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "cq specs teams with the server down",
+      "expect": "exit 2, sp-pg-unreachable",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_teams_refuses_when_the_server_is_down",
+      "base": "red",
+      "varies": "the reason"
+    },
+    {
+      "finding": "20270101-a3929b61",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "cq specs teams on a healthy store",
+      "expect": "exit 0",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_teams_of_a_healthy_store_answers",
+      "base": "green",
+      "varies": "the store answers"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "report",
+      "side": "refuse",
+      "input": "HEAD names postgres, .agents file removed, a legacy .claude file in the tree",
+      "expect": "sp-store-config-lost, no store branch",
+      "real": {
+        "how": "git ls-tree --name-only HEAD -- .agents/quenching.json after rm, in a temporary repository",
+        "exit": 0,
+        "output": ".agents/quenching.json"
+      },
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_a_legacy_file_does_not_settle_a_lost_one",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "HEAD holds a version with a byte order mark, broken JSON or a list; the file removed",
+      "expect": "sp-store-config-lost",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict, byte order mark and broken texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each of the three"
+      },
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_a_tracked_version_that_cannot_be_read_refuses",
+      "base": "red",
+      "varies": "what HEAD holds"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "HEAD names git, the .agents file removed",
+      "expect": "git is opened, no psql run",
+      "real": {
+        "how": "git ls-tree --name-only HEAD -- .agents/quenching.json after rm, in a temporary repository",
+        "exit": 0,
+        "output": ".agents/quenching.json"
+      },
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_a_lost_file_of_a_git_repository_still_opens_git",
+      "base": "green",
+      "varies": "the store HEAD names"
+    },
+    {
+      "finding": "20270101-e01aa30f",
+      "kind": "report",
+      "side": "refuse",
+      "input": "HEAD names postgres; the file holds conflict markers, a byte order mark, broken JSON or a list",
+      "expect": "sp-store-config-unreadable, naming the file",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict, byte order mark and broken texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each of the three"
+      },
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_an_unreadable_file_refuses_when_head_names_postgres",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-e01aa30f",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "HEAD names git; the same unreadable texts",
+      "expect": "git is read as before, no psql run",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict, byte order mark and broken texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each of the three"
+      },
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_an_unreadable_file_of_a_git_repository_reads_as_before",
+      "base": "green",
+      "varies": "the store HEAD names"
+    },
+    {
+      "finding": "20270101-e01aa30f",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a file HEAD never held, broken",
+      "expect": "git is read as before",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict, byte order mark and broken texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each of the three"
+      },
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_an_unreadable_file_that_head_never_held_reads_as_before",
+      "base": "green",
+      "varies": "HEAD tracks nothing"
+    },
+    {
+      "finding": "20270101-38777f79",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the file is not tracked",
+      "input": "cq specs tracker-store, the Postgres file not tracked by git",
+      "expect": "exit 2, sp-clone-unsure",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_store_comparison.py::BothStores::test_a_postgres_file_git_does_not_track_proves_nothing_for_other_clones",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-ba7bad4b",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the reason and the verb",
+      "input": "cq git conventions with no password variable",
+      "expect": "exit 0 and one line",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_git_conventions_says_a_store_with_no_password",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-e01aa30f",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "HEAD cannot be read either",
+      "input": "HEAD holds broken JSON and so does the tree",
+      "expect": "sp-store-config-unreadable",
+      "real": {
+        "how": "python3 -I: json.loads of the broken text",
+        "exit": 0,
+        "output": "JSONDecodeError"
+      },
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_an_unreadable_file_refuses_when_head_cannot_be_read_either",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "which file is read",
+      "input": "HEAD tracks .agents/quenching.json naming postgres and it is there and readable; an untracked .claude/quenching.json holds {\"shared\":{}}; specs list, specs new w, specs push",
+      "expect": "refused, no branch quenching",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_an_untracked_legacy_file_does_not_hide_the_declaration",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "folder below the top, byte order mark in HEAD",
+      "input": "no configuration at the git top; HEAD tracks sub/.agents/quenching.json, a byte order mark and the postgres declaration; the file is deleted; in sub: specs list, specs new w, specs push",
+      "expect": "refused, no branch quenching",
+      "real": {
+        "how": "git ls-tree HEAD on the deleted path, in a temporary repository",
+        "exit": 0,
+        "output": "the tracked path is still listed"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_lost_file_below_the_top_that_cannot_be_read_in_head_refuses",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-a3929b61",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a process that stays open",
+      "input": "one process: teams --json on a healthy Postgres store with one team; .agents/quenching.json deleted, or with conflict markers; teams --json again",
+      "expect": "lists the team, or refuses",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_held_store_answers_for_the_configuration",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a process that stays open, the role policy",
+      "input": "one process: the database holds an enforced rolePolicy and the actor ana holds dev; milestone-set k1 is refused; .agents/quenching.json deleted; milestone-set k1 again",
+      "expect": "refused, sp-role-forbidden",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_held_store_answers_for_the_role_policy",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the caller is git preflight",
+      "input": "a repository with a pushed branch quenching, then declared postgres; .agents/quenching.json deleted, or with conflict markers; git preflight --json",
+      "expect": "the store check fails",
+      "real": {
+        "how": "git ls-tree HEAD on the deleted path, in a temporary repository",
+        "exit": 0,
+        "output": "the tracked path is still listed"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_preflight_fails_the_store_of_a_lost_or_unreadable_file",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the caller is the portal's sender",
+      "input": "one unsent write on the branch, then declared postgres; .agents/quenching.json deleted; store_loan._send",
+      "expect": "nothing is sent",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_portal_sends_nothing_of_a_lost_file",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the caller is migrate",
+      "input": "HEAD names postgres, .agents/quenching.json deleted, a fake gh first on PATH; specs migrate --to git --from github --write --json",
+      "expect": "refused before gh runs",
+      "real": {
+        "how": "git ls-tree HEAD on the deleted path, in a temporary repository",
+        "exit": 0,
+        "output": "the tracked path is still listed"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_migration_asks_before_it_asks_the_tracker",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a legacy file of a folder below",
+      "input": "a monorepo whose top .agents/quenching.json names postgres and is there; an untracked sub/.claude/quenching.json with {\"backend\":\"git\"}; in sub: specs list --json",
+      "expect": "git answers, exit 0",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_legacy_file_of_a_folder_below_answers_for_its_folder",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the top's file is present and names git",
+      "input": "found in this round: sub/.agents names postgres in HEAD, deleted",
+      "expect": "sp-store-config-lost, no branch",
+      "real": {
+        "how": "git ls-tree HEAD on the deleted path, in a temporary repository",
+        "exit": 0,
+        "output": "the tracked path is still listed"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_file_of_the_top_says_nothing_of_a_folder_that_lost_its_own",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "both files name git",
+      "input": "sub/.agents names git, deleted",
+      "expect": "the top's git store",
+      "real": {
+        "how": "git ls-tree HEAD on the deleted path, in a temporary repository",
+        "exit": 0,
+        "output": "the tracked path is still listed"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_folder_of_a_git_repository_that_lost_a_git_file_reads_the_top",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a git repository",
+      "input": "one unsent write, file deleted",
+      "expect": "sent to origin",
+      "real": {
+        "none": "cq alone decides it; no other program does"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_portal_sends_the_writes_of_a_git_repository",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a legacy file is the one read",
+      "input": "at the top: legacy names git, .agents conflicted or with a BOM, HEAD names postgres",
+      "expect": "sp-store-config-unreadable, no branch",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict and byte order mark texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_refuses_when_head_names_postgres",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a folder below the top",
+      "input": "in sub/: legacy names git, .agents conflicted or with a BOM, HEAD names postgres",
+      "expect": "sp-store-config-unreadable, no branch",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict and byte order mark texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_refuses_below_the_top_when_head_names_postgres",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "what HEAD holds",
+      "input": "at the top: legacy names git, .agents broken, HEAD holds broken JSON",
+      "expect": "sp-store-config-unreadable, no branch",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict and byte order mark texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_refuses_when_head_cannot_be_read",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "HEAD names git",
+      "input": "at the top: legacy names git, .agents broken, HEAD names git",
+      "expect": "the legacy file answers",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict and byte order mark texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_reads_the_legacy_file_when_head_names_git",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "HEAD names git, below the top",
+      "input": "in sub/: legacy names git, .agents broken, HEAD names git",
+      "expect": "the legacy file answers",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict and byte order mark texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_reads_the_legacy_file_below_the_top",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "HEAD tracks none",
+      "input": "at the top: legacy names git, .agents broken and never tracked",
+      "expect": "the legacy file answers",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict and byte order mark texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_that_head_never_held_reads_the_legacy_file",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-9dccc7c2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "HEAD tracks none, below the top",
+      "input": "in sub/: legacy names git, .agents broken and never tracked",
+      "expect": "the legacy file answers",
+      "real": {
+        "how": "python3 -I: json.loads of the conflict and byte order mark texts",
+        "exit": 0,
+        "output": "JSONDecodeError for each"
+      },
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_never_held_below_the_top_reads_the_legacy_file",
+      "base": "green"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_specs_store_comparison.py::BothStores::test_a_milestone_of_postgres_is_read_back_and_cited",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_store_comparison.py::BothStores::test_a_milestone_of_postgres_is_read_back_and_cited",
+      "exit": 1,
+      "line": "Lists differ: ['k1'] != []"
+    },
+    {
+      "test": "quenching/tests/test_specs_store_comparison.py::BothStores::test_the_configuration_is_created_listed_cited_changed_and_removed",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_store_comparison.py::BothStores::test_the_configuration_is_created_listed_cited_changed_and_removed",
+      "exit": 1,
+      "line": "{'count': 1, 'milestones': [...]} != {'count': 0, 'milestones': [], 'ok': True}"
+    },
+    {
+      "test": "quenching/tests/test_specs_store_comparison.py::BothStores::test_tracker_store_answers_on_a_healthy_postgres_store",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_store_comparison.py::BothStores::test_tracker_store_answers_on_a_healthy_postgres_store",
+      "exit": 1,
+      "line": "(0, False, 'postgres') != (2, None, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_git_state_says_a_store_refused_before_the_connection",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_not_read.py::NotRead::test_git_state_says_a_store_refused_before_the_connection",
+      "exit": 1,
+      "line": "'Traceback' unexpectedly found in cq git state's stderr"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_teams_refuses_when_nobody_can_log_in",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_not_read.py::NotRead::test_teams_refuses_when_nobody_can_log_in",
+      "exit": 1,
+      "line": "(2, 'sp-credential-source') != (0, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_teams_refuses_when_the_server_is_down",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_not_read.py::NotRead::test_teams_refuses_when_the_server_is_down",
+      "exit": 1,
+      "line": "(2, 'sp-pg-unreachable') != (0, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_a_legacy_file_does_not_settle_a_lost_one",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_a_legacy_file_does_not_settle_a_lost_one",
+      "exit": 1,
+      "line": "(2, 'sp-store-config-lost') != (0, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_a_tracked_version_that_cannot_be_read_refuses",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_a_tracked_version_that_cannot_be_read_refuses",
+      "exit": 1,
+      "line": "(2, 'sp-store-config-lost') != (0, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_an_unreadable_file_refuses_when_head_names_postgres",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_an_unreadable_file_refuses_when_head_names_postgres",
+      "exit": 1,
+      "line": "expected (2, 'sp-store-config-unreadable'), got (0, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_not_read.py::NotRead::test_git_conventions_says_a_store_with_no_password",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_not_read.py::NotRead::test_git_conventions_says_a_store_with_no_password",
+      "exit": 1,
+      "line": "'Traceback' unexpectedly found in cq git conventions' stderr"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_an_unreadable_file_refuses_when_head_cannot_be_read_either",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_wrong_store.py::WrongStore::test_an_unreadable_file_refuses_when_head_cannot_be_read_either",
+      "exit": 1,
+      "line": "(2, 'sp-store-config-unreadable') != (0, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_an_untracked_legacy_file_does_not_hide_the_declaration",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_an_untracked_legacy_file_does_not_hide_the_declaration",
+      "exit": 1,
+      "line": "answered from git, branch created"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_lost_file_below_the_top_that_cannot_be_read_in_head_refuses",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_lost_file_below_the_top_that_cannot_be_read_in_head_refuses",
+      "exit": 1,
+      "line": "answered from git, branch created"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_held_store_answers_for_the_configuration",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_held_store_answers_for_the_configuration",
+      "exit": 1,
+      "line": "count 0 after the file changed"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_held_store_answers_for_the_role_policy",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_held_store_answers_for_the_role_policy",
+      "exit": 1,
+      "line": "stored in the database"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_preflight_fails_the_store_of_a_lost_or_unreadable_file",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_preflight_fails_the_store_of_a_lost_or_unreadable_file",
+      "exit": 1,
+      "line": "the store check is ok"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_portal_sends_nothing_of_a_lost_file",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_the_portal_sends_nothing_of_a_lost_file",
+      "exit": 1,
+      "line": "the unsent write reached origin"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_migration_asks_before_it_asks_the_tracker",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_migration_asks_before_it_asks_the_tracker",
+      "exit": 1,
+      "line": "(2, 'sp-store-config-lost') != (2, 'sp-gh-repo-unresolved')"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_file_of_the_top_says_nothing_of_a_folder_that_lost_its_own",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_file_of_the_top_says_nothing_of_a_folder_that_lost_its_own",
+      "exit": 1,
+      "line": "answered from git, branch created"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_refuses_when_head_names_postgres",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_refuses_when_head_names_postgres",
+      "exit": 1,
+      "line": "(2, 'sp-store-config-unreadable') != (0, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_refuses_below_the_top_when_head_names_postgres",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_refuses_below_the_top_when_head_names_postgres",
+      "exit": 1,
+      "line": "(2, 'sp-store-config-unreadable') != (0, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_refuses_when_head_cannot_be_read",
+      "command": ".venv/bin/python -m pytest quenching/tests/test_specs_pg_one_answer.py::OneAnswer::test_a_broken_file_beside_a_legacy_one_refuses_when_head_cannot_be_read",
+      "exit": 1,
+      "line": "(2, 'sp-store-config-unreadable') != (0, None)"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "90e13274427c72b1f6af977dba0eed505343c6e1",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "f0b56159415cc4f46fa3ce632e958f2b7c8c184ff8344bae219138e9eeb6b5a6",
+      "file": "3e52720a4926af468b1b2314cfb67254d0be6a51ad448b20fcc3cbdbcb4fb19e",
+      "inputs": [
+        {
+          "input": "HEAD tracks .agents/quenching.json naming postgres and it is there and readable; an untracked .claude/quenching.json holds {\"shared\":{}}; specs list, specs new w, specs push",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "line": 86
+          },
+          "expect": "refused, no branch quenching",
+          "why": "the legacy file is the one read, and the .agents file beside it is never asked",
+          "base": "git: new and push answer success, the branch is on origin",
+          "tip": "git: new and push answer success, the branch is on origin"
+        },
+        {
+          "input": "no configuration at the git top; HEAD tracks sub/.agents/quenching.json, a byte order mark and the postgres declaration; the file is deleted; in sub: specs list, specs new w, specs push",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/common/config.py",
+            "line": 396
+          },
+          "expect": "refused, no branch quenching",
+          "why": "_lost_folder reads lost_config, None for a version that cannot be read",
+          "base": "git: new and push answer success, the branch is on origin",
+          "tip": "git: new and push answer success, the branch is on origin"
+        },
+        {
+          "input": "one process: teams --json on a healthy Postgres store with one team; .agents/quenching.json deleted, or with conflict markers; teams --json again",
+          "of": "20270101-a3929b61",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "line": 1498
+          },
+          "expect": "lists the team, or refuses",
+          "why": "the store is held open and the configuration is asked from another place",
+          "base": "ok true, count 0",
+          "tip": "ok true, count 0, with a storeRead notice"
+        },
+        {
+          "input": "one process: the database holds an enforced rolePolicy and the actor ana holds dev; milestone-set k1 is refused; .agents/quenching.json deleted; milestone-set k1 again",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/config.py",
+            "line": 162
+          },
+          "expect": "refused, sp-role-forbidden",
+          "why": "the guard judges by the default policy while the held store goes on writing",
+          "base": "stored in the database",
+          "tip": "stored in the database"
+        },
+        {
+          "input": "a repository with a pushed branch quenching, then declared postgres; .agents/quenching.json deleted, or with conflict markers; git preflight --json",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/preflight.py",
+            "line": 371
+          },
+          "expect": "the store check fails",
+          "why": "the backend falls back to git and lost_store is not asked",
+          "base": "the store check is ok",
+          "tip": "the store check is ok"
+        },
+        {
+          "input": "one unsent write on the branch, then declared postgres; .agents/quenching.json deleted; store_loan._send",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+            "line": 398
+          },
+          "expect": "nothing is sent",
+          "why": "the sender asks the document alone and builds a GitBackend itself",
+          "base": "specs/1.md is on origin",
+          "tip": "specs/1.md is on origin"
+        },
+        {
+          "input": "HEAD names postgres, .agents/quenching.json deleted, a fake gh first on PATH; specs migrate --to git --from github --write --json",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/migrate.py",
+            "line": 502
+          },
+          "expect": "refused before gh runs",
+          "why": "migrate is in FROM_FILES and opens the tracker and the branch itself",
+          "base": "gh ran",
+          "tip": "gh ran"
+        },
+        {
+          "input": "a healthy Postgres store with the card declared in the database only, origin on a network address that does not answer; specs card-choice --json",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/proven_no.py",
+            "line": 112
+          },
+          "expect": "exit 0, owed false",
+          "why": "prove_no proves the answer from the branch",
+          "base": "sp-git-fetch-failed",
+          "tip": "sp-git-fetch-failed"
+        },
+        {
+          "input": "a monorepo whose top .agents/quenching.json names postgres and is there; an untracked sub/.claude/quenching.json with {\"backend\":\"git\"}; in sub: specs list --json",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "line": 88
+          },
+          "expect": "git answers, exit 0",
+          "why": "head_config walks up to the top, whose file is not lost and does not govern sub",
+          "base": "git answers, exit 0",
+          "tip": "refused, sp-store-config-lost"
+        },
+        {
+          "input": "Postgres and git: a milestone due in 19 days, a note of a po; an agent with a fixed session id runs discover 1 twice",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/notehint.py",
+            "line": 73
+          },
+          "expect": "the hint is in the first answer alone",
+          "why": "the memory of a hint calls backend._git, which the Postgres store does not have",
+          "base": "on Postgres the hint is in no answer",
+          "tip": "on Postgres the hint is in both answers"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-846eb326",
+          "input": "Postgres store: milestone-set k1, then milestones, then milestone 1 k1",
+          "base": "the defect as reported",
+          "tip": "k1 listed and cited"
+        },
+        {
+          "finding": "20270101-846eb326",
+          "input": "git store: milestone-set k1, milestones, milestone 1 k1",
+          "base": "k1 listed and cited",
+          "tip": "k1 listed and cited"
+        },
+        {
+          "finding": "20270101-38777f79",
+          "input": "cq specs tracker-store on a healthy Postgres repository",
+          "base": "the defect as reported",
+          "tip": "exit 0, inUse false, reason postgres"
+        },
+        {
+          "finding": "20270101-38777f79",
+          "input": "the file names github",
+          "base": "exit 1, inUse true, declared",
+          "tip": "exit 1, inUse true, declared"
+        },
+        {
+          "finding": "20270101-ba7bad4b",
+          "input": "cq git state with no login declared",
+          "base": "the defect as reported",
+          "tip": "exit 0 and one line saying the store was not read"
+        },
+        {
+          "finding": "20270101-ba7bad4b",
+          "input": "cq git state with the server down",
+          "base": "exit 0 and the same line",
+          "tip": "exit 0 and the same line"
+        },
+        {
+          "finding": "20270101-a3929b61",
+          "input": "cq specs teams with no login declared",
+          "base": "the defect as reported",
+          "tip": "exit 2, sp-credential-source"
+        },
+        {
+          "finding": "20270101-a3929b61",
+          "input": "cq specs teams on a healthy store",
+          "base": "exit 0",
+          "tip": "exit 0"
+        },
+        {
+          "finding": "20270101-9dccc7c2",
+          "input": "HEAD names postgres, .agents file removed, a legacy .claude file in the tree",
+          "base": "the defect as reported",
+          "tip": "sp-store-config-lost, no store branch"
+        },
+        {
+          "finding": "20270101-9dccc7c2",
+          "input": "HEAD names git, the .agents file removed",
+          "base": "git is opened, no psql run",
+          "tip": "git is opened, no psql run"
+        },
+        {
+          "finding": "20270101-e01aa30f",
+          "input": "HEAD names postgres; the file holds conflict markers, a byte order mark, broken JSON or a list",
+          "base": "the defect as reported",
+          "tip": "sp-store-config-unreadable, naming the file"
+        },
+        {
+          "finding": "20270101-e01aa30f",
+          "input": "HEAD names git; the same unreadable texts",
+          "base": "git is read as before, no psql run",
+          "tip": "git is read as before, no psql run"
+        }
+      ],
+      "defects": [
+        {
+          "input": "HEAD tracks .agents/quenching.json naming postgres and it is there and readable; an untracked .claude/quenching.json holds {\"shared\":{}}; specs list, specs new w, specs push",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py"
+          ]
+        },
+        {
+          "input": "no configuration at the git top; HEAD tracks sub/.agents/quenching.json, a byte order mark and the postgres declaration; the file is deleted; in sub: specs list, specs new w, specs push",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py"
+          ]
+        },
+        {
+          "input": "one process: teams --json on a healthy Postgres store with one team; .agents/quenching.json deleted, or with conflict markers; teams --json again",
+          "of": "20270101-a3929b61",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py"
+          ]
+        },
+        {
+          "input": "one process: the database holds an enforced rolePolicy and the actor ana holds dev; milestone-set k1 is refused; .agents/quenching.json deleted; milestone-set k1 again",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py"
+          ]
+        },
+        {
+          "input": "a repository with a pushed branch quenching, then declared postgres; .agents/quenching.json deleted, or with conflict markers; git preflight --json",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py"
+          ]
+        },
+        {
+          "input": "one unsent write on the branch, then declared postgres; .agents/quenching.json deleted; store_loan._send",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py"
+          ]
+        },
+        {
+          "input": "HEAD names postgres, .agents/quenching.json deleted, a fake gh first on PATH; specs migrate --to git --from github --write --json",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py"
+          ]
+        },
+        {
+          "input": "a monorepo whose top .agents/quenching.json names postgres and is there; an untracked sub/.claude/quenching.json with {\"backend\":\"git\"}; in sub: specs list --json",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "9e0789715ed0a2ecf40bf82d9eeb080fd8ce7aa9",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "9dce82b9027601aab043666bd930ecba9b15a79933226b1fe8f2a2e6b5d158ff",
+      "file": "b796cbd73fdd18a2786bc8c6dddfa3878ec418c8b6875e1d02382ce901376749",
+      "inputs": [
+        {
+          "input": "one process open on git, the move to postgres committed; claim acquire 1 in it, then in a new process",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/claims.py",
+            "line": 174
+          },
+          "expect": "one store holds the claims",
+          "why": "the held store answers before the file",
+          "base": "one store holds the claims",
+          "tip": "two stores hold a claim of spec 1"
+        },
+        {
+          "input": "the same process, the branch not marked as moved; specs new w, then a new process lists",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "line": 95
+          },
+          "expect": "w is in the database, or refused",
+          "why": "the held store is never compared with a readable file that names another",
+          "base": "w is on the branch alone",
+          "tip": "w is on the branch alone"
+        },
+        {
+          "input": "one process holds the git store with one unsent write; the move to postgres committed; store_loan._send",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+            "line": 399
+          },
+          "expect": "nothing is sent",
+          "why": "the door sees the held git",
+          "base": "nothing is sent",
+          "tip": "specs/1.md is on origin"
+        },
+        {
+          "input": "a submodule lib with no configuration, the superproject on postgres loses its file; in lib: list, new, push",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/common/config.py",
+            "line": 410
+          },
+          "expect": "refused",
+          "why": "the submodule's own HEAD is asked",
+          "base": "on the branch of lib, pushed",
+          "tip": "on the branch of lib, pushed"
+        },
+        {
+          "input": "a linked worktree on a branch older than the file; the main checkout on postgres loses its file; in the worktree: list, new",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "line": 178
+          },
+          "expect": "refused",
+          "why": "the worktree's own HEAD tracks none",
+          "base": "on the branch, id 1",
+          "tip": "on the branch, id 1"
+        },
+        {
+          "input": "git named in a tracked .claude file; HEAD holds .agents with a byte order mark and git; the tree has it repaired; list, new",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "line": 153
+          },
+          "expect": "git answers, exit 0",
+          "why": "HEAD's broken version counts after the tree's was repaired",
+          "base": "git answers, exit 0",
+          "tip": "refused, sp-store-config-shadowed"
+        },
+        {
+          "input": "a merge in conflict over quenching.json, HEAD names git and MERGE_HEAD postgres; new, push",
+          "of": "20270101-e01aa30f",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "line": 178
+          },
+          "expect": "no write on the branch",
+          "why": "MERGE_HEAD is not asked",
+          "base": "no write on the branch",
+          "tip": "no write on the branch"
+        },
+        {
+          "input": "HEAD names postgres, the file is deleted; specs doctor --json",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "line": 120
+          },
+          "expect": "an error finding",
+          "why": "the refusal is dropped as said elsewhere",
+          "base": "no finding, exit 0",
+          "tip": "a warning, exit 0"
+        },
+        {
+          "input": "one process on a healthy Postgres with an unmarked branch: doctor, then the login refused, then config",
+          "of": "20270101-a3929b61",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "line": 483
+          },
+          "expect": "storeRead says it was not read",
+          "why": "doctor leaves a git store that refused_read asks first",
+          "base": "storeRead null",
+          "tip": "storeRead null"
+        },
+        {
+          "input": "HEAD names postgres, the file is deleted; git preflight --probe-claims, a post-receive hook keeps the refs",
+          "of": "20270101-9dccc7c2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/preflight.py",
+            "line": 143
+          },
+          "expect": "no claim ref is written",
+          "why": "in_database reads the name and not the refusal",
+          "base": "the probe ref was written and removed",
+          "tip": "the probe ref was written and removed"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-846eb326",
+          "input": "Postgres store: milestone-set k1, then milestones, then milestone 1 k1",
+          "base": "the defect as reported",
+          "tip": "k1 listed and cited"
+        },
+        {
+          "finding": "20270101-846eb326",
+          "input": "git store: milestone-set k1, milestones, milestone 1 k1",
+          "base": "k1 listed and cited",
+          "tip": "k1 listed and cited"
+        },
+        {
+          "finding": "20270101-38777f79",
+          "input": "cq specs tracker-store on a healthy Postgres repository",
+          "base": "the defect as reported",
+          "tip": "exit 0, inUse false, reason postgres"
+        },
+        {
+          "finding": "20270101-38777f79",
+          "input": "the file names github",
+          "base": "exit 1, inUse true, declared",
+          "tip": "exit 1, inUse true, declared"
+        },
+        {
+          "finding": "20270101-ba7bad4b",
+          "input": "cq git state with no login declared",
+          "base": "the defect as reported",
+          "tip": "exit 0 and one line saying the store was not read"
+        },
+        {
+          "finding": "20270101-ba7bad4b",
+          "input": "cq git state with the server down",
+          "base": "exit 0 and the same line",
+          "tip": "exit 0 and the same line"
+        },
+        {
+          "finding": "20270101-a3929b61",
+          "input": "cq specs teams with no login declared",
+          "base": "the defect as reported",
+          "tip": "exit 2, sp-credential-source"
+        },
+        {
+          "finding": "20270101-a3929b61",
+          "input": "cq specs teams on a healthy store",
+          "base": "exit 0",
+          "tip": "exit 0"
+        },
+        {
+          "finding": "20270101-9dccc7c2",
+          "input": "HEAD names postgres, .agents file removed, a legacy .claude file in the tree",
+          "base": "the defect as reported",
+          "tip": "sp-store-config-lost, no store branch"
+        },
+        {
+          "finding": "20270101-9dccc7c2",
+          "input": "HEAD names git, the .agents file removed",
+          "base": "git is opened, no psql run",
+          "tip": "git is opened, no psql run"
+        },
+        {
+          "finding": "20270101-e01aa30f",
+          "input": "HEAD names postgres; the file holds conflict markers, a byte order mark, broken JSON or a list",
+          "base": "the defect as reported",
+          "tip": "sp-store-config-unreadable, naming the file"
+        },
+        {
+          "finding": "20270101-e01aa30f",
+          "input": "HEAD names git; the same unreadable texts",
+          "base": "git is read as before, no psql run",
+          "tip": "git is read as before, no psql run"
+        }
+      ],
+      "defects": [
+        {
+          "input": "one process open on git, the move to postgres committed; claim acquire 1 in it, then in a new process",
+          "of": "-",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/migrate.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/commands/tracker_store.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/proven_no.py",
+            "quenching/assets/bin/quenching/specs/store_loan.py"
+          ]
+        },
+        {
+          "input": "one process holds the git store with one unsent write; the move to postgres committed; store_loan._send",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/migrate.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/commands/tracker_store.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/proven_no.py",
+            "quenching/assets/bin/quenching/specs/store_loan.py"
+          ]
+        },
+        {
+          "input": "a submodule lib with no configuration, the superproject on postgres loses its file; in lib: list, new, push",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/migrate.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/commands/tracker_store.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/proven_no.py",
+            "quenching/assets/bin/quenching/specs/store_loan.py"
+          ]
+        },
+        {
+          "input": "a linked worktree on a branch older than the file; the main checkout on postgres loses its file; in the worktree: list, new",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/migrate.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/commands/tracker_store.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/proven_no.py",
+            "quenching/assets/bin/quenching/specs/store_loan.py"
+          ]
+        },
+        {
+          "input": "git named in a tracked .claude file; HEAD holds .agents with a byte order mark and git; the tree has it repaired; list, new",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/migrate.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/commands/tracker_store.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/proven_no.py",
+            "quenching/assets/bin/quenching/specs/store_loan.py"
+          ]
+        },
+        {
+          "input": "HEAD names postgres, the file is deleted; specs doctor --json",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/migrate.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/commands/tracker_store.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/proven_no.py",
+            "quenching/assets/bin/quenching/specs/store_loan.py"
+          ]
+        },
+        {
+          "input": "one process on a healthy Postgres with an unmarked branch: doctor, then the login refused, then config",
+          "of": "20270101-a3929b61",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/migrate.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/commands/tracker_store.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/proven_no.py",
+            "quenching/assets/bin/quenching/specs/store_loan.py"
+          ]
+        },
+        {
+          "input": "HEAD names postgres, the file is deleted; git preflight --probe-claims, a post-receive hook keeps the refs",
+          "of": "20270101-9dccc7c2",
+          "files": [
+            "changelog.d/3403.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/common/config.py",
+            "quenching/assets/bin/quenching/git/preflight.py",
+            "quenching/assets/bin/quenching/git/push.py",
+            "quenching/assets/bin/quenching/specs/backends/__init__.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/claims.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/migrate.py",
+            "quenching/assets/bin/quenching/specs/commands/push.py",
+            "quenching/assets/bin/quenching/specs/commands/tracker_store.py",
+            "quenching/assets/bin/quenching/specs/config.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/proven_no.py",
+            "quenching/assets/bin/quenching/specs/store_loan.py"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20270102-e32c707d",
+  "title": "A refused reason of a task is repeated with its key body in the excerpt of --json",
+  "severity": "low",
+  "effect": "The transcript of the caller gets the body of the key; nothing is stored.",
+  "recommendation": "For private-key, mask the rest of the line in the excerpt",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 339
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3405,
+    "commit": "37b9c67ae7dc197ebcf3bb9ee184e536316e273f",
+    "key": null
+  },
+  "repro": {
+    "command": "cq specs task 1 --uncheck 1.6 --reason <header and body> --json",
+    "output": "exit 2, the excerpt holds the body"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3422
+    },
+    "at": "2027-01-02T07:11:39Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T06:07:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T04:29:14Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3422
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:11:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3422
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3422
+        },
+        "at": "2027-01-02T07:11:39Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

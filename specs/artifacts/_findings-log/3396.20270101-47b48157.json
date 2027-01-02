@@ -1,0 +1,75 @@
+{
+  "id": "20270101-47b48157",
+  "title": "The closed-findings read of the registry no longer fits one MCP answer",
+  "severity": "low",
+  "effect": "A flow that checks for recurrence with findings closed=true (322 findings, 432,303 characters on 2027-01-01) gets it cut to 60,000 characters and can miss a covered or dismissed finding",
+  "recommendation": "Give the closed list a titles-only form, or have the flows search it by theme or path",
+  "where": [
+    {
+      "path": "quenching/references/specs-conclude/distill.md",
+      "line": 52
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3126,
+    "commit": "ea54845a8e",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3396
+    },
+    "at": "2027-01-02T06:05:51Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T06:36:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:05:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3396
+        },
+        "at": "2027-01-02T06:05:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

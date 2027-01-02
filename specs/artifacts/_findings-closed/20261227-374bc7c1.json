@@ -1,0 +1,48 @@
+{
+  "id": "20261227-374bc7c1",
+  "title": "The co-author guard refuses a command that only quotes a trailer beside a git or gh pr text",
+  "severity": "low",
+  "effect": "since one entry reads every command, an echo, grep or heredoc that quotes an agent trailer and the words git commit or gh pr is refused in Claude Code too, as OpenCode already did",
+  "recommendation": "judge the message only where git, gh or cq is the program of a segment, or keep it: the refusal is visible and rare",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/deny-claude-coauthor.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3245,
+    "commit": "2d0e22a03bcbd1cabbfba7e1339762dde48b263d",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T20:42:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

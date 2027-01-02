@@ -1,0 +1,53 @@
+{
+  "id": "20261227-46562f38",
+  "title": "Portal fallback brand name, taken from the folder name, is not checked for encodability",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "On Linux, a repository folder whose name is not valid UTF-8 would hand the portal surrogate characters that pages or terminals cannot receive. Not reproduced.",
+  "recommendation": "Apply the same encodability check used for the declared name to the folder-name fallback, replacing undecodable characters.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/brand.py",
+      "line": 78
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/brand.py",
+      "line": 36
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2778,
+    "commit": null,
+    "key": "import:2778:e16ebe684356"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

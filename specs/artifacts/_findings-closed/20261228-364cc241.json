@@ -1,0 +1,90 @@
+{
+  "id": "20261228-364cc241",
+  "title": "A milestone declared in a configuration file may have any text as id",
+  "severity": "low",
+  "effect": "An id with spaces or quotes enters the PO request of the Revisão screen (`#<id> milestones: ...`) as text, and Entregas refuses to simulate that milestone",
+  "recommendation": "Report in `cq specs doctor` an id of `specs.milestones` that `elements.valid_id` refuses",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/iterations.py",
+      "line": 49
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3297,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:51:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3301
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:51:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3301
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-28T19:51:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3301 makes cq specs doctor report the id; Revisão still copies it untreated into the PO request, a line break included"
+      },
+      "why": "3301 makes cq specs doctor report the id; Revisão still copies it untreated into the PO request, a line break included"
+    },
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:51:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3301 makes cq specs doctor report the id; Revisão still copies it untreated into the PO request, a line break included"
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

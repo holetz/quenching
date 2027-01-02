@@ -1,0 +1,76 @@
+{
+  "id": "20261228-d6ecc305",
+  "title": "The today label of the Gantt can be cut at the right edge at 390 px",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "In English on a narrow screen the label shows as toda... when the timeline opens scrolled to today",
+  "recommendation": "Leave room for the label right of the today line, or anchor it to the left near the edge",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3252,
+    "commit": "20672565f644723afb62015cf3a0994a761ea0ab",
+    "key": "3252-today-label-cut"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3315
+    },
+    "at": "2026-12-29T00:09:55Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T02:24:42Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:09:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3315
+        },
+        "at": "2026-12-29T00:09:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

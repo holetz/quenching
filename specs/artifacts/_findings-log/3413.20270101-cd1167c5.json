@@ -1,0 +1,79 @@
+{
+  "id": "20270101-cd1167c5",
+  "title": "On a Postgres store card-choice and the like still prove their answer from the git branch",
+  "severity": "low",
+  "effect": "With the code host out of reach, a repository on Postgres gets sp-git-fetch-failed for an answer its own database holds.",
+  "recommendation": "Prove the answer from the store that the repository declares",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/proven_no.py",
+      "line": 112
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3403,
+    "commit": "90e13274427c72b1f6af977dba0eed505343c6e1",
+    "key": null
+  },
+  "repro": {
+    "command": "Postgres store with specs.card {provider:none}; origin https://127.0.0.1:1/o/r.git; cq specs card-choice --json",
+    "output": "sp-git-fetch-failed, rc 2"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3413
+    },
+    "at": "2027-01-02T04:16:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T16:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:16:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3413
+        },
+        "at": "2027-01-02T04:16:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "id": "20261227-2b3ff14b",
+  "title": "op-unarmed-write is silent on a client bound through global and on a process call under another name",
+  "severity": "low",
+  "theme": "ops",
+  "effect": "A script with no guard that writes remotely gives no error when its client name is first a module dict and rebound by global in a function, or when it calls subprocess.run through a variable beside a local update; develop reported both",
+  "recommendation": "Read a global rebinding as a module-level binding, and a name assigned from a process call as a process call",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/ops/checks.py",
+      "line": 516
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3195,
+    "commit": "644a1589e4c936fa41df3ca17bbe54da90d715a1",
+    "key": "ver-3195-rebound-names"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:58:34Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20270102-e0c81c4d",
+  "title": "A credential lost during a move is answered as a fault of quenching.json",
+  "severity": "low",
+  "effect": "It says to put specs.store.postgres back, which is still there. A second run works once the credential is back.",
+  "recommendation": "Show the refusal that was met",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/move_store.py",
+      "line": 479
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3411,
+    "commit": "06fb99ba9a9d8153a82bf36e7d3cae859fc7f3fe",
+    "key": null
+  },
+  "repro": {
+    "command": "the user layer loses specs.credential while cq specs move-store --to postgres --write runs",
+    "output": "sp-move-config-not-set, put specs.store.postgres back"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3415
+    },
+    "at": "2027-01-02T06:34:15Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T02:41:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:34:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3415
+        },
+        "at": "2027-01-02T06:34:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

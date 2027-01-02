@@ -1,0 +1,75 @@
+{
+  "id": "20261229-834b0393",
+  "title": "A free worktree slot retired by migrate or taken from a merged holder still tracebacks on an unwritable primary checkout",
+  "severity": "low",
+  "effect": "Whoever runs migrate or acquire at the ceiling sees a PermissionError and no refusal that says what to do; no file is lost.",
+  "recommendation": "Catch OSError around the move calls in _retire_slot and in the merged-holder branch of _take_once.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/slots.py",
+      "line": 465
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3342,
+    "commit": "a60246f",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3390
+    },
+    "at": "2027-01-01T08:51:04Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T18:12:42Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3390
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T08:51:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3390
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3390
+        },
+        "at": "2027-01-01T08:51:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

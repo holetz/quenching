@@ -1,0 +1,493 @@
+{
+  "base": "a4080e1caf2e10c05cc33a11be38edf564f473c1",
+  "cases": [
+    {
+      "finding": "20261229-b61b99eb",
+      "kind": "report",
+      "side": "refuse",
+      "input": "cq deploy --write over a manifest at 12.4.0 with no list, self-hosted ssh origin with no store branch",
+      "expect": "each check runs once",
+      "real": {
+        "how": "the real cq deploy of base and of tip, a fake ssh that logs each call, HOME in a temporary folder, no network",
+        "exit": 0,
+        "output": "base: 28 ssh calls; tip: 14 ssh calls; both list the four actions as unknown"
+      },
+      "test": "quenching/tests/test_upgrade_run_once.py::SameWords::test_an_unknown_check_runs_once",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-b61b99eb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "same words, an exit that each yes reads",
+      "expect": "one run",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_run_once.py::SameWords::test_each_yes_is_read_from_the_one_exit",
+      "base": "red",
+      "varies": "the exit and each yes"
+    },
+    {
+      "finding": "20261229-b61b99eb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "two actions with the same words",
+      "expect": "one run",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_run_once.py::SameWords::test_two_actions_with_the_same_words_run_it_once",
+      "base": "red",
+      "varies": "the number of actions"
+    },
+    {
+      "finding": "20261229-b61b99eb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "an action that replaces another, same words",
+      "expect": "one run",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_run_once.py::DifferentWords::test_an_action_that_replaces_another_shares_the_run",
+      "base": "red",
+      "varies": "replacement"
+    },
+    {
+      "finding": "20261229-b61b99eb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "done and applies with different words",
+      "expect": "both run, done first",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_run_once.py::DifferentWords::test_both_run_and_done_is_first",
+      "base": "green",
+      "varies": "the words"
+    },
+    {
+      "finding": "20261229-b61b99eb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "words that differ by one more word",
+      "expect": "two runs",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_run_once.py::DifferentWords::test_one_more_word_is_another_check",
+      "base": "green",
+      "varies": "the ending of the words"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "report",
+      "side": "refuse",
+      "input": "an alias origin, the four shipped checks unknown",
+      "expect": "code and remedy kept, each distinct remedy printed once",
+      "real": {
+        "how": "the real cq deploy of the tip over a self-hosted ssh origin, a fake ssh, no network",
+        "exit": 0,
+        "output": "two remedy lines: one for 3119, 3127 and 3289, one for 3131"
+      },
+      "test": "quenching/tests/test_upgrade_remedy.py::AliasOrigin::test_the_real_refusal_reaches_the_report_once_for_each_remedy",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a remedy of many lines, of control characters, too long or no string",
+      "expect": "left out or cut",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_field_that_is_not_one_short_line_is_left_out_or_cut",
+      "base": "red",
+      "varies": "the shape of the value"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the unknown one is done, applies, or both",
+      "expect": "the fields of the check the entry names",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_the_unknown_one_of_the_two_checks_gives_the_fields",
+      "base": "red",
+      "varies": "which check is unknown"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "--actions and --settle-actions, text and JSON",
+      "expect": "each distinct remedy once",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_actions_and_settle_actions_say_each_distinct_remedy_once",
+      "base": "red",
+      "varies": "the caller"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "an action that replaces another",
+      "expect": "the replaced one is not named",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_replaced_action_is_not_named",
+      "base": "red",
+      "varies": "replacement"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a traceback, a list, empty stdout or a timeout",
+      "expect": "the entry as before",
+      "real": {
+        "none": "no program other than the checks decides it; a fake cq logs the words of each run"
+      },
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_an_entry_with_no_json_object_stays_as_it_was",
+      "base": "green",
+      "varies": "stdout"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a pushed store, an alias origin and a second remote; --actions, declare backend git as the remedy says, --actions again",
+      "expect": "the key is named only for an action it can end, and not once it is declared",
+      "real": {
+        "how": "the real cq of the fix over a repository in a temporary folder, a fake ssh, no network",
+        "exit": 0,
+        "output": "backend git named for 3119 only; 3127 and 3289 say another remote; after declaring, 3119 leaves and no remedy names the key again for it"
+      },
+      "test": "quenching/tests/test_upgrade_remedy_follow.py::OnGitHub::test_what_stops_the_proof_is_said_and_no_key_is_named",
+      "base": "red",
+      "varies": "review 1: the remotes"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a target with no configuration file inside another repository that has one, short and long paths",
+      "expect": "no absolute path, no advice about the enclosing repository, no cut command",
+      "real": {
+        "how": "the real cq of the fix over a repository in a temporary folder, a fake ssh, no network",
+        "exit": 0,
+        "output": "four unknown entries with their code and no remedy line, short and long paths"
+      },
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_remedy_with_a_path_of_this_machine_is_left_out_and_its_code_stays",
+      "base": "red",
+      "varies": "review 1: the refusal of a nested repository"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "every shape of clone, each remedy followed and asked again",
+      "expect": "the action leaves wherever a declaration is named",
+      "real": {
+        "none": "no program other than cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_remedy_follow.py::OnGitHub::test_every_remedy_of_every_shape_does_what_it_says",
+      "base": "red",
+      "varies": "the shape of the clone"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a configuration file git does not read as ordinary",
+      "expect": "said, and no key named",
+      "real": {
+        "none": "no program other than cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_remedy_follow.py::OnGitHub::test_a_file_git_does_not_read_is_said_and_no_key_is_named",
+      "base": "red",
+      "varies": "the index flag"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a remedy one character over the cap",
+      "expect": "left out whole",
+      "real": {
+        "none": "no program other than cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_remedy_over_the_cap_is_left_out_whole",
+      "base": "red",
+      "varies": "the length"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a relative path, a URL, a command name in a remedy",
+      "expect": "the remedy stays",
+      "real": {
+        "none": "no program other than cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_relative_path_an_address_and_a_command_stay",
+      "base": "red",
+      "varies": "slashes that are no path"
+    },
+    {
+      "finding": "20261229-fd0bd2d3",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "an alias origin on Azure, the key followed",
+      "expect": "the move leaves",
+      "real": {
+        "none": "no program other than cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_remedy_follow.py::OnAzure::test_the_key_of_azure_ends_the_move",
+      "base": "green",
+      "varies": "the tracker"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_upgrade_run_once.py::SameWords::test_an_unknown_check_runs_once",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_run_once.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base runs the check twice"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_run_once.py::SameWords::test_each_yes_is_read_from_the_one_exit",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_run_once.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base runs the check twice"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_run_once.py::SameWords::test_two_actions_with_the_same_words_run_it_once",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_run_once.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base runs the check twice"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_run_once.py::DifferentWords::test_an_action_that_replaces_another_shares_the_run",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_run_once.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base runs the check twice"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy.py::AliasOrigin::test_the_real_refusal_reaches_the_report_once_for_each_remedy",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base keeps no code or remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_field_that_is_not_one_short_line_is_left_out_or_cut",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base keeps no code or remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_the_unknown_one_of_the_two_checks_gives_the_fields",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base keeps no code or remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_actions_and_settle_actions_say_each_distinct_remedy_once",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base keeps no code or remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_replaced_action_is_not_named",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base keeps no code or remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy_follow.py::OnGitHub::test_what_stops_the_proof_is_said_and_no_key_is_named",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy_follow.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base names a key that ends nothing, or keeps no code and remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_remedy_with_a_path_of_this_machine_is_left_out_and_its_code_stays",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base names a key that ends nothing, or keeps no code and remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy_follow.py::OnGitHub::test_every_remedy_of_every_shape_does_what_it_says",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy_follow.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base names a key that ends nothing, or keeps no code and remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy_follow.py::OnGitHub::test_a_file_git_does_not_read_is_said_and_no_key_is_named",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy_follow.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base names a key that ends nothing, or keeps no code and remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_remedy_over_the_cap_is_left_out_whole",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base names a key that ends nothing, or keeps no code and remedy"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_remedy.py::Refusals::test_a_relative_path_an_address_and_a_command_stay",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest quenching/tests/test_upgrade_remedy.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "base names a key that ends nothing, or keeps no code and remedy"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "7889842c0e7c5d8c37cf03c76263875a42febe74",
+      "date": "2026-12-29",
+      "reviewer": "resumed",
+      "digest": "0841dbdbcf04f92a799943ac926aa0b6051559a21fccde30a753955ba45cd1f0",
+      "file": "f11090ea6804f6a40e3f0fc614c3946229b5c7d0c23dbb5512b4e676290ade83",
+      "inputs": [
+        {
+          "input": "a pushed store, an alias origin and a second remote; --actions, declare backend git as the remedy says, --actions again",
+          "of": "20261229-fd0bd2d3",
+          "where": {
+            "path": "quenching/assets/bin/quenching/deploy/upgrade.py",
+            "line": 202
+          },
+          "expect": "the key is named only for an action it can end, and not once it is declared",
+          "why": "the three verbs share one sentence",
+          "base": "no remedy shown",
+          "tip": "backend git named for 3127 and 3289, again after it is declared"
+        },
+        {
+          "input": "a target with no configuration file inside another repository that has one, short and long paths",
+          "of": "20261229-fd0bd2d3",
+          "where": {
+            "path": "quenching/assets/bin/quenching/deploy/upgrade.py",
+            "line": 130
+          },
+          "expect": "no absolute path, no advice about the enclosing repository, no cut command",
+          "why": "the refusal of the nested repository is kept and cut as it came",
+          "base": "no remedy shown",
+          "tip": "both paths and --root shown, cut at 500"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-b61b99eb",
+          "input": "cq deploy --write over a manifest at 12.4.0 with no list, self-hosted ssh origin with no store branch",
+          "base": "not: each check runs once",
+          "tip": "each check runs once"
+        },
+        {
+          "finding": "20261229-b61b99eb",
+          "input": "done and applies with different words",
+          "base": "both run, done first",
+          "tip": "both run, done first"
+        },
+        {
+          "finding": "20261229-fd0bd2d3",
+          "input": "an alias origin, the four shipped checks unknown",
+          "base": "not: code and remedy kept, each distinct remedy printed once",
+          "tip": "code and remedy kept, each distinct remedy printed once"
+        },
+        {
+          "finding": "20261229-fd0bd2d3",
+          "input": "a traceback, a list, empty stdout or a timeout",
+          "base": "the entry as before",
+          "tip": "the entry as before"
+        }
+      ],
+      "defects": [
+        {
+          "input": "a pushed store, an alias origin and a second remote; --actions, declare backend git as the remedy says, --actions again",
+          "of": "20261229-fd0bd2d3",
+          "files": [
+            "changelog.d/3327.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/deploy/upgrade.py",
+            "quenching/skills/quenching-align/SKILL.md"
+          ]
+        },
+        {
+          "input": "a target with no configuration file inside another repository that has one, short and long paths",
+          "of": "20261229-fd0bd2d3",
+          "files": [
+            "changelog.d/3327.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/deploy/upgrade.py",
+            "quenching/skills/quenching-align/SKILL.md"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "69876318db654819233821dec5c2ddfefe1b407a",
+      "date": "2026-12-29",
+      "reviewer": "resumed",
+      "digest": "889c44241f17f23a2359b73255c535c91c684373acfba1dc08337094850b6983",
+      "file": "c8d285a110bdb45fb902b1d282259eb11221dcefed9b21820267e585ba9179a9",
+      "inputs": [
+        {
+          "input": "a tracked .agents/quenching.json that does not parse, on an alias and on a github.com origin; the check verbs and --actions",
+          "of": "20261229-fd0bd2d3",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/proven_no.py",
+            "line": 145
+          },
+          "expect": "unknown, a remedy that says the file cannot be read, no key to declare",
+          "why": "the listing of the file is read and whether it parses is not",
+          "base": "no remedy shown by the deploy",
+          "tip": "backend git and specs.card.provider named as keys to declare; the parse error only from tracker-store"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-b61b99eb",
+          "input": "cq deploy --write over a manifest at 12.4.0 with no list, self-hosted ssh origin with no store branch",
+          "base": "not: each check runs once",
+          "tip": "each check runs once"
+        },
+        {
+          "finding": "20261229-b61b99eb",
+          "input": "done and applies with different words",
+          "base": "both run, done first",
+          "tip": "both run, done first"
+        },
+        {
+          "finding": "20261229-fd0bd2d3",
+          "input": "an alias origin, the four shipped checks unknown",
+          "base": "not: code and remedy kept, each distinct remedy printed once",
+          "tip": "code and remedy kept, each distinct remedy printed once"
+        },
+        {
+          "finding": "20261229-fd0bd2d3",
+          "input": "a traceback, a list, empty stdout or a timeout",
+          "base": "the entry as before",
+          "tip": "the entry as before"
+        }
+      ],
+      "defects": [
+        {
+          "input": "a tracked .agents/quenching.json that does not parse, on an alias and on a github.com origin; the check verbs and --actions",
+          "of": "20261229-fd0bd2d3",
+          "files": [
+            "changelog.d/3327.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/deploy/upgrade.py",
+            "quenching/assets/bin/quenching/specs/proven_no.py",
+            "quenching/skills/quenching-align/SKILL.md"
+          ]
+        }
+      ]
+    }
+  ]
+}

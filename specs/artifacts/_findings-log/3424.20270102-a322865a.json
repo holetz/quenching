@@ -1,0 +1,69 @@
+{
+  "id": "20270102-a322865a",
+  "title": "A deploy runs the program a target declares in shared.mcp.command, dry run included",
+  "severity": "high",
+  "effect": "A hostile clone that declares a path of its own as the Python prefix (in .agents/quenching.json, or recorded in its deploy manifest) has it executed by a trusted cq deploy without --write, with the publisher's credentials. Measured: ./tools/py ran.",
+  "recommendation": "Probe and precompile only with a prefix from the machine or a bare known interpreter name; keep a declared prefix as text, never run one that resolves inside the target.",
+  "source": {
+    "stage": "build",
+    "spec": 3420,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3424
+    },
+    "at": "2027-01-02T09:18:13Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T06:35:42Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T06:20:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T06:35:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3424
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T09:18:13Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T06:35:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3424
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3424
+        },
+        "at": "2027-01-02T09:18:13Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

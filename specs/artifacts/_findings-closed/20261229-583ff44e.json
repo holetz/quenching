@@ -1,0 +1,52 @@
+{
+  "id": "20261229-583ff44e",
+  "title": "Editing the date of a spec to a later day makes developed answer after its real development",
+  "severity": "low",
+  "effect": "The feed is read only from the edited date, so the first refinement is cut off and the recap hides the changes of the month between",
+  "recommendation": "Read the feed from the first event of the spec, or refuse a date after the first stamp",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+      "line": 638
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3320,
+    "commit": "431ef52b9b",
+    "key": null
+  },
+  "repro": {
+    "command": "refine on day 3, edit date to day 35, refine on day 45, status",
+    "output": "developed day 35 on 5f1a1898f0, day 34 on 431ef52b9b"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:31:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

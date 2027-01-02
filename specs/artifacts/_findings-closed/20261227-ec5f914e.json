@@ -1,0 +1,80 @@
+{
+  "id": "20261227-ec5f914e",
+  "title": "Leak guard derives the user's home from HOME only and ignores USERPROFILE",
+  "severity": "medium",
+  "theme": "leak",
+  "effect": "In a Windows shell that sets no HOME, the home-directory patterns are empty, so personal paths can be published without being rewritten or refused.",
+  "recommendation": "Fall back to USERPROFILE (or expanduser) when HOME is unset, and cover the case with a leak test that removes HOME.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 260
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 265
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 267,
+    "commit": null,
+    "key": "import:267:24f38227adf0"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:36:39Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in #1672",
+    "proof": {
+      "spec": 3220
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:35:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:36:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:36:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in #1672",
+        "proof": {
+          "spec": 3220
+        }
+      },
+      "why": "Fixed and merged in #1672"
+    }
+  ]
+}

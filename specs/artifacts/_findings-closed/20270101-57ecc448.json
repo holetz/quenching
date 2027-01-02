@@ -1,0 +1,48 @@
+{
+  "id": "20270101-57ecc448",
+  "title": "Hosted triage offers Accept to a person without scope and the send is refused",
+  "severity": "low",
+  "effect": "In a hosted portal with teams, a person with triage alone fills the accept form and gets a 403 at send",
+  "recommendation": "Have the triage screen offer Accept only to who also has scope, or say what it takes",
+  "source": {
+    "stage": "build",
+    "spec": 3380,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-01T22:56:21Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "a hosted accept that names the team takes triage alone (task 8.1 of spec 3380)",
+    "proof": {
+      "commit": "dd7d0a5b66430c4445f7305233094eacf87e4a7c"
+    }
+  },
+  "history": [
+    {
+      "at": "2027-01-01T22:56:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T18:46:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-01T22:56:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "a hosted accept that names the team takes triage alone (task 8.1 of spec 3380)",
+        "proof": {
+          "commit": "dd7d0a5b66430c4445f7305233094eacf87e4a7c"
+        }
+      },
+      "why": "a hosted accept that names the team takes triage alone (task 8.1 of spec 3380)"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20261228-a066bef0",
+  "title": "The Gantt still offers Priorizar no Portfólio, which no longer ranks",
+  "severity": "low",
+  "effect": "The main button of the Gantt promises to rank in the Portfólio, where ranking was removed by 3263, so the person arrives at a screen that cannot do it.",
+  "recommendation": "Rename the button to what it does, or remove it, with its entry in en.json.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+      "line": 456
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "2c0ea30ba8be550f5e028638f59ae4d146f5df5c",
+    "key": null
+  },
+  "repro": {
+    "command": "git grep -n 'Priorizar no' -- quenching/assets/portal/shell",
+    "output": "screens/portfolio/gantt.js:456 and lang/en.json:536"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:00Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+    "proof": {
+      "spec": 3288
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T16:34:50Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:09:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:50Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:50Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+        "proof": {
+          "spec": 3288
+        }
+      },
+      "why": "the controls lead where they say and the milestone owner is written in the portal, PR 1739"
+    }
+  ]
+}

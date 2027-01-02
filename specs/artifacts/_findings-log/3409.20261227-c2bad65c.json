@@ -1,0 +1,111 @@
+{
+  "id": "20261227-c2bad65c",
+  "title": "An unpushed creation made while a synced one is still pushing takes the same id",
+  "severity": "medium",
+  "effect": "Two creations in one clone, one with push=False during the push of the other, both write specs/<n>.md; the next push refuses with sp-git-stale-write until somebody drops one. Also before 3247.",
+  "recommendation": "Count the id a running synced creation reserved when an unpushed one picks its own.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3247,
+    "commit": "fa2d47b4b7",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-02T03:32:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "On develop the only creators are commands/create.py and commands/requests.py, both push=\"alone\"; the collision needs push=True beside push=False, which only tests call. A fix would add a local write to every synced creation for a path no command takes."
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T23:03:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T18:20:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-29T18:20:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Descoped from 3341 by the epic's decision: it reproduces, but counting the id of a creation being pushed needs a new lock held across the push or a new record"
+      },
+      "why": "Descoped from 3341 by the epic's decision: it reproduces, but counting the id of a creation being pushed needs a new lock held across the push or a new record"
+    },
+    {
+      "at": "2027-01-02T02:52:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T18:20:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Descoped from 3341 by the epic's decision: it reproduces, but counting the id of a creation being pushed needs a new lock held across the push or a new record"
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3409
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T03:32:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3409
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-02T03:32:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "On develop the only creators are commands/create.py and commands/requests.py, both push=\"alone\"; the collision needs push=True beside push=False, which only tests call. A fix would add a local write to every synced creation for a path no command takes."
+      },
+      "why": "On develop the only creators are commands/create.py and commands/requests.py, both push=\"alone\"; the collision needs push=True beside push=False, which only tests call. A fix would add a local write to every synced creation for a path no command takes."
+    }
+  ]
+}

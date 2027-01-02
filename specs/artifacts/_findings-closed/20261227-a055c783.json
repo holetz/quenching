@@ -1,0 +1,53 @@
+{
+  "id": "20261227-a055c783",
+  "title": "Overwriting a person-fixed effort value leaves no record of the old one",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "When a person or a spoken-consent run sets a new value, only the new number and reason remain in the spec, so readers cannot see what was replaced, unlike a withdrawal.",
+  "recommendation": "Append an execution trail line with the prior value, author, date and reason when a pinned record is overwritten, as the clear path already does.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/effort.py",
+      "line": 253
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/effort.py",
+      "line": 265
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2800,
+    "commit": null,
+    "key": "import:2800:9cefbc70a5a7"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A wish for a new capability, not a defect."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A wish for a new capability, not a defect."
+      },
+      "why": "A wish for a new capability, not a defect."
+    }
+  ]
+}

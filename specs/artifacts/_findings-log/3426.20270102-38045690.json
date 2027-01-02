@@ -1,0 +1,79 @@
+{
+  "id": "20270102-38045690",
+  "title": "A release of one worktree of the source by the cq of another one tags a stale surface",
+  "severity": "low",
+  "effect": "It exits 0 and only surfaceLeft says so. The release skill uses the local cq and does not meet it. Regression of spec 3420.",
+  "recommendation": "Refuse the release, by the rule of a worktree of the source",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/release.py",
+      "line": 341
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3420,
+    "commit": "7c5cb851690dc35cda3a426bcd65fdc820d475f2",
+    "key": null
+  },
+  "repro": {
+    "command": "from worktree A, its cq specs release 14.4.1 with worktree B as the folder; cq deploy --check in B",
+    "output": "release exit 0; check exit 1, surface 14.4.0"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3426
+    },
+    "at": "2027-01-02T09:14:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T07:32:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T06:46:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T09:14:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3426
+        },
+        "at": "2027-01-02T09:14:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

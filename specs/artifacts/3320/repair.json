@@ -1,0 +1,518 @@
+{
+  "base": "5f1a1898f04e72f61659005a108b0cddd58b1072",
+  "cases": [
+    {
+      "finding": "20261229-bc2ee005",
+      "kind": "report",
+      "side": "refuse",
+      "input": "spec imported developed (create 40 days after the capture), refined 45 days after",
+      "expect": "a day not after the capture",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_spec_imported_developed_does_not_move_the_day_later",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-bc2ee005",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "create two days after the capture, refined later",
+      "expect": "a day not after the capture",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_create_two_days_after_the_capture_is_not_trusted",
+      "base": "red",
+      "varies": "the distance of create from the capture"
+    },
+    {
+      "finding": "20261229-bc2ee005",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "create one day before or after the capture, refined later",
+      "expect": "the refined day",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_create_one_day_from_the_capture_is_trusted",
+      "base": "green",
+      "varies": "a time zone of distance"
+    },
+    {
+      "finding": "20261229-6522cb1a",
+      "kind": "report",
+      "side": "refuse",
+      "input": "no feed, morning capture in Tokyo (the UTC day is the one before)",
+      "expect": "the day before the capture",
+      "real": {
+        "how": "git log --since over a commit of 2026-12-28T23:30Z, TZ=Asia/Tokyo",
+        "exit": 0,
+        "output": "since 2026-12-29: 0; since 2026-12-28: 1"
+      },
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_morning_capture_east_of_utc_is_counted_from_the_utc_day",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-6522cb1a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "spec never refined: the recap has no developed day",
+      "expect": "count from the day before the capture",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_with_no_developed_day_the_log_starts_the_day_before_the_capture",
+      "base": "red",
+      "varies": "the absent key"
+    },
+    {
+      "finding": "20261229-6522cb1a",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "whole feed with a first refined stamp",
+      "expect": "the refined day, not the day before the capture",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_refinement_does_not_move_the_day",
+      "base": "green",
+      "varies": "a feed that proves the first stamp"
+    },
+    {
+      "finding": "20261229-4c9402c6",
+      "kind": "report",
+      "side": "refuse",
+      "input": "runner route, approved unset, revoked standing",
+      "expect": "date, who and reason shown before the question",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_a_revoked_approval_is_shown_before_the_question",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-4c9402c6",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a person who saw the revocation answers Approve",
+      "expect": "the approval is not blocked",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_a_revoked_approval_does_not_stop_a_person_who_saw_it",
+      "base": "green",
+      "varies": "the answer after the notice"
+    },
+    {
+      "finding": "20261229-4c9402c6",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the caller: a sub-agent reading the state before any recap",
+      "input": "revoked standing, the direct build route",
+      "expect": "STATE: blocked, no approval asked",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_the_step_before_the_recap_still_stops_a_sub_agent_on_a_revoked_approval",
+      "base": "green"
+    },
+    {
+      "finding": "20261229-bc2ee005",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "imported already refined on the capture day itself",
+      "input": "a plan imported already refined on its own capture day, refined again 10 days later, status",
+      "expect": "developed not after the capture day",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_spec_imported_already_refined_on_its_capture_day",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-bc2ee005",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a value of the event that is no day",
+      "input": "the create event of a refined spec has at: x, status",
+      "expect": "exit 0 with a day",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_create_with_a_time_that_is_no_day",
+      "base": "green"
+    },
+    {
+      "finding": "20261229-bc2ee005",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a line of the feed that cannot be read",
+      "input": "the first refined line of the feed is broken JSON, refined again 7 days later, status",
+      "expect": "developed not after the first refinement",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_broken_line_of_the_first_refinement",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-4c9402c6",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "when the approval is revoked: after the launch",
+      "input": "runner route: the approval is revoked after the launch, the runner returns blocked, via-runner step 2 asks",
+      "expect": "date, who and reason shown before the new stamp",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_the_question_asked_again_after_a_revocation_shows_it",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-4c9402c6",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a record with both by and person",
+      "input": "revoked with by: human and person: ana, the recap's paragraph",
+      "expect": "the notice names ana",
+      "real": {
+        "none": "no program decides it"
+      },
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_the_notice_names_the_person_before_the_role",
+      "base": "red"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_spec_imported_developed_does_not_move_the_day_later",
+      "command": "python3 -m unittest discover -s quenching/tests -p test_specs_developed_day.py",
+      "exit": 1,
+      "line": "AssertionError: '2027-02-11' not less than or equal to '2026-12-28'"
+    },
+    {
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_create_two_days_after_the_capture_is_not_trusted",
+      "command": "python3 -m unittest discover -s quenching/tests -p test_specs_developed_day.py",
+      "exit": 1,
+      "line": "AssertionError: '2027-01-07' not less than or equal to '2026-12-28'"
+    },
+    {
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_morning_capture_east_of_utc_is_counted_from_the_utc_day",
+      "command": "python3 -m unittest discover -s quenching/tests -p test_specs_developed_day.py",
+      "exit": 1,
+      "line": "AssertionError: '2026-12-28' not less than or equal to '2026-12-27'"
+    },
+    {
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_with_no_developed_day_the_log_starts_the_day_before_the_capture",
+      "command": "python3 -m unittest discover -s quenching/tests -p test_execute_recap.py",
+      "exit": 1,
+      "line": "AssertionError: \"Absent → the day before the spec's `date`\" not found"
+    },
+    {
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_a_revoked_approval_is_shown_before_the_question",
+      "command": "python3 -m unittest discover -s quenching/tests -p test_execute_recap.py",
+      "exit": 1,
+      "line": "AssertionError: 'date' not found in ''"
+    },
+    {
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_spec_imported_already_refined_on_its_capture_day",
+      "command": "python3 -m unittest discover -s quenching/tests -p test_specs_developed_day.py",
+      "exit": 1,
+      "line": "AssertionError: '2027-01-07' not less than or equal to '2026-12-28'"
+    },
+    {
+      "test": "quenching/tests/test_specs_developed_day.py::DevelopedDay.test_a_broken_line_of_the_first_refinement",
+      "command": "python3 -m unittest discover -s quenching/tests -p test_specs_developed_day.py",
+      "exit": 1,
+      "line": "AssertionError: '2027-01-07' not less than or equal to '2026-12-31'"
+    },
+    {
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_the_question_asked_again_after_a_revocation_shows_it",
+      "command": "python3 -m unittest discover -s quenching/tests -p test_execute_recap.py",
+      "exit": 1,
+      "line": "AssertionError: '`status`' not found"
+    },
+    {
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests.test_the_notice_names_the_person_before_the_role",
+      "command": "python3 -m unittest discover -s quenching/tests -p test_execute_recap.py",
+      "exit": 1,
+      "line": "AssertionError: 'who (`person`, else `by`)' not found"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "431ef52b9bb766721a4eecd876c61b1f93fb8ab3",
+      "date": "2026-12-28",
+      "reviewer": "fresh",
+      "digest": "676cb304519a3cca107f5cfdd755b08267b0966dff36b9a25b5c5ad584436947",
+      "file": "962240831cc5d6f5254caa9d439c4dcd745b3308dbd558d2e3627d14907274d6",
+      "inputs": [
+        {
+          "input": "a plan imported already refined on its own capture day, refined again 10 days later, status",
+          "of": "20261229-bc2ee005",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+            "line": 647
+          },
+          "expect": "developed not after the capture day",
+          "why": "a create near the capture does not prove the spec was born here",
+          "base": "developed 10 days later",
+          "tip": "developed 10 days later"
+        },
+        {
+          "input": "the create event of a refined spec has at: x, status",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+            "line": 647
+          },
+          "expect": "exit 0 with a day",
+          "why": "fromisoformat outside the try",
+          "base": "exit 0 with a day",
+          "tip": "ValueError"
+        },
+        {
+          "input": "the first refined line of the feed is broken JSON, refined again 7 days later, status",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+            "line": 651
+          },
+          "expect": "developed not after the first refinement",
+          "why": "the skipped count is dropped",
+          "base": "developed 7 days later",
+          "tip": "developed 7 days later"
+        },
+        {
+          "input": "the spec's date edited to a month later, refined again, status",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+            "line": 638
+          },
+          "expect": "developed not after the first refinement",
+          "why": "the feed is read from the edited date",
+          "base": "developed a month later",
+          "tip": "developed a month later"
+        },
+        {
+          "input": "runner route: the approval is revoked after the launch, the runner returns blocked, via-runner step 2 asks",
+          "of": "20261229-4c9402c6",
+          "where": {
+            "path": "quenching/skills/quenching-specs/references/specs-execute/step-2-tree-isolation-state.md",
+            "line": 38
+          },
+          "expect": "date, who and reason shown before the new stamp",
+          "why": "the NOTE carries only the reason",
+          "base": "only the reason",
+          "tip": "only the reason"
+        },
+        {
+          "input": "revoked with by: human and person: ana, the recap's paragraph",
+          "of": "20261229-4c9402c6",
+          "where": {
+            "path": "quenching/skills/quenching-specs/references/specs-execute/step-3b-recap.md",
+            "line": 13
+          },
+          "expect": "the notice names ana",
+          "why": "by or person gives no precedence",
+          "base": "nothing shown",
+          "tip": "by or person, no precedence"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-bc2ee005",
+          "input": "spec imported developed (create 40 days after the capture), refined 45 days after",
+          "base": "the refined day",
+          "tip": "a day not after the capture"
+        },
+        {
+          "finding": "20261229-bc2ee005",
+          "input": "create one day before or after the capture, refined later",
+          "base": "the refined day",
+          "tip": "the refined day"
+        },
+        {
+          "finding": "20261229-6522cb1a",
+          "input": "no feed, morning capture in Tokyo (the UTC day is the one before)",
+          "base": "the capture day",
+          "tip": "the day before the capture"
+        },
+        {
+          "finding": "20261229-6522cb1a",
+          "input": "whole feed with a first refined stamp",
+          "base": "the refined day, not the day before the capture",
+          "tip": "the refined day, not the day before the capture"
+        },
+        {
+          "finding": "20261229-4c9402c6",
+          "input": "runner route, approved unset, revoked standing",
+          "base": "nothing shown",
+          "tip": "date, who and reason shown before the question"
+        },
+        {
+          "finding": "20261229-4c9402c6",
+          "input": "a person who saw the revocation answers Approve",
+          "base": "the approval is not blocked",
+          "tip": "the approval is not blocked"
+        }
+      ],
+      "defects": [
+        {
+          "input": "a plan imported already refined on its own capture day, refined again 10 days later, status",
+          "of": "20261229-bc2ee005",
+          "files": [
+            "docs/standards/workflows/management-model.md",
+            "quenching/assets/bin/quenching/specs/commands/read.py",
+            "quenching/assets/specs/management/v1/schema.json",
+            "quenching/skills/quenching-specs/references/specs-execute/step-3b-recap.md",
+            "quenching/skills/quenching-specs/references/specs-execute/via-runner.md"
+          ]
+        },
+        {
+          "input": "the create event of a refined spec has at: x, status",
+          "of": "-",
+          "files": [
+            "docs/standards/workflows/management-model.md",
+            "quenching/assets/bin/quenching/specs/commands/read.py",
+            "quenching/assets/specs/management/v1/schema.json",
+            "quenching/skills/quenching-specs/references/specs-execute/step-3b-recap.md",
+            "quenching/skills/quenching-specs/references/specs-execute/via-runner.md"
+          ]
+        },
+        {
+          "input": "runner route: the approval is revoked after the launch, the runner returns blocked, via-runner step 2 asks",
+          "of": "20261229-4c9402c6",
+          "files": [
+            "docs/standards/workflows/management-model.md",
+            "quenching/assets/bin/quenching/specs/commands/read.py",
+            "quenching/assets/specs/management/v1/schema.json",
+            "quenching/skills/quenching-specs/references/specs-execute/step-3b-recap.md",
+            "quenching/skills/quenching-specs/references/specs-execute/via-runner.md"
+          ]
+        },
+        {
+          "input": "revoked with by: human and person: ana, the recap's paragraph",
+          "of": "20261229-4c9402c6",
+          "files": [
+            "docs/standards/workflows/management-model.md",
+            "quenching/assets/bin/quenching/specs/commands/read.py",
+            "quenching/assets/specs/management/v1/schema.json",
+            "quenching/skills/quenching-specs/references/specs-execute/step-3b-recap.md",
+            "quenching/skills/quenching-specs/references/specs-execute/via-runner.md"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "601eabf5b716a62cc2dfa6e6dc3307325c0dc804",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "17369b6af25a04eb3cd346bfa37ce27a8b85cde342a85b300bbb38eae3e8379d",
+      "file": "ee29d9357a64250be14c9236cf0178749b49ea0d41586f8a15e2c12499bec051",
+      "inputs": [
+        {
+          "input": "portal loan, three specs waiting for approval, status of each twice with no write between",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+            "line": 665
+          },
+          "expect": "list_events runs once",
+          "why": "the direct read keeps nothing under keep_derived",
+          "base": "list_events runs once",
+          "tip": "list_events runs 6 times"
+        },
+        {
+          "input": "runner route: a revocation in flight holds the lease and revoked is not written yet; the blocked line of via-runner",
+          "of": "20261229-4c9402c6",
+          "where": {
+            "path": "quenching/skills/quenching-specs/references/specs-execute/via-runner.md",
+            "line": 32
+          },
+          "expect": "nothing asked or stamped until revoked can be shown",
+          "why": "status has no revoked yet and the text goes on to ask",
+          "base": "asked with nothing shown",
+          "tip": "asked with nothing shown"
+        },
+        {
+          "input": "the first refined line of the feed has no spec key, refined again 7 days later, status",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+            "line": 668
+          },
+          "expect": "developed not after the first refinement",
+          "why": "parse_lines does not ask for spec",
+          "base": "developed 7 days later",
+          "tip": "developed 7 days later"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-bc2ee005",
+          "input": "spec imported developed (create 40 days after the capture), refined 45 days after",
+          "base": "the refined day",
+          "tip": "a day not after the capture"
+        },
+        {
+          "finding": "20261229-bc2ee005",
+          "input": "create one day before or after the capture, refined later",
+          "base": "the refined day",
+          "tip": "the refined day"
+        },
+        {
+          "finding": "20261229-6522cb1a",
+          "input": "no feed, morning capture in Tokyo (the UTC day is the one before)",
+          "base": "the capture day",
+          "tip": "the day before the capture"
+        },
+        {
+          "finding": "20261229-6522cb1a",
+          "input": "whole feed with a first refined stamp",
+          "base": "the refined day, not the day before the capture",
+          "tip": "the refined day, not the day before the capture"
+        },
+        {
+          "finding": "20261229-4c9402c6",
+          "input": "runner route, approved unset, revoked standing",
+          "base": "nothing shown",
+          "tip": "date, who and reason shown before the question"
+        },
+        {
+          "finding": "20261229-4c9402c6",
+          "input": "a person who saw the revocation answers Approve",
+          "base": "the approval is not blocked",
+          "tip": "the approval is not blocked"
+        }
+      ],
+      "defects": [
+        {
+          "input": "portal loan, three specs waiting for approval, status of each twice with no write between",
+          "of": "-",
+          "files": [
+            "docs/standards/workflows/management-model.md",
+            "quenching/assets/bin/quenching/specs/activity.py",
+            "quenching/assets/bin/quenching/specs/commands/read.py",
+            "quenching/assets/specs/management/v1/schema.json",
+            "quenching/skills/quenching-specs/references/specs-execute/step-3b-recap.md",
+            "quenching/skills/quenching-specs/references/specs-execute/via-runner.md"
+          ]
+        },
+        {
+          "input": "runner route: a revocation in flight holds the lease and revoked is not written yet; the blocked line of via-runner",
+          "of": "20261229-4c9402c6",
+          "files": [
+            "docs/standards/workflows/management-model.md",
+            "quenching/assets/bin/quenching/specs/activity.py",
+            "quenching/assets/bin/quenching/specs/commands/read.py",
+            "quenching/assets/specs/management/v1/schema.json",
+            "quenching/skills/quenching-specs/references/specs-execute/step-3b-recap.md",
+            "quenching/skills/quenching-specs/references/specs-execute/via-runner.md"
+          ]
+        }
+      ]
+    }
+  ]
+}

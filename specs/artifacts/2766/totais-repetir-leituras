@@ -1,0 +1,11 @@
+show full: n=1888 cortadas=681 antes=20763628 primeira=16921842 (-19%) seguindo=21489645 (+3%) sem-MCP=0 falhas=0
+  acima de 10 mil: 742 -> 689
+section de um titulo (1 em 10 specs): n=376 cortadas=0 antes=1582874 primeira=816286 (-48%) seguindo=816286 (-48%) sem-MCP=0 falhas=0
+  acima de 10 mil: 41 -> 4
+history_diff: n=100 cortadas=82 antes=4607755 primeira=1919595 (-58%) seguindo=14756424 (+220%) sem-MCP=1 falhas=0
+  acima de 10 mil: 89 -> 88 | resposta inteira só pela CLI: 1
+  antes, o guard truncava 59 de 100; conteúdo inteiro=22541336, primeira+restante=14756424 (-35%)
+history_show de intervalo: n=100 cortadas=83 antes=4859130 primeira=2716325 (-44%) seguindo=18193813 (+274%) sem-MCP=7 falhas=0
+  acima de 10 mil: 91 -> 91 | resposta inteira só pela CLI: 2
+  antes, o guard truncava 68 de 100; conteúdo inteiro=39565293, primeira+restante=18193813 (-54%)
+merges medidos até origin/develop 67c4d42db

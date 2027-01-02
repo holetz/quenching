@@ -1,0 +1,75 @@
+{
+  "id": "20270101-69652f18",
+  "title": "findings-backlog never refuses when the store could not be reached",
+  "severity": "low",
+  "effect": "`_backlog` compares the code of `read_notice()` with `sp-git-fetch-failed`, but every store answers `sp-store-read-refused` there and puts the cause in `refusal`, so a person gets a backlog counted over a store that was not read",
+  "recommendation": "compare `refusal_kind({\"code\": notice[\"refusal\"]})` with `unreachable`, with a test",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+      "line": 113
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3375,
+    "commit": "fbff9ab7c5d55f9b3bf13d9712cbf2e64b90d9f5",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3396
+    },
+    "at": "2027-01-02T06:05:51Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T09:13:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:05:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3396
+        },
+        "at": "2027-01-02T06:05:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

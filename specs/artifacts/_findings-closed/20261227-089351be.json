@@ -1,0 +1,57 @@
+{
+  "id": "20261227-089351be",
+  "title": "Proof doctor golden fixture keeps an outdated payload shape that no test compares",
+  "severity": "low",
+  "theme": "tests",
+  "effect": "Maintainers may read the fixture as the current output of proof doctor, although it lacks fields the command emits and nothing fails when the two diverge.",
+  "recommendation": "Regenerate the fixture and compare it with real output in a test, or delete it along with its entry in the frozen-payload test.",
+  "where": [
+    {
+      "path": "quenching/tests/fixtures/golden/proof-doctor.json",
+      "line": 0
+    },
+    {
+      "path": "quenching/tests/test_proof.py",
+      "line": 46
+    },
+    {
+      "path": "quenching/assets/bin/quenching/proof/doctor.py",
+      "line": 28
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2520,
+    "commit": null,
+    "key": "import:2520:5e373ff0c4c7"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+      },
+      "why": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+    }
+  ]
+}

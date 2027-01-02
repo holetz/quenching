@@ -1,0 +1,80 @@
+{
+  "id": "20261227-0a9ba423",
+  "title": "Text output of proof status omits the undetermined and not-applicable notes",
+  "severity": "low",
+  "theme": "proof",
+  "effect": "A person reading the terminal summary cannot see that some checks did not run or could not be decided, and may take silence as a pass.",
+  "recommendation": "Print the conditional entries in the status text renderer the same way the doctor renderer already does.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/proof/cli.py",
+      "line": 158
+    },
+    {
+      "path": "quenching/assets/bin/quenching/proof/cli.py",
+      "line": 78
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3167,
+    "commit": null,
+    "key": "import:3167:5b4581ed0436"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:28:04Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The text of proof status prints the conditional notes in a project of another language; the Python case is open as 20261227-347a1668.",
+    "proof": {
+      "spec": 3228
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:25:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3228
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:28:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3228
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:28:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The text of proof status prints the conditional notes in a project of another language; the Python case is open as 20261227-347a1668.",
+        "proof": {
+          "spec": 3228
+        }
+      },
+      "why": "The text of proof status prints the conditional notes in a project of another language; the Python case is open as 20261227-347a1668."
+    }
+  ]
+}

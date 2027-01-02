@@ -1,0 +1,69 @@
+{
+  "id": "20270102-8c83ea94",
+  "title": "move-store --carry takes the pending writes to a database that keeps no common token with the branch",
+  "severity": "low",
+  "effect": "With repository changed to another open name after a move, --carry compares only the direction of the move and may write this clone's specs into that repository.",
+  "recommendation": "Compare the token of the move in carry, as the move does.",
+  "source": {
+    "stage": "build",
+    "spec": 3410,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3415
+    },
+    "at": "2027-01-02T06:34:15Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T01:03:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:34:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3415
+        },
+        "at": "2027-01-02T06:34:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

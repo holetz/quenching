@@ -1,0 +1,48 @@
+{
+  "id": "20261228-0353f2e5",
+  "title": "Revisão computes each open milestone's forecast, which it does not show",
+  "severity": "low",
+  "effect": "Since 3279 the cards build marcos.Milestones, which also runs one forecast per open dated milestone; the first read of the screen does work nobody sees.",
+  "recommendation": "Let the reading of membership be asked without the forecasts, keeping one rule for both screens.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/revisao.py",
+      "line": 207
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3279,
+    "commit": "a79cddae02ca1937541494683c0eea27c3af6ab2",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:33:08Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+      },
+      "why": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+    }
+  ]
+}

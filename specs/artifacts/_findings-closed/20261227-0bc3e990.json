@@ -1,0 +1,48 @@
+{
+  "id": "20261227-0bc3e990",
+  "title": "agent-time misses a cq call continued over two lines after a nested quote or inside a quoted shell string",
+  "severity": "low",
+  "effect": "A # or an apostrophe nested in \"$( )\", or a call after && inside quotes, hides that evidence, so a two-spec session can go to one spec; 0 of 51,355 real commands differ.",
+  "recommendation": "Read nested $( ) quoting when continued lines are joined.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/session/spec_sessions.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3239,
+    "commit": "335a60ec82170c6a3fa82c488c572bbd53397571",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T20:09:03Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20270101-d6b524b9",
+  "title": "A process open during a move to Postgres goes on writing to the branch that was left",
+  "severity": "medium",
+  "effect": "An MCP server that was open when the move was committed answers success, and the new spec is on the branch alone: a new process does not list it.",
+  "recommendation": "The move marks the branch, and the open process has to see the mark before its next write",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+      "line": 95
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3403,
+    "commit": "9e0789715ed0a2ecf40bf82d9eeb080fd8ce7aa9",
+    "key": null
+  },
+  "repro": {
+    "command": "one process: specs list on git; commit backend postgres; specs new w; then specs list in a new process",
+    "output": "new: ok, id 2; the new process lists 0"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3378
+    },
+    "at": "2027-01-01T23:57:37Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T21:18:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T21:18:56Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T21:18:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3378
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T23:57:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T21:18:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3378
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3378
+        },
+        "at": "2027-01-01T23:57:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

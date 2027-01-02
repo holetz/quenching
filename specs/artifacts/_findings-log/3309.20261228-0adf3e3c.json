@@ -1,0 +1,79 @@
+{
+  "id": "20261228-0adf3e3c",
+  "title": "findings.md says finding-return names a finding in spec in left, and it no longer does",
+  "severity": "low",
+  "effect": "The rule describes a behaviour the code dropped in 3289",
+  "recommendation": "Correct the sentence: a finding a spec took is no open one and is not named",
+  "where": [
+    {
+      "path": "docs/standards/workflows/findings.md",
+      "line": 266
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3289,
+    "commit": "8cdfa07d4c",
+    "key": null
+  },
+  "repro": {
+    "command": "python3 -m unittest test_finding_return_copy.Candidates.test_one_a_spec_took_is_no_open_one_and_is_not_named",
+    "output": "OK, asserting left [] for a finding in state spec"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-29T00:15:56Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The findings screen counts what open specs hold, an unreadable finding of the log is named by doctor, promote and reconcile, and findings.md says what finding-return names, PR 1763",
+    "proof": {
+      "spec": 3309
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T21:46:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T21:45:42Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T21:46:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3309
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:15:56Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T21:46:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3309
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-29T00:15:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The findings screen counts what open specs hold, an unreadable finding of the log is named by doctor, promote and reconcile, and findings.md says what finding-return names, PR 1763",
+        "proof": {
+          "spec": 3309
+        }
+      },
+      "why": "The findings screen counts what open specs hold, an unreadable finding of the log is named by doctor, promote and reconcile, and findings.md says what finding-return names, PR 1763"
+    }
+  ]
+}

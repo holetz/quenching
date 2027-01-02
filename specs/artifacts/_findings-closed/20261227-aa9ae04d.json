@@ -1,0 +1,48 @@
+{
+  "id": "20261227-aa9ae04d",
+  "title": "A boolean flag unrelated to writing, tested to leave early, arms a script for op-unarmed-write",
+  "severity": "low",
+  "effect": "A script that leaves on something like an absent verbose flag is taken as preview-by-default and its write is not reported",
+  "recommendation": "Ask that the early leave precede every write call, or that the flag's branch holds the writes",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/ops/checks.py",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3195,
+    "commit": "bf5fed2243",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:21:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

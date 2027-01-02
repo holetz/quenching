@@ -1,0 +1,79 @@
+{
+  "id": "20270102-c0823fc1",
+  "title": "A dry run of a move marks the clone as one that used Postgres",
+  "severity": "low",
+  "effect": "A worktree whose store is only receiving runs move-store without --write, and the main tree, which is on git, is refused from then on.",
+  "recommendation": "Write no mark on a dry run, nor for a store that is not open",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/postgres.py",
+      "line": 1327
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3411,
+    "commit": "06fb99ba9a9d8153a82bf36e7d3cae859fc7f3fe",
+    "key": null
+  },
+  "repro": {
+    "command": "a worktree that names postgres, its store receiving; cq specs move-store --to postgres; cq specs list in the main tree",
+    "output": "sp-store-was-postgres"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3415
+    },
+    "at": "2027-01-02T06:34:15Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T02:41:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:34:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3415
+        },
+        "at": "2027-01-02T06:34:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

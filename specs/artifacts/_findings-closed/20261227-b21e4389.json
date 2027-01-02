@@ -1,0 +1,48 @@
+{
+  "id": "20261227-b21e4389",
+  "title": "The refusal of an unindented tool list names the agent or skill and not its file",
+  "severity": "low",
+  "effect": "The person has to find which file to correct.",
+  "recommendation": "Give the path in the refusal.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/translate.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3222,
+    "commit": "06e6426403",
+    "key": "3222-list-refusal-name"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:31Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:50:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+      },
+      "why": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+    }
+  ]
+}

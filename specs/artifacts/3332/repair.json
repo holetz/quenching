@@ -1,0 +1,624 @@
+{
+  "base": "d4d9c6d9986c2caa5163f80d768a862dbce8839c",
+  "cases": [
+    {
+      "finding": "20261229-c9bb2eee",
+      "kind": "report",
+      "side": "refuse",
+      "input": "Times, team=core and type=spike: feature 5 of core, its story 6 of web",
+      "expect": "no line",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_times_drops_a_feature_whose_chosen_story_is_of_another_team",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-c9bb2eee",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "Carga, team=web and tag=ux: Ana has one spec of web and another with ux",
+      "expect": "no line",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_carga_drops_a_person_whose_spec_of_the_team_is_not_the_chosen_one",
+      "base": "red",
+      "varies": "the mode: Carga, a team the directory does not declare"
+    },
+    {
+      "finding": "20261229-c9bb2eee",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "team=core, type=spike in Marcos and Épicos; milestone=n or epic=8 with type=spike",
+      "expect": "no line",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_marcos_and_epicos_prove_a_line_by_one_spec",
+      "base": "green",
+      "varies": "the mode: Marcos and Épicos, group filter on or off"
+    },
+    {
+      "finding": "20261229-c9bb2eee",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "Times, team=web and type=spike",
+      "expect": "web: 6",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_times_keeps_the_story_in_its_own_team",
+      "base": "green",
+      "varies": "the team asked is the one of the story"
+    },
+    {
+      "finding": "20261229-c9bb2eee",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "Times, team=core and q=#5",
+      "expect": "core: 5",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_times_keeps_a_feature_by_itself",
+      "base": "green",
+      "varies": "the feature passes by itself"
+    },
+    {
+      "finding": "20261229-c9bb2eee",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "Times, team=core and type=chore",
+      "expect": "core: 5",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_times_keeps_a_feature_by_a_concluded_story_of_the_team",
+      "base": "green",
+      "varies": "the story that keeps the feature is concluded and hidden"
+    },
+    {
+      "finding": "20261229-c9bb2eee",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "Carga, team=web and q=alvo",
+      "expect": "Ana",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_carga_keeps_a_person_by_one_spec_of_the_team_that_is_chosen",
+      "base": "green",
+      "varies": "one spec proves the person in Carga"
+    },
+    {
+      "finding": "20261229-c9bb2eee",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "Marcos, milestone=vazio",
+      "expect": "vazio with no line",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_a_milestone_with_no_story_stays_when_it_is_the_only_choice",
+      "base": "green",
+      "varies": "the group filter alone, over an empty group"
+    },
+    {
+      "finding": "20261229-873cbb69",
+      "kind": "report",
+      "side": "pass",
+      "input": "Gantt done=1 and done=0: owner, team, type and tag only a concluded spec has",
+      "expect": "offered",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_the_gantt_offers_what_only_a_concluded_spec_has",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-873cbb69",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "Board owner=caio, only on a concluded card",
+      "expect": "offered, 0 shown",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_the_board_offers_what_only_a_concluded_card_has_and_the_filter_applies",
+      "base": "red",
+      "varies": "the screen: the concluded cards of the Board, with the filter on"
+    },
+    {
+      "finding": "20261229-873cbb69",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "owner=bia declared, on the three reads",
+      "expect": "offered",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_a_declared_person_with_no_spec_is_offered_and_the_filter_applies",
+      "base": "red",
+      "varies": "declared, with no spec"
+    },
+    {
+      "finding": "20261229-873cbb69",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "Gantt read, the only spec with workItemType epic is an open epic",
+      "expect": "epic not in offers.type",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_the_type_of_an_epic_is_offered_only_on_the_portfolio",
+      "base": "green",
+      "varies": "the type of an open epic"
+    },
+    {
+      "finding": "20261229-873cbb69",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "abandoned epic and open epic both list S, epic=abandoned",
+      "expect": "abandoned epic not offered",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_an_abandoned_epic_is_not_offered_beside_the_open_one",
+      "base": "green",
+      "varies": "the epic is abandoned, beside an open one"
+    },
+    {
+      "finding": "20261229-873cbb69",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "Gantt, Epicos, epic=<concluded> that lists the open S",
+      "expect": "S drawn, or the epic not offered",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_a_concluded_epic_of_an_open_spec_is_not_offered",
+      "base": "green",
+      "varies": "the epic is concluded"
+    },
+    {
+      "finding": "20261229-873cbb69",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "Gantt done=1, owner, team and tag only a concluded epic has",
+      "expect": "not offered",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_the_gantt_offers_no_value_only_a_concluded_epic_has",
+      "base": "green",
+      "varies": "the concluded row is an epic, which the Gantt never draws"
+    },
+    {
+      "finding": "20261229-ae1a947a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "project=p9 with unreadable [p9], on the three reads",
+      "expect": "refused, saying it could not be read",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_a_project_the_store_lists_short_is_refused_and_the_ones_it_read_still_filter",
+      "base": "red",
+      "varies": "the words of the refusal"
+    },
+    {
+      "finding": "20261229-873cbb69",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "Board and Portfólio, owner only an archived spec that is not drawn has",
+      "expect": "not offered",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_a_read_that_brings_no_concluded_spec_does_not_offer_its_values",
+      "base": "green",
+      "varies": "no row of the read has it"
+    },
+    {
+      "finding": "20261229-873cbb69",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "each filter =gone, --clear, ../x, 999999 on the three reads",
+      "expect": "whole list",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_a_value_nobody_offers_filters_nothing_and_refuses_nothing",
+      "base": "green",
+      "varies": "nobody has it and it is not declared"
+    },
+    {
+      "finding": "20261229-ae1a947a",
+      "kind": "report",
+      "side": "refuse",
+      "input": "the projects verb refused, project=p1 on the three reads",
+      "expect": "refused",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_a_project_is_refused_when_the_projects_are_not_read",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-ae1a947a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "project=p9 on the three reads",
+      "expect": "refused",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_a_project_the_store_lists_short_is_refused_and_the_ones_it_read_still_filter",
+      "base": "red",
+      "varies": "the list came short: storeRead, or the id among unreadable"
+    },
+    {
+      "finding": "20261229-ae1a947a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "milestone=m9 with sp-element-unreadable",
+      "expect": "marked unread, 0 shown",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_a_milestone_the_store_could_not_read_is_marked_and_chooses_nothing",
+      "base": "red",
+      "varies": "the list: milestones"
+    },
+    {
+      "finding": "20261229-ae1a947a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "activity refused, owner=caio",
+      "expect": "in force, 0 shown",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_a_value_the_board_misses_while_the_concluded_are_not_read_chooses_nothing",
+      "base": "red",
+      "varies": "the list: the concluded cards of the Board"
+    },
+    {
+      "finding": "20261229-ae1a947a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "milestone=m9 and owner=caio in unread lists",
+      "expect": "não lido aqui",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_filter_bar.py::test_a_value_of_a_list_that_was_not_read_stays_in_force_and_is_said_so",
+      "base": "red",
+      "varies": "the screen: what the bar says"
+    },
+    {
+      "finding": "20261229-ae1a947a",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "the projects verb refused, team=web",
+      "expect": "answers",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_offers.py::test_the_reads_with_no_project_answer_when_the_projects_are_not_read",
+      "base": "green",
+      "varies": "no project asked"
+    },
+    {
+      "finding": "20261229-ae1a947a",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "milestone=gone beside unread m9",
+      "expect": "não encontrado aqui",
+      "real": {
+        "none": "no other program decides it: the rule is the one of ## Design"
+      },
+      "test": "quenching/tests/test_portal_filter_bar.py::test_beside_a_list_that_was_not_read_the_others_are_judged_as_before",
+      "base": "green",
+      "varies": "another list of the bar was read"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_times_drops_a_feature_whose_chosen_story_is_of_another_team",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_gantt_filters.py::Lines::test_times_drops_a_feature_whose_chosen_story_is_of_another_team",
+      "exit": 1,
+      "line": "AssertionError: node:internal/modules/run_main:123"
+    },
+    {
+      "test": "quenching/tests/test_portal_gantt_filters.py::test_carga_drops_a_person_whose_spec_of_the_team_is_not_the_chosen_one",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_gantt_filters.py::Lines::test_carga_drops_a_person_whose_spec_of_the_team_is_not_the_chosen_one",
+      "exit": 1,
+      "line": "AssertionError: node:internal/modules/run_main:123"
+    },
+    {
+      "test": "quenching/tests/test_portal_offers.py::test_the_gantt_offers_what_only_a_concluded_spec_has",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_offers.py::Offers::test_the_gantt_offers_what_only_a_concluded_spec_has",
+      "exit": 1,
+      "line": "AssertionError: 'caio' not found in ['ana', '-']"
+    },
+    {
+      "test": "quenching/tests/test_portal_offers.py::test_the_board_offers_what_only_a_concluded_card_has_and_the_filter_applies",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_offers.py::Offers::test_the_board_offers_what_only_a_concluded_card_has_and_the_filter_applies",
+      "exit": 1,
+      "line": "AssertionError: 'caio' not found in ['ana', '-']"
+    },
+    {
+      "test": "quenching/tests/test_portal_offers.py::test_a_declared_person_with_no_spec_is_offered_and_the_filter_applies",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_offers.py::Offers::test_a_declared_person_with_no_spec_is_offered_and_the_filter_applies",
+      "exit": 1,
+      "line": "AssertionError: 'bia' not found in ['ana', '-']"
+    },
+    {
+      "test": "quenching/tests/test_portal_offers.py::test_a_project_the_store_lists_short_is_refused_and_the_ones_it_read_still_filter",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_offers.py::Offers::test_a_project_the_store_lists_short_is_refused_and_the_ones_it_read_still_filter",
+      "exit": 1,
+      "line": "AssertionError: Refused not raised"
+    },
+    {
+      "test": "quenching/tests/test_portal_offers.py::test_a_project_is_refused_when_the_projects_are_not_read",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_offers.py::Offers::test_a_project_is_refused_when_the_projects_are_not_read",
+      "exit": 1,
+      "line": "AssertionError: Refused not raised"
+    },
+    {
+      "test": "quenching/tests/test_portal_offers.py::test_a_milestone_the_store_could_not_read_is_marked_and_chooses_nothing",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_offers.py::Offers::test_a_milestone_the_store_could_not_read_is_marked_and_chooses_nothing",
+      "exit": 1,
+      "line": "KeyError: 'unread'"
+    },
+    {
+      "test": "quenching/tests/test_portal_offers.py::test_a_value_the_board_misses_while_the_concluded_are_not_read_chooses_nothing",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_offers.py::Offers::test_a_value_the_board_misses_while_the_concluded_are_not_read_chooses_nothing",
+      "exit": 1,
+      "line": "AssertionError: Tuples differ: ('caio', 0) != ('', 5)"
+    },
+    {
+      "test": "quenching/tests/test_portal_filter_bar.py::test_a_value_of_a_list_that_was_not_read_stays_in_force_and_is_said_so",
+      "command": "python -m pytest -p no:cacheprovider -q quenching/tests/test_portal_filter_bar.py::Bar::test_a_value_of_a_list_that_was_not_read_stays_in_force_and_is_said_so",
+      "exit": 1,
+      "line": "AssertionError: 0 != 1 : node:internal/modules/run_main:123"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "0214044a2e98ab4cdd9c99658cd9a7a4e9d38cd5",
+      "date": "2026-12-29",
+      "reviewer": "resumed",
+      "digest": "14bed5475a777fb97e4414edd5c33b22f6b51325b4df62bb0884ee5fc032e7eb",
+      "file": "ec31a01f3f12c48f5ad871164f060eed4bb7ac1288543adbd861e30d89c8c96f",
+      "inputs": [
+        {
+          "input": "Gantt read, the only spec with workItemType epic is an open epic",
+          "of": "20261229-873cbb69",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "line": 1091
+          },
+          "expect": "epic not in offers.type",
+          "why": "no mode of the Gantt draws an epic as a line",
+          "base": "epic not in offers.type",
+          "tip": "epic in offers.type"
+        },
+        {
+          "input": "project=p9 with unreadable [p9], on the three reads",
+          "of": "20261229-ae1a947a",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/projetos.py",
+            "line": 57
+          },
+          "expect": "refused, saying it could not be read",
+          "why": "_detail turns every sp-unknown-project into there is no project",
+          "base": "whole list",
+          "tip": "refused, saying there is no project p9"
+        },
+        {
+          "input": "abandoned epic and open epic both list S, epic=abandoned",
+          "of": "20261229-873cbb69",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/offers.py",
+            "line": 34
+          },
+          "expect": "abandoned epic not offered",
+          "why": "an abandoned epic holds no story that moved out",
+          "base": "abandoned epic not offered",
+          "tip": "abandoned epic offered"
+        },
+        {
+          "input": "Gantt, Epicos, epic=<concluded> that lists the open S",
+          "of": "20261229-873cbb69",
+          "where": {
+            "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+            "line": 182
+          },
+          "expect": "S drawn, or the epic not offered",
+          "why": "the mode has no group for a concluded epic",
+          "base": "S drawn, or the epic not offered",
+          "tip": "epic offered and nothing drawn"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-873cbb69",
+          "input": "Gantt done=1 and done=0: owner, team, type and tag only a concluded spec has",
+          "base": "other: test fails",
+          "tip": "offered"
+        },
+        {
+          "finding": "20261229-873cbb69",
+          "input": "Board and Portfólio, owner only an archived spec that is not drawn has",
+          "base": "not offered",
+          "tip": "not offered"
+        },
+        {
+          "finding": "20261229-ae1a947a",
+          "input": "the projects verb refused, project=p1 on the three reads",
+          "base": "other: test fails",
+          "tip": "refused"
+        },
+        {
+          "finding": "20261229-ae1a947a",
+          "input": "the projects verb refused, team=web",
+          "base": "answers",
+          "tip": "answers"
+        },
+        {
+          "finding": "20261229-c9bb2eee",
+          "input": "Times, team=core and type=spike: feature 5 of core, its story 6 of web",
+          "base": "other: test fails",
+          "tip": "no line"
+        },
+        {
+          "finding": "20261229-c9bb2eee",
+          "input": "Times, team=web and type=spike",
+          "base": "web: 6",
+          "tip": "web: 6"
+        }
+      ],
+      "defects": [
+        {
+          "input": "Gantt read, the only spec with workItemType epic is an open epic",
+          "of": "20261229-873cbb69",
+          "files": [
+            "changelog.d/3332.md",
+            "docs/standards/architecture/specs-portal.md",
+            "quenching/assets/bin/quenching/portal/panels/offers.py",
+            "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "quenching/assets/bin/quenching/portal/panels/projetos.py",
+            "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+            "quenching/assets/portal/shell/js/filters.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/portfolio/gantt.js"
+          ]
+        },
+        {
+          "input": "project=p9 with unreadable [p9], on the three reads",
+          "of": "20261229-ae1a947a",
+          "files": [
+            "changelog.d/3332.md",
+            "docs/standards/architecture/specs-portal.md",
+            "quenching/assets/bin/quenching/portal/panels/offers.py",
+            "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "quenching/assets/bin/quenching/portal/panels/projetos.py",
+            "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+            "quenching/assets/portal/shell/js/filters.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/portfolio/gantt.js"
+          ]
+        },
+        {
+          "input": "abandoned epic and open epic both list S, epic=abandoned",
+          "of": "20261229-873cbb69",
+          "files": [
+            "changelog.d/3332.md",
+            "docs/standards/architecture/specs-portal.md",
+            "quenching/assets/bin/quenching/portal/panels/offers.py",
+            "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "quenching/assets/bin/quenching/portal/panels/projetos.py",
+            "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+            "quenching/assets/portal/shell/js/filters.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/portfolio/gantt.js"
+          ]
+        },
+        {
+          "input": "Gantt, Epicos, epic=<concluded> that lists the open S",
+          "of": "20261229-873cbb69",
+          "files": [
+            "changelog.d/3332.md",
+            "docs/standards/architecture/specs-portal.md",
+            "quenching/assets/bin/quenching/portal/panels/offers.py",
+            "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "quenching/assets/bin/quenching/portal/panels/projetos.py",
+            "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+            "quenching/assets/portal/shell/js/filters.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/portfolio/gantt.js"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "f89b5eb0873ca746025514eaa41d98bcacc12fd4",
+      "date": "2026-12-29",
+      "reviewer": "resumed",
+      "digest": "514c05a2ad7bac9a758c5b119b557047aba55abd6a5fb0907ab63a9affa4c163",
+      "file": "c288ab2b0bc238708c07c6a19b8e45ea80ef419a0517821bc370e05c451f60ac",
+      "inputs": [
+        {
+          "input": "the store's last fetch refused (config planIssues sp-store-read-refused, storeRead in the answers), owner=caio held only by a spec this clone has not received, on the three reads",
+          "of": "20261229-ae1a947a",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/offers.py",
+            "line": 36
+          },
+          "expect": "owner unread and in force",
+          "why": "only project and milestone read the notice",
+          "base": "whole list, owner not found",
+          "tip": "whole list, owner not found"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-873cbb69",
+          "input": "Gantt done=1 and done=0: owner, team, type and tag only a concluded spec has",
+          "base": "other: test fails",
+          "tip": "offered"
+        },
+        {
+          "finding": "20261229-873cbb69",
+          "input": "Board and Portfólio, owner only an archived spec that is not drawn has",
+          "base": "not offered",
+          "tip": "not offered"
+        },
+        {
+          "finding": "20261229-ae1a947a",
+          "input": "the projects verb refused, project=p1 on the three reads",
+          "base": "other: test fails",
+          "tip": "refused"
+        },
+        {
+          "finding": "20261229-ae1a947a",
+          "input": "the projects verb refused, team=web",
+          "base": "answers",
+          "tip": "answers"
+        },
+        {
+          "finding": "20261229-c9bb2eee",
+          "input": "Times, team=core and type=spike: feature 5 of core, its story 6 of web",
+          "base": "other: test fails",
+          "tip": "no line"
+        },
+        {
+          "finding": "20261229-c9bb2eee",
+          "input": "Times, team=web and type=spike",
+          "base": "web: 6",
+          "tip": "web: 6"
+        }
+      ],
+      "defects": [
+        {
+          "input": "the store's last fetch refused (config planIssues sp-store-read-refused, storeRead in the answers), owner=caio held only by a spec this clone has not received, on the three reads",
+          "of": "20261229-ae1a947a",
+          "files": [
+            "changelog.d/3332.md",
+            "docs/standards/architecture/specs-portal.md",
+            "quenching/assets/bin/quenching/portal/panels/offers.py",
+            "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "quenching/assets/bin/quenching/portal/panels/projetos.py",
+            "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+            "quenching/assets/portal/shell/js/filters.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/portfolio/gantt.js"
+          ]
+        }
+      ]
+    }
+  ]
+}

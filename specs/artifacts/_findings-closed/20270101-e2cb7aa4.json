@@ -1,0 +1,48 @@
+{
+  "id": "20270101-e2cb7aa4",
+  "title": "A spec schema change still selects 556 test files, so its affected run can pass the 600 s ceiling",
+  "severity": "low",
+  "effect": "A build that edits the spec schema still waits on most of the suite and may exceed the foreground command limit.",
+  "recommendation": "Measure that run's time first; narrow only if readers of the schema can be detected without a hand list.",
+  "where": [
+    {
+      "path": "scripts/toolchain/affected.py",
+      "line": 91
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3370,
+    "commit": "a6b7004767",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-01T08:29:32Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "about the narrower selection of spec 3370, closed on 2027-01-01 with nothing merged"
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:32Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T07:21:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-01T08:29:32Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "about the narrower selection of spec 3370, closed on 2027-01-01 with nothing merged"
+      },
+      "why": "about the narrower selection of spec 3370, closed on 2027-01-01 with nothing merged"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261227-e7568060",
+  "title": "A live lease is deleted when its holder acquires again and the fetch fails",
+  "severity": "medium",
+  "effect": "The build still believes it holds the spec, so a revocation or another machine's build may start beside it while no branch record has reached the remote",
+  "recommendation": "In _change, restore the earlier lease of the same holder instead of deleting the ref when the fetch after the swap fails",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/claim.py",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3200,
+    "commit": "00f835b321e0b141ba0f151711a80abd2dcb59f0",
+    "key": "3200-verifier-s6"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:24:46Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The earlier lease is given back when the fetch fails",
+    "proof": {
+      "spec": 3210
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:39:36Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:39:14Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:39:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:24:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:39:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:24:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The earlier lease is given back when the fetch fails",
+        "proof": {
+          "spec": 3210
+        }
+      },
+      "why": "The earlier lease is given back when the fetch fails"
+    }
+  ]
+}

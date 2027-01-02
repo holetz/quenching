@@ -1,0 +1,76 @@
+{
+  "id": "20261227-8ac8fd5c",
+  "title": "A note sent again after a lost answer and an expired session may be written twice",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "Read in the code, not run: a 401 or 403 on the resend drops the send key, so a person who signs in again and sends the same text writes a second note.",
+  "recommendation": "Keep the key on 401 and 403, as on a lost answer; drop it only on a refusal of the text itself.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/js/kit.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3214,
+    "commit": "1afca33e70",
+    "key": "3214-key-dropped-on-401"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:49:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed in spec 3232 (#1692): the send key is kept on 401 and 403. Limit: keys live in the server's memory, so a note is still written twice when the portal restarted in between, or when the renewed session is another caller to the server.",
+    "proof": {
+      "spec": 3232
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:26:11Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:02:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T19:26:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3232
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:49:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T19:26:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3232
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:49:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed in spec 3232 (#1692): the send key is kept on 401 and 403. Limit: keys live in the server's memory, so a note is still written twice when the portal restarted in between, or when the renewed session is another caller to the server.",
+        "proof": {
+          "spec": 3232
+        }
+      },
+      "why": "Fixed in spec 3232 (#1692): the send key is kept on 401 and 403. Limit: keys live in the server's memory, so a note is still written twice when the portal restarted in between, or when the renewed session is another caller to the server."
+    }
+  ]
+}

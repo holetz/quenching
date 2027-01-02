@@ -1,0 +1,69 @@
+{
+  "id": "20261227-504238fe",
+  "title": "The VS Code snippet of cq doctor --access pre-approves finding-return --write",
+  "severity": "low",
+  "effect": "A person who pastes the snippet lets the VS Code agent publish findings with no question",
+  "recommendation": "Add an auto-approve false entry for specs finding-return --write to the snippet",
+  "source": {
+    "stage": "session",
+    "spec": 3187,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:17:54Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3216, merged in PR #1675",
+    "proof": {
+      "spec": 3216
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:16:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:24:01Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3216
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:17:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3216
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:17:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3216, merged in PR #1675",
+        "proof": {
+          "spec": 3216
+        }
+      },
+      "why": "Fixed by spec 3216, merged in PR #1675"
+    }
+  ]
+}

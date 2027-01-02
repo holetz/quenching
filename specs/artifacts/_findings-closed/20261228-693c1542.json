@@ -1,0 +1,83 @@
+{
+  "id": "20261228-693c1542",
+  "title": "The copied request turns inherited milestones and projects into direct links nobody picked",
+  "severity": "medium",
+  "effect": "A milestone added in the panel over Revisão copies the whole effective list, so after the PO flow writes it the story keeps the milestone even when its epic leaves it.",
+  "recommendation": "Copy only the direct links plus what the person picked, and name the inherited ones apart.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/js/detail.js",
+      "line": 94
+    },
+    {
+      "path": "quenching/assets/portal/shell/js/detail.js",
+      "line": 136
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "a7ef1f042321e61d7e8f91ed5b9f6f18454ea0a0",
+    "key": null
+  },
+  "repro": {
+    "command": "story in m1 only through its epic; over Revisão pick m2",
+    "output": "#1 milestones: m1, m2"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:48:56Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the request carries direct links only and the due follows the queue, PR 1738",
+    "proof": {
+      "spec": 3287
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T16:34:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:28:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3287
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:48:56Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3287
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:48:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the request carries direct links only and the due follows the queue, PR 1738",
+        "proof": {
+          "spec": 3287
+        }
+      },
+      "why": "the request carries direct links only and the due follows the queue, PR 1738"
+    }
+  ]
+}

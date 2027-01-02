@@ -1,0 +1,121 @@
+{
+  "id": "20261229-fbe05121",
+  "title": "The way out of a held squash brings reverted work to the primary",
+  "severity": "medium",
+  "effect": "A squash that names the spec, reverted on the integration and redone, holds the spec; the printed cherry-pick puts the undone file on the primary and the stamp then passes",
+  "recommendation": "An undone commit holds nobody, and no text tells to bring it",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 901
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3329,
+    "commit": "f094b18e5128791f11199f5b5a2fa80c034e797c",
+    "key": null
+  },
+  "repro": {
+    "command": "squash with Related work items: #1, its git revert, redo by plan/1-again, promote 1, run the printed cherry-pick",
+    "output": "main has bad.txt that develop does not; stamp exit 0; 14.1.0 needed no command"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3336
+    },
+    "at": "2026-12-29T07:30:31Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T04:58:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T04:58:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T04:58:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3335
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T07:13:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T04:58:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3335
+      },
+      "to": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T07:13:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was abandoned"
+    },
+    {
+      "at": "2026-12-29T07:13:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T07:13:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T07:13:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3336
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T07:30:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T07:13:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3336
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3336
+        },
+        "at": "2026-12-29T07:30:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

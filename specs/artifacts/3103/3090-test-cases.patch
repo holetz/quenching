@@ -1,0 +1,43 @@
+diff --git a/integrations/opencode-guard/tests/guard.test.ts b/integrations/opencode-guard/tests/guard.test.ts
+index 7f7843d8f..99c5d22fc 100644
+--- a/integrations/opencode-guard/tests/guard.test.ts
++++ b/integrations/opencode-guard/tests/guard.test.ts
+@@ -297,6 +297,38 @@ describe("a sessão", () => {
+     })
+   })
+ 
++  it("does not judge the body of a quoted here-document no shell reads", async () => {
++    const root = repo("heredoc-text")
++    const wired = guard(environment(), root)
++    const effect = async (resources: string[]): Promise<string> => {
++      const event = evaluation("bash", { resources })
++      await wired.evaluate(event)
++      return event.effect
++    }
++    const body = "git push --force origin x"
++    const write = `cat > f <<'E'\n${body}\nE`
++    // The resource lists are the ones OpenCode's scanner gives for each command.
++    for (const resources of [
++      [write, "true"],
++      ["cd /w", write, "python3 -m pytest", "ruff check ."],
++      ["cp a b", `python3 -I - <<"E"\nL=['${body}']\nE`, "git status"],
++      [`cat <<-\\E > f\n\t${body}\n\tE`, "ls"],
++    ]) expect(await effect(resources), resources.join(" | ")).toBe("allow")
++    for (const resources of [
++      [write, "sh"], // `(cat <<'E' … E) | sh`
++      [write, "bash f"],
++      [write, "./f"],
++      [write, "eval \"$l\""],
++      [`bash <<'E'\n${body}\nE`, "true"],
++      [`cat <<E\n${body}\nE`, "true"], // unquoted
++      [`<<'E'\n${body}\nE`, "true"], // `done <<'E'`
++      [`cat <<'E'F\n${body}\nE`, "true"],
++      [write, "git -c alias.a=!sh a"],
++      [write, body], // a program outside the list
++      ["true", write, body],
++    ]) expect(await effect(resources), resources.join(" | ")).toBe("deny")
++  })
++
+   it("nega o git clean com -f duas vezes só quando há vaga dentro do principal", async () => {
+     const primary = repo("clean-inside")
+     const run = async (command: string): Promise<string> => {

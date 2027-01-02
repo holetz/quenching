@@ -1,0 +1,75 @@
+{
+  "id": "20261228-0b461262",
+  "title": "Removing a project races with a step being linked to it at the same moment",
+  "severity": "low",
+  "effect": "A step linked between the removal check and the write is left pointing at a project that no longer exists",
+  "recommendation": "Verify the step links inside the same store write that removes the project",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/projects.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3255,
+    "commit": "28005486ff",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3341
+    },
+    "at": "2026-12-29T19:41:52Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T11:35:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:41:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3341
+        },
+        "at": "2026-12-29T19:41:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

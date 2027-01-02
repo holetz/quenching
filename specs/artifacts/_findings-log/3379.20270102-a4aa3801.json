@@ -1,0 +1,63 @@
+{
+  "id": "20270102-a4aa3801",
+  "title": "`psql` is started by bare name, so a program in the current folder may receive the password or token",
+  "severity": "medium",
+  "effect": "On Windows, or with a relative PATH entry, a clone holding a `psql` file could receive the Postgres password or Lakebase token of who runs cq inside it",
+  "recommendation": "Resolve `psql` from absolute PATH entries alone, as the Databricks CLI is resolved in specs/databricks_login.py",
+  "source": {
+    "stage": "build",
+    "spec": 3379,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-02T00:44:33Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Built in spec 3379 task 4.2: every production start of psql searches the absolute entries of PATH alone; the test fails on develop"
+  },
+  "history": [
+    {
+      "at": "2027-01-02T00:36:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T00:09:50Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T00:36:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3379
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T00:44:33Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T00:36:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3379
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-02T00:44:33Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Built in spec 3379 task 4.2: every production start of psql searches the absolute entries of PATH alone; the test fails on develop"
+      },
+      "why": "Built in spec 3379 task 4.2: every production start of psql searches the absolute entries of PATH alone; the test fails on develop"
+    }
+  ]
+}

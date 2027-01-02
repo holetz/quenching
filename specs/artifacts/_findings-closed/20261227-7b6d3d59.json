@@ -1,0 +1,88 @@
+{
+  "id": "20261227-7b6d3d59",
+  "title": "Composite views count and order work by different rules",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Readers can get mismatched pictures of one epic: a live feature weighs a single unit in the progress shown on the Gantt, and the critical path and next --epic walk the listed items.",
+  "recommendation": "Decide whether these views should count the stories inside live features, then share one derivation or label what each number counts.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/epic.py",
+      "line": 685
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/parse/epics.py",
+      "line": 333
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/epic.py",
+      "line": 827
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+      "line": 763
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2844,
+    "commit": null,
+    "key": "import:2844:cd58f9698a6a"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:55:10Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the Gantt epic bar counts stories as the Portfolio does; next --epic of a declared epic already walks stories, and the CLI says member(s) and the critical path is over listed items by definition",
+    "proof": {
+      "commit": "bc7253473bc38c3866f337a3882fbffce7f26cc8"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3224
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:55:10Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3224
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:55:10Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the Gantt epic bar counts stories as the Portfolio does; next --epic of a declared epic already walks stories, and the CLI says member(s) and the critical path is over listed items by definition",
+        "proof": {
+          "commit": "bc7253473bc38c3866f337a3882fbffce7f26cc8"
+        }
+      },
+      "why": "the Gantt epic bar counts stories as the Portfolio does; next --epic of a declared epic already walks stories, and the CLI says member(s) and the critical path is over listed items by definition"
+    }
+  ]
+}

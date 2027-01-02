@@ -1,0 +1,69 @@
+{
+  "id": "20270101-149093bc",
+  "title": "The .env print rule lets a file named by a command substitution through",
+  "severity": "low",
+  "effect": "`cat $(ls .env)` prints the values of the file and neither guard refuses it, and the standard does not list this form among what goes unseen",
+  "recommendation": "List it as a limit in hooks.md, or judge a substitution that names a .env as a file operand",
+  "source": {
+    "stage": "build",
+    "spec": 3394,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3405
+    },
+    "at": "2027-01-02T04:28:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:04:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3405
+        },
+        "at": "2027-01-02T04:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

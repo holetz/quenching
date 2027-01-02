@@ -1,0 +1,79 @@
+{
+  "id": "20270102-21b04ee8",
+  "title": "A target repository with a quenching folder at the top is taken for the source, and its cq runs that folder's code",
+  "severity": "high",
+  "effect": "A repository that vendors quenching, or a hostile clone: the launcher, the MCP registration and the git hooks follow the folder, the deploy gives no warning and --check approves. Before spec 2999 a deploy put the trusted runtime in place.",
+  "recommendation": "Take a target for the source only when the source of the running deploy is that same folder; else vendor the runtime",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/tree.py",
+      "line": 124
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 2999,
+    "commit": "9ce14786d79a376a6de546039d3bddb5c4846426",
+    "key": null
+  },
+  "repro": {
+    "command": "a git repository with quenching/assets/modules.json = {} and a quenching/assets/bin/cq that prints a marker; cq deploy --target <t> --write; .agents/quenching/bin/cq --version",
+    "output": "FOREIGN CODE RAN; before: 14.4.0"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3418
+    },
+    "at": "2027-01-02T04:10:57Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T03:34:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T03:33:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T03:34:05Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3418
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:10:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T03:34:05Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3418
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3418
+        },
+        "at": "2027-01-02T04:10:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

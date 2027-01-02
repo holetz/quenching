@@ -1,0 +1,52 @@
+{
+  "id": "20261228-6b284bbc",
+  "title": "An attention record in the 3282 format can stay frozen after one machine reads all its sessions",
+  "severity": "low",
+  "effect": "The two formats round differently, so a whole re-read can look a second short; the record is kept and new sessions are not counted until --replace",
+  "recommendation": "Tolerate the rounding of the old total when judging whether its sessions were read whole",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 424
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3305,
+    "commit": "8581d2b334",
+    "key": null
+  },
+  "repro": {
+    "command": "with_human_time of the merge before and of the merge, moments at t+0.6 and t+600.4, then a second session",
+    "output": "10.0 minutes, unchanged; 20.0 expected; 26 to 153 of 400 random sessions never converted"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-28T21:18:58Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "No record can reach it: the 3282 format is in no release (14.0.0 has no humanTime), the store holds 0 records in it on 2026-12-28, and --replace gets out of it"
+  },
+  "history": [
+    {
+      "at": "2026-12-28T21:18:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T21:18:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-28T21:18:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "No record can reach it: the 3282 format is in no release (14.0.0 has no humanTime), the store holds 0 records in it on 2026-12-28, and --replace gets out of it"
+      },
+      "why": "No record can reach it: the 3282 format is in no release (14.0.0 has no humanTime), the store holds 0 records in it on 2026-12-28, and --replace gets out of it"
+    }
+  ]
+}

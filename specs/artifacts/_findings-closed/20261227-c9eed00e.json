@@ -1,0 +1,48 @@
+{
+  "id": "20261227-c9eed00e",
+  "title": "sp-finding-similar asks about near-line candidates that are other problems",
+  "severity": "low",
+  "effect": "Whoever registers reads a candidate that only shares a place within 10 lines, then repeats the call with distinct.",
+  "recommendation": "Keep the warning until a measure with labelled second copies shows a rule that loses none.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/findings.py",
+      "line": 604
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3230,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T19:40:08Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "The question about a similar finding costs one repeated call with --distinct and loses nothing."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:40:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:48:20Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T19:40:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "The question about a similar finding costs one repeated call with --distinct and loses nothing."
+      },
+      "why": "The question about a similar finding costs one repeated call with --distinct and loses nothing."
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261229-66533fa4",
+  "title": "Gantt Épicos draws no concluded spec whose epics are all concluded, even with Mostrar concluídas on",
+  "severity": "low",
+  "effect": "A person who shows the concluded specs does not find these in the Épicos mode, and no count names them",
+  "recommendation": "Put a concluded spec with no open epic outside every epic, as the open one now is",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+      "line": 189
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3340,
+    "commit": "0325a773ee83d4415dbbfbf650fcef1b5dcc3cf9",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3392
+    },
+    "at": "2027-01-01T09:26:21Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:30:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T18:23:50Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T09:26:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3392
+        },
+        "at": "2027-01-01T09:26:21Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

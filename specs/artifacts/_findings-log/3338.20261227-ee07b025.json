@@ -1,0 +1,71 @@
+{
+  "id": "20261227-ee07b025",
+  "title": "cq toolchain outdated still prints uv's own error text",
+  "severity": "low",
+  "effect": "A package index that repeats the credential it was sent may put it in the check's text and JSON output, as npm's registry did before spec 3189; not reproduced with uv",
+  "recommendation": "Report a fixed sentence for a failed uv call, as the npm calls now do",
+  "source": {
+    "stage": "build",
+    "spec": 3189,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3338
+    },
+    "at": "2026-12-29T17:34:37Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:44:53Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:25:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:53Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3338,
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T17:34:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:53Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3338,
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3338
+        },
+        "at": "2026-12-29T17:34:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

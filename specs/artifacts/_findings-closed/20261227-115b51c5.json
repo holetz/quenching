@@ -1,0 +1,88 @@
+{
+  "id": "20261227-115b51c5",
+  "title": "Shell guard does not trim promotion and branch names the way cq does",
+  "severity": "low",
+  "theme": "hooks",
+  "effect": "With padding around the selective value, cq applies selective promotion while the guard applies the merge rules, so pull requests into the release branch are judged by the wrong policy.",
+  "recommendation": "Trim these settings in the guard, or when rules.json is generated, and add a test with padded values.",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 2405
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 477
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 461
+    },
+    {
+      "path": "quenching/assets/bin/quenching/deploy/rules.py",
+      "line": 138
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2833,
+    "commit": null,
+    "key": "import:2833:c1f4b8b5c208"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:23:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+    "proof": {
+      "spec": 3221
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:23:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:23:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+        "proof": {
+          "spec": 3221
+        }
+      },
+      "why": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read"
+    }
+  ]
+}

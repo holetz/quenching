@@ -1,0 +1,104 @@
+{
+  "id": "20261229-ae1a947a",
+  "title": "A failed read of the projects turns a project filter into the whole list",
+  "severity": "medium",
+  "effect": "Portfolio, Gantt and Board answer every spec and say the project was not found, where they refused before",
+  "recommendation": "Drop a value as unknown only when the list it is missing from was read",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/offers.py",
+      "line": 42
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/projetos.py",
+      "line": 27
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3329,
+    "commit": "d4d9c6d9986c2caa5163f80d768a862dbce8839c",
+    "key": null
+  },
+  "repro": {
+    "command": "the projects verb refusing with sp-git-fetch-failed and project=p1 on the three reads",
+    "output": "all rows, p1 nao encontrado aqui; before 3326: refused sp-git-fetch-failed"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3334
+    },
+    "at": "2026-12-29T05:11:48Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T04:16:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T04:16:08Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T04:16:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3332
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T04:40:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T04:16:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3332
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T04:40:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3334
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T05:11:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T04:40:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3334
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3334
+        },
+        "at": "2026-12-29T05:11:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "id": "20261227-0f9848b5",
+  "title": "agent_time leaves a spec unmeasured because its session is already counted in another spec",
+  "severity": "low",
+  "effect": "the build time of spec 3151 was not recorded: its session is reported as held by spec 3136; the cause was not confirmed",
+  "recommendation": "check how a session that only reads another spec is attributed",
+  "source": {
+    "stage": "session",
+    "spec": 3151,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:19:59Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed in spec 3190: the session was held by spec 3136's record; a later measure of 3151 takes it back by its own calls (dry run on this machine, nothing written: 1 session would move from 3136). The stored record changes only when 3151 is measured again.",
+    "proof": {
+      "commit": "26dc013e657f3860e623292e7073685fdf6b5c78"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:53:50Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3190
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:19:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3190
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:19:59Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed in spec 3190: the session was held by spec 3136's record; a later measure of 3151 takes it back by its own calls (dry run on this machine, nothing written: 1 session would move from 3136). The stored record changes only when 3151 is measured again.",
+        "proof": {
+          "commit": "26dc013e657f3860e623292e7073685fdf6b5c78"
+        }
+      },
+      "why": "Fixed in spec 3190: the session was held by spec 3136's record; a later measure of 3151 takes it back by its own calls (dry run on this machine, nothing written: 1 session would move from 3136). The stored record changes only when 3151 is measured again."
+    }
+  ]
+}

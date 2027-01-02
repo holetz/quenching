@@ -1,0 +1,57 @@
+{
+  "id": "20261227-52db3d6d",
+  "title": "Delivery declaration from a non-file config provider is ignored when no config file is on disk",
+  "severity": "low",
+  "theme": "delivery",
+  "effect": "A repository whose settings come from a registered provider gets an empty delivery declaration with no refusal, so the delivery probe acts as if nothing had been declared.",
+  "recommendation": "Drop the on-disk check before loading, or apply it only to the file provider, and add a test with a stub provider that declares delivery while no config file exists.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/delivery/config.py",
+      "line": 14
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 832
+    },
+    {
+      "path": "quenching/assets/bin/quenching/delivery/probe.py",
+      "line": 42
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2040,
+    "commit": null,
+    "key": "import:2040:5e68de102264"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

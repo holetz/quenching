@@ -1,0 +1,76 @@
+{
+  "id": "20261227-30950fe9",
+  "title": "The Gantt does not say that pull requests are still being looked up",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "While the provider has not answered, a delivered story reads as not read on the Gantt with no notice of why, and no screen reads again by itself when the answers arrive; the person has to reload.",
+  "recommendation": "Show on the Gantt the same notice of pending pull requests that the Portfolio has, and consider one new read when the lookups end.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3152,
+    "commit": "15b1f3ff7ed6a39328b192a1132f9fc0f40a4120",
+    "key": "3152-gantt-pending-notice"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:03:17Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected by spec 3215, merged in #1684",
+    "proof": {
+      "spec": 3215
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T17:17:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:54:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T17:17:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3215
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:03:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T17:17:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3215
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:03:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected by spec 3215, merged in #1684",
+        "proof": {
+          "spec": 3215
+        }
+      },
+      "why": "corrected by spec 3215, merged in #1684"
+    }
+  ]
+}

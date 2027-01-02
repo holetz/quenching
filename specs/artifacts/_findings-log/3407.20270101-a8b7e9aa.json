@@ -1,0 +1,58 @@
+{
+  "id": "20270101-a8b7e9aa",
+  "title": "cq specs milestones lists none after milestone-set on a Postgres store",
+  "severity": "medium",
+  "effect": "whoever keeps specs in Postgres creates a milestone and the listing says none is declared",
+  "recommendation": "read the milestone elements of a Postgres store in the milestones listing, and test it by the command line",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/config.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3381,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "cq specs milestone-set m1 --name First && cq specs milestones --json",
+    "output": "count 0, milestones [] on develop bc7fed1286, with specs/artifacts/_milestones/m1.json in the store"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-02T00:36:36Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "milestones of a Postgres store are listed, cited and removed, PR 1839",
+    "proof": {
+      "spec": 3407
+    }
+  },
+  "history": [
+    {
+      "at": "2027-01-02T00:36:36Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T15:09:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-02T00:36:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "milestones of a Postgres store are listed, cited and removed, PR 1839",
+        "proof": {
+          "spec": 3407
+        }
+      },
+      "why": "milestones of a Postgres store are listed, cited and removed, PR 1839"
+    }
+  ]
+}

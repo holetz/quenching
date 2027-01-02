@@ -1,0 +1,48 @@
+{
+  "id": "20261227-21294418",
+  "title": "The Portfolio counts only the epic's own unread task lines, not those of its features",
+  "severity": "medium",
+  "effect": "With an unread task line in a feature, the epic screen shows a floor, but the Portfolio count and progress card look complete and the bell and home can say nothing waits",
+  "recommendation": "Make the Portfolio summary read the unread lines of the epic's features by the same rule as the epic screen, with one test",
+  "where": [
+    {
+      "path": "quenching/assets/portal/panels/portfolio.py",
+      "line": 222
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3136,
+    "commit": null,
+    "key": "3136-portfolio-feature-lines"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T00:25:21Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Registered with a wrong path; replaced by 20261227-bc541bdf"
+  },
+  "history": [
+    {
+      "at": "2026-12-27T00:25:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:22:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T00:25:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Registered with a wrong path; replaced by 20261227-bc541bdf"
+      },
+      "why": "Registered with a wrong path; replaced by 20261227-bc541bdf"
+    }
+  ]
+}

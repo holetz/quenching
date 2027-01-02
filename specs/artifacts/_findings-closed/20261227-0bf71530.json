@@ -1,0 +1,75 @@
+{
+  "id": "20261227-0bf71530",
+  "title": "release proof: a full rules or build-policy page can leave a required check out",
+  "severity": "low",
+  "effect": "required_checks.py and build_policy.py answer present from a cut list, so a release could be proved without one of the required checks",
+  "recommendation": "answer unreadable when the list may be cut, even with checks already found",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/required_checks.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3231,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:05:19Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3236: an answer not wholly in a known shape is unknown, never proved",
+    "proof": {
+      "spec": 3236
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:35:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:08:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T18:35:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3236
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:05:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T18:35:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3236
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:05:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3236: an answer not wholly in a known shape is unknown, never proved",
+        "proof": {
+          "spec": 3236
+        }
+      },
+      "why": "3236: an answer not wholly in a known shape is unknown, never proved"
+    }
+  ]
+}

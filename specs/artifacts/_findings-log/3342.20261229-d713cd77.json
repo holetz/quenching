@@ -1,0 +1,75 @@
+{
+  "id": "20261229-d713cd77",
+  "title": "A task commit that closes a merge names the files the merge brought as undeclared",
+  "severity": "low",
+  "effect": "An agent that runs cq git commit --task with a merge in progress gets a long warning about files it did not write",
+  "recommendation": "Compare a merge commit against all its parents",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/commit.py",
+      "line": 200
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3317,
+    "commit": "c7d51d5caf2aa523a0661a54b5fa14bf6b1e116f",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3342
+    },
+    "at": "2026-12-29T20:01:40Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:14:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:01:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3342
+        },
+        "at": "2026-12-29T20:01:40Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

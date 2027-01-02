@@ -1,0 +1,69 @@
+{
+  "id": "20261227-727d44bc",
+  "title": "The Copilot workflow's uv step is chosen by a text match that misses some calls and matches some mentions",
+  "severity": "low",
+  "effect": "With the vendor runtime, a setup such as 'if true; then uv sync; fi' gets no uv step and fails there, though the changelog promises it for any call; a uv named only in a comment or a quoted string gets a step it does not need",
+  "recommendation": "Read the setup with a shell-aware split (keywords, comments, quotes) in deploy/translate.py, or narrow the changelog's promise to a call at the start of a command",
+  "source": {
+    "stage": "session",
+    "spec": 3184,
+    "commit": null,
+    "key": "3184-uv-step-text-match"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:17:59Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3216, merged in PR #1675",
+    "proof": {
+      "spec": 3216
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:16:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:14:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3216
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:17:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3216
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:17:59Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3216, merged in PR #1675",
+        "proof": {
+          "spec": 3216
+        }
+      },
+      "why": "Fixed by spec 3216, merged in PR #1675"
+    }
+  ]
+}

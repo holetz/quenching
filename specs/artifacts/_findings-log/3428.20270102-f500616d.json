@@ -1,0 +1,42 @@
+{
+  "id": "20270102-f500616d",
+  "title": "database prepare proposes `_git/<repo>` for an Azure DevOps Server origin",
+  "severity": "low",
+  "effect": "Who registers a repository of a self-hosted Azure DevOps by the proposal gets a name that says nothing of the collection or project.",
+  "recommendation": "Propose <project>/<repo> for a `_git` path on any host",
+  "source": {
+    "stage": "build",
+    "spec": 3414,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "spec",
+    "at": "2027-01-02T16:41:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "ref": 3428
+  },
+  "history": [
+    {
+      "at": "2027-01-02T16:41:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T06:47:50Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T16:41:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    }
+  ]
+}

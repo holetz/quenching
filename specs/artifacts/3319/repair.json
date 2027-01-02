@@ -1,0 +1,333 @@
+{
+  "base": "5f1a1898f04e72f61659005a108b0cddd58b1072",
+  "cases": [
+    {
+      "finding": "20261229-a58a5c99",
+      "kind": "report",
+      "side": "refuse",
+      "input": "MCP repair_set open=[a, b], two findings of no review",
+      "expect": "both taken",
+      "test": "quenching/tests/test_mcp_list_arguments.py::test_two_ids_of_no_review_are_both_taken",
+      "base": "red",
+      "real": {
+        "how": "python3 -I argparse, --open=a --open=b, nargs='*' with store and with extend",
+        "exit": 0,
+        "output": "store ['b']; extend ['a', 'b']"
+      }
+    },
+    {
+      "finding": "20261229-a58a5c99",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "MCP repair_set open=[a, b], findings of two reviews",
+      "expect": "sp-repair-mixed",
+      "test": "quenching/tests/test_mcp_list_arguments.py::test_the_ids_of_two_reviews_are_refused_as_mixed",
+      "base": "red",
+      "real": {
+        "none": "only cq decides which list reaches its own rules"
+      },
+      "varies": "the findings' review"
+    },
+    {
+      "finding": "20261229-a58a5c99",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "every list option the MCP catalog publishes",
+      "expect": "none keeps only the last",
+      "test": "quenching/tests/test_mcp_list_arguments.py::test_no_catalogued_list_option_keeps_only_its_last_value",
+      "base": "red",
+      "real": {
+        "how": "python3 -I argparse, --open=a --open=b, nargs='*' with store and with extend",
+        "exit": 0,
+        "output": "store ['b']; extend ['a', 'b']"
+      },
+      "varies": "the tool and option"
+    },
+    {
+      "finding": "20261229-a58a5c99",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "MCP repair_set open=[a]",
+      "expect": "a taken",
+      "test": "quenching/tests/test_mcp_list_arguments.py::test_one_id_is_taken",
+      "base": "green",
+      "real": {
+        "none": "only cq decides which list reaches its own rules"
+      },
+      "varies": "one value"
+    },
+    {
+      "finding": "20261229-a58a5c99",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "MCP repair_set open=[] after a",
+      "expect": "list written again with a",
+      "test": "quenching/tests/test_mcp_list_arguments.py::test_an_empty_list_writes_the_list_again",
+      "base": "green",
+      "real": {
+        "none": "only cq decides which list reaches its own rules"
+      },
+      "varies": "empty value"
+    },
+    {
+      "finding": "20261229-a58a5c99",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "cq specs repair-set 2 --open a b",
+      "expect": "both taken",
+      "test": "quenching/tests/test_mcp_list_arguments.py::test_the_cli_list_after_one_flag_takes_both",
+      "base": "green",
+      "real": {
+        "none": "only cq decides which list reaches its own rules"
+      },
+      "varies": "the caller"
+    },
+    {
+      "finding": "20261229-f4f7c323",
+      "kind": "report",
+      "side": "pass",
+      "input": "no promotion declared, pushed hotfix/urgent with a -x copy of one of two members",
+      "expect": "no partial",
+      "test": "quenching/tests/test_git_release_status.py::test_a_leftover_hotfix_branch_is_not_partial_with_no_promotion_declared",
+      "base": "red",
+      "real": {
+        "none": "only cq decides which list reaches its own rules"
+      }
+    },
+    {
+      "finding": "20261229-f4f7c323",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "promotion: merge, the same branch",
+      "expect": "no partial",
+      "test": "quenching/tests/test_git_release_status.py::test_a_leftover_hotfix_branch_is_not_partial_under_merge",
+      "base": "red",
+      "real": {
+        "none": "only cq decides which list reaches its own rules"
+      },
+      "varies": "the declaration"
+    },
+    {
+      "finding": "20261229-f4f7c323",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "promotion: selective, the same branch",
+      "expect": "partial names 12",
+      "test": "quenching/tests/test_git_release_status.py::test_a_hotfix_branch_is_still_partial_under_selective",
+      "base": "green",
+      "real": {
+        "none": "only cq decides which list reaches its own rules"
+      },
+      "varies": "promotion"
+    },
+    {
+      "finding": "20261229-f4f7c323",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "promotion: selective, promote/r with copies of both members",
+      "expect": "no partial",
+      "test": "quenching/tests/test_git_release_status.py::test_a_whole_branch_is_not_partial_under_selective",
+      "base": "green",
+      "real": {
+        "none": "only cq decides which list reaches its own rules"
+      },
+      "varies": "the branch is whole"
+    },
+    {
+      "finding": "20261229-f4f7c323",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the branch carries every member",
+      "input": "promotion: merge, pushed hotfix/urgent with -x copies of 11 and 12, release status of 90",
+      "expect": "signal.branch null in promote and test",
+      "test": "quenching/tests/test_git_release_status.py::test_a_hotfix_branch_with_every_member_is_not_the_branch_under_merge",
+      "base": "red",
+      "real": {
+        "none": "only cq decides which branch it names"
+      }
+    },
+    {
+      "finding": "20261229-f4f7c323",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a single member",
+      "input": "no promotion declared, pushed hotfix/urgent with a -x copy of 11, release status of 11",
+      "expect": "signal.branch null in promote and test",
+      "test": "quenching/tests/test_git_release_status.py::test_a_hotfix_branch_of_the_only_member_is_not_the_branch_with_no_promotion_declared",
+      "base": "red",
+      "real": {
+        "none": "only cq decides which branch it names"
+      }
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_mcp_list_arguments.py::test_two_ids_of_no_review_are_both_taken",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_mcp_list_arguments.py::test_two_ids_of_no_review_are_both_taken (base worktree)",
+      "exit": 1,
+      "line": "findings lack one of the two ids"
+    },
+    {
+      "test": "quenching/tests/test_mcp_list_arguments.py::test_the_ids_of_two_reviews_are_refused_as_mixed",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_mcp_list_arguments.py::test_the_ids_of_two_reviews_are_refused_as_mixed (base worktree)",
+      "exit": 1,
+      "line": "'sp-repair-mixed' != None"
+    },
+    {
+      "test": "quenching/tests/test_mcp_list_arguments.py::test_no_catalogued_list_option_keeps_only_its_last_value",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_mcp_list_arguments.py::test_no_catalogued_list_option_keeps_only_its_last_value (base worktree)",
+      "exit": 1,
+      "line": "[] != [('specs_repair_set', 'open')]"
+    },
+    {
+      "test": "quenching/tests/test_git_release_status.py::test_a_leftover_hotfix_branch_is_not_partial_with_no_promotion_declared",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_git_release_status.py::test_a_leftover_hotfix_branch_is_not_partial_with_no_promotion_declared (base worktree)",
+      "exit": 1,
+      "line": "'partial' unexpectedly found (branch hotfix/urgent)"
+    },
+    {
+      "test": "quenching/tests/test_git_release_status.py::test_a_leftover_hotfix_branch_is_not_partial_under_merge",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_git_release_status.py::test_a_leftover_hotfix_branch_is_not_partial_under_merge (base worktree)",
+      "exit": 1,
+      "line": "'partial' unexpectedly found (branch hotfix/urgent)"
+    },
+    {
+      "test": "quenching/tests/test_git_release_status.py::test_a_hotfix_branch_with_every_member_is_not_the_branch_under_merge",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_git_release_status.py::test_a_hotfix_branch_with_every_member_is_not_the_branch_under_merge (base worktree)",
+      "exit": 1,
+      "line": "expected [None, [], None], got ['hotfix/urgent', [], 'hotfix/urgent']"
+    },
+    {
+      "test": "quenching/tests/test_git_release_status.py::test_a_hotfix_branch_of_the_only_member_is_not_the_branch_with_no_promotion_declared",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_git_release_status.py::test_a_hotfix_branch_of_the_only_member_is_not_the_branch_with_no_promotion_declared (base worktree)",
+      "exit": 1,
+      "line": "expected [None, [], None], got ['hotfix/urgent', [], 'hotfix/urgent']"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "e9e5cfdb648cf4eca2c9b606efe4cac97f80813a",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "1ed6262a96618a865a319a885e2798b216370ebe2a3f4157a1641edf55f3cdb1",
+      "file": "b16395c8dc30c7ef541ab7e684323ef6094835f59e5e9a5904b02c49e38c62eb",
+      "inputs": [
+        {
+          "input": "promotion: merge, pushed hotfix/urgent with -x copies of 11 and 12, release status of 90",
+          "of": "20261229-f4f7c323",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/release_status.py",
+            "line": 317
+          },
+          "expect": "signal.branch null in promote and test",
+          "why": "only partial got the guard",
+          "base": "signal.branch hotfix/urgent",
+          "tip": "signal.branch hotfix/urgent"
+        },
+        {
+          "input": "no promotion declared, pushed hotfix/urgent with a -x copy of 11, release status of 11",
+          "of": "20261229-f4f7c323",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/release_status.py",
+            "line": 317
+          },
+          "expect": "signal.branch null in promote and test",
+          "why": "with one member a hotfix copy is every member",
+          "base": "signal.branch hotfix/urgent",
+          "tip": "signal.branch hotfix/urgent"
+        },
+        {
+          "input": "promotion: selective, promote/r and hotfix/urgent each with a -x copy of 11 only, release status of 90",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/release_status.py",
+            "line": 217
+          },
+          "expect": "partial names promote/r or the tie",
+          "why": "a tie is broken by name",
+          "base": "partial names hotfix/urgent",
+          "tip": "partial names hotfix/urgent"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-a58a5c99",
+          "input": "MCP repair_set open=[a, b], two findings of no review",
+          "base": "only b taken",
+          "tip": "both taken"
+        },
+        {
+          "finding": "20261229-a58a5c99",
+          "input": "MCP repair_set open=[a]",
+          "base": "a taken",
+          "tip": "a taken"
+        },
+        {
+          "finding": "20261229-f4f7c323",
+          "input": "no promotion declared, pushed hotfix/urgent with a -x copy of one of two members",
+          "base": "partial names 12",
+          "tip": "no partial"
+        },
+        {
+          "finding": "20261229-f4f7c323",
+          "input": "promotion: selective, the same branch",
+          "base": "partial names 12",
+          "tip": "partial names 12"
+        }
+      ],
+      "defects": [
+        {
+          "input": "promotion: merge, pushed hotfix/urgent with -x copies of 11 and 12, release status of 90",
+          "of": "20261229-f4f7c323",
+          "files": [
+            "quenching/assets/bin/quenching/git/release_status.py",
+            "quenching/skills/quenching-git/references/release-stages/step-4-promote.md"
+          ]
+        },
+        {
+          "input": "no promotion declared, pushed hotfix/urgent with a -x copy of 11, release status of 11",
+          "of": "20261229-f4f7c323",
+          "files": [
+            "quenching/assets/bin/quenching/git/release_status.py",
+            "quenching/skills/quenching-git/references/release-stages/step-4-promote.md"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "ce257d95a4d84fd14af8c750ccf53865405c7b36",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "7f89890dfd03ac788c5ba671c1825bf3ac6171855d800eea36badce9398891b1",
+      "file": "f424a80a89fa6c95c0cc5ea3e7fc6ee09778257529af1ace18e5b7ee70966ca6",
+      "inputs": [],
+      "checks": [
+        {
+          "finding": "20261229-a58a5c99",
+          "input": "MCP repair_set open=[a, b], two findings of no review",
+          "base": "only b taken",
+          "tip": "both taken"
+        },
+        {
+          "finding": "20261229-a58a5c99",
+          "input": "MCP repair_set open=[a]",
+          "base": "a taken",
+          "tip": "a taken"
+        },
+        {
+          "finding": "20261229-f4f7c323",
+          "input": "no promotion declared, pushed hotfix/urgent with a -x copy of one of two members",
+          "base": "partial names 12",
+          "tip": "no partial"
+        },
+        {
+          "finding": "20261229-f4f7c323",
+          "input": "promotion: selective, the same branch",
+          "base": "partial names 12",
+          "tip": "partial names 12"
+        }
+      ],
+      "defects": []
+    }
+  ]
+}

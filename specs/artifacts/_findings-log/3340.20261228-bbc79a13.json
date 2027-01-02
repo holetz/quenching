@@ -1,0 +1,69 @@
+{
+  "id": "20261228-bbc79a13",
+  "title": "A resent portal form that created a milestone and failed to link it names it as `#id`, like a spec",
+  "severity": "low",
+  "effect": "A person who changes the milestone form after a failed link reads \"#entrega\", as if it were a spec number",
+  "recommendation": "Let the form-key refusal of portal/server.py take the word of what was created",
+  "source": {
+    "stage": "build",
+    "spec": 3266,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3340
+    },
+    "at": "2026-12-29T20:12:07Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T11:42:39Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:12:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3340
+        },
+        "at": "2026-12-29T20:12:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

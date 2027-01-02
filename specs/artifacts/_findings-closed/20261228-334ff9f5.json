@@ -1,0 +1,79 @@
+{
+  "id": "20261228-334ff9f5",
+  "title": "A stored reason for no agent time makes an open spec look started",
+  "severity": "low",
+  "effect": "Nothing was measured is drawn as work begun that day, and the load of the week reads the same",
+  "recommendation": "Ignore an agentTime that carries only a reason",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+      "line": 64
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3286,
+    "commit": "decf7d031f",
+    "key": null
+  },
+  "repro": {
+    "command": "agent-time <open id> --write with no session; the portfolio bar",
+    "output": "start moves to the day of the reason, kind recorded"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T20:29:49Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Role asked for the outside minutes by both verbs, a stored reason no longer starts the work, and a stop signal no longer leaves the store of portal_round.py behind, PR 1753",
+    "proof": {
+      "spec": 3302
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:36Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:09:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T19:10:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3302
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T20:29:49Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T19:10:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3302
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T20:29:49Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Role asked for the outside minutes by both verbs, a stored reason no longer starts the work, and a stop signal no longer leaves the store of portal_round.py behind, PR 1753",
+        "proof": {
+          "spec": 3302
+        }
+      },
+      "why": "Role asked for the outside minutes by both verbs, a stored reason no longer starts the work, and a stop signal no longer leaves the store of portal_round.py behind, PR 1753"
+    }
+  ]
+}

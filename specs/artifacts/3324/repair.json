@@ -1,0 +1,1079 @@
+{
+  "base": "8b43193e4451b8dc9d3650077a53c556b4638d05",
+  "cases": [
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "report",
+      "side": "refuse",
+      "input": "origin git@work:org/repo.git, specs in the GitHub tracker, no store named: the checks of 3119, 3127, 3131, 3289",
+      "expect": "unknown",
+      "real": {
+        "none": "whether a host is an alias is in the person's ssh configuration; ssh -G would run its Match exec"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_an_alias_host_is_unknown_to_every_check",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "report",
+      "side": "refuse",
+      "input": "the GitHub remote is named upstream and there is no origin",
+      "expect": "unknown",
+      "real": {
+        "how": "git remote get-url origin after git remote rename origin upstream",
+        "exit": 2,
+        "output": "error: No such remote 'origin'"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_remote_of_another_name_is_unknown",
+      "base": "red",
+      "varies": "the remote's name"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "origin git@work:org/repo.git, a pushed spec with a card, specs.card.provider undeclared: 3131",
+      "expect": "unknown",
+      "real": {
+        "none": "whether a host is an alias is in the person's ssh configuration; ssh -G would run its Match exec"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_card_in_the_store_behind_an_alias_is_unknown",
+      "base": "red",
+      "varies": "what the store holds"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "origin on GitHub with nothing in it, and a remote upstream git@github.com:other/repo.git",
+      "expect": "unknown",
+      "real": {
+        "none": "nothing local says which of the two holds the specs"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_fork_beside_the_repository_is_unknown",
+      "base": "red",
+      "varies": "a second remote"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "origin on GitHub, the tracker answers HTTP 401, no store named",
+      "expect": "unknown",
+      "real": {
+        "none": "the real cq over the fake gh of the suite; no network"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_tracker_with_no_login_is_unknown",
+      "base": "red",
+      "varies": "the login"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the remote stops answering right after a fetch, the local copy still there",
+      "expect": "unknown",
+      "real": {
+        "none": "a fake ssh that fails; no network"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_offline_right_after_a_fetch_is_unknown",
+      "base": "red",
+      "varies": "the network"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "backend git and card none, in a configuration file that git ignores",
+      "expect": "unknown",
+      "real": {
+        "none": "the rule is ours: git only says whether the file is ignored"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_file_git_ignores_declares_nothing_for_the_others",
+      "base": "red",
+      "varies": "where the declaration is"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "cq deploy --settle-actions with 3131 recorded, origin git@work:org/repo.git",
+      "expect": "unknown",
+      "real": {
+        "none": "no program besides cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_the_deploy_keeps_the_action_and_the_other_clone_still_does_it",
+      "base": "red",
+      "varies": "the caller"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a repository with no remote: the four checks",
+      "expect": "gone",
+      "real": {
+        "how": "git config --get-regexp ^remote\\..*\\.url$ in a repository with no remote",
+        "exit": 1,
+        "output": ""
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_repository_with_no_remote_owes_nothing",
+      "base": "red",
+      "varies": "no remote at all"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "one origin on gitlab.example.test, gitlab.com, bitbucket.org or ssh.dev.azure.com, no spec",
+      "expect": "gone",
+      "real": {
+        "none": "the host's own name decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_plain_repository_of_another_forge_owes_nothing",
+      "base": "green",
+      "varies": "the host"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "one origin on Azure DevOps, no azurePlacement",
+      "expect": "gone",
+      "real": {
+        "none": "the host's own name decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnAzure::test_a_plain_azure_repository_owes_nothing",
+      "base": "green",
+      "varies": "the host"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "origin git@work:org/repo.git, a pushed store with no card, no old line and no taken finding",
+      "expect": "gone",
+      "real": {
+        "none": "the store decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_store_read_from_the_remote_proves_the_no_behind_an_alias",
+      "base": "green",
+      "varies": "the store proves it"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "origin git@work:org/repo.git after cq specs migrate --write, no store named",
+      "expect": "gone",
+      "real": {
+        "none": "the store decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_migration_recorded_on_the_branch_proves_the_no_behind_an_alias",
+      "base": "green",
+      "varies": "the branch records the move"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "origin git@work:org/repo.git and backend git in the file",
+      "expect": "gone",
+      "real": {
+        "none": "the file decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_declared_git_store_proves_there_is_no_tracker_behind_an_alias",
+      "base": "green",
+      "varies": "the file proves it"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "origin on GitHub with specs in the tracker, then a store with a card",
+      "expect": "yes",
+      "real": {
+        "none": "the tracker and the store decide it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_what_the_tracker_or_the_store_shows_is_still_a_yes",
+      "base": "green",
+      "varies": "a yes"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "3177 and 3263: the key declared, absent, and a file that cannot be read",
+      "expect": "yes, gone, unknown",
+      "real": {
+        "none": "the file decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_the_actions_about_one_key_read_the_file_alone",
+      "base": "green",
+      "varies": "the other two actions"
+    },
+    {
+      "finding": "20261229-8faff2c0",
+      "kind": "report",
+      "side": "refuse",
+      "input": "the align skill's step on --settle-actions, for written false with ids in settled",
+      "expect": "names the next cq deploy --write",
+      "real": {
+        "none": "no program reads the skill's words"
+      },
+      "test": "quenching/tests/test_upgrade_settled_words.py::Words::test_a_settlement_that_wrote_nothing_names_the_write_that_clears_it",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-8faff2c0",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "--settle-actions in the main checkout, plain text, beside the skill step",
+      "expect": "both name the next cq deploy --write",
+      "real": {
+        "none": "only cq prints it"
+      },
+      "test": "quenching/tests/test_upgrade_settled_words.py::Answers::test_the_plain_text_names_the_same_write_as_the_skill",
+      "base": "red",
+      "varies": "the reader"
+    },
+    {
+      "finding": "20261229-8faff2c0",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "--settle-actions in a linked worktree",
+      "expect": "written true, list empty",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_settled_words.py::Answers::test_a_linked_worktree_writes_and_leaves_nothing_to_say",
+      "base": "green",
+      "varies": "the checkout"
+    },
+    {
+      "finding": "20261229-8faff2c0",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "--settle-actions in the main checkout, then cq deploy --write",
+      "expect": "written false, then list empty",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_settled_words.py::Answers::test_the_main_checkout_answers_what_the_skill_describes",
+      "base": "green",
+      "varies": "the command behind the words"
+    },
+    {
+      "finding": "20261229-97a512c8",
+      "kind": "report",
+      "side": "refuse",
+      "input": "branch work of the main checkout, 1-a pending and now done, cq deploy --write, git switch main",
+      "expect": "one warning that names 1-a, the manifest and the commit",
+      "real": {
+        "how": "git switch main over an uncommitted edit of a tracked file, git alone in a temporary folder",
+        "exit": 0,
+        "output": "the edit is on main: [] and  M m.json"
+      },
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_a_write_that_takes_an_id_out_says_so_and_asks_for_the_commit",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-97a512c8",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the same write without --json",
+      "expect": "one warning",
+      "real": {
+        "none": "only cq prints it"
+      },
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_the_text_says_it_in_one_line_too",
+      "base": "red",
+      "varies": "the output"
+    },
+    {
+      "finding": "20261229-97a512c8",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the same write over a manifest without upgradePending",
+      "expect": "one warning",
+      "real": {
+        "how": "git switch main over an uncommitted edit of a tracked file, git alone in a temporary folder",
+        "exit": 0,
+        "output": "the edit is on main: [] and  M m.json"
+      },
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_a_list_nobody_recorded_is_answered_and_said",
+      "base": "red",
+      "varies": "a manifest with no list"
+    },
+    {
+      "finding": "20261229-97a512c8",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a write from 1.0.0 that finds the new action already done",
+      "expect": "one warning",
+      "real": {
+        "how": "git switch main over an uncommitted edit of a tracked file, git alone in a temporary folder",
+        "exit": 0,
+        "output": "the edit is on main: [] and  M m.json"
+      },
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_an_action_the_new_version_brought_and_found_done_is_said",
+      "base": "red",
+      "varies": "an action the new version brings"
+    },
+    {
+      "finding": "20261229-97a512c8",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a write in the main checkout with 1-a still pending",
+      "expect": "no warning",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_a_write_that_keeps_the_action_says_nothing",
+      "base": "green",
+      "varies": "nothing leaves"
+    },
+    {
+      "finding": "20261229-97a512c8",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "the same write repeated, list and version as they were",
+      "expect": "no warning",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_a_write_that_changes_neither_list_nor_version_says_nothing",
+      "base": "green",
+      "varies": "a second write"
+    },
+    {
+      "finding": "20261229-97a512c8",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "--check and a dry run in the main checkout, and --write in a linked worktree",
+      "expect": "no warning",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_a_linked_worktree_and_a_plan_say_nothing",
+      "base": "green",
+      "varies": "the checkout and the mode"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "review 1: what git reads",
+      "input": "a checkout owned by another user (GIT_TEST_ASSUME_DIFFERENT_OWNER=1), specs in the GitHub tracker, no store named: 3119 3127 3131 3289",
+      "expect": "unknown",
+      "real": {
+        "how": "git rev-parse --git-dir with GIT_TEST_ASSUME_DIFFERENT_OWNER=1",
+        "exit": 128,
+        "output": "fatal: detected dubious ownership in repository"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_repository_git_refuses_to_read_is_unknown",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "review 1: the address",
+      "input": "one origin https://git.example.test/org/repo.git, no store, no spec: 3119",
+      "expect": "gone",
+      "real": {
+        "none": "ssh alone reads ~/.ssh/config"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_an_address_that_is_not_ssh_names_its_own_host",
+      "base": "green"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "review 1: a ref this clone kept",
+      "input": "origin and upstream, a stale refs/remotes/origin/quenching, no branch on the remote, empty tracker: 3119",
+      "expect": "unknown",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_ref_kept_from_a_store_that_is_gone_proves_nothing",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "review 1: a write not sent",
+      "input": "the last old line marked noise and not pushed: 3127",
+      "expect": "not gone",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_mark_this_clone_did_not_send_is_unknown_until_it_is_pushed",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "review 1: lines owed later",
+      "input": "every old line is of a spec being built: 3127",
+      "expect": "not gone",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_lines_of_a_spec_being_built_are_owed_later",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "review 1: a second remote beside a store",
+      "input": "a store in origin with nothing owed, and a remote upstream: 3127 3131 3289",
+      "expect": "unknown",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_store_in_origin_beside_another_remote_proves_no_no",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "git broken or absent",
+      "input": "a broken .git/config, then a folder with no .git: the four checks",
+      "expect": "unknown",
+      "real": {
+        "none": "the rule is ours: git failing for any reason is no answer"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_broken_git_configuration_and_a_folder_with_no_git_are_unknown",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the ssh form",
+      "input": "work:org/repo.git, w:org/repo.git, git+ssh://, ssh+git://, ssh:// with a port: 3119",
+      "expect": "unknown",
+      "real": {
+        "none": "the alias is in the person's ssh configuration"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_every_ssh_form_of_an_unknown_host_may_be_an_alias",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a kept ref over a full tracker",
+      "input": "one origin on GitHub, a stale refs/remotes/origin/quenching, specs in the tracker: 3127 3289",
+      "expect": "unknown",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_ref_kept_from_a_store_that_is_gone_does_not_hide_the_tracker",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "which write is not sent",
+      "input": "a new spec not sent, one old line pending: 3289 3131 unknown, 3127 yes",
+      "expect": "unknown, and the yes stays",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_any_unsent_write_leaves_a_no_unknown_and_a_yes_a_yes",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a write not sent, the tracker asked",
+      "input": "a store with a spec not sent and an empty tracker: 3119",
+      "expect": "unknown",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_migration_nobody_received_yet_is_unknown",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a known forge beside another remote",
+      "input": "origin on gitlab.com and upstream on GitHub: the four checks",
+      "expect": "unknown",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_forge_known_by_name_beside_another_remote_proves_no_no",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a yes beside another remote",
+      "input": "origin and upstream, specs in the tracker, then a card in the store",
+      "expect": "yes",
+      "real": {
+        "none": "only cq decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_yes_beside_another_remote_is_still_a_yes",
+      "base": "green"
+    },
+    {
+      "finding": "20261229-3d5a2b41",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the tracked file and the remotes",
+      "input": "backend git and card none, with origin and upstream, then upstream alone: 3119 3131",
+      "expect": "gone",
+      "real": {
+        "none": "the file decides it"
+      },
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_the_tracked_file_proves_its_own_no_whatever_the_remotes",
+      "base": "red"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_an_alias_host_is_unknown_to_every_check",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_an_alias_host_is_unknown_to_every_check (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_remote_of_another_name_is_unknown",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_remote_of_another_name_is_unknown (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_card_in_the_store_behind_an_alias_is_unknown",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_card_in_the_store_behind_an_alias_is_unknown (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_fork_beside_the_repository_is_unknown",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_fork_beside_the_repository_is_unknown (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_tracker_with_no_login_is_unknown",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_tracker_with_no_login_is_unknown (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_offline_right_after_a_fetch_is_unknown",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_offline_right_after_a_fetch_is_unknown (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_file_git_ignores_declares_nothing_for_the_others",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_file_git_ignores_declares_nothing_for_the_others (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_the_deploy_keeps_the_action_and_the_other_clone_still_does_it",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_the_deploy_keeps_the_action_and_the_other_clone_still_does_it (copied test, base worktree)",
+      "exit": 1,
+      "line": "ValueError: not enough values to unpack (expected 1, got 0)"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_repository_with_no_remote_owes_nothing",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_repository_with_no_remote_owes_nothing (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 'unknown' not found in ('done', 'not-applicable') : 3127-extract-old-findings"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_settled_words.py::Words::test_a_settlement_that_wrote_nothing_names_the_write_that_clears_it",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_settled_words.py::Words::test_a_settlement_that_wrote_nothing_names_the_write_that_clears_it (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: Regex didn't match: `written: false` ... at the next `cq deploy --write`"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_settled_words.py::Answers::test_the_plain_text_names_the_same_write_as_the_skill",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_settled_words.py::Answers::test_the_plain_text_names_the_same_write_as_the_skill (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 'the next `cq deploy --write`' not found in the step of the skill"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_a_write_that_takes_an_id_out_says_so_and_asks_for_the_commit",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_a_write_that_takes_an_id_out_says_so_and_asks_for_the_commit (copied test, base worktree)",
+      "exit": 1,
+      "line": "ValueError: not enough values to unpack (expected 1, got 0)"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_the_text_says_it_in_one_line_too",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_the_text_says_it_in_one_line_too (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 1 != 0"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_a_list_nobody_recorded_is_answered_and_said",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_a_list_nobody_recorded_is_answered_and_said (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 1 != 0"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_an_action_the_new_version_brought_and_found_done_is_said",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_main_checkout.py::MainCheckout::test_an_action_the_new_version_brought_and_found_done_is_said (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 1 != 0"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_repository_git_refuses_to_read_is_unknown",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_repository_git_refuses_to_read_is_unknown (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_ref_kept_from_a_store_that_is_gone_proves_nothing",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_ref_kept_from_a_store_that_is_gone_proves_nothing (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_mark_this_clone_did_not_send_is_unknown_until_it_is_pushed",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_mark_this_clone_did_not_send_is_unknown_until_it_is_pushed (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_lines_of_a_spec_being_built_are_owed_later",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_lines_of_a_spec_being_built_are_owed_later (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_store_in_origin_beside_another_remote_proves_no_no",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_store_in_origin_beside_another_remote_proves_no_no (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_broken_git_configuration_and_a_folder_with_no_git_are_unknown",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_broken_git_configuration_and_a_folder_with_no_git_are_unknown (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_every_ssh_form_of_an_unknown_host_may_be_an_alias",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_every_ssh_form_of_an_unknown_host_may_be_an_alias (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_ref_kept_from_a_store_that_is_gone_does_not_hide_the_tracker",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_ref_kept_from_a_store_that_is_gone_does_not_hide_the_tracker (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_any_unsent_write_leaves_a_no_unknown_and_a_yes_a_yes",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_any_unsent_write_leaves_a_no_unknown_and_a_yes_a_yes (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_migration_nobody_received_yet_is_unknown",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_migration_nobody_received_yet_is_unknown (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_forge_known_by_name_beside_another_remote_proves_no_no",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_a_forge_known_by_name_beside_another_remote_proves_no_no (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected unknown, got done"
+    },
+    {
+      "test": "quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_the_tracked_file_proves_its_own_no_whatever_the_remotes",
+      "command": "python -m pytest -p no:cacheprovider quenching/tests/test_upgrade_shared_answer.py::OnGitHub::test_the_tracked_file_proves_its_own_no_whatever_the_remotes (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 'unknown' not found in ('done', 'not-applicable') : 3131-keep-the-cards"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "a40805dc767b48578bb165637bb712160634e971",
+      "date": "2026-12-28",
+      "reviewer": "fresh",
+      "digest": "c68b3a239680571ef30c75b81154186f270d7238c493fd4c450caa544e5c9856",
+      "file": "ec197e601a32c91a0b8b25592fe9220413f3100fda2a8374bbbf7bf476963624",
+      "inputs": [
+        {
+          "input": "a checkout owned by another user (GIT_TEST_ASSUME_DIFFERENT_OWNER=1), specs in the GitHub tracker, no store named: 3119 3127 3131 3289",
+          "of": "20261229-3d5a2b41",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "line": 30
+          },
+          "expect": "unknown",
+          "why": "git config skips the repository and exits 1, read as no remotes",
+          "base": "gone for two, unknown for two",
+          "tip": "gone"
+        },
+        {
+          "input": "one origin https://git.example.test/org/repo.git, no store, no spec: 3119",
+          "of": "20261229-3d5a2b41",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "line": 47
+          },
+          "expect": "gone",
+          "why": "an https host cannot be an SSH alias",
+          "base": "gone",
+          "tip": "unknown"
+        },
+        {
+          "input": "origin and upstream, a stale refs/remotes/origin/quenching, no branch on the remote, empty tracker: 3119",
+          "of": "20261229-3d5a2b41",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "line": 79
+          },
+          "expect": "unknown",
+          "why": "has_branch is read before the fetch",
+          "base": "gone",
+          "tip": "gone"
+        },
+        {
+          "input": "the last old line marked noise and not pushed: 3127",
+          "of": "20261229-3d5a2b41",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "line": 75
+          },
+          "expect": "not gone",
+          "why": "an unsent write of this clone answers for all",
+          "base": "gone",
+          "tip": "gone"
+        },
+        {
+          "input": "every old line is of a spec being built: 3127",
+          "of": "20261229-3d5a2b41",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+            "line": 181
+          },
+          "expect": "not gone",
+          "why": "deferred lines are owed later",
+          "base": "gone",
+          "tip": "gone"
+        },
+        {
+          "input": "a store in origin with nothing owed, and a remote upstream: 3127 3131 3289",
+          "of": "20261229-3d5a2b41",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "line": 76
+          },
+          "expect": "unknown",
+          "why": "a fork's old copy proves the no",
+          "base": "gone",
+          "tip": "gone"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-3d5a2b41",
+          "input": "origin git@work:org/repo.git, specs in the GitHub tracker, no store named: the checks of 3119, 3127, 3131, 3289",
+          "base": "not unknown",
+          "tip": "unknown"
+        },
+        {
+          "finding": "20261229-3d5a2b41",
+          "input": "one origin on gitlab.example.test, gitlab.com, bitbucket.org or ssh.dev.azure.com, no spec",
+          "base": "gone",
+          "tip": "gone"
+        },
+        {
+          "finding": "20261229-8faff2c0",
+          "input": "the align skill's step on --settle-actions, for written false with ids in settled",
+          "base": "not names the next cq deploy --write",
+          "tip": "names the next cq deploy --write"
+        },
+        {
+          "finding": "20261229-8faff2c0",
+          "input": "--settle-actions in a linked worktree",
+          "base": "written true, list empty",
+          "tip": "written true, list empty"
+        },
+        {
+          "finding": "20261229-97a512c8",
+          "input": "branch work of the main checkout, 1-a pending and now done, cq deploy --write, git switch main",
+          "base": "not one warning that names 1-a, the manifest and the commit",
+          "tip": "one warning that names 1-a, the manifest and the commit"
+        },
+        {
+          "finding": "20261229-97a512c8",
+          "input": "a write in the main checkout with 1-a still pending",
+          "base": "no warning",
+          "tip": "no warning"
+        },
+        {
+          "finding": "20261229-3d5a2b41",
+          "input": "the GitHub remote is named upstream and there is no origin",
+          "base": "not unknown",
+          "tip": "unknown"
+        }
+      ],
+      "defects": [
+        {
+          "input": "a checkout owned by another user (GIT_TEST_ASSUME_DIFFERENT_OWNER=1), specs in the GitHub tracker, no store named: 3119 3127 3131 3289",
+          "of": "20261229-3d5a2b41",
+          "files": [
+            "docs/standards/architecture/spec-backend.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/common/remote.py",
+            "quenching/assets/bin/quenching/common/upgrade.py",
+            "quenching/assets/bin/quenching/deploy/cli.py",
+            "quenching/assets/bin/quenching/specs/cards.py",
+            "quenching/assets/bin/quenching/specs/commands/card_choice.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        },
+        {
+          "input": "one origin https://git.example.test/org/repo.git, no store, no spec: 3119",
+          "of": "20261229-3d5a2b41",
+          "files": [
+            "docs/standards/architecture/spec-backend.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/common/remote.py",
+            "quenching/assets/bin/quenching/common/upgrade.py",
+            "quenching/assets/bin/quenching/deploy/cli.py",
+            "quenching/assets/bin/quenching/specs/cards.py",
+            "quenching/assets/bin/quenching/specs/commands/card_choice.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        },
+        {
+          "input": "origin and upstream, a stale refs/remotes/origin/quenching, no branch on the remote, empty tracker: 3119",
+          "of": "20261229-3d5a2b41",
+          "files": [
+            "docs/standards/architecture/spec-backend.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/common/remote.py",
+            "quenching/assets/bin/quenching/common/upgrade.py",
+            "quenching/assets/bin/quenching/deploy/cli.py",
+            "quenching/assets/bin/quenching/specs/cards.py",
+            "quenching/assets/bin/quenching/specs/commands/card_choice.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        },
+        {
+          "input": "the last old line marked noise and not pushed: 3127",
+          "of": "20261229-3d5a2b41",
+          "files": [
+            "docs/standards/architecture/spec-backend.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/common/remote.py",
+            "quenching/assets/bin/quenching/common/upgrade.py",
+            "quenching/assets/bin/quenching/deploy/cli.py",
+            "quenching/assets/bin/quenching/specs/cards.py",
+            "quenching/assets/bin/quenching/specs/commands/card_choice.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        },
+        {
+          "input": "every old line is of a spec being built: 3127",
+          "of": "20261229-3d5a2b41",
+          "files": [
+            "docs/standards/architecture/spec-backend.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/common/remote.py",
+            "quenching/assets/bin/quenching/common/upgrade.py",
+            "quenching/assets/bin/quenching/deploy/cli.py",
+            "quenching/assets/bin/quenching/specs/cards.py",
+            "quenching/assets/bin/quenching/specs/commands/card_choice.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        },
+        {
+          "input": "a store in origin with nothing owed, and a remote upstream: 3127 3131 3289",
+          "of": "20261229-3d5a2b41",
+          "files": [
+            "docs/standards/architecture/spec-backend.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/common/remote.py",
+            "quenching/assets/bin/quenching/common/upgrade.py",
+            "quenching/assets/bin/quenching/deploy/cli.py",
+            "quenching/assets/bin/quenching/specs/cards.py",
+            "quenching/assets/bin/quenching/specs/commands/card_choice.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "a3c32f7938594a3dfecd41d92108dbb971a88356",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "ef060653f3dae155454ffc16987372d485b346d31da960a3bdd44f14ec181b7f",
+      "file": "964b8137aa1bfc9fd7803ea94ac892df639bb83db8d88cbb6abb11cea7fad062",
+      "inputs": [
+        {
+          "input": "a clone whose one remote is origin = the local path of another clone of a GitHub repository, specs in the tracker (3119) or a carded store (3131)",
+          "of": "20261229-3d5a2b41",
+          "where": {
+            "path": "quenching/assets/bin/quenching/common/remote.py",
+            "line": 207
+          },
+          "expect": "unknown",
+          "why": "a path counts as a known host",
+          "base": "gone",
+          "tip": "gone"
+        },
+        {
+          "input": "one origin on github.com, specs in the tracker, no store branch, backend git in a file git ignores: 3127 3131 3289",
+          "of": "20261229-3d5a2b41",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "line": 82
+          },
+          "expect": "unknown",
+          "why": "the ignored file stands for the store question",
+          "base": "gone",
+          "tip": "gone"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-3d5a2b41",
+          "input": "origin git@work:org/repo.git, specs in the GitHub tracker, no store named: the checks of 3119, 3127, 3131, 3289",
+          "base": "not unknown",
+          "tip": "unknown"
+        },
+        {
+          "finding": "20261229-3d5a2b41",
+          "input": "the GitHub remote is named upstream and there is no origin",
+          "base": "not unknown",
+          "tip": "unknown"
+        },
+        {
+          "finding": "20261229-3d5a2b41",
+          "input": "one origin on gitlab.example.test, gitlab.com, bitbucket.org or ssh.dev.azure.com, no spec",
+          "base": "gone",
+          "tip": "gone"
+        },
+        {
+          "finding": "20261229-8faff2c0",
+          "input": "the align skill's step on --settle-actions, for written false with ids in settled",
+          "base": "not names the next cq deploy --write",
+          "tip": "names the next cq deploy --write"
+        },
+        {
+          "finding": "20261229-8faff2c0",
+          "input": "--settle-actions in a linked worktree",
+          "base": "written true, list empty",
+          "tip": "written true, list empty"
+        },
+        {
+          "finding": "20261229-97a512c8",
+          "input": "branch work of the main checkout, 1-a pending and now done, cq deploy --write, git switch main",
+          "base": "not one warning that names 1-a, the manifest and the commit",
+          "tip": "one warning that names 1-a, the manifest and the commit"
+        },
+        {
+          "finding": "20261229-97a512c8",
+          "input": "a write in the main checkout with 1-a still pending",
+          "base": "no warning",
+          "tip": "no warning"
+        }
+      ],
+      "defects": [
+        {
+          "input": "a clone whose one remote is origin = the local path of another clone of a GitHub repository, specs in the tracker (3119) or a carded store (3131)",
+          "of": "20261229-3d5a2b41",
+          "files": [
+            "changelog.d/3324.md",
+            "docs/standards/architecture/spec-backend.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/common/remote.py",
+            "quenching/assets/bin/quenching/common/upgrade.py",
+            "quenching/assets/bin/quenching/deploy/cli.py",
+            "quenching/assets/bin/quenching/specs/cards.py",
+            "quenching/assets/bin/quenching/specs/commands/card_choice.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "quenching/assets/upgrades/3127-extract-old-findings.json",
+            "quenching/references/specs-develop/specs-surface.md",
+            "quenching/skills/quenching-specs/references/findings.md",
+            "quenching/skills/quenching-specs/references/specs-findings/import.md"
+          ]
+        },
+        {
+          "input": "one origin on github.com, specs in the tracker, no store branch, backend git in a file git ignores: 3127 3131 3289",
+          "of": "20261229-3d5a2b41",
+          "files": [
+            "changelog.d/3324.md",
+            "docs/standards/architecture/spec-backend.md",
+            "docs/standards/architecture/upgrade-actions.md",
+            "quenching/assets/bin/quenching/common/remote.py",
+            "quenching/assets/bin/quenching/common/upgrade.py",
+            "quenching/assets/bin/quenching/deploy/cli.py",
+            "quenching/assets/bin/quenching/specs/cards.py",
+            "quenching/assets/bin/quenching/specs/commands/card_choice.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/findings_import.py",
+            "quenching/assets/bin/quenching/specs/legacy/probe.py",
+            "quenching/assets/bin/quenching/specs/shared_answer.py",
+            "quenching/assets/upgrades/3127-extract-old-findings.json",
+            "quenching/references/specs-develop/specs-surface.md",
+            "quenching/skills/quenching-specs/references/findings.md",
+            "quenching/skills/quenching-specs/references/specs-findings/import.md"
+          ]
+        }
+      ]
+    }
+  ]
+}

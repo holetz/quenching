@@ -1,0 +1,48 @@
+{
+  "id": "20261227-54bca474",
+  "title": "pr_url_of_origin takes the host after an at sign in the query of an address",
+  "severity": "low",
+  "effect": "An address of another host whose query ends in an at sign and github.com is read as a PR of a github.com origin; no provider makes such an address.",
+  "recommendation": "Take the host from the parsed address before any split on the at sign.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/epic.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3244,
+    "commit": "94bfd7b0ce",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T21:45:42Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

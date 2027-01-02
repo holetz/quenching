@@ -1,0 +1,69 @@
+{
+  "id": "20261227-b54750e1",
+  "title": "The release dependency check reads the current checkout, not the branch being released",
+  "severity": "low",
+  "effect": "A release run from another branch is stopped, or let through, by the dependencies of that branch.",
+  "recommendation": "Run the check on the commit being released, or refuse when the checkout differs.",
+  "source": {
+    "stage": "session",
+    "spec": 3188,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T19:59:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The release rehearses the bump in a throwaway clone, reports stale npm packages before the gate and checks the dependencies of the released commit, PR 1749",
+    "proof": {
+      "spec": 3290
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T16:47:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:36:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T16:47:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3290
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:59:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T16:47:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3290
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T19:59:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The release rehearses the bump in a throwaway clone, reports stale npm packages before the gate and checks the dependencies of the released commit, PR 1749",
+        "proof": {
+          "spec": 3290
+        }
+      },
+      "why": "The release rehearses the bump in a throwaway clone, reports stale npm packages before the gate and checks the dependencies of the released commit, PR 1749"
+    }
+  ]
+}

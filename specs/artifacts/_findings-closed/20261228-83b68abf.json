@@ -1,0 +1,79 @@
+{
+  "id": "20261228-83b68abf",
+  "title": "link move into an epic another clone archived succeeds and rewrites the archived epic",
+  "severity": "medium",
+  "effect": "The story silently leaves its open epic for a closed one, and an archived spec is rewritten; before 3273 the push stopped on a conflict and the open epic kept the story.",
+  "recommendation": "Refuse an archived destination in the judge of the move, on every attempt.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/epic.py",
+      "line": 794
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "a7ef1f042321e61d7e8f91ed5b9f6f18454ea0a0",
+    "key": null
+  },
+  "repro": {
+    "command": "A archives epic 3 and pushes; B, which saw it open, runs link move 1 --from 2 --to 3",
+    "output": "spec 1: #2 -> #3, exit 0; epic 2: [], epic 3: ['1'] [archive]"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T15:57:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "done",
+    "proof": {
+      "spec": 3279
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T15:28:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:28:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T15:28:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3279
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T15:57:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T15:28:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3279
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T15:57:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "done",
+        "proof": {
+          "spec": 3279
+        }
+      },
+      "why": "done"
+    }
+  ]
+}

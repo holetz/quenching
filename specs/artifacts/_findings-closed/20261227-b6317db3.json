@@ -1,0 +1,49 @@
+{
+  "id": "20261227-b6317db3",
+  "title": "Session-start worktree message ignores which spec the checkout's branch belongs to",
+  "severity": "low",
+  "theme": "hooks",
+  "effect": "A session opened in a linked worktree left on one spec's branch is told to adopt it and to record that branch for whatever spec starts there, which can tie new work to another spec's branch.",
+  "recommendation": "Have the hook look at the current branch and, when it already names a spec, say so and limit the adopt-and-stamp advice to work on that same spec.",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/adopt-worktree.py",
+      "line": 73
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2935,
+    "commit": null,
+    "key": "import:2935:0fb587bf1be0"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

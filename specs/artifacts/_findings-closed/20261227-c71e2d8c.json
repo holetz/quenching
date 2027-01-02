@@ -1,0 +1,80 @@
+{
+  "id": "20261227-c71e2d8c",
+  "title": "Three forecast tests of 3196 fail in zones at UTC+12 and beyond",
+  "severity": "low",
+  "theme": "tests",
+  "effect": "Who runs the gate in Pacific/Auckland or Pacific/Kiritimati sees three red tests in test_specs_forecast.py; the product answers right there",
+  "recommendation": "Build the moments of the fixtures from the local day, or pin the zone of the process in those tests",
+  "where": [
+    {
+      "path": "quenching/tests/test_specs_forecast.py",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3196,
+    "commit": "b44a591521d947d8e63467ef2493d00e9991429c",
+    "key": null
+  },
+  "repro": {
+    "command": "TZ=Pacific/Auckland on test_specs_forecast.py",
+    "output": "3 failures on the head, none on the base"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T14:19:03Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The fixtures take each day's local noon; the file passes from UTC-12 to UTC+14 (PR 1646).",
+    "proof": {
+      "spec": 3206
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:00:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T02:06:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:00:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3206
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T14:19:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:00:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3206
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T14:19:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The fixtures take each day's local noon; the file passes from UTC-12 to UTC+14 (PR 1646).",
+        "proof": {
+          "spec": 3206
+        }
+      },
+      "why": "The fixtures take each day's local noon; the file passes from UTC-12 to UTC+14 (PR 1646)."
+    }
+  ]
+}

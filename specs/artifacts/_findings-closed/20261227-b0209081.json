@@ -1,0 +1,58 @@
+{
+  "id": "20261227-b0209081",
+  "title": "The home feed and the OKR screen call an archived spec done whatever its pull request",
+  "severity": "low",
+  "effect": "A person reads as concluded a spec whose pull request is not merged, on the home feed and the OKR screen.",
+  "recommendation": "Give both the portal's verdict read, after spec 3215.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/okrs.py",
+      "line": 177
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+      "line": 562
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3215,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:03:46Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "home feed corrected by spec 3215 (#1684); the OKR screen stays open in 20261227-e7d41f72",
+    "proof": {
+      "commit": "ab370bba5a95c03388aa73c34f5afc76497be6b3"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:03:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:19:13Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:03:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "home feed corrected by spec 3215 (#1684); the OKR screen stays open in 20261227-e7d41f72",
+        "proof": {
+          "commit": "ab370bba5a95c03388aa73c34f5afc76497be6b3"
+        }
+      },
+      "why": "home feed corrected by spec 3215 (#1684); the OKR screen stays open in 20261227-e7d41f72"
+    }
+  ]
+}

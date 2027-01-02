@@ -1,0 +1,80 @@
+{
+  "id": "20261227-c67b8c3d",
+  "title": "The busy-hold test of test_toolchain_slots can fail on a slow Windows runner",
+  "severity": "low",
+  "theme": "tests",
+  "effect": "test_a_hold_is_read_again_when_the_slots_were_busy_in_between failed once with 2 != 1 in the Windows job of a PR that touches no slot code, and passed on the next head: a red check with no defect behind it.",
+  "recommendation": "Confirm the cause first; the likely one is the real 0.2 s timeout of the test expiring before the second reading. Then drive its clock from the test, or give it a wide timeout.",
+  "where": [
+    {
+      "path": "quenching/tests/test_toolchain_slots.py",
+      "line": 415
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3230,
+    "commit": null,
+    "key": "slots-busy-hold-windows"
+  },
+  "repro": {
+    "command": "gh run view 52148162149 --log-failed",
+    "output": "AssertionError: 2 != 1 at head 010025dacc; not reproduced locally"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3314
+    },
+    "at": "2026-12-28T23:58:17Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:06:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3314
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T23:58:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3314
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3314
+        },
+        "at": "2026-12-28T23:58:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261227-06bcea7f",
+  "title": "release proof accepts a run list shorter than its own total_count",
+  "severity": "medium",
+  "effect": "If GitHub answers a run list with fewer rows than total_count, a red run missing from it is not seen and the commit can still be proved. Not seen in real answers; reproduced with a fake answer, before and after spec 3218.",
+  "recommendation": "Refuse as unknown a run list whose rows do not add up to total_count, as red_jobs already does for the jobs, and judge the job page of passed() the same way.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/release_proof.py",
+      "line": 198
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3218,
+    "commit": "97144308fcef04de5654dd1ee2b285a75f8f683e",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:20:59Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A run list or job page shorter than its total_count, and an Azure list with a continuation token, now give unknown",
+    "proof": {
+      "spec": 3231
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:55:49Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:55:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T16:55:49Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3231
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:20:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T16:55:49Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3231
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:20:59Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A run list or job page shorter than its total_count, and an Azure list with a continuation token, now give unknown",
+        "proof": {
+          "spec": 3231
+        }
+      },
+      "why": "A run list or job page shorter than its total_count, and an Azure list with a continuation token, now give unknown"
+    }
+  ]
+}

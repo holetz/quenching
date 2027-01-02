@@ -1,0 +1,76 @@
+{
+  "id": "20261227-abfa559c",
+  "title": "A linked worktree with an unreadable configuration of its own silently uses the main checkout's",
+  "severity": "low",
+  "theme": "identity",
+  "effect": "When .agents/quenching.json of the worktree is a dangling link, the identity check judges by the main checkout's file; if that one declares no list, cq git identity --staged exits 0 with nothing judged",
+  "recommendation": "Look for something unreadable at the worktree top before falling back to the main checkout, and refuse there; this changes behaviour",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 247
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3204,
+    "commit": "40834e159022d90e6563ec5c08725993ee03231b",
+    "key": "sec-3204-worktree-dangling"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:15:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The identity check refuses in a linked worktree whose own file cannot be read",
+    "proof": {
+      "spec": 3212
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T15:19:01Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:17:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T15:19:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3212
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:15:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T15:19:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3212
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:15:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The identity check refuses in a linked worktree whose own file cannot be read",
+        "proof": {
+          "spec": 3212
+        }
+      },
+      "why": "The identity check refuses in a linked worktree whose own file cannot be read"
+    }
+  ]
+}

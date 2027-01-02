@@ -1,0 +1,79 @@
+{
+  "id": "20270101-1c427b0c",
+  "title": "The two edit guards split patch lines differently on lone CR, VT, FF, NEL and U+2028",
+  "severity": "low",
+  "effect": "A patch header judged by one guard may be missed by the other; in judge.ts a .specs/ header padded with spaces and ending in U+2028 is allowed. Develop had this before spec 3400.",
+  "recommendation": "Read the lines of a patch the same way in guard-edits.py and judge.ts, with shared cases for these characters.",
+  "where": [
+    {
+      "path": "integrations/opencode-guard/src/judge.ts",
+      "line": 0
+    },
+    {
+      "path": "quenching/assets/hooks/guard-edits.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3400,
+    "commit": "df9ca19d8158130ba01af1ce3ddb56ee40dac598",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3405
+    },
+    "at": "2027-01-02T04:28:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T15:20:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3405
+        },
+        "at": "2027-01-02T04:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

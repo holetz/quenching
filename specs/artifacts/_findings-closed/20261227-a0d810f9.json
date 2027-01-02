@@ -1,0 +1,53 @@
+{
+  "id": "20261227-a0d810f9",
+  "title": "Surface version warning hook ignores the legacy configuration file",
+  "severity": "low",
+  "theme": "hooks",
+  "effect": "A repository still configured through .claude/quenching.json has its integration branch ignored by the hook, which then picks its comparison base from the remote default and may warn wrongly or not at all.",
+  "recommendation": "Make the hook resolve the configuration file as the CLI does, preferring the legacy path while it exists, and cover that case with a test.",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/warn-surface-version.py",
+      "line": 61
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 183
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2516,
+    "commit": null,
+    "key": "import:2516:b57b58625d51"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

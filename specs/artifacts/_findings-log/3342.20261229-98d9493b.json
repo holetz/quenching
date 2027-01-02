@@ -1,0 +1,79 @@
+{
+  "id": "20261229-98d9493b",
+  "title": "With UTF-8 mode off a non-ASCII path hides the whole undeclared-path warning",
+  "severity": "low",
+  "effect": "Under LC_ALL=C and PYTHONUTF8=0 the refused check raises and takes the list of paths with it; the commit still succeeds",
+  "recommendation": "Compute refused in its own try",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/commit.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3323,
+    "commit": "e61b80febfa0b2844b68512ef68db91cc251752c",
+    "key": null
+  },
+  "repro": {
+    "command": "LC_ALL=C PYTHONUTF8=0 cq git commit --task over ç.txt and hand.txt",
+    "output": "no warning; before 3323 both were named"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3342
+    },
+    "at": "2026-12-29T20:01:40Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:59:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:01:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3342
+        },
+        "at": "2026-12-29T20:01:40Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

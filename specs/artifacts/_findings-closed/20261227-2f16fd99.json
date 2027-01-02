@@ -1,0 +1,53 @@
+{
+  "id": "20261227-2f16fd99",
+  "title": "Agent-time measure covers only the sessions held on the machine that runs it",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Someone reading a spec's recorded agent time can take a partial figure for the whole when most of the build ran on a different computer, which skews effort history.",
+  "recommendation": "Run the measure on every machine that built the spec, or mark records that may be incomplete so that history and forecasts can discount them.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 1
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 3
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2799,
+    "commit": null,
+    "key": "import:2799:c48377175b18"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:30Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "An accepted limit: the standard or the contract of the fronts states this behaviour."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:01Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "An accepted limit: the standard or the contract of the fronts states this behaviour."
+      },
+      "why": "An accepted limit: the standard or the contract of the fronts states this behaviour."
+    }
+  ]
+}

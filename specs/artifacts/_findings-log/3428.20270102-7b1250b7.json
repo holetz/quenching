@@ -1,0 +1,48 @@
+{
+  "id": "20270102-7b1250b7",
+  "title": "A message names the source cq by its path, and the file is not executable",
+  "severity": "low",
+  "effect": "quenching/assets/bin/cq is tracked 100644, so a person who runs the command the deploy message shows gets Permission denied on POSIX.",
+  "recommendation": "Name the interpreter before the path, as the release refusal now does",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/tree.py",
+      "line": 817
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3426,
+    "commit": "e9036f2",
+    "key": null
+  },
+  "status": {
+    "state": "spec",
+    "at": "2027-01-02T16:41:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "ref": 3428
+  },
+  "history": [
+    {
+      "at": "2027-01-02T16:41:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T07:52:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T16:41:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    }
+  ]
+}

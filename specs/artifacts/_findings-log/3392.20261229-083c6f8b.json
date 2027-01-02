@@ -1,0 +1,69 @@
+{
+  "id": "20261229-083c6f8b",
+  "title": "The scope of one epic still stops at an abandoned sub-epic, unlike a milestone or project scope",
+  "severity": "low",
+  "effect": "forecast and the composition of an epic leave out the stories under an abandoned sub-epic that the epic's completion counts; next names them as left out",
+  "recommendation": "Decide whether the walk of one epic passes abandoned epics too, keeping the way out that next prints",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/milestone_scope.py",
+      "line": 183
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3341,
+    "commit": "9d84ef94c9fc0e79ae0f590438220b46476c126d",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-01T08:55:03Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Not a defect: management-model.md says `next --epic` stops at an abandoned epic; decided in spec 3341, pinned by test_specs_epic_complete::AbandonedSubEpic (green on e16f2dbb93), and next names the story with the way out. Dismissed in develop of spec 3392 under the autopilot policy."
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:30:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T18:21:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T08:55:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-01T08:55:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Not a defect: management-model.md says `next --epic` stops at an abandoned epic; decided in spec 3341, pinned by test_specs_epic_complete::AbandonedSubEpic (green on e16f2dbb93), and next names the story with the way out. Dismissed in develop of spec 3392 under the autopilot policy."
+      },
+      "why": "Not a defect: management-model.md says `next --epic` stops at an abandoned epic; decided in spec 3341, pinned by test_specs_epic_complete::AbandonedSubEpic (green on e16f2dbb93), and next names the story with the way out. Dismissed in develop of spec 3392 under the autopilot policy."
+    }
+  ]
+}

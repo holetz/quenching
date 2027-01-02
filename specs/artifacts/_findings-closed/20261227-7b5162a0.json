@@ -1,0 +1,57 @@
+{
+  "id": "20261227-7b5162a0",
+  "title": "project-set can link a milestone that another writer removed while the write was in flight",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Milestone ids are checked once before the write and not again when it is replayed after a lost push, leaving a dangling link that project detail lists as unresolved.",
+  "recommendation": "Revalidate the added milestone ids against the newer view inside the write callback, or accept and document the dangling link.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/projects.py",
+      "line": 258
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/projects.py",
+      "line": 157
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/projects.py",
+      "line": 108
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2846,
+    "commit": null,
+    "key": "import:2846:5608bb716dbf"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

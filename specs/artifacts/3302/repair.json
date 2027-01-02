@@ -1,0 +1,651 @@
+{
+  "base": "515eadd5262938e333be851072d6b53f859f2c54",
+  "cases": [
+    {
+      "finding": "20261228-334ff9f5",
+      "kind": "report",
+      "side": "refuse",
+      "input": "open spec of 2026-03-01 whose only record is agentTime {reason, date 2026-03-10}",
+      "expect": "starts 2026-03-01, waiting",
+      "real": {
+        "none": "no program decides it: what the portal draws from the stored records"
+      },
+      "test": "quenching/tests/test_portal_portfolio.py::RecordedStart::test_a_stored_reason_does_not_start_an_open_spec",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-334ff9f5",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "agentTime {reason, date 2026-03-05} beside run {date 2026-03-10}",
+      "expect": "starts 2026-03-10, recorded",
+      "real": {
+        "none": "no program decides it: what the portal draws from the stored records"
+      },
+      "test": "quenching/tests/test_portal_portfolio.py::RecordedStart::test_a_reason_beside_a_record_of_work_leaves_the_start_to_the_work",
+      "base": "red",
+      "varies": "another record of work beside the reason"
+    },
+    {
+      "finding": "20261228-334ff9f5",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "agentTime {total 3.0, date 2026-03-10}",
+      "expect": "starts 2026-03-10, recorded",
+      "real": {
+        "none": "no program decides it: what the portal draws from the stored records"
+      },
+      "test": "quenching/tests/test_portal_portfolio.py::RecordedStart::test_a_measured_time_starts_the_work",
+      "base": "green",
+      "varies": "a measure instead of a reason"
+    },
+    {
+      "finding": "20261228-334ff9f5",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "branch {reason} and buildCost {reason, date}",
+      "expect": "recorded",
+      "real": {
+        "none": "no program decides it: what the portal draws from the stored records"
+      },
+      "test": "quenching/tests/test_portal_portfolio.py::RecordedStart::test_the_reason_of_another_record_still_says_the_work_started",
+      "base": "green",
+      "varies": "the record that carries the reason"
+    },
+    {
+      "finding": "20261228-b6068acf",
+      "kind": "report",
+      "side": "refuse",
+      "input": "serve; SIGHUP to the parent alone",
+      "expect": "exit 0, store removed",
+      "real": {
+        "how": "portal_round.py serve from an export of 515eadd526, HOME and TMPDIR in a temporary folder, the signal sent to the parent alone",
+        "exit": -1,
+        "output": "rc -1, store there True"
+      },
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_stops_the_server_and_drops_the_store",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-b6068acf",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "serve; SIGTERM",
+      "expect": "exit 0, store removed",
+      "real": {
+        "how": "portal_round.py serve from an export of 515eadd526, HOME and TMPDIR in a temporary folder, the signal sent to the parent alone",
+        "exit": 0,
+        "output": "rc 0, store there False"
+      },
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_kill_still_drops_the_store",
+      "base": "green",
+      "varies": "the signal"
+    },
+    {
+      "finding": "20261228-b6068acf",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "serve started with SIGHUP ignored; SIGHUP",
+      "expect": "keeps serving, store there",
+      "real": {
+        "how": "portal_round.py serve from an export of 515eadd526, HOME and TMPDIR in a temporary folder, the signal sent to the parent alone",
+        "exit": 0,
+        "output": "still running, store there True (then killed by the probe)"
+      },
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_somebody_chose_to_ignore_keeps_serving",
+      "base": "green",
+      "varies": "the hangup was already ignored"
+    },
+    {
+      "finding": "20261228-be554613",
+      "kind": "report",
+      "side": "refuse",
+      "input": "reviewer-like person out of the role of assign: cq specs effort 1 --outside 45",
+      "expect": "sp-role-forbidden, nothing written",
+      "real": {
+        "how": "cli.main of the base on a temporary git store",
+        "exit": 0,
+        "output": "no refusal code, exit 0"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheChokePoint::test_the_outside_minutes_are_refused_out_of_role_and_write_nothing",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-be554613",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "effort 1 --outside 0",
+      "expect": "assign",
+      "real": {
+        "how": "the parser of the base, then action_of",
+        "exit": 1,
+        "output": "None"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_effort_outside_is_an_assignment_to_write_or_withdraw",
+      "base": "red",
+      "varies": "0 withdraws the minutes"
+    },
+    {
+      "finding": "20261228-be554613",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "every write flag of every guarded verb, from the parser",
+      "expect": "an action",
+      "real": {
+        "how": "the parser of the base, then action_of",
+        "exit": 1,
+        "output": "only effort --outside gives None"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_every_write_flag_of_every_guarded_verb_asks_a_role",
+      "base": "red",
+      "varies": "the flag and the verb"
+    },
+    {
+      "finding": "20261228-be554613",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "effort 1 with no flag, or --why, --by, --expect, --only alone",
+      "expect": "not guarded",
+      "real": {
+        "none": "the policy alone decides it: these write nothing"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_an_effort_qualifier_alone_is_not_guarded",
+      "base": "green",
+      "varies": "no value is given"
+    },
+    {
+      "finding": "20261228-b6068acf",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "who gets the signal: the whole process group",
+      "input": "serve; SIGHUP to the process group",
+      "expect": "exit 0, store removed",
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_closed_terminal_drops_the_store",
+      "base": "red",
+      "real": {
+        "how": "the base portal_round.py serve under pytest, os.killpg on its own group",
+        "exit": -1,
+        "output": "rc -1, store there True"
+      }
+    },
+    {
+      "finding": "20261228-334ff9f5",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the record is a plain value; right on the base, wrong on 1ec55b74e2",
+      "input": "portfolio._recorded({\"date\": \"2026-03-01\", \"records\": r}, False, None, \"2026-03-20\") for r in ({\"approved\": \"2026-03-02\"}, {\"branch\": \"feat/x\"})",
+      "expect": "recorded",
+      "real": {
+        "none": "no program decides it: what the portal draws from the stored records"
+      },
+      "test": "quenching/tests/test_portal_portfolio.py::RecordedStart::test_a_record_written_as_a_plain_value_still_says_the_work_started",
+      "base": "green"
+    },
+    {
+      "finding": "20261228-334ff9f5",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the record name and its shape",
+      "input": "every record name read for the start, as a mapping and as a plain value",
+      "expect": "recorded",
+      "real": {
+        "none": "no program decides it: what the portal draws from the stored records"
+      },
+      "test": "quenching/tests/test_portal_portfolio.py::RecordedStart::test_every_record_read_says_the_work_started_in_both_shapes",
+      "base": "green"
+    },
+    {
+      "finding": "20261228-be554613",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the verb that writes the minutes",
+      "input": "out of the role of assign: cq specs record 1 humanTime --set outside=45 --json",
+      "expect": "refused, nothing written",
+      "real": {
+        "how": "cli.main of the base on a temporary git store",
+        "exit": 0,
+        "output": "no refusal, outside written"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheChokePoint::test_the_outside_minutes_through_record_are_refused_out_of_role_and_write_nothing",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-be554613",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the spelling and order of the field",
+      "input": "record 1 humanTime --set with outside=45, outside=0, outside=, ' outside =45', minutes=1 then outside=45",
+      "expect": "assign",
+      "real": {
+        "how": "the parser of the base, then action_of",
+        "exit": 1,
+        "output": "None"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_a_person_s_number_asks_its_role_through_record_too",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-be554613",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the field is measured, not a person's",
+      "input": "record 1 humanTime --set minutes=, scope=, date=, bySession=",
+      "expect": "not guarded",
+      "real": {
+        "none": "the policy alone decides it: the measured part is conclude's"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_the_measured_part_of_the_record_stays_free",
+      "base": "green"
+    },
+    {
+      "finding": "20261228-b6068acf",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the signal is repeated",
+      "input": "serve; SIGHUP to the parent alone, again every 5 ms until it exits; 10 times",
+      "expect": "no portal-round folder left",
+      "real": {
+        "how": "portal_round.py serve from the base, under pytest",
+        "exit": -1,
+        "output": "rc -1, store there; the review saw the folder left in 10 of 10 on the base"
+      },
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_repeated_until_it_exits_does_not_interrupt_the_cleanup",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-b6068acf",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a real closed terminal",
+      "input": "pty.fork(), bash --norc -i, serve, close the master; 5 times",
+      "expect": "no folder and no process left",
+      "real": {
+        "how": "a probe: pty.fork, bash --norc -i, serve of the base, master closed",
+        "exit": 0,
+        "output": "folder portal-round-u_rknalx left, no process"
+      },
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_closed_pseudo_terminal_leaves_no_folder_and_no_process",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-b6068acf",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "when the signal arrives: before the server is up",
+      "input": "serve; one SIGHUP to the parent while the store is being seeded",
+      "expect": "no portal-round folder left",
+      "real": {
+        "how": "portal_round.py serve from the base, under pytest",
+        "exit": -1,
+        "output": "folder left"
+      },
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_while_the_store_is_seeded_drops_it",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-b6068acf",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the second signal is another one",
+      "input": "serve; SIGHUP then SIGTERM, and SIGTERM then SIGINT, every 5 ms until it exits",
+      "expect": "exit 0, no folder left",
+      "real": {
+        "how": "portal_round.py serve from the base, under pytest",
+        "exit": -1,
+        "output": "rc -1, store there"
+      },
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_another_stop_signal_does_not_interrupt_the_cleanup",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-b6068acf",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "no signal started the cleanup",
+      "input": "a run that ended by itself; SIGTERM during its cleanup",
+      "expect": "folder removed, handler given back",
+      "real": {
+        "how": "served() of the base in process, SIGTERM sent from the cleanup",
+        "exit": 1,
+        "output": "KeyboardInterrupt before the folder is removed"
+      },
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_signal_during_the_cleanup_of_a_run_that_ended_by_itself_waits",
+      "base": "red"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_portal_portfolio.py::RecordedStart::test_a_stored_reason_does_not_start_an_open_spec",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_portal_portfolio.py::RecordedStart::test_a_stored_reason_does_not_start_an_open_spec",
+      "exit": 1,
+      "line": "('2026-03-10', 'recorded') != ('2026-03-01', 'waiting')"
+    },
+    {
+      "test": "quenching/tests/test_portal_portfolio.py::RecordedStart::test_a_reason_beside_a_record_of_work_leaves_the_start_to_the_work",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_portal_portfolio.py::RecordedStart::test_a_reason_beside_a_record_of_work_leaves_the_start_to_the_work",
+      "exit": 1,
+      "line": "('2026-03-05', 'recorded') != ('2026-03-10', 'recorded')"
+    },
+    {
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_stops_the_server_and_drops_the_store",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_stops_the_server_and_drops_the_store",
+      "exit": 1,
+      "line": "(0, False) != (-1, True)"
+    },
+    {
+      "test": "quenching/tests/test_specs_roles.py::TheChokePoint::test_the_outside_minutes_are_refused_out_of_role_and_write_nothing",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_specs_roles.py::TheChokePoint::test_the_outside_minutes_are_refused_out_of_role_and_write_nothing",
+      "exit": 1,
+      "line": "(2, 'sp-role-forbidden', 'assign') != (0, None, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_effort_outside_is_an_assignment_to_write_or_withdraw",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_specs_roles.py::TheAction::test_effort_outside_is_an_assignment_to_write_or_withdraw",
+      "exit": 1,
+      "line": "'assign' != None"
+    },
+    {
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_every_write_flag_of_every_guarded_verb_asks_a_role",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_specs_roles.py::TheAction::test_every_write_flag_of_every_guarded_verb_asks_a_role",
+      "exit": 1,
+      "line": "unexpectedly None"
+    },
+    {
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_closed_terminal_drops_the_store",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_closed_terminal_drops_the_store",
+      "exit": 1,
+      "line": "(0, False) != (-1, True)"
+    },
+    {
+      "test": "quenching/tests/test_specs_roles.py::TheChokePoint::test_the_outside_minutes_through_record_are_refused_out_of_role_and_write_nothing",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_specs_roles.py::TheChokePoint::test_the_outside_minutes_through_record_are_refused_out_of_role_and_write_nothing",
+      "exit": 1,
+      "line": "(2, 'sp-role-forbidden', 'assign') != (0, None, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_a_person_s_number_asks_its_role_through_record_too",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_specs_roles.py::TheAction::test_a_person_s_number_asks_its_role_through_record_too",
+      "exit": 1,
+      "line": "'assign' != None"
+    },
+    {
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_repeated_until_it_exits_does_not_interrupt_the_cleanup",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_repeated_until_it_exits_does_not_interrupt_the_cleanup",
+      "exit": 1,
+      "line": "(0, False) != (-1, True)"
+    },
+    {
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_closed_pseudo_terminal_leaves_no_folder_and_no_process",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_closed_pseudo_terminal_leaves_no_folder_and_no_process",
+      "exit": 1,
+      "line": "([], []) != folder left"
+    },
+    {
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_while_the_store_is_seeded_drops_it",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_while_the_store_is_seeded_drops_it",
+      "exit": 1,
+      "line": "[] != [portal-round-*]"
+    },
+    {
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_another_stop_signal_does_not_interrupt_the_cleanup",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_toolchain_portal_round.py::PortalRound::test_another_stop_signal_does_not_interrupt_the_cleanup",
+      "exit": 1,
+      "line": "(0, False) != (-1, True)"
+    },
+    {
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_signal_during_the_cleanup_of_a_run_that_ended_by_itself_waits",
+      "command": "PYTHONPATH=$PWD/quenching/assets/bin python -m pytest -p no:cacheprovider quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_signal_during_the_cleanup_of_a_run_that_ended_by_itself_waits",
+      "exit": 1,
+      "line": "the cleanup was interrupted"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "1ec55b74e2d92fc4e354bb65bf3386e9ec04bacc",
+      "date": "2026-12-28",
+      "reviewer": "fresh",
+      "digest": "5ea415fd073f7dd270cd7d9e0367e7e966081d7324d0c3209c4274de4b77a7d5",
+      "file": "570370c78353db261bca5737ba92e7fc2bd20d31f5ab34bddbe68abc13581586",
+      "inputs": [
+        {
+          "input": "self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20, 30, 40); self.typed(\"s1\", 5, 15, 25); self.run_verb(self.ids[0], \"--write\"); self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20, 28); self.typed(\"s1\", 5, 15, 25); self.run_verb(self.ids[0], \"--write\"); print(self.human(self.ids[0])[\"minutes\"])",
+          "of": "20261228-20dc46bc",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+            "line": 386
+          },
+          "expect": "35.0",
+          "why": "s0 reads shorter but above its share, so the tip lowers it on a plain write",
+          "base": "35.0",
+          "tip": "23.0"
+        },
+        {
+          "input": "self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20, 30, 40); self.typed(\"s1\", 5, 15, 25); self.run_verb(self.ids[0], \"--write\"); self.store([(0, 60)]); self.typed(\"s0\", 10, 20, 30, 40); self.run_verb(self.ids[0], \"--write\"); print(self.human(self.ids[0])[\"minutes\"])",
+          "of": "20261228-20dc46bc",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+            "line": 409
+          },
+          "expect": "35.0",
+          "why": "s1 is no longer on this machine and keeps its share while s0 goes back to its whole length",
+          "base": "50.0",
+          "tip": "50.0"
+        },
+        {
+          "input": "self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20, 30, 40); self.typed(\"s1\", 30, 40, 55); self.run_verb(self.ids[0], \"--write\"); self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20); self.typed(\"s1\", 30, 40, 55); self.run_verb(self.ids[0], \"--write\"); print(self.human(self.ids[0])[\"minutes\"])",
+          "of": "20261228-20dc46bc",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+            "line": 387
+          },
+          "expect": "45.0",
+          "why": "s0 is held at its share but only its shorter clock counts as covered",
+          "base": "55.0",
+          "tip": "55.0"
+        },
+        {
+          "input": "portfolio._recorded({\"date\": \"2026-03-01\", \"records\": r}, False, None, \"2026-03-20\") for r in ({\"approved\": \"2026-03-02\"}, {\"branch\": \"feat/x\"})",
+          "of": "20261228-334ff9f5",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "line": 83
+          },
+          "expect": "recorded",
+          "why": "a record written as a plain value no longer says the work started",
+          "base": "recorded",
+          "tip": "waiting"
+        },
+        {
+          "input": "out of the role of assign: cq specs record 1 humanTime --set outside=45 --json",
+          "of": "20261228-be554613",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/roles.py",
+            "line": 153
+          },
+          "expect": "refused, nothing written",
+          "why": "the same minutes pass through `record`, which asks no role for humanTime",
+          "base": "exit 0, outside 45 written",
+          "tip": "exit 0, outside 45 written"
+        },
+        {
+          "input": "serve; SIGHUP to the parent alone, again every 5 ms until it exits; 10 times",
+          "of": "20261228-b6068acf",
+          "where": {
+            "path": "scripts/portal_round.py",
+            "line": 184
+          },
+          "expect": "no portal-round folder left",
+          "why": "the handler stays armed during the cleanup, so a second hangup interrupts it",
+          "base": "folder left in 10 of 10",
+          "tip": "folder left in 9 of 10"
+        },
+        {
+          "input": "pty.fork(), bash --norc -i, serve, close the master; 5 times",
+          "of": "20261228-b6068acf",
+          "where": {
+            "path": "scripts/portal_round.py",
+            "line": 184
+          },
+          "expect": "no folder and no process left",
+          "why": "a real closed terminal can deliver more than one hangup",
+          "base": "folder left in 5 of 5",
+          "tip": "no folder and no process left"
+        },
+        {
+          "input": "serve; one SIGHUP to the parent while the store is being seeded",
+          "of": "20261228-b6068acf",
+          "where": {
+            "path": "scripts/portal_round.py",
+            "line": 73
+          },
+          "expect": "no portal-round folder left",
+          "why": "a hangup before the server is up takes another path",
+          "base": "folder left",
+          "tip": "no portal-round folder left"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261228-20dc46bc",
+          "input": "A moments 10,20,30,40 measured; then B 5,15,25,35,40 read by a plain write",
+          "base": "not 35.0 min, shares 0 and 2100",
+          "tip": "35.0 min, shares 0 and 2100"
+        },
+        {
+          "finding": "20261228-20dc46bc",
+          "input": "A 10,20,30,40 measured; then B 30,40,55",
+          "base": "45.0 min, shares 900 and 1800",
+          "tip": "45.0 min, shares 900 and 1800"
+        },
+        {
+          "finding": "20261228-334ff9f5",
+          "input": "open spec of 2026-03-01 whose only record is agentTime {reason, date 2026-03-10}",
+          "base": "not starts 2026-03-01, waiting",
+          "tip": "starts 2026-03-01, waiting"
+        },
+        {
+          "finding": "20261228-334ff9f5",
+          "input": "agentTime {total 3.0, date 2026-03-10}",
+          "base": "starts 2026-03-10, recorded",
+          "tip": "starts 2026-03-10, recorded"
+        },
+        {
+          "finding": "20261228-b6068acf",
+          "input": "serve; SIGHUP to the parent alone",
+          "base": "not exit 0, store removed",
+          "tip": "exit 0, store removed"
+        },
+        {
+          "finding": "20261228-b6068acf",
+          "input": "serve; SIGTERM",
+          "base": "exit 0, store removed",
+          "tip": "exit 0, store removed"
+        },
+        {
+          "finding": "20261228-be554613",
+          "input": "reviewer-like person out of the role of assign: cq specs effort 1 --outside 45",
+          "base": "not sp-role-forbidden, nothing written",
+          "tip": "sp-role-forbidden, nothing written"
+        },
+        {
+          "finding": "20261228-be554613",
+          "input": "effort 1 with no flag, or --why, --by, --expect, --only alone",
+          "base": "not guarded",
+          "tip": "not guarded"
+        }
+      ],
+      "defects": [
+        {
+          "input": "self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20, 30, 40); self.typed(\"s1\", 5, 15, 25); self.run_verb(self.ids[0], \"--write\"); self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20, 28); self.typed(\"s1\", 5, 15, 25); self.run_verb(self.ids[0], \"--write\"); print(self.human(self.ids[0])[\"minutes\"])",
+          "of": "20261228-20dc46bc",
+          "files": [
+            "quenching/assets/bin/quenching/specs/commands/agent_time.py"
+          ]
+        },
+        {
+          "input": "self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20, 30, 40); self.typed(\"s1\", 5, 15, 25); self.run_verb(self.ids[0], \"--write\"); self.store([(0, 60)]); self.typed(\"s0\", 10, 20, 30, 40); self.run_verb(self.ids[0], \"--write\"); print(self.human(self.ids[0])[\"minutes\"])",
+          "of": "20261228-20dc46bc",
+          "files": [
+            "quenching/assets/bin/quenching/specs/commands/agent_time.py"
+          ]
+        },
+        {
+          "input": "self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20, 30, 40); self.typed(\"s1\", 30, 40, 55); self.run_verb(self.ids[0], \"--write\"); self.store([(0, 60), (0, 60)]); self.typed(\"s0\", 10, 20); self.typed(\"s1\", 30, 40, 55); self.run_verb(self.ids[0], \"--write\"); print(self.human(self.ids[0])[\"minutes\"])",
+          "of": "20261228-20dc46bc",
+          "files": [
+            "quenching/assets/bin/quenching/specs/commands/agent_time.py"
+          ]
+        },
+        {
+          "input": "portfolio._recorded({\"date\": \"2026-03-01\", \"records\": r}, False, None, \"2026-03-20\") for r in ({\"approved\": \"2026-03-02\"}, {\"branch\": \"feat/x\"})",
+          "of": "20261228-334ff9f5",
+          "files": [
+            "quenching/assets/bin/quenching/portal/panels/portfolio.py"
+          ]
+        },
+        {
+          "input": "out of the role of assign: cq specs record 1 humanTime --set outside=45 --json",
+          "of": "20261228-be554613",
+          "files": [
+            "changelog.d/3302.md",
+            "quenching/assets/bin/quenching/specs/roles.py"
+          ]
+        },
+        {
+          "input": "serve; SIGHUP to the parent alone, again every 5 ms until it exits; 10 times",
+          "of": "20261228-b6068acf",
+          "files": [
+            "scripts/portal_round.py"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "04abe9155eea5803ca01075f69c51e8a1a42f2c6",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "031fc3a0cee9cb0600d5de2bbe1d1eac82cb27656fff8057e0594271b4ab3977",
+      "file": "6cb6f31e0488b3221f3e7c609fde186503a3f9f2ff334dd62c92c3ab829609f0",
+      "inputs": [],
+      "checks": [
+        {
+          "finding": "20261228-334ff9f5",
+          "input": "open spec of 2026-03-01 whose only record is agentTime {reason, date 2026-03-10}",
+          "base": "not starts 2026-03-01, waiting",
+          "tip": "starts 2026-03-01, waiting"
+        },
+        {
+          "finding": "20261228-334ff9f5",
+          "input": "agentTime {total 3.0, date 2026-03-10}",
+          "base": "starts 2026-03-10, recorded",
+          "tip": "starts 2026-03-10, recorded"
+        },
+        {
+          "finding": "20261228-b6068acf",
+          "input": "serve; SIGHUP to the parent alone",
+          "base": "not exit 0, store removed",
+          "tip": "exit 0, store removed"
+        },
+        {
+          "finding": "20261228-b6068acf",
+          "input": "serve; SIGTERM",
+          "base": "exit 0, store removed",
+          "tip": "exit 0, store removed"
+        },
+        {
+          "finding": "20261228-be554613",
+          "input": "reviewer-like person out of the role of assign: cq specs effort 1 --outside 45",
+          "base": "not sp-role-forbidden, nothing written",
+          "tip": "sp-role-forbidden, nothing written"
+        },
+        {
+          "finding": "20261228-be554613",
+          "input": "effort 1 with no flag, or --why, --by, --expect, --only alone",
+          "base": "not guarded",
+          "tip": "not guarded"
+        }
+      ],
+      "defects": []
+    }
+  ]
+}

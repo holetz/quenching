@@ -1,0 +1,54 @@
+{
+  "id": "20261227-288a2fbe",
+  "title": "A hosted rank judges the board version only on the fetch that opens the write",
+  "severity": "low",
+  "effect": "A push that replays over another clone's rank of other specs saves the move, and the answered order can differ from the store's",
+  "recommendation": "Judge the board version again before each push attempt",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+      "line": 125
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3080,
+    "commit": "220db7aafc",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T23:41:58Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Spec 3263 removed the hosted write and the portal's rank move, so nothing takes this path any more",
+    "proof": {
+      "spec": 3263
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:41:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:47:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T23:41:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Spec 3263 removed the hosted write and the portal's rank move, so nothing takes this path any more",
+        "proof": {
+          "spec": 3263
+        }
+      },
+      "why": "Spec 3263 removed the hosted write and the portal's rank move, so nothing takes this path any more"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "id": "20261230-7a90d83e",
+  "title": "epic_outlook still builds a PO request for an epic that no screen shows",
+  "severity": "low",
+  "effect": "With the delivery table gone, a manager no longer gets the request that puts an epic in a milestone, and the Portfólio payload carries a command nothing draws.",
+  "recommendation": "Draw the request on the epic row of Portfólio, or drop the command from epic_outlook and its mention in the PO playbook.",
+  "source": {
+    "stage": "build",
+    "spec": 3365,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3392
+    },
+    "at": "2027-01-01T09:26:21Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:30:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-30T13:55:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T09:26:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3392
+        },
+        "at": "2027-01-01T09:26:21Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

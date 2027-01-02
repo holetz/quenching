@@ -1,0 +1,69 @@
+{
+  "id": "20270102-71a01586",
+  "title": "The configuration guide of `specs.credential.postgres.host` speaks of the password alone",
+  "severity": "low",
+  "effect": "A person reading it does not learn that the same list limits where a Lakebase token is sent, and `source` and `profile` are in no guide",
+  "recommendation": "Update the schema description and the en and pt-BR guide texts to say password or token",
+  "source": {
+    "stage": "build",
+    "spec": 3379,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3413
+    },
+    "at": "2027-01-02T04:16:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T00:09:50Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:16:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3413
+        },
+        "at": "2027-01-02T04:16:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

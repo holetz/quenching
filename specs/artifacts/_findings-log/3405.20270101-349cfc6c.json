@@ -1,0 +1,83 @@
+{
+  "id": "20270101-349cfc6c",
+  "title": "tee prints a .env to the terminal through /dev/stderr and the .env rule lets it pass",
+  "severity": "low",
+  "effect": "A session that runs tee /dev/stderr with a .env as input and its output hidden sees the values; both guards allow it.",
+  "recommendation": "Count /dev/stderr, /dev/tty and /dev/fd/2 as the terminal when tee writes to them",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 1800
+    },
+    {
+      "path": "integrations/opencode-guard/src/judge.ts",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3394,
+    "commit": "389bba9e183f05e7cef06aab1f54c92f2d210f11",
+    "key": null
+  },
+  "repro": {
+    "command": "tee /dev/stderr < .env > /dev/null, in both guards and in bash",
+    "output": "allow on both, before and after spec 3394; bash prints the line of the file"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3405
+    },
+    "at": "2027-01-02T04:28:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:08:20Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3405
+        },
+        "at": "2027-01-02T04:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

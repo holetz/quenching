@@ -1,0 +1,79 @@
+{
+  "id": "20270102-76c9c880",
+  "title": "On Windows the after-deploy commands of a release do not take a relative path with slashes",
+  "severity": "low",
+  "effect": "confirm and results of specs.release.afterDeploy written tools/x.cmd stop starting, and a bare name at the top is refused without the advice. Regression of spec 3425, read and not run.",
+  "recommendation": "Use in _called the two helpers that the other declared commands use",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/after_deploy.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3425,
+    "commit": "9c9b52f6606de2c3824823087d0b68dbc5c6ea39",
+    "key": null
+  },
+  "repro": {
+    "command": "specs.release.afterDeploy.confirm = tools/x.cmd on Windows",
+    "output": "not run: read from the code"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3426
+    },
+    "at": "2027-01-02T09:14:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T07:59:42Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T07:59:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T07:59:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T09:14:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T07:59:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3426
+        },
+        "at": "2027-01-02T09:14:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

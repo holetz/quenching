@@ -1,0 +1,80 @@
+{
+  "id": "20261227-9535ad72",
+  "title": "Setting a local config key crashes if the git exclude file is not UTF-8",
+  "severity": "low",
+  "theme": "config",
+  "effect": "The user sees a traceback although the key was already written, and the local layer is not added to the ignore list.",
+  "recommendation": "Read the exclude file as bytes or tolerate other encodings, and report a clear warning if it cannot be updated.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/config/__init__.py",
+      "line": 280
+    },
+    {
+      "path": "quenching/assets/bin/quenching/config/__init__.py",
+      "line": 387
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2978,
+    "commit": null,
+    "key": "import:2978:d830a2142602"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:50:44Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed with one test each; a relative interpreter path with backslashes stays open as 20261227-fd5a5e76.",
+    "proof": {
+      "spec": 3222
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:39:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:50:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:50:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed with one test each; a relative interpreter path with backslashes stays open as 20261227-fd5a5e76.",
+        "proof": {
+          "spec": 3222
+        }
+      },
+      "why": "Fixed with one test each; a relative interpreter path with backslashes stays open as 20261227-fd5a5e76."
+    }
+  ]
+}

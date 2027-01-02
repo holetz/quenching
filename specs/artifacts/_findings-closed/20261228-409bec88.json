@@ -1,0 +1,48 @@
+{
+  "id": "20261228-409bec88",
+  "title": "A repeat of measure_contention counts a machine-guard hold inside a budgeted run's time",
+  "severity": "low",
+  "effect": "Whoever repeats the measurement on a tree where slots consult the machine guard may read a wait for the guard as the run's own time",
+  "recommendation": "Turn the guard off for the measured runs, or invalidate a run whose log says it was held",
+  "where": [
+    {
+      "path": "scripts/toolchain/measure_contention.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3074,
+    "commit": "34677f83b80187c00d9a4d22efd298c31f977f04",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T04:35:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+      },
+      "why": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+    }
+  ]
+}

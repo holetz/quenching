@@ -1,0 +1,49 @@
+{
+  "id": "20261228-d27bdd53",
+  "title": "The first open of the findings screen passes its 300 ms target on a busy machine",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "4 of 10 first opens took 305 to 659 ms, median 82 ms, at a load of about 5; the person waits longer than the spec promised",
+  "recommendation": "Measure the first open on a free machine, alternated with the board, before changing code",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/achados.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3254,
+    "commit": "6b93c53753b3190580e1693e0359a4953016edfc",
+    "key": "3254-first-open-spread"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T02:01:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+      },
+      "why": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+    }
+  ]
+}

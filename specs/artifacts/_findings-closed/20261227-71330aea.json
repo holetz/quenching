@@ -1,0 +1,80 @@
+{
+  "id": "20261227-71330aea",
+  "title": "components migrate without --router leaves relative links between flattened commands broken",
+  "severity": "low",
+  "theme": "components",
+  "effect": "A target repository whose nested commands link to sibling files ends up with dead links after they are moved into separate flat skill folders.",
+  "recommendation": "Run the relative-link recomputation used for router grouping on plain layout moves too, or report the links the move would break.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 628
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 1034
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2574,
+    "commit": null,
+    "key": "import:2574:c634060334b8"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:14:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Grouping refuses, with nothing written, what it would lose: an instruction in a shortcut, a hook, a link, an agent that preloads the member",
+    "proof": {
+      "spec": 3226
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:33:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3226
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:14:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3226
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:14:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Grouping refuses, with nothing written, what it would lose: an instruction in a shortcut, a hook, a link, an agent that preloads the member",
+        "proof": {
+          "spec": 3226
+        }
+      },
+      "why": "Grouping refuses, with nothing written, what it would lose: an instruction in a shortcut, a hook, a link, an agent that preloads the member"
+    }
+  ]
+}

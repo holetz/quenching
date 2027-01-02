@@ -1,0 +1,20 @@
+{
+  "id": "20270102-a79241c3",
+  "title": "cq finds git, gh, az and ps by name, so a PATH folder of the target can supply them",
+  "severity": "low",
+  "effect": "A person whose PATH holds a folder of the target (relative or in full) has the target's git run by a deploy or a doctor",
+  "recommendation": "Resolve those names once with tools.on_path, outside the repository, as the deploy now does for Python, uv, claude and code",
+  "source": {
+    "stage": "review",
+    "spec": 3424,
+    "commit": "e756056d2897cee40f4f6309bc07385e9489f60a",
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T07:37:14Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261227-906bed20",
+  "title": "A shell comment ending in a backslash hides the cq command of the next line",
+  "severity": "low",
+  "effect": "The evidence of that command is lost, so a session with evidence of two specs can look like it belongs to one and be taken; some quoted strings with a continued line count as evidence too.",
+  "recommendation": "Join continued lines only outside comments and quotes.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/session/spec_sessions.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3190,
+    "commit": "8adb2851f3",
+    "key": "3190-comment-continuation"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:08:56Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A session never gets more elapsed than its stored seconds, and continued lines are joined outside comments and quotes only; verifier PASS on fixtures (#1695).",
+    "proof": {
+      "spec": 3239
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:41:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:40:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3239
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:08:56Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3239
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:08:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A session never gets more elapsed than its stored seconds, and continued lines are joined outside comments and quotes only; verifier PASS on fixtures (#1695).",
+        "proof": {
+          "spec": 3239
+        }
+      },
+      "why": "A session never gets more elapsed than its stored seconds, and continued lines are joined outside comments and quotes only; verifier PASS on fixtures (#1695)."
+    }
+  ]
+}

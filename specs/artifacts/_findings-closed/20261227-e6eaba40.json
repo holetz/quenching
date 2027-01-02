@@ -1,0 +1,58 @@
+{
+  "id": "20261227-e6eaba40",
+  "title": "test_specs_agent_run EveryWriteVerb fails intermittently in the light suite, on develop too",
+  "severity": "medium",
+  "effect": "An unrelated pull request, or develop itself, turns red in Light suite part 2 on three tests that pass alone",
+  "recommendation": "Reproduce with the CI's seed and file list, find what leaks state into the worker, and isolate it",
+  "where": [
+    {
+      "path": "quenching/tests/test_specs_agent_run.py",
+      "line": 188
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3138,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "CI run 52035438175 on develop, and the first Light suite part 2 of PR 1623",
+    "output": "AssertionError: False is not true : ('1.md', ...) in EveryWriteVerb.authorship, three tests on one xdist worker; the file alone passes 10 of 10"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T02:12:03Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3198 (PR 1637): the test fixtures import the command modules before they patch, so no mock of the store survives in them",
+    "proof": {
+      "commit": "a2ee0348a184eca3d89991c4730a0c23dcf0f5bd"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T02:12:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T01:20:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T02:12:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3198 (PR 1637): the test fixtures import the command modules before they patch, so no mock of the store survives in them",
+        "proof": {
+          "commit": "a2ee0348a184eca3d89991c4730a0c23dcf0f5bd"
+        }
+      },
+      "why": "Fixed by spec 3198 (PR 1637): the test fixtures import the command modules before they patch, so no mock of the store survives in them"
+    }
+  ]
+}

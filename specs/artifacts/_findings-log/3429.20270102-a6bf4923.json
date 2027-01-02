@@ -1,0 +1,121 @@
+{
+  "id": "20270102-a6bf4923",
+  "title": "The live test of the OpenCode scout fails when the MCP server is slow to start",
+  "severity": "low",
+  "effect": "On a busy machine the first request is sent before quenching_specs_read is registered, and the test takes the shorter offer for a defect: the local gate of release 14.5.0 was red once, and 3 of 3 runs alone passed, as on 14.4.0. CI skips the test.",
+  "recommendation": "Ask again once, or wait for the tool, and say inconclusive when it never comes",
+  "where": [
+    {
+      "path": "quenching/tests/test_opencode_scouts_live.py",
+      "line": 127
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3161,
+    "commit": "b8c3e13daa6fba95e0d1701f632ae4d6e9e33b54",
+    "key": null
+  },
+  "repro": {
+    "command": "bash scripts/verify_repo.sh --ci-proved with QUENCHING_FULL_GATE=1",
+    "output": "['glob','grep','quenching_specs_read','read','shell'] != ['glob','grep','read','shell']"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3429
+    },
+    "at": "2027-01-02T17:57:41Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T17:06:56Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T17:06:54Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T17:06:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T17:31:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T17:06:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "to": {
+        "state": "open",
+        "at": "2027-01-02T17:31:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "it holds the release, so it goes to a spec of its own"
+      },
+      "why": "it holds the release, so it goes to a spec of its own"
+    },
+    {
+      "at": "2027-01-02T17:31:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T17:31:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "it holds the release, so it goes to a spec of its own"
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T17:31:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3429
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T17:57:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T17:31:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3429
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3429
+        },
+        "at": "2027-01-02T17:57:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "id": "20261227-f5e32538",
+  "title": "Frontmatter readers do not accept list items at the same indent as their key",
+  "severity": "low",
+  "theme": "deploy",
+  "effect": "A payload source writing allowed-tools as a block list loses the items in deploy translation without any message, and a hooks event list written that way is only warned as not understood.",
+  "recommendation": "Make split_frontmatter collect or refuse block list items, and let parse_frontmatter_hooks accept a list at the event key's indent.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/translate.py",
+      "line": 61
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/hooks.py",
+      "line": 71
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3008,
+    "commit": null,
+    "key": "import:3008:5331019fe424"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:50:41Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The hooks reader accepts a list at its key's indent; the deploy refuses a tool list written so, because reading it would give an agent or skill more tools.",
+    "proof": {
+      "spec": 3222
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:39:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:50:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:50:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The hooks reader accepts a list at its key's indent; the deploy refuses a tool list written so, because reading it would give an agent or skill more tools.",
+        "proof": {
+          "spec": 3222
+        }
+      },
+      "why": "The hooks reader accepts a list at its key's indent; the deploy refuses a tool list written so, because reading it would give an agent or skill more tools."
+    }
+  ]
+}

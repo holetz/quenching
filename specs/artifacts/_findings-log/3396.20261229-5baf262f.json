@@ -1,0 +1,63 @@
+{
+  "id": "20261229-5baf262f",
+  "title": "portal_round has no seed for a pull request the provider answers late or not at all",
+  "severity": "low",
+  "effect": "A round that must prove a waiting or failed PR screen needs a harness of its own with a fake gh, against AGENTS.md.",
+  "recommendation": "Let scripts/portal_round.py seed delivered specs with pr records and a fake provider with a delay or a failure.",
+  "source": {
+    "stage": "session",
+    "spec": 3352,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-02T04:54:22Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "descoped by spec 3396: portal_round is a dev script, and seeding pr records under an epic plus a fake provider with modes costs more than the one harness needed once"
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T17:06:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:54:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-02T04:54:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "descoped by spec 3396: portal_round is a dev script, and seeding pr records under an epic plus a fake provider with modes costs more than the one harness needed once"
+      },
+      "why": "descoped by spec 3396: portal_round is a dev script, and seeding pr records under an epic plus a fake provider with modes costs more than the one harness needed once"
+    }
+  ]
+}

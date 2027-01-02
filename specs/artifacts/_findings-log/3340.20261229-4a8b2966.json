@@ -1,0 +1,69 @@
+{
+  "id": "20261229-4a8b2966",
+  "title": "The Épicos mode of the Gantt draws an open spec whose only epic is concluded in no group",
+  "severity": "low",
+  "effect": "Whoever opens Épicos does not see that spec, with or without a filter; Times and Carga show it",
+  "recommendation": "Count a spec with no open epic as outside an epic in groupsOf (loose)",
+  "source": {
+    "stage": "build",
+    "spec": 3332,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3340
+    },
+    "at": "2026-12-29T20:12:07Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T04:37:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:12:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3340
+        },
+        "at": "2026-12-29T20:12:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

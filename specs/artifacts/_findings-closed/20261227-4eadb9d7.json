@@ -1,0 +1,48 @@
+{
+  "id": "20261227-4eadb9d7",
+  "title": "A push race of one clone is still refused past the 10 s budget: 12 writers at 1 s a push, or 6 at 2 s",
+  "severity": "low",
+  "effect": "Agents that sync at once lose a turn when the pushes together take longer than the budget: 14 of 60 calls at 12 writers and 1 s, 5 of 30 at 6 writers and 2 s.",
+  "recommendation": "If it shows in real use, let a writer that lost find its own write already sent, or send the writes of one clone together.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 3062
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3247,
+    "commit": "ea06fcffa6",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T22:26:40Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+      },
+      "why": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+    }
+  ]
+}

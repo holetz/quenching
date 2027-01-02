@@ -1,0 +1,75 @@
+{
+  "id": "20261228-8c45634c",
+  "title": "The moved reply tests no longer assert that the left-the-list warning is absent before the item leaves",
+  "severity": "low",
+  "effect": "A warning shown too early, while the question is still in the list of Esperando você, would not be caught by a test",
+  "recommendation": "Assert the absence of the warning before the item leaves in the two moved cases of test_portal_open_screen.py",
+  "where": [
+    {
+      "path": "quenching/tests/test_portal_open_screen.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3262,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3345
+    },
+    "at": "2026-12-29T19:52:59Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:19:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:52:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3345
+        },
+        "at": "2026-12-29T19:52:59Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20270101-e5dbd257",
+  "title": "The Postgres password of the person is sent to the host the repository file names",
+  "severity": "medium",
+  "effect": "A repository someone clones can declare a host of its own with TLS from a public authority, and any cq command there sends the login's password to it",
+  "recommendation": "Bind the credential to a host in the user layer, or require scram with channel binding, before the password is sent to a host the person did not name",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/store.py",
+      "line": 228
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3376,
+    "commit": "38f1985abf",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-01T10:45:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed on the PR branch: a credential serves only the host written beside it, refused before any connection (task 5.1, fake-server tests)",
+    "proof": {
+      "commit": "e43dd183c39d6341417523cb006eb178f4828c0f"
+    }
+  },
+  "history": [
+    {
+      "at": "2027-01-01T10:29:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:18:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T10:29:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3376
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T10:45:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T10:29:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3376
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-01T10:45:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed on the PR branch: a credential serves only the host written beside it, refused before any connection (task 5.1, fake-server tests)",
+        "proof": {
+          "commit": "e43dd183c39d6341417523cb006eb178f4828c0f"
+        }
+      },
+      "why": "Fixed on the PR branch: a credential serves only the host written beside it, refused before any connection (task 5.1, fake-server tests)"
+    }
+  ]
+}

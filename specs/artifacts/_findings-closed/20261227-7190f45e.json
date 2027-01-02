@@ -1,0 +1,49 @@
+{
+  "id": "20261227-7190f45e",
+  "title": "Portal 401 page tells every visitor to open the URL the local serve command printed",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "A visitor of a centrally hosted portal who has no session cookie is pointed to a printed URL they never received, so they cannot tell how to get in.",
+  "recommendation": "Make the 401 text depend on how the portal is run: keep the printed-URL hint for local serving and, for a hosted one, say how to authenticate.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/server.py",
+      "line": 587
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 1814,
+    "commit": null,
+    "key": "import:1814:09fda6f92b8f"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:37:13Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

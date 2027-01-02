@@ -1,0 +1,111 @@
+{
+  "id": "20261227-4eb66f39",
+  "title": "deny-claude-coauthor's if rules miss gh -R o/r pr and a program written by path",
+  "severity": "low",
+  "effect": "in Claude Code the co-author guard does not start for /usr/bin/git commit or gh -R o/r pr create, so its denial never shows there",
+  "recommendation": "give its if list the by-name and by-path rules guard-shell has",
+  "source": {
+    "stage": "build",
+    "spec": 3234,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T23:38:17Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3245: one entry with no filter starts on every shell call, and the co-author reading knows gh -R and gh.exe",
+    "proof": {
+      "spec": 3245
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:41:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T19:02:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3243
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:15:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3243
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-27T20:15:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3243 is replaced by the spec of one hook start per command"
+      },
+      "why": "3243 is replaced by the spec of one hook start per command"
+    },
+    {
+      "at": "2026-12-27T20:41:24Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T20:15:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3243 is replaced by the spec of one hook start per command"
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T20:41:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3245
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T23:38:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T20:41:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3245
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T23:38:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3245: one entry with no filter starts on every shell call, and the co-author reading knows gh -R and gh.exe",
+        "proof": {
+          "spec": 3245
+        }
+      },
+      "why": "3245: one entry with no filter starts on every shell call, and the co-author reading knows gh -R and gh.exe"
+    }
+  ]
+}

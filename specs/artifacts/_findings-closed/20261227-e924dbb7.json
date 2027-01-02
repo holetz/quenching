@@ -1,0 +1,80 @@
+{
+  "id": "20261227-e924dbb7",
+  "title": "Branching standard still tells consumers to install through a plugin marketplace",
+  "severity": "medium",
+  "theme": "docs",
+  "effect": "A consumer following the standard tries to add a marketplace that the repository no longer publishes, and the installation fails.",
+  "recommendation": "Rewrite the section on consumers around installing with cq deploy from a release tag or main, and remove the marketplace command.",
+  "where": [
+    {
+      "path": "docs/standards/git/branching.md",
+      "line": 449
+    },
+    {
+      "path": "quenching/README.md",
+      "line": 566
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2609,
+    "commit": null,
+    "key": "import:2609:b878a3d3338b"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20270102-50f0b993",
+  "title": "The recommended key listing of a .env still prints a piece of a value of several lines in some layouts",
+  "severity": "low",
+  "effect": "A session that lists the keys gets a fragment of a secret when a single-quoted value ends in a backslash before a quoted key of several lines, and in other layouts that no document lists.",
+  "recommendation": "Do not unescape inside single quotes, and list the other layouts as limits in hooks.md",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 98
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3405,
+    "commit": "37b9c67ae7dc197ebcf3bb9ee184e536316e273f",
+    "key": null
+  },
+  "repro": {
+    "command": "the recommended awk over a .env with P='C:\\dir\\' followed by a single-quoted PEM value",
+    "output": "P and a base64 piece of the key body"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3422
+    },
+    "at": "2027-01-02T07:11:39Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T06:07:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T04:29:13Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3422
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:11:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3422
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3422
+        },
+        "at": "2027-01-02T07:11:39Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

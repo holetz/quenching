@@ -1,0 +1,75 @@
+{
+  "id": "20261229-bc98961f",
+  "title": "No undeclared-path warning when a commit hook rewrites the task commit subject",
+  "severity": "low",
+  "effect": "The task is left unticked and the retry call that ticks it names no undeclared path, so the gap stays unseen",
+  "recommendation": "Carry the warnings in the head-unclear answer of a changed subject",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/commit.py",
+      "line": 200
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3317,
+    "commit": "c7d51d5caf2aa523a0661a54b5fa14bf6b1e116f",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3342
+    },
+    "at": "2026-12-29T20:01:40Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:14:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:01:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3342
+        },
+        "at": "2026-12-29T20:01:40Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

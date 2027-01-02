@@ -1,0 +1,52 @@
+{
+  "id": "20261228-32f1b4ef",
+  "title": "A portal host that declares writes now shows the clone's unsent writes on its screens",
+  "severity": "low",
+  "effect": "A person behind such a host can see a write another session of the server clone has not sent, as if the remote held it; a host that declared no writes already did.",
+  "recommendation": "Have `acting` read without the shared pending ref for any hosted request, or state in specs-portal.md that hosted screens show unsent writes.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+      "line": 55
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/server.py",
+      "line": 463
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3263,
+    "commit": "34b4c63beb",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T13:23:44Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+      },
+      "why": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+    }
+  ]
+}

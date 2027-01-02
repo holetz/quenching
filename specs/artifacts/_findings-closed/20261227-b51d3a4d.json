@@ -1,0 +1,80 @@
+{
+  "id": "20261227-b51d3a4d",
+  "title": "The nightly notice job cannot start since the full gate runs in parts",
+  "severity": "medium",
+  "theme": "ci",
+  "effect": "NEEDS carries the outputs of every part, past the 128 KiB limit of one variable: each nightly on develop ends red, a red one opens no issue, and ci_proof answers not proved for that tree",
+  "recommendation": "Pass only each job's name and result to the step, and test the size with real part outputs",
+  "where": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3213,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "gh run view 52151757204 --log-failed",
+    "output": "An error occurred trying to start process '/usr/bin/bash': Argument list too long"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:47:46Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3235, merged in PR #1686",
+    "proof": {
+      "spec": 3235
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:32:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:31:33Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T18:32:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3235
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:47:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T18:32:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3235
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:47:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3235, merged in PR #1686",
+        "proof": {
+          "spec": 3235
+        }
+      },
+      "why": "Fixed by spec 3235, merged in PR #1686"
+    }
+  ]
+}

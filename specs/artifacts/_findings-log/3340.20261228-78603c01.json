@@ -1,0 +1,69 @@
+{
+  "id": "20261228-78603c01",
+  "title": "Over Revisão the panel's close button sits on the corner of the request card",
+  "severity": "low",
+  "effect": "A person reading the request in the panel sees the × over the card's top-right corner; no text is covered",
+  "recommendation": "Give the request card room under the panel's close button",
+  "source": {
+    "stage": "build",
+    "spec": 3262,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3340
+    },
+    "at": "2026-12-29T20:12:07Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T14:17:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:12:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3340
+        },
+        "at": "2026-12-29T20:12:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

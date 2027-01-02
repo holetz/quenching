@@ -1,0 +1,75 @@
+{
+  "id": "20261227-f191dc3b",
+  "title": "A repository whose docs already conform never hears the align's work-area offer",
+  "severity": "low",
+  "effect": "align knowledge stops at its probe when nothing needs work, so steps 5 and 5b do not run and a conformant target that declares no shared.workArea is never told about it",
+  "recommendation": "decide whether the probe should route an undeclared key to step 5b, as it does an empty vision to step 7b, without asking again on every run",
+  "where": [
+    {
+      "path": "quenching/references/knowledge-align/align.md",
+      "line": 83
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3142,
+    "commit": "7a3983020d2d86d69bf1033957aa57fc8705c13c",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:17:50Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3216, merged in PR #1675",
+    "proof": {
+      "spec": 3216
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:16:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T01:13:09Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3216
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:17:50Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3216
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:17:50Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3216, merged in PR #1675",
+        "proof": {
+          "spec": 3216
+        }
+      },
+      "why": "Fixed by spec 3216, merged in PR #1675"
+    }
+  ]
+}

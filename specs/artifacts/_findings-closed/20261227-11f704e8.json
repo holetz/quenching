@@ -1,0 +1,84 @@
+{
+  "id": "20261227-11f704e8",
+  "title": "Router grouping leaves Skill-tool calls pointing at the removed member skills",
+  "severity": "low",
+  "theme": "components",
+  "effect": "In a migrated repository, a body that calls a grouped flow through the Skill tool by its old name points at a skill that no longer exists, so that delegation fails for whoever runs it.",
+  "recommendation": "Have the citation pass used by router grouping also rewrite the Skill(...) and JSON skill forms to the router name plus the flow argument, and cover those forms with a migrate test.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 913
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 930
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 399
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2173,
+    "commit": null,
+    "key": "import:2173:abb99a08bfa6"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:14:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Grouping refuses, with nothing written, what it would lose: an instruction in a shortcut, a hook, a link, an agent that preloads the member",
+    "proof": {
+      "spec": 3226
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:35:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3226
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:14:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3226
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:14:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Grouping refuses, with nothing written, what it would lose: an instruction in a shortcut, a hook, a link, an agent that preloads the member",
+        "proof": {
+          "spec": 3226
+        }
+      },
+      "why": "Grouping refuses, with nothing written, what it would lose: an instruction in a shortcut, a hook, a link, an agent that preloads the member"
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "id": "20261227-08155b29",
+  "title": "Surface-verification standard quotes an outdated runtime for citation-check.sh",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "Readers deciding when to run the citation check get a cost figure far below what the line reports measuring, about 0.26s against about 7.5s.",
+  "recommendation": "Time the whole script again and update the figure in the standard, or drop the number and keep only the point that the check is deterministic and cheap next to model sessions.",
+  "where": [
+    {
+      "path": "docs/standards/quality/surface-verification.md",
+      "line": 162
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2737,
+    "commit": null,
+    "key": "import:2737:35700508ee2b"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

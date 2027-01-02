@@ -1,0 +1,84 @@
+{
+  "id": "20261227-fd4f2eef",
+  "title": "Shipped ephemeral-writes skeleton lags the repository's own standard",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "Target repositories seeded from the skeleton get no description of the fixed paths written under .quenching/, and an unqualified note that CLAUDE.md is legacy.",
+  "recommendation": "Run a knowledge align on the skeleton: add the fixed-paths section and bring the CLAUDE.md wording in line with the repository standard.",
+  "where": [
+    {
+      "path": "quenching/assets/knowledge/standards/agents/ephemeral-writes.md",
+      "line": 45
+    },
+    {
+      "path": "docs/standards/agents/ephemeral-writes.md",
+      "line": 47
+    },
+    {
+      "path": "docs/standards/agents/ephemeral-writes.md",
+      "line": 65
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2181,
+    "commit": null,
+    "key": "import:2181:1f9a6468e380"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:08Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

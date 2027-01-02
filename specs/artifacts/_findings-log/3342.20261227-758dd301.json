@@ -1,0 +1,69 @@
+{
+  "id": "20261227-758dd301",
+  "title": "worktree release onto an unwritable primary checkout ends in a traceback",
+  "severity": "low",
+  "effect": "The files stay in the slot, but the person sees a PermissionError and no refusal that says what to do.",
+  "recommendation": "Turn the error into a refusal that names the folder.",
+  "source": {
+    "stage": "review",
+    "spec": 3222,
+    "commit": "06e6426403",
+    "key": "3222-release-unwritable"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3342
+    },
+    "at": "2026-12-29T20:01:40Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:50:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:01:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3342
+        },
+        "at": "2026-12-29T20:01:40Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

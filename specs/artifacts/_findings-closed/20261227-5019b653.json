@@ -1,0 +1,80 @@
+{
+  "id": "20261227-5019b653",
+  "title": "A freshly deployed target gets no git ignore rule for the .quenching folder",
+  "severity": "medium",
+  "theme": "deploy",
+  "effect": "Users of a new target can see scratch and bootstrap files as untracked and may commit them, although the deploy code assumes git ignores that folder.",
+  "recommendation": "Have deploy or the first write add the folder to info/exclude, or make the folder ignore itself as the gate subfolder already does.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/cli.py",
+      "line": 890
+    },
+    {
+      "path": "quenching/assets/bin/quenching/proof/run.py",
+      "line": 199
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2864,
+    "commit": null,
+    "key": "import:2864:bfc17e5458f5"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:50:37Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The deploy writes one ignore line for .quenching to the target's .git/info/exclude; a second deploy adds nothing.",
+    "proof": {
+      "spec": 3222
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:50:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:50:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The deploy writes one ignore line for .quenching to the target's .git/info/exclude; a second deploy adds nothing.",
+        "proof": {
+          "spec": 3222
+        }
+      },
+      "why": "The deploy writes one ignore line for .quenching to the target's .git/info/exclude; a second deploy adds nothing."
+    }
+  ]
+}

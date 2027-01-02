@@ -1,0 +1,69 @@
+{
+  "id": "20270101-2b3144b2",
+  "title": "test_portal_resend saw no POST once in the light CI and passed on the next run",
+  "severity": "low",
+  "effect": "A portal screen test can redden a pull request that did not touch it",
+  "recommendation": "Make the screen test wait for the POST instead of a fixed rest, starting at test_a_note_sent_twice_is_one_note",
+  "source": {
+    "stage": "build",
+    "spec": 3376,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3409
+    },
+    "at": "2027-01-02T04:02:44Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T11:00:50Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3409
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:02:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3409
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3409
+        },
+        "at": "2027-01-02T04:02:44Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

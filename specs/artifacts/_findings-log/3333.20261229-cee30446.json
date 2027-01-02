@@ -1,0 +1,79 @@
+{
+  "id": "20261229-cee30446",
+  "title": "The preview of a deploy names a verb the installed cq does not have",
+  "severity": "low",
+  "effect": "Whoever previews an upgrade from before 13.0.0 follows the to-see-why line and gets a usage error instead of the reason",
+  "recommendation": "Name the command that answers there: the cq of the source while nothing was written, or say it works after --write",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/upgrade.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3329,
+    "commit": "36eea1828adc0a35436a1f32b6a5e1f37ffe325e",
+    "key": null
+  },
+  "repro": {
+    "command": "target deployed by 12.3.0; cq deploy --target . without --write; then the printed command",
+    "output": "error: unknown verb 'findings-log', exit 3"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3333
+    },
+    "at": "2026-12-29T04:30:25Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T04:16:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T04:06:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T04:16:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3333
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T04:30:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T04:16:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3333
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3333
+        },
+        "at": "2026-12-29T04:30:25Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

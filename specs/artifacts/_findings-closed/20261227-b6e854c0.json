@@ -1,0 +1,53 @@
+{
+  "id": "20261227-b6e854c0",
+  "title": "git inventory can report a revert PR's merge as a reverted spec's merge",
+  "severity": "low",
+  "theme": "git",
+  "effect": "Someone reading a reverted row may take the sha of the revert's merge for the merge that delivered the spec, when the revert branch carries the spec id. The list of specs itself is not affected.",
+  "recommendation": "Keep the delivery merge in the row's merge field by skipping entries that only revert the spec, or report the revert merge in a separate field.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 767
+    },
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 775
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2700,
+    "commit": null,
+    "key": "import:2700:d9ef152573cc"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:33:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

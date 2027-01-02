@@ -1,0 +1,58 @@
+{
+  "id": "20261227-ea735f17",
+  "title": "A pending-host ref kept after sp-host-save-unknown is never cleaned",
+  "severity": "low",
+  "effect": "After a hosted write whose arrival is not known, its own pending ref stays in the clone with no verb that lists or removes it; only git shows it",
+  "recommendation": "Let cq specs doctor name the kept pending-host refs and say when one can be removed",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+      "line": 148
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 3871
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3080,
+    "commit": "52500d1e73bc697ff75648f642b39ab676cd27f2",
+    "key": "3080-pending-host-kept"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T23:41:58Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Spec 3263 removed the hosted write and the portal's rank move, so nothing takes this path any more",
+    "proof": {
+      "spec": 3263
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:41:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T15:15:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T23:41:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Spec 3263 removed the hosted write and the portal's rank move, so nothing takes this path any more",
+        "proof": {
+          "spec": 3263
+        }
+      },
+      "why": "Spec 3263 removed the hosted write and the portal's rank move, so nothing takes this path any more"
+    }
+  ]
+}

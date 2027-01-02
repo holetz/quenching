@@ -1,0 +1,79 @@
+{
+  "id": "20270102-feb1e60c",
+  "title": "A second move can take the specs of another repository for its own",
+  "severity": "low",
+  "effect": "With repository changed to a name whose ids cover the old ones, the move answers ok and names that store: only the ids are compared.",
+  "recommendation": "Compare the token of the move, or the origin",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/move_store.py",
+      "line": 280
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3378,
+    "commit": "8b7c2a58b95418d5ea5be1e376d10ef32aa15613",
+    "key": null
+  },
+  "repro": {
+    "command": "a store already moved; repository set to another name with the same ids; cq specs move-store --to postgres --write",
+    "output": "ok, stage name"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3410
+    },
+    "at": "2027-01-02T01:43:30Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T00:51:42Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T00:51:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T00:51:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3410
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T01:43:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T00:51:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3410
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3410
+        },
+        "at": "2027-01-02T01:43:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

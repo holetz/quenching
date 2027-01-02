@@ -1,0 +1,48 @@
+{
+  "id": "20261227-82fbcecf",
+  "title": "Agent lint hangs on a FIFO named as a Markdown file in an agents folder",
+  "severity": "low",
+  "effect": "Lint never ends on that folder, as before this spec; the shape is contrived.",
+  "recommendation": "Read only regular files and report any other kind as sk-unreadable.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/surface.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3183,
+    "commit": "ec2e1fa275",
+    "key": "3183-fifo"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T19:40:18Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Contrived shape: a FIFO named as a Markdown file in an agents folder; it was so before 3183."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:40:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:44:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T19:40:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Contrived shape: a FIFO named as a Markdown file in an agents folder; it was so before 3183."
+      },
+      "why": "Contrived shape: a FIFO named as a Markdown file in an agents folder; it was so before 3183."
+    }
+  ]
+}

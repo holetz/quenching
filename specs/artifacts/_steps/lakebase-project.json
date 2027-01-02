@@ -1,0 +1,59 @@
+{
+  "id": "lakebase-project",
+  "name": "A Lakebase project exists for the live proof, with a login for a person and for a service principal",
+  "dependsOn": "the owner of the Databricks workspace",
+  "specs": [
+    "3384"
+  ],
+  "opened": "2027-01-01",
+  "proposed": true,
+  "history": [
+    {
+      "at": "2027-01-01T06:04:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "name",
+      "from": null,
+      "to": "A Lakebase project exists for the live proof, with a login for a person and for a service principal",
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:04:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "dependsOn",
+      "from": null,
+      "to": "the owner of the Databricks workspace",
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:04:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "specs",
+      "from": null,
+      "to": [
+        "3384"
+      ],
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:04:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "opened",
+      "from": null,
+      "to": "2027-01-01",
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:04:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "proposed",
+      "from": null,
+      "to": true,
+      "why": null
+    }
+  ]
+}

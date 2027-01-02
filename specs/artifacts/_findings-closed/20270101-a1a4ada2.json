@@ -1,0 +1,48 @@
+{
+  "id": "20270101-a1a4ada2",
+  "title": "A bare repository inside an unrelated repository's worktree is not checked by the local-push allowance",
+  "severity": "low",
+  "effect": "A push to a bare repository kept inside another project's checkout passes with no confirmation.",
+  "recommendation": "The security review decides whether the guard asks when a folder above the destination holds a .git.",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 3250
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3354,
+    "commit": "61791100bb2caa54feca49feea554ca557705bc8",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-01T08:29:28Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "about the local-push allowance of spec 3354, closed on 2027-01-01 with nothing merged: develop asks before every push"
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:28Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T08:13:23Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-01T08:29:28Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "about the local-push allowance of spec 3354, closed on 2027-01-01 with nothing merged: develop asks before every push"
+      },
+      "why": "about the local-push allowance of spec 3354, closed on 2027-01-01 with nothing merged: develop asks before every push"
+    }
+  ]
+}

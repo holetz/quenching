@@ -1,0 +1,577 @@
+{
+  "base": "8935a97a4086f4d9e02a1be0f2ee983da81ea038",
+  "cases": [
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "report",
+      "side": "pass",
+      "input": "selective; promotion-branch --remote up, merged on up; origin lacks the spec; record released",
+      "expect": "stamped",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_the_stamp_asks_the_remote_the_promotion_ran_on",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "the same through specs_record",
+      "expect": "stamped",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_the_tool_asks_the_remote_the_promotion_ran_on",
+      "base": "red",
+      "varies": "the caller"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "merged on origin, newest promotion on up not merged",
+      "expect": "sp-released-not-on-primary",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_spec_the_promotion_remote_lacks_is_refused_though_origin_has_it",
+      "base": "red",
+      "varies": "which remote lacks the spec"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the noted remote was removed from the clone",
+      "expect": "sp-released-unread",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_noted_remote_the_clone_no_longer_has_is_unread",
+      "base": "red",
+      "varies": "the remote exists"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "promotion on up, then a newer merged one on origin",
+      "expect": "stamped",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_the_newest_promotion_names_the_remote",
+      "base": "green",
+      "varies": "the order"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a record that notes no remote; origin lacks the spec",
+      "expect": "sp-released-not-on-primary",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_record_that_notes_no_remote_asks_origin",
+      "base": "green",
+      "varies": "an empty value"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "no promotion record; origin lacks the spec",
+      "expect": "sp-released-not-on-primary",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_with_no_promotion_record_origin_is_asked",
+      "base": "green",
+      "varies": "the record"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a refused call on another remote",
+      "input": "SECURITY: a refused --resume of promo/up with another spec b (never on up) and --remote origin, then the stamp of b",
+      "expect": "refuse: sp-released-not-on-primary",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_refused_resume_on_another_remote_leaves_the_record",
+      "base": "green"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a refused call",
+      "input": "a refused --resume of promo/up with another spec b on up, then promo/up merged on up/main and the stamp of a",
+      "expect": "stamped",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_refused_resume_does_not_drop_a_noted_spec",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a resume with fewer specs",
+      "input": "promotion of gone,beside on up, gone discarded, --resume --delivered gone alone, merged, stamp of beside",
+      "expect": "stamped",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_resume_naming_fewer_specs_keeps_the_others",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a record with no remote",
+      "input": "a 14.1.0 record (no remote, no specs) resumed with --remote up, merged on up/main, stamp",
+      "expect": "stamped",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_resume_fills_the_remote_a_14_1_0_record_lacks",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a cut that fails",
+      "input": "promotion landed on origin, then promo/origin/x --remote up refused git-promotion-cut-failed, stamp",
+      "expect": "stamped",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_branch_that_cannot_be_cut_notes_nothing",
+      "base": "green"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the branch name",
+      "input": "branch name promo/up.tmp, landed on up/main, stamp",
+      "expect": "stamped",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_branch_named_like_a_temporary_file_is_read",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the same name again",
+      "input": "promotion on up, the branch deleted and cut again under the same name without a",
+      "expect": "a stays noted on up",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_name_cut_again_without_a_spec_keeps_its_note",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the remote forgets the commits",
+      "input": "landed on up, then up rewritten without the carried commits",
+      "expect": "refuse: sp-released-unread",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_noted_remote_that_no_longer_holds_the_commits_refuses",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the spec left out",
+      "input": "a noted spec left out of a later resume that was refused, promotion never merged",
+      "expect": "refuse: sp-released-not-on-primary",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_spec_left_out_of_a_resume_is_still_asked_on_its_remote",
+      "base": "green"
+    },
+    {
+      "finding": "20261228-8b5146d2",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the worktree",
+      "input": "the stamp from another worktree of the same clone",
+      "expect": "stamped",
+      "real": {
+        "none": "which remote the stamp asks is cq's own choice; the tests run real git"
+      },
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_another_worktree_reads_the_same_record",
+      "base": "red"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_the_stamp_asks_the_remote_the_promotion_ran_on",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "AssertionError: 2 != 0 : sp-released-not-on-primary"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_the_tool_asks_the_remote_the_promotion_ran_on",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "AssertionError: True is not false : sp-released-not-on-primary"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_spec_the_promotion_remote_lacks_is_refused_though_origin_has_it",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "KeyError: 'code' (the stamp was written)"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_noted_remote_the_clone_no_longer_has_is_unread",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "('sp-released-not-on-primary') != ('sp-released-unread')"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_refused_resume_does_not_drop_a_noted_spec",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "AssertionError: 2 != 0 : sp-released-not-on-primary"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_resume_naming_fewer_specs_keeps_the_others",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "AssertionError: 2 != 0 : sp-released-not-on-primary"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_resume_fills_the_remote_a_14_1_0_record_lacks",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "AssertionError: 2 != 0 : sp-released-not-on-primary"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_branch_named_like_a_temporary_file_is_read",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "AssertionError: 2 != 0 : sp-released-not-on-primary"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_name_cut_again_without_a_spec_keeps_its_note",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "KeyError: 'carried'"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_a_noted_remote_that_no_longer_holds_the_commits_refuses",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "('sp-released-not-on-primary') != ('sp-released-unread')"
+    },
+    {
+      "test": "quenching/tests/test_specs_released_stamp.py::Stamp::test_another_worktree_reads_the_same_record",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s quenching/tests -p test_specs_released_stamp.py",
+      "exit": 1,
+      "line": "AssertionError: 2 != 0 : sp-released-not-on-primary"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "f39779b9c7b48fc46f6cb7b92a80511f8ca1f47c",
+      "date": "2026-12-28",
+      "reviewer": "fresh",
+      "digest": "ac28ac51b2aa2353fca4550111fefaebe81ebbfc73bbe89378129ff75539258b",
+      "file": "ed0e972f8d9ba63a8bbbfa27058b8b8748b6d9f533f4fa504ac04ee14e73abe3",
+      "inputs": [
+        {
+          "input": "SECURITY: a refused --resume of promo/up with another spec b (never on up) and --remote origin, then the stamp of b",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/promotion.py",
+            "line": 556
+          },
+          "expect": "refuse: sp-released-not-on-primary",
+          "why": "the refused call writes specs=[b] beside remote up",
+          "base": "refuse: sp-released-not-on-primary",
+          "tip": "stamped"
+        },
+        {
+          "input": "a refused --resume of promo/up with another spec b on up, then promo/up merged on up/main and the stamp of a",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/promotion.py",
+            "line": 556
+          },
+          "expect": "stamped",
+          "why": "specs replaced before the refusal",
+          "base": "refuse: sp-released-not-on-primary",
+          "tip": "refuse: sp-released-not-on-primary"
+        },
+        {
+          "input": "promotion of gone,beside on up, gone discarded, --resume --delivered gone alone, merged, stamp of beside",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/promotion.py",
+            "line": 556
+          },
+          "expect": "stamped",
+          "why": "a resume naming fewer specs replaces the list",
+          "base": "refuse: sp-released-not-on-primary",
+          "tip": "refuse: sp-released-not-on-primary"
+        },
+        {
+          "input": "a 14.1.0 record (no remote, no specs) resumed with --remote up, merged on up/main, stamp",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/promotion.py",
+            "line": 556
+          },
+          "expect": "stamped",
+          "why": "the resume never fills a missing remote",
+          "base": "refuse: sp-released-not-on-primary",
+          "tip": "refuse: sp-released-not-on-primary"
+        },
+        {
+          "input": "promotion landed on origin, then promo/origin/x --remote up refused git-promotion-cut-failed, stamp",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/promotion.py",
+            "line": 561
+          },
+          "expect": "stamped",
+          "why": "the record is written before the branch is cut",
+          "base": "stamped",
+          "tip": "refuse: sp-released-not-on-primary"
+        },
+        {
+          "input": "branch name promo/up.tmp, landed on up/main, stamp",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/promotion.py",
+            "line": 179
+          },
+          "expect": "stamped",
+          "why": "the .tmp filter drops the real record",
+          "base": "refuse: sp-released-not-on-primary",
+          "tip": "refuse: sp-released-not-on-primary"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261228-8b5146d2",
+          "input": "selective; promotion-branch --remote up, merged on up; origin lacks the spec; record released",
+          "base": "sp-released-not-on-primary",
+          "tip": "stamped"
+        },
+        {
+          "finding": "20261228-8b5146d2",
+          "input": "promotion on up, then a newer merged one on origin",
+          "base": "stamped",
+          "tip": "stamped"
+        },
+        {
+          "finding": "20261228-8b5146d2",
+          "input": "no promotion record; origin lacks the spec",
+          "base": "sp-released-not-on-primary",
+          "tip": "sp-released-not-on-primary"
+        }
+      ],
+      "defects": [
+        {
+          "input": "SECURITY: a refused --resume of promo/up with another spec b (never on up) and --remote origin, then the stamp of b",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        },
+        {
+          "input": "a refused --resume of promo/up with another spec b on up, then promo/up merged on up/main and the stamp of a",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        },
+        {
+          "input": "promotion of gone,beside on up, gone discarded, --resume --delivered gone alone, merged, stamp of beside",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        },
+        {
+          "input": "a 14.1.0 record (no remote, no specs) resumed with --remote up, merged on up/main, stamp",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        },
+        {
+          "input": "promotion landed on origin, then promo/origin/x --remote up refused git-promotion-cut-failed, stamp",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        },
+        {
+          "input": "branch name promo/up.tmp, landed on up/main, stamp",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "81717edff1a1a209f3bf2b1c264e97190ed39d79",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "826053ab5822b361adb16631c6f1af9600382710b00ea83e544e6544b58488ea",
+      "file": "d88ad81dd437b09277501df40171c8789c830e2d1504a0665c9a339aa8aee72c",
+      "inputs": [
+        {
+          "input": "a taken out of promo/up (branch cut again without it) and copied by hand to origin/main, stamp of a",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/promotion.py",
+            "line": 585
+          },
+          "expect": "stamped",
+          "why": "the note of a promotion that never landed is kept",
+          "base": "stamped",
+          "tip": "refuse: sp-released-not-on-primary"
+        },
+        {
+          "input": "promo/up cut from up, resumed with --remote origin (exit 0), merged on origin/main, stamp",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/promotion.py",
+            "line": 184
+          },
+          "expect": "stamped",
+          "why": "the first remote is kept over the one that succeeded",
+          "base": "stamped",
+          "tip": "refuse: sp-released-not-on-primary"
+        },
+        {
+          "input": "up/develop rewritten, promo/up cut again under the same name and landed on up/main, stamp",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/promotion.py",
+            "line": 188
+          },
+          "expect": "stamped",
+          "why": "sources of the deleted branch are joined to the new ones",
+          "base": "refuse: sp-released-not-on-primary",
+          "tip": "refuse: sp-released-unread"
+        },
+        {
+          "input": "promo/up landed, then up/develop restarted from up/main, stamp",
+          "of": "20261228-8b5146d2",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "line": 269
+          },
+          "expect": "stamped",
+          "why": "only the source commit is accepted, never its copy",
+          "base": "refuse: sp-released-not-on-primary",
+          "tip": "refuse: sp-released-unread"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261228-8b5146d2",
+          "input": "selective; promotion-branch --remote up, merged on up; origin lacks the spec; record released",
+          "base": "sp-released-not-on-primary",
+          "tip": "stamped"
+        },
+        {
+          "finding": "20261228-8b5146d2",
+          "input": "promotion on up, then a newer merged one on origin",
+          "base": "stamped",
+          "tip": "stamped"
+        },
+        {
+          "finding": "20261228-8b5146d2",
+          "input": "no promotion record; origin lacks the spec",
+          "base": "sp-released-not-on-primary",
+          "tip": "sp-released-not-on-primary"
+        }
+      ],
+      "defects": [
+        {
+          "input": "a taken out of promo/up (branch cut again without it) and copied by hand to origin/main, stamp of a",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        },
+        {
+          "input": "promo/up cut from up, resumed with --remote origin (exit 0), merged on origin/main, stamp",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        },
+        {
+          "input": "up/develop rewritten, promo/up cut again under the same name and landed on up/main, stamp",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        },
+        {
+          "input": "promo/up landed, then up/develop restarted from up/main, stamp",
+          "of": "20261228-8b5146d2",
+          "files": [
+            "changelog.d/3308.md",
+            "quenching/assets/bin/quenching/git/promotion.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/skills/quenching-git/references/promote.md"
+          ]
+        }
+      ]
+    }
+  ]
+}

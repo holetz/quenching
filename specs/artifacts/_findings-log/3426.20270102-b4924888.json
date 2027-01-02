@@ -1,0 +1,79 @@
+{
+  "id": "20270102-b4924888",
+  "title": "A move says that a store stays closed when the answer of the opening was lost",
+  "severity": "low",
+  "effect": "The database is open, and the command it advises ends the move. Regression of spec 3415.",
+  "recommendation": "For sp-pg-unanswered, leave the state out",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/move_store.py",
+      "line": 226
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3415,
+    "commit": "16d966acc0",
+    "key": null
+  },
+  "repro": {
+    "command": "every connection dropped right after the opening was committed",
+    "output": "stays closed; the state is open"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3426
+    },
+    "at": "2027-01-02T09:14:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T07:32:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T07:32:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T09:14:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3426
+        },
+        "at": "2027-01-02T09:14:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

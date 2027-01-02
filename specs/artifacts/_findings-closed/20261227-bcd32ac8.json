@@ -1,0 +1,80 @@
+{
+  "id": "20261227-bcd32ac8",
+  "title": "Interpreter allow warning misses bare `env:*` and assignment-prefixed interpreters",
+  "severity": "medium",
+  "theme": "security",
+  "effect": "A repository can commit a grant that runs any program or a whole interpreter and the security probe stays silent about it.",
+  "recommendation": "Treat a bare env wildcard as handing over a shell, skip leading variable assignments before matching the interpreter, and test both forms.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/security/probe.py",
+      "line": 392
+    },
+    {
+      "path": "quenching/assets/bin/quenching/security/probe.py",
+      "line": 407
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2929,
+    "commit": null,
+    "key": "import:2929:60cad3176ba1"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:23:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+    "proof": {
+      "spec": 3221
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:35Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:23:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:23:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+        "proof": {
+          "spec": 3221
+        }
+      },
+      "why": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read"
+    }
+  ]
+}

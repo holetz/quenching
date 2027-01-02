@@ -1,0 +1,48 @@
+{
+  "id": "20261228-b9489c60",
+  "title": "Copied PO request: a reason that holds commas is ambiguous in the effort line",
+  "severity": "low",
+  "effect": "A why typed with commas reads as further effort fields: `effort: agent 30, why seen, act 90`, where `act 90` was part of the reason. The PO flow still shows the rows and waits for the person's answer.",
+  "recommendation": "Put the why last and quoted, or on its own line, in the request and in the PO playbook table",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/js/parts.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3262,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:31Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:00:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+      },
+      "why": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "id": "20270101-e0179a98",
+  "title": "agent-time for one spec reads every OpenCode session of the repository",
+  "severity": "low",
+  "effect": "The conclude of each spec gets slower as the session history grows, until the time limit is reached again and no agent time is recorded.",
+  "recommendation": "Skip OpenCode session trees last written before the spec's date, as the Claude Code reading does.",
+  "source": {
+    "stage": "session",
+    "spec": 3369,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3396
+    },
+    "at": "2027-01-02T06:05:51Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T06:36:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:05:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3396
+        },
+        "at": "2027-01-02T06:05:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

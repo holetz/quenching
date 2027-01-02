@@ -1,0 +1,87 @@
+{
+  "id": "20261228-f6d48318",
+  "title": "An orchestrated build gets no measured attention: its worker has no person and the conductor works several specs",
+  "severity": "medium",
+  "effect": "humanTime stays absent for most specs built by the orchestrator, so measured attention exists mainly for specs built in the person's own session",
+  "recommendation": "Decide whether the minutes of a conducting session are shared among the specs it launched",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 398
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3282,
+    "commit": "d98d2ca",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:44Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "No: say not measured for a spec built by the orchestrator, as today",
+    "answer": "No: say not measured for a spec built by the orchestrator, as today",
+    "via": "human-in-context"
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:16:50Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:29:25Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "waiting",
+        "at": "2026-12-28T19:16:50Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "question": {
+          "text": "Should the minutes a person spends in a session that conducts several specs be shared among those specs?",
+          "options": [
+            "No: say not measured for a spec built by the orchestrator, as today",
+            "Yes: share the minutes of the conducting session among the specs it launched"
+          ],
+          "recommended": 1
+        }
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T14:50:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "waiting",
+        "at": "2026-12-28T19:16:50Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "question": {
+          "text": "Should the minutes a person spends in a session that conducts several specs be shared among those specs?",
+          "options": [
+            "No: say not measured for a spec built by the orchestrator, as today",
+            "Yes: share the minutes of the conducting session among the specs it launched"
+          ],
+          "recommended": 1
+        }
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "No: say not measured for a spec built by the orchestrator, as today",
+        "answer": "No: say not measured for a spec built by the orchestrator, as today",
+        "via": "human-in-context"
+      },
+      "why": "No: say not measured for a spec built by the orchestrator, as today"
+    }
+  ]
+}

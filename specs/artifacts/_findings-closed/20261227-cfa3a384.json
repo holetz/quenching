@@ -1,0 +1,76 @@
+{
+  "id": "20261227-cfa3a384",
+  "title": "Project-level OpenCode allows are merged without looking at the user's global refusals",
+  "severity": "low",
+  "theme": "deploy",
+  "effect": "A person who set deny or ask globally can have it overridden by the allow the deploy writes into the versioned project file.",
+  "recommendation": "Document the precedence for users, or have the deploy warn locally when a global rule would be shadowed, without writing it into the tracked file.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/mcpfiles.py",
+      "line": 185
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2947,
+    "commit": null,
+    "key": "import:2947:f0e022834f7c"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:23:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+    "proof": {
+      "spec": 3221
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:34Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:23:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:23:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+        "proof": {
+          "spec": 3221
+        }
+      },
+      "why": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read"
+    }
+  ]
+}

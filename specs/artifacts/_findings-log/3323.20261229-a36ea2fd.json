@@ -1,0 +1,100 @@
+{
+  "id": "20261229-a36ea2fd",
+  "title": "A committed path that a glob in files: covers is reported as undeclared",
+  "severity": "low",
+  "effect": "files: src/*.py with src/a.py committed gives a false warning, and the agent is told to uncheck the task",
+  "recommendation": "Match entries holding a pattern character as patterns",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/commit.py",
+      "line": 93
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "f5380b825aa033ad1297696b4a3067cfd1d4f6ff",
+    "key": null
+  },
+  "repro": {
+    "command": "task with files: src/*.py; commit src/a.py with --task",
+    "output": "rc 0, ticked, git-commit-undeclared [src/a.py]"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3323
+    },
+    "at": "2026-12-29T00:59:49Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:30:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:30:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T00:30:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3321
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:41:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T00:30:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3321
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T00:41:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3323
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:59:49Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T00:41:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3323
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3323
+        },
+        "at": "2026-12-29T00:59:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

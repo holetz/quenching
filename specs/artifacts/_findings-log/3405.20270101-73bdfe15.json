@@ -1,0 +1,83 @@
+{
+  "id": "20270101-73bdfe15",
+  "title": "The key listing that the .env refusal recommends prints a piece of a value of several lines",
+  "severity": "low",
+  "effect": "With a PEM key kept in a .env over several lines, cut -s -d= -f1 prints the base64 line that ends in =, up to the sign: a fragment of the secret reaches the transcript.",
+  "recommendation": "Recommend a listing that prints only names at the start of a declaration, and let only that one pass in the closed shapes",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 0
+    },
+    {
+      "path": "integrations/opencode-guard/src/judge.ts",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3397,
+    "commit": "c2e725bb5b5cd98b82fcc1695fe07f6ef2611677",
+    "key": null
+  },
+  "repro": {
+    "command": "a .env with KEY over four lines, the third QUJDREVG==; cut -s -d= -f1 .env",
+    "output": "A, KEY, QUJDREVG"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3405
+    },
+    "at": "2027-01-02T04:28:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T14:06:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3405
+        },
+        "at": "2027-01-02T04:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

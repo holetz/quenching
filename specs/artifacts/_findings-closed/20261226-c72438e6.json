@@ -1,0 +1,48 @@
+{
+  "id": "20261226-c72438e6",
+  "title": "A panel whose inbox list raises is dropped from the portal queue with no mark",
+  "severity": "medium",
+  "effect": "The bell and the home can say nothing waits for the person while a panel's items were not read",
+  "recommendation": "Mark that panel's summary partial where the server catches the failing inbox list",
+  "source": {
+    "stage": "session",
+    "spec": 3136,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T01:13:01Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A panel whose inbox raises is marked partly read (spec 3150, PR 1621)",
+    "proof": {
+      "commit": "c9e8376512b8cf079732e0a3aed463717484e120"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T01:13:01Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-26T23:45:20Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T01:13:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A panel whose inbox raises is marked partly read (spec 3150, PR 1621)",
+        "proof": {
+          "commit": "c9e8376512b8cf079732e0a3aed463717484e120"
+        }
+      },
+      "why": "A panel whose inbox raises is marked partly read (spec 3150, PR 1621)"
+    }
+  ]
+}

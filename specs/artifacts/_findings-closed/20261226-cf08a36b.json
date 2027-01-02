@@ -1,0 +1,75 @@
+{
+  "id": "20261226-cf08a36b",
+  "title": "The CPU limit of the opencode-guard cost test fails on a loaded machine",
+  "severity": "low",
+  "effect": "integrations/opencode-guard/tests/cost.test.ts (340 heredocs, 20 s) failed once at 20.7 s with the machine at load 9 and passed twice alone, so an unrelated branch can go red",
+  "recommendation": "Compare the cost of two sizes instead of a fixed number of seconds",
+  "where": [
+    {
+      "path": "integrations/opencode-guard/tests/cost.test.ts",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3131,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:04:56Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "CPU ceiling raised from 20 s to 60 s: 5 of 5 green at load 20 to 22; 20 extra splits per heredoc go red at 83.0 s. The two-size form was refused (29.5 s, sees only a large regression)",
+    "proof": {
+      "spec": 3207
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:22:45Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-26T23:28:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:22:45Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3207
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:04:56Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:22:45Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3207
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:04:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "CPU ceiling raised from 20 s to 60 s: 5 of 5 green at load 20 to 22; 20 extra splits per heredoc go red at 83.0 s. The two-size form was refused (29.5 s, sees only a large regression)",
+        "proof": {
+          "spec": 3207
+        }
+      },
+      "why": "CPU ceiling raised from 20 s to 60 s: 5 of 5 green at load 20 to 22; 20 extra splits per heredoc go red at 83.0 s. The two-size form was refused (29.5 s, sees only a large regression)"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261228-b24666d6",
+  "title": "Gantt and spec page list a step whose project is gone by name only",
+  "severity": "low",
+  "effect": "A reader of the Gantt or the spec page sees the step without being told its project no longer exists, unlike Início and Decidir",
+  "recommendation": "Say on the Gantt and on the spec page that the step's project is gone, with the same words Início uses",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3255,
+    "commit": "28005486ff",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3340
+    },
+    "at": "2026-12-29T20:12:07Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T11:35:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:12:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3340
+        },
+        "at": "2026-12-29T20:12:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

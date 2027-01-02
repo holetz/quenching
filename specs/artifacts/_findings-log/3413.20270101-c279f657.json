@@ -1,0 +1,79 @@
+{
+  "id": "20270101-c279f657",
+  "title": "On a Postgres repository that lost its configuration file, git preflight judges the git branch as its store",
+  "severity": "low",
+  "effect": "The store check answers ok when a quenching branch is on the remote, or says that branch is missing, and never that every spec command refuses; doctor says it since spec 3407.",
+  "recommendation": "Give the store check the refusal of lost_store",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/preflight.py",
+      "line": 173
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3407,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "rm .agents/quenching.json in a Postgres repository with a quenching branch on origin; cq git preflight --json",
+    "output": "store: ok, store branch exists on the remote; no local copy to dry-run"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3413
+    },
+    "at": "2027-01-02T04:16:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T21:53:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:16:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3413
+        },
+        "at": "2027-01-02T04:16:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "id": "20261228-6eb57263",
+  "title": "What changed since uses the UTC day for moved dates, not the local day",
+  "severity": "medium",
+  "effect": "In Brazil a date moved after 21:00 shows on the next day, and east of UTC it can be missing; the same list mixes two calendars",
+  "recommendation": "Use common.dates.local_day for the filter and for the day shown",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+      "line": 203
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3277,
+    "commit": "8a0c1ac92e",
+    "key": null
+  },
+  "repro": {
+    "command": "move a due at 2026-12-28T01:30Z with TZ UTC-3, then entregas?since=2026-12-28",
+    "output": "listed with day 2026-12-28, though it was moved on 2026-12-27 local"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:06Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected and verified on base and tip, PR 1741",
+    "proof": {
+      "spec": 3296
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T18:00:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:00:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:22:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected and verified on base and tip, PR 1741",
+        "proof": {
+          "spec": 3296
+        }
+      },
+      "why": "corrected and verified on base and tip, PR 1741"
+    }
+  ]
+}

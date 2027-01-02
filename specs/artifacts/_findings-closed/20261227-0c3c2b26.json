@@ -1,0 +1,69 @@
+{
+  "id": "20261227-0c3c2b26",
+  "title": "The Gantt's next milestone of an epic group counts finished specs",
+  "severity": "low",
+  "effect": "Read in the code, not run: the date the Gantt gives an epic group may be the milestone of a finished story, where the Portfólio and the epic page give the next unfinished one.",
+  "recommendation": "Leave finished specs out of next in screens/portfolio/gantt.js.",
+  "source": {
+    "stage": "build",
+    "spec": 3232,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T21:45:30Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3244: OKR rows, total, verb and the Gantt count delivered work only; the test takes the local day",
+    "proof": {
+      "spec": 3244
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T20:05:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T19:26:11Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T20:05:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3244
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T21:45:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T20:05:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3244
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T21:45:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3244: OKR rows, total, verb and the Gantt count delivered work only; the test takes the local day",
+        "proof": {
+          "spec": 3244
+        }
+      },
+      "why": "3244: OKR rows, total, verb and the Gantt count delivered work only; the test takes the local day"
+    }
+  ]
+}

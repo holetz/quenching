@@ -1,0 +1,74 @@
+"""Spec 2766: executa as chamadas de `rest` sobre o store e os merges reais (só leitura) e mede o
+tamanho antes, na primeira resposta e seguindo o restante. Só agregados."""
+import ast,json,re,subprocess,sys,os,collections
+sys.path.insert(0,"quenching/assets/bin")
+from quenching.mcp import catalog, server, shorten
+from quenching.specs import mcp
+from quenching.specs.commands.cli import main
+from quenching.specs.parse.text import strip_comments
+ROOT=os.getcwd(); CEIL=server.MAX_CHARS
+size=lambda o:min(len(server.dump(o)),CEIL+200)   # o guard corta o que passa do teto
+def run(call):
+    n=ast.parse(call).body[0].value
+    a={k.arg:ast.literal_eval(k.value) for k in n.keywords}; v=a.pop("verb"); a.setdefault("root",ROOT)
+    return (catalog.call(f"git_{v}",a,ROOT) if v.startswith("history") else mcp.call_tool(f"specs_{v}",a,ROOT))[0]
+def raw(a): return json.loads(server.dispatch(main,["--root",ROOT,*a,"--json"])[1])
+def report(name,n,before,first,followed,cut,un,bad):
+    pc=lambda a:f"{100*(a/before-1):+.0f}%"
+    print(f"{name}: n={n} cortadas={cut} antes={before} primeira={first} ({pc(first)}) seguindo={followed} ({pc(followed)}) sem-MCP={un} falhas={bad}")
+def over(x): return x>10000
+# show e section sobre o store inteiro
+ids=sorted(s["id"] for s in raw(["list","--phase","all","--no-fetch"])["specs"])
+T=collections.Counter(); S=collections.Counter()
+for i in ids:
+    o=raw(["show",str(i),"--full"])
+    if not o.get("ok"): continue
+    out=shorten.document(o,None); T["n"]+=1; T["b"]+=size(o); f=size(out); T["f"]+=f; T["r"]+=f
+    T["ob"]+=over(size(o)); T["of"]+=over(f)
+    if out.get("truncated"):
+        T["cut"]+=1; got=[]
+        for call in out["rest"]:
+            a=run(call); T["r"]+=size(a)
+            if a.get("truncated") or len(server.dump(a))>CEIL: T["bad"]+=1
+            got+=[(r["heading"],r.get("body")) for r in a.get("sections",[])]
+        un={u["heading"] for u in out.get("unreadable",[])}; T["un"]+=len(un)
+        want=[x["heading"] for x in out["omitted"] if x["heading"] not in un]
+        if sorted(h for h,_ in got)!=sorted(want) or len(server.dump(out))>CEIL: T["bad"]+=1
+        for h,b in got:
+            if strip_comments(b).strip() not in o["document"]: T["bad"]+=1
+    if T["n"]%10==0:
+        for h in ("Design","Tasks"):
+            x=raw(["section",str(i),h]); y=shorten.one_section(x)
+            S["n"]+=1;S["b"]+=size(x);S["f"]+=size(y);S["ob"]+=over(size(x));S["of"]+=over(size(y))
+report("show full",T["n"],T["b"],T["f"],T["r"],T["cut"],T["un"],T["bad"]); print("  acima de 10 mil:",T["ob"],"->",T["of"])
+report("section de um titulo (1 em 10 specs)",S["n"],S["b"],S["f"],S["f"],0,0,0); print("  acima de 10 mil:",S["ob"],"->",S["of"])
+# historia: os 100 ultimos merges
+CHUNK=re.compile(r"(?m)^(?=diff --(?:git|cc|combined) |commit [0-9a-f]{40})")
+def patches(t):
+    t=re.sub(r"(?m)^\(omitted from this commit: .*\)$","",t)
+    return collections.Counter(c.rstrip("\n") for c in CHUNK.split(t) if c.startswith("diff --"))
+shas=subprocess.run(["git","log","--merges","--format=%H","-100","origin/develop"],capture_output=True,text=True).stdout.split()
+for name,verb,revs_of in (("history_diff","history_diff",lambda s:[s+"^1",s]),("history_show de intervalo","history_show",lambda s:[s+"^1.."+s])):
+    T=collections.Counter()
+    for sha in shas:
+        args={"revs":revs_of(sha),"root":ROOT}
+        kind=verb.split("_")[1]
+        o=json.loads(server.dispatch(catalog.router().main,["git","history",kind,*args["revs"],"--root",ROOT,"--json"],cwd=ROOT)[1])
+        out=catalog.call(f"git_{verb}",args,ROOT)[0]
+        T["n"]+=1;T["u"]+=len(server.dump(o));T["g"]+=len(server.dump(o))>CEIL;T["b"]+=size(o);f=size(out);T["f"]+=f;T["r"]+=f;T["ob"]+=over(size(o));T["of"]+=over(f)
+        if len(server.dump(out))>CEIL or "text" in out: T["bad"]+=1; continue
+        if not out.get("truncated"): continue
+        T["cut"]+=1; got=patches(out["output"])
+        for call in out["rest"]:
+            a=run(call); T["r"]+=size(a)
+            if a.get("truncated"): T["bad"]+=1; continue
+            got+=patches(a["output"])
+        un=out.get("unreadable",[]); T["un"]+=len(un)
+        missing=patches(o["output"])-got; extra=got-patches(o["output"])
+        if extra or sum(missing.values())!=sum(len(u.get("paths",[0])) for u in un) and not any("paths" not in u for u in un):
+            T["bad"]+=1; print("  DIVERGE",verb,sha[:9],sum(missing.values()),sum(extra.values()),len(un))
+            import difflib
+            if extra: a=sorted(missing)[0]; b=min(extra,key=lambda x:(x.split("\n")[0]!=a.split("\n")[0],x)); print(len(a),len(b),list(difflib.unified_diff(a.split("\n"),b.split("\n"),lineterm="",n=0))[:10])
+        if any("paths" not in u for u in un): T["cli_inteiro"]+=1
+    report(name,T["n"],T["b"],T["f"],T["r"],T["cut"],T["un"],T["bad"]); print("  acima de 10 mil:",T["ob"],"->",T["of"],"| resposta inteira só pela CLI:",T["cli_inteiro"])
+    print(f"  antes, o guard truncava {T['g']} de {T['n']}; conteúdo inteiro={T['u']}, primeira+restante={T['r']} ({100*(T['r']/T['u']-1):+.0f}%)")

@@ -1,0 +1,1673 @@
+{
+  "base": "df01f11c5f56d7cc07cc74a9925d0fce3643c703",
+  "cases": [
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "report",
+      "side": "pass",
+      "input": "diff <(cut -s -d= -f1 .env) <(cut -s -d= -f1 .env.example)",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, keys compared: allow",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff <(sort <(cut -s -d= -f1 .env)) <(cut -s -d= -f1 .env.example | sort)",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, nested keys: allow",
+      "base": "red",
+      "varies": "nesting"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff <(cut -s -d= -f1 .env | sort) <(cut -s -d= -f1 .env.example | sort) | head",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, piped on: allow",
+      "base": "red",
+      "varies": "a pipe inside and after"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff <(grep -c = .env) <(grep -c = .env.example)",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, counts compared: allow",
+      "base": "red",
+      "varies": "the inner program"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "cat <(ls .env)",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: .env\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, names listed: allow",
+      "base": "red",
+      "varies": "an inner command that shows a name only"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "set -a; source <(grep -v '^#' .env); set +a",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, loaded: allow",
+      "base": "green",
+      "varies": "an outer command that shows nothing"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "tee >(wc -l) < .env > /dev/null",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: 1\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, fed to a count: allow",
+      "base": "green",
+      "varies": "an output substitution that only counts"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff -q <(cat .env) <(cat .env.example)",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: Files /dev/fd/63 and /dev/fd/62 differ\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, quiet diff of values: allow",
+      "base": "red",
+      "varies": "a quiet outer command"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff <(cat .env) <(cat .env.example)",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=<marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, values compared: deny",
+      "base": "green",
+      "varies": "an inner command that prints"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff <(sort .env) .env.example",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=<marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, sorted values: deny",
+      "base": "green",
+      "varies": "one side"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "cut -s -d= -f1 .env | cat <(cat .env)",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, after a pipe: deny",
+      "base": "green",
+      "varies": "next to a pipe"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff <(cut -s -d= -f1 .env | cat .env) .env.example",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=<marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, piped inside: deny",
+      "base": "green",
+      "varies": "a pipe inside"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff <(cut -s -d= -f1 <(cat .env)) .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN\n---\n> TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, nested values: deny",
+      "base": "green",
+      "varies": "nesting and a second operand"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff <(cut -s -d= -f1 .env.example) .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN\n---\n> TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, operand after it: deny",
+      "base": "red",
+      "varies": "the operand after the substitution"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "echo x | tee >(cat .env)",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: x\nTOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, output substitution: deny",
+      "base": "red",
+      "varies": "`>(` under a program that prints nothing"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "cat .env > >(cat)",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, redirected into one: deny",
+      "base": "red",
+      "varies": "the output redirected into `>(`"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "tee >(cat) < .env > /dev/null",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, tee into one: deny",
+      "base": "red",
+      "varies": "tee into `>(`"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "ls <(cat .env >&2)",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: /dev/fd/63\nTOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner stderr: deny",
+      "base": "red",
+      "varies": "the inner output sent to the terminal"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "cat '<(' ls .env ')'",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\ncat: '<(': No such file or directory\ncat: ls: No such file or dire"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, quoted parens: deny",
+      "base": "green",
+      "varies": "quoted parentheses, no substitution"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff <(ls .env | xargs cat) .env.example",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=<marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner xargs: deny",
+      "base": "green",
+      "varies": "a program that reads the names it is given"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff <(cat $(ls .env)) .env.example",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=<marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner expansion: deny",
+      "base": "red",
+      "varies": "a command substitution"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff <(. ./.env; echo $TOKEN) .env.example",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< <marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner environment: deny",
+      "base": "green",
+      "varies": "the values loaded, then printed"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff <(bash -c 'cat .env') .env.example",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=<marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner shell: deny",
+      "base": "red",
+      "varies": "a shell inside"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "bash -c 'diff <(cat .env) .env.example'",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=<marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, outer shell: deny",
+      "base": "green",
+      "varies": "a shell outside"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "echo \"$(diff <(cat .env) .env.example)\"",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=<marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, in a quoted substitution: deny",
+      "base": "green",
+      "varies": "inside a quoted `$(…)`"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "report",
+      "side": "pass",
+      "input": "rg -j 4 '.env' src",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: src/a.py:load('.env')\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg threads: allow",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "rg --type py '.env' src",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: src/a.py:load('.env')\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg type: allow",
+      "base": "red",
+      "varies": "the option"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "grep -rn --exclude-from .gitignore '.env' src",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: src/a.py:1:load('.env')\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep exclude-from: allow",
+      "base": "red",
+      "varies": "the program"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "rg --after-context 1 '.env' src; rg --before-context 1 '.env' src; rg --color never '.env' src; rg --colors match:none '.env' src; rg --context 1 '.env' src; rg --context-separator x '.env' src; rg --dfa-size-limit 10M '.env' src; rg --encoding utf8 '.env' src; rg --engine default '.env' src; rg --field-context-separator x '.env' src; rg --field-match-separator x '.env' src; rg --glob '*.py' '.env' src; rg --hostname-bin true '.env' src; rg --hyperlink-format none '.env' src; rg --iglob '*.py' '.env' src; rg --ignore-file .gitignore '.env' src; rg --max-columns 80 '.env' src; rg --max-count 2 '.env' src; rg --max-depth 2 '.env' src; rg --max-filesize 1M '.env' src; rg --maxdepth 2 '.env' src; rg --path-separator / '.env' src; rg --pre-glob '*.gz' '.env' src; rg --regex-size-limit 10M '.env' src; rg --replace x '.env' src; rg --sort path '.env' src; rg --sortr path '.env' src; rg --threads 2 '.env' src; rg --type py '.env' src; rg --type-add 'z:*.z' '.env' src; rg --type-clear js '.env' src; rg --type-not js '.env' src; rg -d 2 '.env' src; rg -g '*.py' '.env' src; rg -j 4 '.env' src; rg -m 2 '.env' src; rg -r x '.env' src; rg -t py '.env' src; rg -A 1 '.env' src; rg -B 1 '.env' src; rg -C 1 '.env' src; rg -E utf8 '.env' src; rg -M 80 '.env' src; rg -T js '.env' src",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: src/a.py:load('.env')\nsrc/a.py:load('.env')\nsrc/a.py:load('.env')\nsrc/a.py:load("
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg every option apart: allow",
+      "base": "red",
+      "varies": "every option of rg, apart"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "rg --after-context=1 '.env' src; rg --before-context=1 '.env' src; rg --color=never '.env' src; rg --colors=match:none '.env' src; rg --context=1 '.env' src; rg --context-separator=x '.env' src; rg --dfa-size-limit=10M '.env' src; rg --encoding=utf8 '.env' src; rg --engine=default '.env' src; rg --field-context-separator=x '.env' src; rg --field-match-separator=x '.env' src; rg --glob='*.py' '.env' src; rg --hostname-bin=true '.env' src; rg --hyperlink-format=none '.env' src; rg --iglob='*.py' '.env' src; rg --ignore-file=.gitignore '.env' src; rg --max-columns=80 '.env' src; rg --max-count=2 '.env' src; rg --max-depth=2 '.env' src; rg --max-filesize=1M '.env' src; rg --maxdepth=2 '.env' src; rg --path-separator=/ '.env' src; rg --pre-glob='*.gz' '.env' src; rg --regex-size-limit=10M '.env' src; rg --replace=x '.env' src; rg --sort=path '.env' src; rg --sortr=path '.env' src; rg --threads=2 '.env' src; rg --type=py '.env' src; rg --type-add='z:*.z' '.env' src; rg --type-clear=js '.env' src; rg --type-not=js '.env' src; rg -d2 '.env' src; rg -g'*.py' '.env' src; rg -j4 '.env' src; rg -m2 '.env' src; rg -rx '.env' src; rg -tpy '.env' src; rg -A1 '.env' src; rg -B1 '.env' src; rg -C1 '.env' src; rg -Eutf8 '.env' src; rg -M80 '.env' src; rg -Tjs '.env' src",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: src/a.py:load('.env')\nsrc/a.py:load('.env')\nsrc/a.py:load('.env')\nsrc/a.py:load("
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg every option joined: allow",
+      "base": "green",
+      "varies": "every option of rg, joined"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "grep --after-context 1 .env src/a.py; grep --before-context 1 .env src/a.py; grep --binary-files text .env src/a.py; grep --context 1 .env src/a.py; grep --devices skip .env src/a.py; grep --directories skip .env src/a.py; grep --exclude x .env src/a.py; grep --exclude-dir x .env src/a.py; grep --exclude-from .gitignore .env src/a.py; grep --group-separator x .env src/a.py; grep --include '*.py' .env src/a.py; grep --label x .env src/a.py; grep --max-count 2 .env src/a.py; grep -d skip .env src/a.py; grep -m 2 .env src/a.py; grep -A 1 .env src/a.py; grep -B 1 .env src/a.py; grep -C 1 .env src/a.py; grep -D skip .env src/a.py; grep --after-context=1 .env src/a.py; grep --before-context=1 .env src/a.py; grep --binary-files=text .env src/a.py; grep --context=1 .env src/a.py; grep --devices=skip .env src/a.py; grep --directories=skip .env src/a.py; grep --exclude=x .env src/a.py; grep --exclude-dir=x .env src/a.py; grep --exclude-from=.gitignore .env src/a.py; grep --group-separator=x .env src/a.py; grep --include='*.py' .env src/a.py; grep --label=x .env src/a.py; grep --max-count=2 .env src/a.py; grep -dskip .env src/a.py; grep -m2 .env src/a.py; grep -A1 .env src/a.py; grep -B1 .env src/a.py; grep -C1 .env src/a.py; grep -Dskip .env src/a.py",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: load('.env')\nload('.env')\nload('.env')\nload('.env')\nload('.env')\nload('.env')\nlo"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep every option: allow",
+      "base": "red",
+      "varies": "every option of grep, apart and joined"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "egrep --after-context 1 .env src/a.py; egrep --before-context 1 .env src/a.py; egrep --binary-files text .env src/a.py; egrep --context 1 .env src/a.py; egrep --devices skip .env src/a.py; egrep --directories skip .env src/a.py; egrep --exclude x .env src/a.py; egrep --exclude-dir x .env src/a.py; egrep --exclude-from .gitignore .env src/a.py; egrep --group-separator x .env src/a.py; egrep --include '*.py' .env src/a.py; egrep --label x .env src/a.py; egrep --max-count 2 .env src/a.py; egrep -d skip .env src/a.py; egrep -m 2 .env src/a.py; egrep -A 1 .env src/a.py; egrep -B 1 .env src/a.py; egrep -C 1 .env src/a.py; egrep -D skip .env src/a.py; egrep --after-context=1 .env src/a.py; egrep --before-context=1 .env src/a.py; egrep --binary-files=text .env src/a.py; egrep --context=1 .env src/a.py; egrep --devices=skip .env src/a.py; egrep --directories=skip .env src/a.py; egrep --exclude=x .env src/a.py; egrep --exclude-dir=x .env src/a.py; egrep --exclude-from=.gitignore .env src/a.py; egrep --group-separator=x .env src/a.py; egrep --include='*.py' .env src/a.py; egrep --label=x .env src/a.py; egrep --max-count=2 .env src/a.py; egrep -dskip .env src/a.py; egrep -m2 .env src/a.py; egrep -A1 .env src/a.py; egrep -B1 .env src/a.py; egrep -C1 .env src/a.py; egrep -Dskip .env src/a.py",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: load('.env')\nload('.env')\nload('.env')\nload('.env')\nload('.env')\nload('.env')\nlo"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, egrep every option: allow",
+      "base": "red",
+      "varies": "every option of egrep, apart and joined"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "fgrep --after-context 1 .env src/a.py; fgrep --before-context 1 .env src/a.py; fgrep --binary-files text .env src/a.py; fgrep --context 1 .env src/a.py; fgrep --devices skip .env src/a.py; fgrep --directories skip .env src/a.py; fgrep --exclude x .env src/a.py; fgrep --exclude-dir x .env src/a.py; fgrep --exclude-from .gitignore .env src/a.py; fgrep --group-separator x .env src/a.py; fgrep --include '*.py' .env src/a.py; fgrep --label x .env src/a.py; fgrep --max-count 2 .env src/a.py; fgrep -d skip .env src/a.py; fgrep -m 2 .env src/a.py; fgrep -A 1 .env src/a.py; fgrep -B 1 .env src/a.py; fgrep -C 1 .env src/a.py; fgrep -D skip .env src/a.py; fgrep --after-context=1 .env src/a.py; fgrep --before-context=1 .env src/a.py; fgrep --binary-files=text .env src/a.py; fgrep --context=1 .env src/a.py; fgrep --devices=skip .env src/a.py; fgrep --directories=skip .env src/a.py; fgrep --exclude=x .env src/a.py; fgrep --exclude-dir=x .env src/a.py; fgrep --exclude-from=.gitignore .env src/a.py; fgrep --group-separator=x .env src/a.py; fgrep --include='*.py' .env src/a.py; fgrep --label=x .env src/a.py; fgrep --max-count=2 .env src/a.py; fgrep -dskip .env src/a.py; fgrep -m2 .env src/a.py; fgrep -A1 .env src/a.py; fgrep -B1 .env src/a.py; fgrep -C1 .env src/a.py; fgrep -Dskip .env src/a.py",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: load('.env')\nload('.env')\nload('.env')\nload('.env')\nload('.env')\nload('.env')\nlo"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, fgrep every option: allow",
+      "base": "red",
+      "varies": "every option of fgrep, apart and joined"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "grep --lab x .env src/a.py",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: load('.env')\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep abbreviated: allow",
+      "base": "red",
+      "varies": "an abbreviated option"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "grep --qui TOKEN .env",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep abbreviated quiet: allow",
+      "base": "red",
+      "varies": "an abbreviated option that shows nothing"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "rg -j 4 TOKEN .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg file after value: deny",
+      "base": "green",
+      "varies": "the file in place"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "rg -r x TOKEN .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: x=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg replace: deny",
+      "base": "green",
+      "varies": "the replacement"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "rg --sort path TOKEN .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg sort: deny",
+      "base": "green",
+      "varies": "a long option"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "grep --color TOKEN .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep color apart: deny",
+      "base": "green",
+      "varies": "an option whose value is optional"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "grep --colour=always TOKEN .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: \u001b[01;31m\u001b[KTOKEN\u001b[m\u001b[K=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep colour joined: deny",
+      "base": "green",
+      "varies": "the value joined"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "grep --reg=TOKEN .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep abbreviated regexp: deny",
+      "base": "red",
+      "varies": "the pattern by an abbreviated option"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "grep --rege TOKEN .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep abbreviated regexp apart: deny",
+      "base": "green",
+      "varies": "the value apart"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "grep --label -q TOKEN .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep value looks quiet: deny",
+      "base": "red",
+      "varies": "a value that looks like -q"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "rg --replace -q TOKEN .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: -q=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg value looks quiet: deny",
+      "base": "red",
+      "varies": "a value that looks like -q, in rg"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "report",
+      "side": "pass",
+      "input": "diff -q .env.example .env; diff --brief .env .env.local",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: Files .env.example and .env differ\nFiles .env and .env.local differ\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff brief: allow",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff -rq .env .env.local; diff -qs .env .env.local; diff -aqbw .env .env.local",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: Files .env and .env.local differ\nFiles .env and .env.local differ\nFiles .env and"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff bundled: allow",
+      "base": "red",
+      "varies": "the letters together"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff -q -u .env .env.local; diff -y --brief .env .env.local; diff -U 3 -q .env .env.local; diff -I TOKEN -q .env .env.local",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: Files .env and .env.local differ\nFiles .env and .env.local differ\nFiles .env and"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff brief with a format: allow",
+      "base": "red",
+      "varies": "another option"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff --bri .env .env.local",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: Files .env and .env.local differ\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff abbreviated: allow",
+      "base": "red",
+      "varies": "an abbreviated option"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff -q --from-file=.env .env.local",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: Files .env and .env.local differ\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff from-file brief: allow",
+      "base": "red",
+      "varies": "the file named by an option"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff .env.example .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=\n---\n> TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff plain: deny",
+      "base": "green",
+      "varies": "no option"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff -s .env.example .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=\n---\n> TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff identical: deny",
+      "base": "green",
+      "varies": "an option that still shows the lines"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff -I -q .env.example .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=\n---\n> TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff regex value: deny",
+      "base": "green",
+      "varies": "-q taken as the value of -I"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff --label -q .env.example .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=\n---\n> TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff label value: deny",
+      "base": "green",
+      "varies": "-q taken as a label"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff --lab -q .env.example .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=\n---\n> TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff abbreviated label: deny",
+      "base": "green",
+      "varies": "-q taken by an abbreviated option"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff -uF -q .env.example .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: --- .env.example\t2027-01-01 07:35:56.779140101 -0300\n+++ .env\t2027-01-01 07:35:5"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff letters value: deny",
+      "base": "green",
+      "varies": "-q after a bundled letter that takes a value"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff -Fq .env.example .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=\n---\n> TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff joined value: deny",
+      "base": "green",
+      "varies": "q as the joined value"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff -x -q .env.example .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=\n---\n> TOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff exclude value: deny",
+      "base": "green",
+      "varies": "-q taken as a pattern"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff --from-file=.env .env.example",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: 1c1\n< TOKEN=<marker>\n---\n> TOKEN=\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff from-file: deny",
+      "base": "red",
+      "varies": "the file named by an option"
+    },
+    {
+      "finding": "20270101-2a4863e4",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "diff -- -q .env",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: diff: -q: No such file or directory\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff after double dash: deny",
+      "base": "green",
+      "varies": "-q as a file name",
+      "why": "diff fails on the missing file `-q` and prints nothing; kept refused, a file of that name would be compared"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff -r --exclude .env a b",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff excludes a name: allow",
+      "base": "green",
+      "varies": "an option of diff that takes a value"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "sort <(git grep -n process.env src)",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: fatal: not a git repository (or any of the parent directories): .git\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, git grep of the text: allow",
+      "base": "green",
+      "varies": "a searched text that ends in .env"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "sort <(grep -rhoE 'process\\.env\\.[A-Z_]+$' src)",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, regex of the text: allow",
+      "base": "green",
+      "varies": "a regex holding $"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "tee >(sort > sorted.txt) < .env > /dev/null",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, sorted into a file: allow",
+      "base": "green",
+      "varies": "the output substitution writes a file"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff <(cut -s -d= -f1 \"$ROOT/.env\") <(cut -s -d= -f1 \"$ROOT/.env.example\")",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, keys under a variable: allow",
+      "base": "red",
+      "varies": "a variable in the path"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff <(cut -s -d= -f1 .env | tr a-z A-Z) <(cut -s -d= -f1 .env.example | tr a-z A-Z)",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, keys filtered: allow",
+      "base": "red",
+      "varies": "a filter after the keys"
+    },
+    {
+      "finding": "20270101-2cc7e8da",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "diff -r -x .env a b",
+      "expect": "allow",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was not printed: "
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff excludes a pattern: allow",
+      "base": "red",
+      "varies": "the short option"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "ls <(cat .env > /dev/fd/2)",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: /dev/fd/63\nTOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner descriptor: deny",
+      "base": "red",
+      "varies": "stderr by descriptor path"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "cut -d= -f1 <(cut -d= -f2 .env)",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: <marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, cut of cut values: deny",
+      "base": "green",
+      "varies": "a key cut of cut-out values"
+    },
+    {
+      "finding": "20270101-d8553dbb",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "echo x | tee >(mapfile -t a < .env; echo ${a[0]})",
+      "expect": "deny",
+      "real": {
+        "how": "bash -c in a temporary folder with a .env holding a marker, HOME inside it",
+        "exit": 0,
+        "output": "the marker was printed: x\nTOKEN=<marker>\n"
+      },
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, values loaded in an output substitution: deny",
+      "base": "green",
+      "varies": "a reader outside the list, fed by tee"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, keys compared: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, nested keys: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, piped on: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, counts compared: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, names listed: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, quiet diff of values: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, operand after it: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, output substitution: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, redirected into one: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, tee into one: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner stderr: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner expansion: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner shell: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg threads: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg type: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep exclude-from: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg every option apart: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep every option: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, egrep every option: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, fgrep every option: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep abbreviated: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep abbreviated quiet: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep abbreviated regexp: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, grep value looks quiet: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, rg value looks quiet: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff brief: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff bundled: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff brief with a format: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff abbreviated: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff from-file brief: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff from-file: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, keys under a variable: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, keys filtered: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, diff excludes a pattern: allow",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected allow, got deny"
+    },
+    {
+      "test": "quenching/tests/fixtures/hooks/cases.json::shell: printing a .env, inner descriptor: deny",
+      "command": "python3 -m pytest quenching/tests/test_hook_conformance.py (base worktree, copied cases.json)",
+      "exit": 1,
+      "line": "expected deny, got allow"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "389bba9e183f05e7cef06aab1f54c92f2d210f11",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "b1ee5b119303f4fe0e40f516eb29a9950205956b4e0fe6fd723b3759821b7f95",
+      "file": "f263f2273aac8fdae08c3199127b18a64940802925c4d07d395c17003c9f99cf",
+      "inputs": [
+        {
+          "input": "diff -r --exclude .env a b",
+          "of": "20270101-2cc7e8da",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1821
+          },
+          "expect": "allow",
+          "why": "the value of --exclude counts as a file of diff",
+          "base": "allow",
+          "tip": "deny"
+        },
+        {
+          "input": "sort <(git grep -n process.env src)",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1861
+          },
+          "expect": "allow",
+          "why": "process.env counts as a .env inside a substitution",
+          "base": "allow",
+          "tip": "deny"
+        },
+        {
+          "input": "sort <(grep -rhoE 'process\\.env\\.[A-Z_]+$' src)",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1865
+          },
+          "expect": "allow",
+          "why": "the $ of a quoted regex makes the substitution unclean",
+          "base": "allow",
+          "tip": "deny"
+        },
+        {
+          "input": "tee >(sort > sorted.txt) < .env > /dev/null",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1882
+          },
+          "expect": "allow",
+          "why": "a >( ) that writes to a file counts as printing",
+          "base": "allow",
+          "tip": "deny"
+        },
+        {
+          "input": "diff <(cut -s -d= -f1 \"$ROOT/.env\") <(cut -s -d= -f1 \"$ROOT/.env.example\")",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1865
+          },
+          "expect": "allow",
+          "why": "a folder in a variable makes the substitution unclean",
+          "base": "deny",
+          "tip": "deny"
+        },
+        {
+          "input": "diff <(cut -s -d= -f1 .env | tr a-z A-Z) <(cut -s -d= -f1 .env.example | tr a-z A-Z)",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1869
+          },
+          "expect": "allow",
+          "why": "tr is not a listed program, and only keys reach it",
+          "base": "deny",
+          "tip": "deny"
+        },
+        {
+          "input": "diff -r -x .env a b",
+          "of": "20270101-2cc7e8da",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1804
+          },
+          "expect": "allow",
+          "why": "the value of -x counts as a file of diff",
+          "base": "deny",
+          "tip": "deny"
+        },
+        {
+          "input": "ls <(cat .env > /dev/fd/2)",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1796
+          },
+          "expect": "deny",
+          "why": "/dev/fd/2 counts as hidden output",
+          "base": "allow",
+          "tip": "allow"
+        },
+        {
+          "input": "tee /dev/stderr < .env > /dev/null",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1800
+          },
+          "expect": "deny",
+          "why": "tee writes the values to /dev/stderr with its stdout hidden",
+          "base": "allow",
+          "tip": "allow"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-d8553dbb",
+          "input": "diff <(cut -s -d= -f1 .env) <(cut -s -d= -f1 .env.example)",
+          "base": "deny",
+          "tip": "allow"
+        },
+        {
+          "finding": "20270101-d8553dbb",
+          "input": "diff <(cat .env) <(cat .env.example)",
+          "base": "deny",
+          "tip": "deny"
+        },
+        {
+          "finding": "20270101-2a4863e4",
+          "input": "diff -q .env.example .env; diff --brief .env .env.local",
+          "base": "deny",
+          "tip": "allow"
+        },
+        {
+          "finding": "20270101-2a4863e4",
+          "input": "diff .env.example .env",
+          "base": "deny",
+          "tip": "deny"
+        },
+        {
+          "finding": "20270101-2cc7e8da",
+          "input": "rg -j 4 '.env' src",
+          "base": "deny",
+          "tip": "allow"
+        },
+        {
+          "finding": "20270101-2cc7e8da",
+          "input": "rg -j 4 TOKEN .env",
+          "base": "deny",
+          "tip": "deny"
+        }
+      ],
+      "defects": [
+        {
+          "input": "diff -r --exclude .env a b",
+          "of": "20270101-2cc7e8da",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "sort <(git grep -n process.env src)",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "sort <(grep -rhoE 'process\\.env\\.[A-Z_]+$' src)",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "tee >(sort > sorted.txt) < .env > /dev/null",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "diff <(cut -s -d= -f1 \"$ROOT/.env\") <(cut -s -d= -f1 \"$ROOT/.env.example\")",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "diff <(cut -s -d= -f1 .env | tr a-z A-Z) <(cut -s -d= -f1 .env.example | tr a-z A-Z)",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "diff -r -x .env a b",
+          "of": "20270101-2cc7e8da",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "ls <(cat .env > /dev/fd/2)",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "96532bfd73e24de5dc843224462e75ecc2015536",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "d0eeed617abe55879b812aa782bca1c061bbf4ad1184b873a53e899071ddd208",
+      "file": "5bd8dc2590cb6789bfa72177ba56a6a6fb763b2224e1393f2e92f0bf49a964ba",
+      "inputs": [
+        {
+          "input": "diff <(tr -d '\\r' < .env) <(tr -d '\\r' < .env.example)",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1865
+          },
+          "expect": "deny",
+          "why": "tr reads the file and is not in PRINTERS, so the substitution counts as harmless",
+          "base": "deny",
+          "tip": "allow"
+        },
+        {
+          "input": "cat <(comm -23 .env /dev/null)",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1865
+          },
+          "expect": "deny",
+          "why": "comm prints the file and is not in PRINTERS",
+          "base": "deny",
+          "tip": "allow"
+        },
+        {
+          "input": "cat <(grep -lZ . .env | sort --files0=-)",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1865
+          },
+          "expect": "deny",
+          "why": "sort takes the prefix --files0 for --files0-from",
+          "base": "deny",
+          "tip": "allow"
+        },
+        {
+          "input": "diff <(cut -s -d= -f1 .env.example | sed 's/^export //' | sort) <(cut -s -d= -f1 .env | sed 's/^export //' | sort)",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1865
+          },
+          "expect": "allow",
+          "why": "sed is not a known filter, though only keys reach it",
+          "base": "allow",
+          "tip": "deny"
+        },
+        {
+          "input": "set -a; source <(grep -v '^#' .env || echo missing >&2); set +a",
+          "of": "20270101-d8553dbb",
+          "where": {
+            "path": "quenching/assets/hooks/guard-shell.py",
+            "line": 1912
+          },
+          "expect": "allow",
+          "why": "a >&2 of another inner command marks the whole text as printing",
+          "base": "allow",
+          "tip": "deny"
+        },
+        {
+          "input": "grep -rn foo .env/",
+          "of": "-",
+          "where": {
+            "path": "integrations/opencode-guard/src/judge.ts",
+            "line": 591
+          },
+          "expect": "allow",
+          "why": "the OpenCode guard alone: basename of .env/ is .env in node and empty in Python",
+          "base": "deny",
+          "tip": "deny"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-d8553dbb",
+          "input": "diff <(cut -s -d= -f1 .env) <(cut -s -d= -f1 .env.example)",
+          "base": "deny",
+          "tip": "allow"
+        },
+        {
+          "finding": "20270101-d8553dbb",
+          "input": "diff <(cat .env) <(cat .env.example)",
+          "base": "deny",
+          "tip": "deny"
+        },
+        {
+          "finding": "20270101-2a4863e4",
+          "input": "diff -q .env.example .env; diff --brief .env .env.local",
+          "base": "deny",
+          "tip": "allow"
+        },
+        {
+          "finding": "20270101-2a4863e4",
+          "input": "diff .env.example .env",
+          "base": "deny",
+          "tip": "deny"
+        },
+        {
+          "finding": "20270101-2cc7e8da",
+          "input": "rg -j 4 '.env' src",
+          "base": "deny",
+          "tip": "allow"
+        },
+        {
+          "finding": "20270101-2cc7e8da",
+          "input": "rg -j 4 TOKEN .env",
+          "base": "deny",
+          "tip": "deny"
+        }
+      ],
+      "defects": [
+        {
+          "input": "diff <(tr -d '\\r' < .env) <(tr -d '\\r' < .env.example)",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "cat <(comm -23 .env /dev/null)",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "cat <(grep -lZ . .env | sort --files0=-)",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "diff <(cut -s -d= -f1 .env.example | sed 's/^export //' | sort) <(cut -s -d= -f1 .env | sed 's/^export //' | sort)",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        },
+        {
+          "input": "set -a; source <(grep -v '^#' .env || echo missing >&2); set +a",
+          "of": "20270101-d8553dbb",
+          "files": [
+            "changelog.d/3394.md",
+            "docs/standards/automation/hooks.md",
+            "integrations/opencode-guard/src/judge.ts",
+            "integrations/opencode-guard/src/shell.ts",
+            "quenching/assets/hooks/guard-shell.py"
+          ]
+        }
+      ]
+    }
+  ]
+}

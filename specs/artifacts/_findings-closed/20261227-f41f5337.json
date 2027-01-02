@@ -1,0 +1,69 @@
+{
+  "id": "20261227-f41f5337",
+  "title": "An unreadable configuration turns a declared leakCheck block into warn",
+  "severity": "medium",
+  "effect": "A repository that declared block lets a leaking commit or push through with only a warning while its quenching.json is broken or unreadable",
+  "recommendation": "Decide whether leak_mode should block when the configuration cannot be read",
+  "source": {
+    "stage": "session",
+    "spec": 3204,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T14:20:32Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3204 merged: an unreadable configuration counts as leakCheck block, and the message names the file",
+    "proof": {
+      "commit": "bd685bcee92461da30dbdfe09d69e70495133261"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T02:35:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T02:30:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T02:35:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3204
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T14:20:32Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T02:35:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3204
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T14:20:32Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3204 merged: an unreadable configuration counts as leakCheck block, and the message names the file",
+        "proof": {
+          "commit": "bd685bcee92461da30dbdfe09d69e70495133261"
+        }
+      },
+      "why": "3204 merged: an unreadable configuration counts as leakCheck block, and the message names the file"
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "id": "20261227-c9670d10",
+  "title": "No command discards a pending note on a milestone, project, objective or step",
+  "severity": "low",
+  "theme": "leak",
+  "effect": "When such a note matches the private denylist the push is blocked, and the only ways out are narrowing the term or deleting the pending ref, which loses every unsent write.",
+  "recommendation": "Add a targeted discard for notes that belong to no spec and name it in the refusal message.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 529
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/cli.py",
+      "line": 948
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2962,
+    "commit": null,
+    "key": "import:2962:f17267612259"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3396
+    },
+    "at": "2027-01-02T06:05:51Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:34Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 2963
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:09:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 2963
+      },
+      "to": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2027-01-01T06:09:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was abandoned"
+    },
+    {
+      "at": "2027-01-02T02:52:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2027-01-01T06:09:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:05:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3396
+        },
+        "at": "2027-01-02T06:05:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

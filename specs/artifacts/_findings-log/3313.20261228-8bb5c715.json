@@ -1,0 +1,79 @@
+{
+  "id": "20261228-8bb5c715",
+  "title": "The pending upgrade action of a deploy made in a slot never reaches the primary checkout, and holds the slot",
+  "severity": "medium",
+  "effect": "After the merge `cq deploy --actions` says nothing pending in the primary checkout, so an action such as 3289-findings-log is forgotten, and `git worktree release` refuses the slot over the ignored file",
+  "recommendation": "Carry the pending actions to the primary checkout when the slot is released or the deploy is merged, or derive them from the versioned manifest, and count the file as regenerable",
+  "where": [
+    {
+      "path": ".agents/.quenching-upgrade.json",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": null,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "cq deploy --target <slot> --write from 14.0.0 to 14.1.0; merge; cq deploy --actions in the primary; cq git worktree release of the slot",
+    "output": "nothing pending; released false: the slot holds ignored files no shared.regenerablePaths entry covers: .agents/.quenching-upgrade.json"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3313
+    },
+    "at": "2026-12-29T00:06:56Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T23:37:45Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3313
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:06:56Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3313
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3313
+        },
+        "at": "2026-12-29T00:06:56Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

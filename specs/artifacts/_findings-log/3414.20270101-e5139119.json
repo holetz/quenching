@@ -1,0 +1,69 @@
+{
+  "id": "20270101-e5139119",
+  "title": "The values of the Postgres address reach psql in its arguments, which the process list shows",
+  "severity": "low",
+  "effect": "A value read from env: by the repository's choice can be read with ps while a command runs, by an agent or another user of the machine.",
+  "recommendation": "Give psql the address through its environment and not through argv",
+  "source": {
+    "stage": "session",
+    "spec": 3399,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3414
+    },
+    "at": "2027-01-02T07:17:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T11:12:12Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:17:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3414
+        },
+        "at": "2027-01-02T07:17:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

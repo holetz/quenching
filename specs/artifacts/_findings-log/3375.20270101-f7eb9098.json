@@ -1,0 +1,79 @@
+{
+  "id": "20270101-f7eb9098",
+  "title": "The memory fake keeps a configuration write that it refused",
+  "severity": "low",
+  "effect": "A text that is not valid UTF-8 raises after the fake stored it, so every later read_config of that fake fails; git keeps nothing. The equality suite judges all or none with this fake.",
+  "recommendation": "Compute the versions before _replace in _land, and add the case to _store_cases.py",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/memory.py",
+      "line": 126
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3383,
+    "commit": "df01f11c5f56d7cc07cc74a9925d0fce3643c703",
+    "key": null
+  },
+  "repro": {
+    "command": "write_config({'k': '\\udcff'}) then read_config() on GitBackend and MemoryBackend",
+    "output": "git: UnicodeEncodeError, then {}; memory: UnicodeEncodeError, then UnicodeEncodeError again"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-01T09:22:31Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "fixed",
+    "proof": {
+      "commit": "dd5939c6d37f4d81031b704fa901c3c8a8f58232"
+    }
+  },
+  "history": [
+    {
+      "at": "2027-01-01T09:15:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T09:15:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T09:15:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3375
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T09:22:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T09:15:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3375
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-01T09:22:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "fixed",
+        "proof": {
+          "commit": "dd5939c6d37f4d81031b704fa901c3c8a8f58232"
+        }
+      },
+      "why": "fixed"
+    }
+  ]
+}

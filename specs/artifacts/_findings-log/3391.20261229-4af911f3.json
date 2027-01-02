@@ -1,0 +1,121 @@
+{
+  "id": "20261229-4af911f3",
+  "title": "A clone with a global pushInsteadOf can never settle 3127 and 3289, and the refusal does not name the cause",
+  "severity": "low",
+  "effect": "Pushing https remotes over ssh is a fairly common setting; there the store checks stay unknown, no declaration ends them, and a person with one machine must lift the setting or ask from another clone",
+  "recommendation": "Name pushInsteadOf in the refusal, or accept two addresses with the same host and path",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/proven_no.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3325,
+    "commit": "a4080e1caf2e10c05cc33a11be38edf564f473c1",
+    "key": null
+  },
+  "repro": {
+    "command": "git config --global url.ssh://git@host/.pushInsteadOf https://host/; cq specs findings-log",
+    "output": "exit 2 sp-clone-unsure, one address to fetch and to push"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3391
+    },
+    "at": "2027-01-01T09:25:16Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T02:51:33Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3346
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T18:07:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3346
+      },
+      "to": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T18:07:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was abandoned"
+    },
+    {
+      "at": "2027-01-01T08:30:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T18:07:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3391
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T09:25:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3391
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3391
+        },
+        "at": "2027-01-01T09:25:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

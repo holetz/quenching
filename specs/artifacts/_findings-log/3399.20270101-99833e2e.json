@@ -1,0 +1,69 @@
+{
+  "id": "20270101-99833e2e",
+  "title": "An agent can add a host to the person's Postgres credential with cq config set",
+  "severity": "medium",
+  "effect": "An agent that follows the command in the sp-credential-host refusal would let the password go to a host the person never read",
+  "recommendation": "Refuse a write of specs.credential.postgres.host in an agent's run, as the role keys are refused (cq-config-role-agent)",
+  "source": {
+    "stage": "build",
+    "spec": 3376,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3399
+    },
+    "at": "2027-01-01T11:49:12Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T11:08:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T11:00:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T11:08:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3399
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T11:49:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T11:08:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3399
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3399
+        },
+        "at": "2027-01-01T11:49:12Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

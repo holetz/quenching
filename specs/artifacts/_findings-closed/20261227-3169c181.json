@@ -1,0 +1,48 @@
+{
+  "id": "20261227-3169c181",
+  "title": "Half 3 does not see a renamed or deleted standard still cited short",
+  "severity": "low",
+  "effect": "A shipped file can cite by file name or short path a standard this repository renamed or deleted, and a target reader is sent to nothing",
+  "recommendation": "Add to half 3 the names git log --diff-filter=DR gives for docs/standards; 0.06 s, full history, CLAUDE.md and log.md excluded",
+  "where": [
+    {
+      "path": "quenching/assets/checks/citation-check.sh",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3217,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T18:37:59Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Measured on develop 16e699fb42: refusing a short path whose folder exists and whose file does not gives 22 refusals, 0 true and 22 false (10 templates, 9 standards of a target, 3 examples)"
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:37:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:11:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T18:37:59Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Measured on develop 16e699fb42: refusing a short path whose folder exists and whose file does not gives 22 refusals, 0 true and 22 false (10 templates, 9 standards of a target, 3 examples)"
+      },
+      "why": "Measured on develop 16e699fb42: refusing a short path whose folder exists and whose file does not gives 22 refusals, 0 true and 22 false (10 templates, 9 standards of a target, 3 examples)"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "20261228-5b30ed43",
+  "title": "Previous project is drawn for an instant under the new project's address after a creation",
+  "severity": "low",
+  "effect": "A person who creates a project briefly sees the previous one under the new address; no button acted on another project",
+  "recommendation": "Show loading from the moment a creation picks the new address, before the hash change is read",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/projeto.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3255,
+    "commit": "28005486ff",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:31Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T11:35:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+      },
+      "why": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+    }
+  ]
+}

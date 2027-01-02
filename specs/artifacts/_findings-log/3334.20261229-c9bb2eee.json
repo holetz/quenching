@@ -1,0 +1,100 @@
+{
+  "id": "20261229-c9bb2eee",
+  "title": "The Times mode of the Gantt keeps a feature for a story of another team",
+  "severity": "medium",
+  "effect": "With team and another filter on, Times lists a feature that no chosen spec matches, while the Board and Epicos show nothing",
+  "recommendation": "Test every line, and the stories that keep a feature, against all the filters, the one that picks the group included",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+      "line": 150
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3329,
+    "commit": "d4d9c6d9986c2caa5163f80d768a862dbce8839c",
+    "key": null
+  },
+  "repro": {
+    "command": "feature of team core with no owner holding a story of team web and owner ana; Times with team=core and owner=ana",
+    "output": "Core: [the feature]; Board and Epicos: nothing"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3334
+    },
+    "at": "2026-12-29T05:11:48Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T04:16:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T04:16:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T04:16:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3332
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T04:40:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T04:16:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3332
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T04:40:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3334
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T05:11:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T04:40:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3334
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3334
+        },
+        "at": "2026-12-29T05:11:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

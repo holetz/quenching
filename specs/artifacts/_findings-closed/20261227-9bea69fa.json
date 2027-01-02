@@ -1,0 +1,75 @@
+{
+  "id": "20261227-9bea69fa",
+  "title": "Dropping the holder's refused write leaves one session counted in two specs",
+  "severity": "medium",
+  "effect": "When the holder's record changes on the remote between a take-back and its push, the refusal suggests specs push --drop; dropping the holder sends only the taker, and the session's time stays in both records. Measuring again does not repair it.",
+  "recommendation": "Let the taker's later measure also clear a session it already holds from the other record, or make the two writes of one take-back drop together.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3190,
+    "commit": "8adb2851f3",
+    "key": "3190-drop-double"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:01:44Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A take-back leaves the holder's kept entries as they were; the dry run shows every changed field on every spec; a refused push with --drop leaves no session in two records",
+    "proof": {
+      "spec": 3237
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:44:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:40:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T18:44:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3237
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:01:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T18:44:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3237
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:01:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A take-back leaves the holder's kept entries as they were; the dry run shows every changed field on every spec; a refused push with --drop leaves no session in two records",
+        "proof": {
+          "spec": 3237
+        }
+      },
+      "why": "A take-back leaves the holder's kept entries as they were; the dry run shows every changed field on every spec; a refused push with --drop leaves no session in two records"
+    }
+  ]
+}

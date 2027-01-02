@@ -1,0 +1,75 @@
+{
+  "id": "20261228-a6facdc2",
+  "title": "link move from the MCP server refuses a claim of its own session, having no session id",
+  "severity": "low",
+  "effect": "a PO running link_move over a spec this same session claimed is told another session holds it",
+  "recommendation": "give link move the caller's session, as claim_acquire takes it",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/epic.py",
+      "line": 757
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3265,
+    "commit": "aef2d595fed093f3f0b9f17e0433fc41e62e62b9",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3341
+    },
+    "at": "2026-12-29T19:41:52Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T12:06:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:41:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3341
+        },
+        "at": "2026-12-29T19:41:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "20261227-537d64ec",
+  "title": "Quota band in the TUI does not retry a failed first request",
+  "severity": "low",
+  "theme": "quota",
+  "effect": "If the plugin is still loading on a new server, the user sees no quota band until a change event or the next minute-long refresh.",
+  "recommendation": "Retry the initial state request a few times with a short delay when it fails, before falling back to the periodic refresh.",
+  "where": [
+    {
+      "path": "integrations/opencode-quota/src/tui.tsx",
+      "line": 41
+    },
+    {
+      "path": "integrations/opencode-quota/src/tui.tsx",
+      "line": 6
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3064,
+    "commit": null,
+    "key": "import:3064:2a9a5eb945e9"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+      },
+      "why": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+    }
+  ]
+}

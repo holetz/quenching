@@ -1,0 +1,78 @@
+{
+  "id": "20261227-ebf943ac",
+  "title": "cq doctor reports the controls as known while an unreadable legacy configuration makes the identity check refuse",
+  "severity": "low",
+  "theme": "identity",
+  "effect": "With .claude/quenching.json unreadable beside a valid .agents/quenching.json, cq doctor lists the controls of the current file as known, and the identity check refuses every commit",
+  "recommendation": "Make declared_controls ask passed_over_config too and show the controls as unknown, naming the legacy file",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/governance.py",
+      "line": 73
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3212,
+    "commit": null,
+    "key": "3212-doctor-legacy-unreadable"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3337
+    },
+    "at": "2026-12-29T17:16:55Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:44:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T15:41:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3337,
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T17:16:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3337,
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3337
+        },
+        "at": "2026-12-29T17:16:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

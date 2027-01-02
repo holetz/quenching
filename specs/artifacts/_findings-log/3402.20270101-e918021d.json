@@ -1,0 +1,100 @@
+{
+  "id": "20270101-e918021d",
+  "title": "Postgres refuses a very long heading with a message about a btree index",
+  "severity": "low",
+  "effect": "A spec with a heading of some 2,700 bytes or more cannot be written or moved to Postgres, and the refusal names an index.",
+  "recommendation": "Key by position or by a hash of the heading, or refuse with a message that names the heading",
+  "where": [
+    {
+      "path": "quenching/assets/specs/postgres/0001-store.sql",
+      "line": 45
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3375,
+    "commit": "09f8d3b63c49d347d10f07c61fffe77e13db0be4",
+    "key": null
+  },
+  "repro": {
+    "command": "write a spec with a random heading of 4,000 characters",
+    "output": "sp-pg-denied: index row size 4040 exceeds btree version 4 maximum 2704 for index spec_section_pkey"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3402
+    },
+    "at": "2027-01-01T13:09:05Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T10:12:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:12:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T12:35:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T13:09:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3402
+        },
+        "at": "2027-01-01T13:09:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

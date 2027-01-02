@@ -1,0 +1,83 @@
+{
+  "id": "20261228-efd42903",
+  "title": "One arrow key in the selection bar of the Portfólio erases the owner of every selected spec",
+  "severity": "high",
+  "effect": "On Linux and Windows a closed native list changes on ArrowDown, and the bar writes on change: Sem responsável is saved to all the selected specs with no confirmation. Team uses the same code.",
+  "recommendation": "Never write on the change of a list: choose first, then apply with a button.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio.js",
+      "line": 161
+    },
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio.js",
+      "line": 163
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "de8296396dda56be9fad7e772d18f6f745b3452f",
+    "key": null
+  },
+  "repro": {
+    "command": "select two specs with an owner, Tab to Responsável, press ArrowDown once",
+    "output": "both specs saved with no owner; the bar closes"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T15:57:16Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "done",
+    "proof": {
+      "spec": 3279
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T15:33:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:33:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T15:33:59Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3279
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T15:57:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T15:33:59Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3279
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T15:57:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "done",
+        "proof": {
+          "spec": 3279
+        }
+      },
+      "why": "done"
+    }
+  ]
+}

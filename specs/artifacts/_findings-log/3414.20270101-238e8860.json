@@ -1,0 +1,75 @@
+{
+  "id": "20270101-238e8860",
+  "title": "A Postgres writer can set a spec's card number, and the next writer updates that tracker item with their own credential",
+  "severity": "low",
+  "effect": "Someone with write access to the database can have another person's tracker credential rewrite an unrelated issue.",
+  "recommendation": "Before updating, check that the item carries the quenching card marker or was just adopted.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/postgres.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3377,
+    "commit": "cd3e0920c36242563844e3d029430542e8e61bd1",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3414
+    },
+    "at": "2027-01-02T07:17:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T13:41:38Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:17:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3414
+        },
+        "at": "2027-01-02T07:17:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

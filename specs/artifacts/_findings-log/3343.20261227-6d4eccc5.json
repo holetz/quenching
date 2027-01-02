@@ -1,0 +1,75 @@
+{
+  "id": "20261227-6d4eccc5",
+  "title": "The write turn can be held during a fetch of a partial clone or a reference-transaction hook",
+  "severity": "low",
+  "effect": "spec-backend.md says it is never held over the network; in a partial clone a local write fetches while holding it. Other writers wait at most 10 s. The Windows lock has no test run either.",
+  "recommendation": "Correct the sentence, and put test_specs_write_turn in the Windows job list.",
+  "where": [
+    {
+      "path": "docs/standards/architecture/spec-backend.md",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3247,
+    "commit": "fa2d47b4b7",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3343
+    },
+    "at": "2027-01-01T06:24:06Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T23:03:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:24:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3343
+        },
+        "at": "2027-01-01T06:24:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

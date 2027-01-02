@@ -1,0 +1,42 @@
+{
+  "id": "20261227-c062e6e7",
+  "title": "opencode-guard: judging a command grows faster than its number of heredocs",
+  "severity": "low",
+  "effect": "Five times the heredocs cost 10 to 12 times the CPU, about 3 s at 200 heredocs of 500 lines.",
+  "recommendation": "Profile judgeShell over many heredocs the regex does not close and remove the superlinear step.",
+  "source": {
+    "stage": "build",
+    "spec": 3207,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T18:32:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "About 3 s, and only at 200 heredocs of 500 lines, which no real command reaches"
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:32:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:07:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T18:32:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "About 3 s, and only at 200 heredocs of 500 lines, which no real command reaches"
+      },
+      "why": "About 3 s, and only at 200 heredocs of 500 lines, which no real command reaches"
+    }
+  ]
+}

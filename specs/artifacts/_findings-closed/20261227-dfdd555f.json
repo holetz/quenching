@@ -1,0 +1,80 @@
+{
+  "id": "20261227-dfdd555f",
+  "title": "In non-Python projects any language's test runner counts as the CI gate",
+  "severity": "low",
+  "theme": "proof",
+  "effect": "A mixed non-Python repository that tests only its secondary language in CI is reported as gated while the main suite never runs.",
+  "recommendation": "Match CI runners against the language of the project's own manifest, or state this limit in the proof report.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/proof/ci.py",
+      "line": 116
+    },
+    {
+      "path": "quenching/assets/bin/quenching/proof/ci.py",
+      "line": 72
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3167,
+    "commit": null,
+    "key": "import:3167:69714b442375"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:28:07Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The report now states the limit: the CI gate is undetermined when the root holds manifests of several languages and CI does not run the declared ci scope.",
+    "proof": {
+      "spec": 3228
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:25:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3228
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:28:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3228
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:28:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The report now states the limit: the CI gate is undetermined when the root holds manifests of several languages and CI does not run the declared ci scope.",
+        "proof": {
+          "spec": 3228
+        }
+      },
+      "why": "The report now states the limit: the CI gate is undetermined when the root holds manifests of several languages and CI does not run the declared ci scope."
+    }
+  ]
+}

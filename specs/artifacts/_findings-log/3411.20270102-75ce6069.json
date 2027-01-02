@@ -1,0 +1,79 @@
+{
+  "id": "20270102-75ce6069",
+  "title": "Reading a branch that names postgres locks a clone that is only on git out of its specs",
+  "severity": "medium",
+  "effect": "One cq command in the tree of a pull request that tries Postgres, with no database reached, and every worktree of the clone is refused from then on, after the branch is deleted too.",
+  "recommendation": "Write the mark only after the Postgres store opened for this repository, or after a move",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 298
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3408,
+    "commit": "68a9e2d6fa19bd1d9d6648345e5c7a2aefa47139",
+    "key": null
+  },
+  "repro": {
+    "command": "a git repository with spec 1 and no file; a linked worktree whose file names postgres at port 1: cq config show; remove it; cq specs list",
+    "output": "this clone kept its specs in Postgres, rc 2"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3411
+    },
+    "at": "2027-01-02T02:43:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T01:53:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T01:53:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T01:53:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3411
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:43:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T01:53:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3411
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3411
+        },
+        "at": "2027-01-02T02:43:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

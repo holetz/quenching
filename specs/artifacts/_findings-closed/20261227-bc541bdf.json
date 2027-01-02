@@ -1,0 +1,75 @@
+{
+  "id": "20261227-bc541bdf",
+  "title": "The Portfolio counts only the epic's own unread task lines, not those of its features",
+  "severity": "medium",
+  "effect": "With an unread task line in a feature, the epic screen shows a floor, but the Portfolio count and progress card look complete and the bell and home can say nothing waits",
+  "recommendation": "Make the Portfolio summary read the unread lines of the epic's features by the same rule as the epic screen, with one test",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+      "line": 222
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3136,
+    "commit": null,
+    "key": "3136-portfolio-feature-lines-v2"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T01:13:21Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The Portfólio counts the unread task lines of an epic's features (spec 3150, PR 1621)",
+    "proof": {
+      "commit": "a8e9f58d711fe7a7c17181c189139165fc9e2231"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T00:32:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:25:21Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T00:32:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3150
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T01:13:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T00:32:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3150
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T01:13:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The Portfólio counts the unread task lines of an epic's features (spec 3150, PR 1621)",
+        "proof": {
+          "commit": "a8e9f58d711fe7a7c17181c189139165fc9e2231"
+        }
+      },
+      "why": "The Portfólio counts the unread task lines of an epic's features (spec 3150, PR 1621)"
+    }
+  ]
+}

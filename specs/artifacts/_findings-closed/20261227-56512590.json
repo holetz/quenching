@@ -1,0 +1,69 @@
+{
+  "id": "20261227-56512590",
+  "title": "The portal's discovery form is labelled Descoberta but writes a PO note or a decision line",
+  "severity": "low",
+  "effect": "A person thinks a discovery was added to the spec while the text became a note.",
+  "recommendation": "Rename the label and the success notice after what is written.",
+  "source": {
+    "stage": "session",
+    "spec": 3154,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:02:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected by spec 3214, merged in #1668",
+    "proof": {
+      "spec": 3214
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:33:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:07:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:33:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3214
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:02:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:33:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3214
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:02:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected by spec 3214, merged in #1668",
+        "proof": {
+          "spec": 3214
+        }
+      },
+      "why": "corrected by spec 3214, merged in #1668"
+    }
+  ]
+}

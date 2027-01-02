@@ -1,0 +1,69 @@
+{
+  "id": "20261229-d3ddd3ee",
+  "title": "protect-branches and the commit-msg hook stop judging when quenching.json is lost from the working tree",
+  "severity": "low",
+  "effect": "With the configuration file gone and tracked by HEAD, protectBranches and subjectPatterns judge nothing, so a direct commit on a protected branch passes; cq doctor also reports those controls as not declared",
+  "recommendation": "Read the version at HEAD in those hook bodies and in declared_controls, as the identity and leak checks do",
+  "source": {
+    "stage": "build",
+    "spec": 3337,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3389
+    },
+    "at": "2027-01-01T10:28:02Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T17:01:08Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3389
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T10:28:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3389
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3389
+        },
+        "at": "2027-01-01T10:28:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "id": "20270102-153c807a",
+  "title": "A running MCP server takes a changed idleSeconds only after a restart",
+  "severity": "low",
+  "effect": "The key of the store kept in memory leaves the idle time out: 0 to 1 leaves the connection open, 1 to 0 still closes it, until the server starts again. New with spec 3419.",
+  "recommendation": "Put the idle time in the key, or say in the how-to that a restart is needed",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/postgres.py",
+      "line": 1326
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3419,
+    "commit": "167fd625919b7454a9b369f3f5739b3ddf072e10",
+    "key": null
+  },
+  "repro": {
+    "command": "cq mcp with idleSeconds 0, one call, change it to 1, one call, wait 3 s",
+    "output": "1 connection open"
+  },
+  "status": {
+    "state": "spec",
+    "at": "2027-01-02T16:41:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "ref": 3428
+  },
+  "history": [
+    {
+      "at": "2027-01-02T16:41:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T11:12:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T16:41:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    }
+  ]
+}

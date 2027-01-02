@@ -1,0 +1,79 @@
+{
+  "id": "20270102-f652e8ed",
+  "title": "A .claude/quenching.json created during a move gets the backend key and no address",
+  "severity": "low",
+  "effect": "The move says ok and the next command answers sp-store-invalid.",
+  "recommendation": "Write only the file that was read before the copy",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/move_store.py",
+      "line": 440
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3410,
+    "commit": "68a9e2d6fa19bd1d9d6648345e5c7a2aefa47139",
+    "key": null
+  },
+  "repro": {
+    "command": "a .claude/quenching.json created while cq specs move-store --to postgres --write runs",
+    "output": "ok; then sp-store-invalid"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3411
+    },
+    "at": "2027-01-02T02:43:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T01:53:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T01:53:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T01:53:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3411
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:43:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T01:53:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3411
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3411
+        },
+        "at": "2027-01-02T02:43:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

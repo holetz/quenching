@@ -1,0 +1,48 @@
+{
+  "id": "20261227-391328e5",
+  "title": "proof run: PowerShell -Command still takes the task target as its whole script",
+  "severity": "low",
+  "effect": "A repository that declares 'pwsh -Command <path>' as its task scope runs the target as PowerShell code.",
+  "recommendation": "Refuse the slot as the whole script of pwsh/powershell too, or say in proof-front.md that only POSIX shells are read.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/proof/run.py",
+      "line": 87
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3186,
+    "commit": "1bc1144c90597c1b3596d773f28951a5a60148e0",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:04:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

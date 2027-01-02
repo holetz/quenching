@@ -1,0 +1,88 @@
+{
+  "id": "20261227-65a22b43",
+  "title": "Router migration can delete shortcut content and groups members whose hooks stop working",
+  "severity": "medium",
+  "theme": "components",
+  "effect": "Applying a router may remove a shortcut skill's own instructions or scripts once the router table and a same-named reference exist. A member that declares hooks becomes a reference and silently loses that behaviour.",
+  "recommendation": "Report a conflict when a member of an existing router has extra files or a body beyond a plain shortcut, and when a member of a new router declares hooks. Add tests for both cases.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 350
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 741
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 954
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 678
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2173,
+    "commit": null,
+    "key": "import:2173:65e2b20bb4ce"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:14:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Grouping refuses, with nothing written, what it would lose: an instruction in a shortcut, a hook, a link, an agent that preloads the member",
+    "proof": {
+      "spec": 3226
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:35:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3226
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:14:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3226
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:14:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Grouping refuses, with nothing written, what it would lose: an instruction in a shortcut, a hook, a link, an agent that preloads the member",
+        "proof": {
+          "spec": 3226
+        }
+      },
+      "why": "Grouping refuses, with nothing written, what it would lose: an instruction in a shortcut, a hook, a link, an agent that preloads the member"
+    }
+  ]
+}

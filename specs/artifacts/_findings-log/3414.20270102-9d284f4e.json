@@ -1,0 +1,79 @@
+{
+  "id": "20270102-9d284f4e",
+  "title": "The step that filters the views drops the options an administrator set on one",
+  "severity": "low",
+  "effect": "security_barrier=true on quenching_v1.spec is gone after the step; grants and comments stay.",
+  "recommendation": "Put the options back, or say it in the how-to",
+  "where": [
+    {
+      "path": "quenching/assets/specs/postgres/0005-open-views.sql",
+      "line": 5
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3410,
+    "commit": "68a9e2d6fa19bd1d9d6648345e5c7a2aefa47139",
+    "key": null
+  },
+  "repro": {
+    "command": "alter view quenching_v1.spec set (security_barrier=true); cq specs database prepare --write",
+    "output": "reloptions empty"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3414
+    },
+    "at": "2027-01-02T07:17:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T01:53:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:17:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3414
+        },
+        "at": "2027-01-02T07:17:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20270102-515f0702",
+  "title": "In a part of a monorepo the refusal of the mark does not name the folder of the file",
+  "severity": "low",
+  "effect": "It says that .agents/quenching.json is not there, while the one of the top is.",
+  "recommendation": "Name the file from the top of the repository",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/store_mark.py",
+      "line": 85
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3408,
+    "commit": "68a9e2d6fa19bd1d9d6648345e5c7a2aefa47139",
+    "key": null
+  },
+  "repro": {
+    "command": "a part on Postgres loses its file; cq specs list in the part",
+    "output": ".agents/quenching.json is not there"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3411
+    },
+    "at": "2027-01-02T02:43:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T01:53:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T01:53:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T01:53:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3411
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:43:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T01:53:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3411
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3411
+        },
+        "at": "2027-01-02T02:43:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

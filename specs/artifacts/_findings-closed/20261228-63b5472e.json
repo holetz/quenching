@@ -1,0 +1,48 @@
+{
+  "id": "20261228-63b5472e",
+  "title": "Portal: a malformed origin address makes the detail reads answer 500",
+  "severity": "low",
+  "effect": "commit_base raises ValueError on an ssh origin whose user holds a stray bracket, or on fullwidth slash or colon in the login; the story and epic detail then does not open. No credential is exposed.",
+  "recommendation": "Catch ValueError in commit_base (common/remote.py) and return an empty base, with a test",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/remote.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3035,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-28T16:20:51Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "not-reproduced"
+  },
+  "history": [
+    {
+      "at": "2026-12-28T16:20:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T14:37:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-28T16:20:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "not-reproduced"
+      },
+      "why": "not-reproduced"
+    }
+  ]
+}

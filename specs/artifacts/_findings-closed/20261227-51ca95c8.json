@@ -1,0 +1,57 @@
+{
+  "id": "20261227-51ca95c8",
+  "title": "Generator-without-files warning also fires on epic member items",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Authors of an epic get a false warning on a member line whose title merely mentions a generator or mirror, although that line builds nothing and has no files to declare.",
+  "recommendation": "Skip rows whose kind is link in the sp-generator-no-files loop, and add a test with a member item whose title matches the generator pattern.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/validate.py",
+      "line": 622
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/validate.py",
+      "line": 45
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/parse/tasks.py",
+      "line": 418
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2063,
+    "commit": null,
+    "key": "import:2063:d0fe554cd77e"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:37:01Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

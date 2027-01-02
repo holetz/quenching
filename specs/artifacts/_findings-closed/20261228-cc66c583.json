@@ -1,0 +1,49 @@
+{
+  "id": "20261228-cc66c583",
+  "title": "The text filter of the findings screen lost its value once on back and on a saved link",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "In one browser run, lib/c++ typed in the text filter did not come back on back nor on the saved link; it did not recur in two full reruns, so the cause is not known",
+  "recommendation": "Look for a change of screen that comes before the address is written after typing, and test typing followed at once by leaving the screen",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/tarefas/findings.js",
+      "line": 39
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3254,
+    "commit": "6b93c53753b3190580e1693e0359a4953016edfc",
+    "key": "3254-filter-lost-once"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T02:01:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+      },
+      "why": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+    }
+  ]
+}

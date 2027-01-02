@@ -1,0 +1,75 @@
+{
+  "id": "20270101-a5df010a",
+  "title": "A promotion to remote:<name> opens its pull request with no remote, in the repository the provider CLI picks",
+  "severity": "low",
+  "effect": "A person promoting to a remote that is another repository gets the branch pushed there and the PR opened, or refused, elsewhere",
+  "recommendation": "Give pr create and pr merge the remote, or say in promote.md that remote:<name> must name the repository of the PR",
+  "where": [
+    {
+      "path": "quenching/skills/quenching-git/references/promote.md",
+      "line": 119
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3391,
+    "commit": "d55cf8fbab71d68b994fa0f9299e9564f8bcebb8",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3416
+    },
+    "at": "2027-01-02T06:08:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T08:59:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:08:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3416
+        },
+        "at": "2027-01-02T06:08:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

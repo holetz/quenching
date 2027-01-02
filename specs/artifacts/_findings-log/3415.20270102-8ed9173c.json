@@ -1,0 +1,79 @@
+{
+  "id": "20270102-8ed9173c",
+  "title": "A database that goes away after the copy of a move to git is answered with nothing was moved",
+  "severity": "low",
+  "effect": "The branch already holds the copy, in receiving. A second run ends the move.",
+  "recommendation": "Say what is there by the step that was reached, and not by the end of the message",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/move_store.py",
+      "line": 219
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3411,
+    "commit": "06fb99ba9a9d8153a82bf36e7d3cae859fc7f3fe",
+    "key": null
+  },
+  "repro": {
+    "command": "cq specs move-store --to git --write; the server stops after the copy",
+    "output": "nothing was read or written, nothing was moved"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3415
+    },
+    "at": "2027-01-02T06:34:15Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T02:41:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:34:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3415
+        },
+        "at": "2027-01-02T06:34:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

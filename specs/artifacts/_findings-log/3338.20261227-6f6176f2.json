@@ -1,0 +1,71 @@
+{
+  "id": "20261227-6f6176f2",
+  "title": "The portal server prints git's own error text on its error stream",
+  "severity": "low",
+  "effect": "When a refresh fails, the line on the server's stream carries the exception's text, which can hold git's message with the remote's address, into the logs of whoever hosts the portal",
+  "recommendation": "Print the refusal code or the exception type alone, as the hosted write line does",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+      "line": 386
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3080,
+    "commit": "52500d1e73bc697ff75648f642b39ab676cd27f2",
+    "key": "3080-git-text-on-stream"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T17:22:22Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Does not reproduce: git text passes without_credentials where git runs and a failed fetch is kept as a notice, never printed; a run with a fake token in the remote URL printed nothing on the server stream"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:44:49Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T15:15:44Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:49Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3338,
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T17:22:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:49Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3338,
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T17:22:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Does not reproduce: git text passes without_credentials where git runs and a failed fetch is kept as a notice, never printed; a run with a fake token in the remote URL printed nothing on the server stream"
+      },
+      "why": "Does not reproduce: git text passes without_credentials where git runs and a failed fetch is kept as a notice, never printed; a run with a fake token in the remote URL printed nothing on the server stream"
+    }
+  ]
+}

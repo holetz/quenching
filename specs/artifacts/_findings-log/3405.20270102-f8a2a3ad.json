@@ -1,0 +1,79 @@
+{
+  "id": "20270102-f8a2a3ad",
+  "title": "Terminal escape sequences in the text of a request reach the terminal of who reads the spec",
+  "severity": "low",
+  "effect": "A person who may send a request or a capture, on a hosted portal too, can write to the clipboard or clear the screen of whoever runs cq specs show on it. Older than spec 3366, which adds a route.",
+  "recommendation": "Escape the control characters other than tab and line break when a text of the store is printed to a terminal",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/requests.py",
+      "line": 59
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3366,
+    "commit": "7447e8dc4e6e66c20d0bb7d826f0fa59cd64238e",
+    "key": null
+  },
+  "repro": {
+    "command": "solicitacoes/send with an OSC 52 sequence in need; cq specs show 2 --full on a terminal",
+    "output": "the OSC 52 and the clear-screen sequences are printed as they are"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3405
+    },
+    "at": "2027-01-02T04:28:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T02:49:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3405
+        },
+        "at": "2027-01-02T04:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

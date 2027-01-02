@@ -1,0 +1,75 @@
+{
+  "id": "20261227-0a2072de",
+  "title": "agent-time --all reports a computed value as what the holder had before a move",
+  "severity": "low",
+  "effect": "When the holder also gains a session in the same run, the moved row shows the computed total and not the stored one; the stored records are right.",
+  "recommendation": "Fill was from the stored record.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3190,
+    "commit": "8adb2851f3",
+    "key": "3190-all-was"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:01:44Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A take-back leaves the holder's kept entries as they were; the dry run shows every changed field on every spec; a refused push with --drop leaves no session in two records",
+    "proof": {
+      "spec": 3237
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:49:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:40:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T18:49:48Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3237
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:01:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T18:49:48Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3237
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:01:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A take-back leaves the holder's kept entries as they were; the dry run shows every changed field on every spec; a refused push with --drop leaves no session in two records",
+        "proof": {
+          "spec": 3237
+        }
+      },
+      "why": "A take-back leaves the holder's kept entries as they were; the dry run shows every changed field on every spec; a refused push with --drop leaves no session in two records"
+    }
+  ]
+}

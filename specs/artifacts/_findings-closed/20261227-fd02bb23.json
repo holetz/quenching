@@ -1,0 +1,80 @@
+{
+  "id": "20261227-fd02bb23",
+  "title": "Missing-floor finding hits non-Python projects that the ratchet cannot measure",
+  "severity": "medium",
+  "theme": "proof",
+  "effect": "A project in another language is told it lacks a coverage floor, yet the tool only reads coverage.py output, leaving a manual floor file as the way out.",
+  "recommendation": "Either skip the finding when the runner is not Python or teach the ratchet to read other coverage formats.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/proof/checks.py",
+      "line": 89
+    },
+    {
+      "path": "quenching/assets/bin/quenching/proof/ratchet.py",
+      "line": 140
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3167,
+    "commit": null,
+    "key": "import:3167:1a81d87c5d9f"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:28:00Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A repository with no Python, no floor and no coverage artifact gets a note instead of the error; any Python or an artifact keeps the error.",
+    "proof": {
+      "spec": 3228
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:25:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3228
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:28:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3228
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:28:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A repository with no Python, no floor and no coverage artifact gets a note instead of the error; any Python or an artifact keeps the error.",
+        "proof": {
+          "spec": 3228
+        }
+      },
+      "why": "A repository with no Python, no floor and no coverage artifact gets a note instead of the error; any Python or an artifact keeps the error."
+    }
+  ]
+}

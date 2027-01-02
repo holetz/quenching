@@ -1,0 +1,79 @@
+{
+  "id": "20261229-a66d876a",
+  "title": "released is accepted with the work missing when the work-items line uses 'and', ';' or 'AB#'",
+  "severity": "low",
+  "effect": "Regression of 3339 against 14.2.0: under selective promotion the inventory loses the id written in one of these forms, and the stamp says released while the primary lacks the work",
+  "recommendation": "Accept ';', 'and' and the AB# prefix inside the list, and end the list at anything else",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/workref.py",
+      "line": 29
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3355,
+    "commit": "0c232e86dcee0aa288595e6bcf7179f4a16a6f2f",
+    "key": null
+  },
+  "repro": {
+    "command": "selective repository, develop ahead of main, merges with bodies 'Related work items: AB#13' and 'Related work items: #15 and #14'; cq git inventory, then the released stamp of 13 and 14",
+    "output": "14.2.0: sp-released-not-on-primary for both; 0c232e86dc: accepted for both"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3356
+    },
+    "at": "2026-12-29T18:06:02Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T17:50:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T17:49:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T17:50:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3356
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T18:06:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T17:50:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3356
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3356
+        },
+        "at": "2026-12-29T18:06:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

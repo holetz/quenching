@@ -1,0 +1,69 @@
+{
+  "id": "20261228-afcc7b58",
+  "title": "The progress chart of a portal detail reads \"1 bloqueadas\" for a single blocked item",
+  "severity": "low",
+  "effect": "A portal reader sees a plural word for one blocked story or task",
+  "recommendation": "Give the chart legend a singular form for a count of one",
+  "source": {
+    "stage": "review",
+    "spec": 3275,
+    "commit": "e98cd11b210015d8b949c784c03877776aff9611",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:00Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+    "proof": {
+      "spec": 3288
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T17:54:53Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T16:59:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T17:54:53Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T17:54:53Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+        "proof": {
+          "spec": 3288
+        }
+      },
+      "why": "the controls lead where they say and the milestone owner is written in the portal, PR 1739"
+    }
+  ]
+}

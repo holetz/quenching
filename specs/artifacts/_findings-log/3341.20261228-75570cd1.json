@@ -1,0 +1,79 @@
+{
+  "id": "20261228-75570cd1",
+  "title": "An unreadable closed finding outside the log sends its reader to a doctor that says nothing",
+  "severity": "low",
+  "effect": "findings <id> of a dismissed one whose file is damaged ends in sp-element-unreadable and names cq specs doctor, which reads the open folder and the log only",
+  "recommendation": "Have the error name the file, or let doctor read one closed file when it is asked for by id",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/doctor.py",
+      "line": 276
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3309,
+    "commit": "984832b",
+    "key": null
+  },
+  "repro": {
+    "command": "dismiss a finding, replace its _findings-closed file by 'no json', cq specs findings <id>, cq specs doctor",
+    "output": "sp-element-unreadable, points to doctor; doctor names nothing (base 8935a97a40 and 984832b)"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3341
+    },
+    "at": "2026-12-29T19:41:52Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T23:54:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:41:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3341
+        },
+        "at": "2026-12-29T19:41:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20270101-36e4221c",
+  "title": "A repository can make cq print the value of any environment variable in the refusal of a Postgres host",
+  "severity": "medium",
+  "effect": "With host set to env:OTHER_SECRET in a cloned repository, any cq command prints the secret in its refusal, and it stays in the transcript of an agent or in a log.",
+  "recommendation": "Show env:<NAME> and never what the variable holds, in every message that names an address",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/store.py",
+      "line": 205
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3376,
+    "commit": "6773c29b8e2725650fb6c798c52581ac0f672432",
+    "key": null
+  },
+  "repro": {
+    "command": "backend postgres with specs.store.postgres.host env:OTHER_SECRET, then cq specs list",
+    "output": "sp-credential-host: the repository names the host, followed by the value of OTHER_SECRET"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3399
+    },
+    "at": "2027-01-01T11:49:12Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T11:08:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T11:08:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T11:08:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3399
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T11:49:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T11:08:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3399
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3399
+        },
+        "at": "2027-01-01T11:49:12Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

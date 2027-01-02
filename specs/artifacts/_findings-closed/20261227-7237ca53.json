@@ -1,0 +1,42 @@
+{
+  "id": "20261227-7237ca53",
+  "title": "A stored session that grew after leaving a spec still covers clock in its record",
+  "severity": "low",
+  "effect": "A later session overlapping that growth gets a low elapsed share, so the record's elapsed can undercount.",
+  "recommendation": "Cover only the first stored seconds of a session's clock.",
+  "source": {
+    "stage": "build",
+    "spec": 3239,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T19:44:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+      },
+      "why": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+    }
+  ]
+}

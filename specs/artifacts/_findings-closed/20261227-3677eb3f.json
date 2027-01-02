@@ -1,0 +1,80 @@
+{
+  "id": "20261227-3677eb3f",
+  "title": "Shell guard misses git and gh commands run through `env` with an option",
+  "severity": "medium",
+  "theme": "hooks",
+  "effect": "An agent running a command such as `env -i gh pr merge` gets past the guard's PR, worktree, commit and secret-copy rules, because the leftover option is read as the program name.",
+  "recommendation": "Parse the wrapper's own options before choosing the program, reusing the existing env option reader, and add hook cases for each rule family.",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 766
+    },
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 2882
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2980,
+    "commit": null,
+    "key": "import:2980:f4cf377391d9"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:23:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+    "proof": {
+      "spec": 3221
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:34Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:23:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:23:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+        "proof": {
+          "spec": 3221
+        }
+      },
+      "why": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20270102-4b6c4141",
+  "title": "An approved task that holds a key header in its verify line can no longer be blocked, unchecked or descoped",
+  "severity": "low",
+  "effect": "The refusal says to take the header out, and the approval freezes the tasks. Only tasks older than the gate hold one; check still passes. Regression of spec 3422.",
+  "recommendation": "Name a real way out in the message",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/task.py",
+      "line": 297
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3422,
+    "commit": "ddccdb70057bad9579f60545423c3f31f50a0939",
+    "key": null
+  },
+  "repro": {
+    "command": "an approved spec whose verify line greps a key header; cq specs task 1 --block 1.1 --reason waiting",
+    "output": "sp-leak, take the header out of the task; then sp-tasks-frozen"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3426
+    },
+    "at": "2027-01-02T09:14:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T07:32:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T07:11:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T09:14:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3426
+        },
+        "at": "2027-01-02T09:14:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

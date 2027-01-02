@@ -1,0 +1,79 @@
+{
+  "id": "20270101-a903d0ef",
+  "title": "The real-socket test of the portal server times out now and then on the light CI",
+  "severity": "medium",
+  "effect": "Gate light goes red on a pull request that does not touch the portal: seen on PR 1838 (spec 3404, run 53182587952) and on the branch of spec 3380 (run 53165527621).",
+  "recommendation": "Find why the request to the real server passes the 5 s limit under a loaded runner, and do not only raise the limit",
+  "where": [
+    {
+      "path": "quenching/tests/test_portal_server.py",
+      "line": 576
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3404,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "gh run view 53182587952 --log-failed; the same test alone, 5 times, at d89e64d45f",
+    "output": "CI: TimeoutError: timed out, 1 failed, 2788 passed. Local, alone: 5 of 5 passed"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-02T02:02:17Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the tests of the portal no longer write the environment beside a send, and the real-socket ones have a folder of their own and a limit of 60 s, PR 1843",
+    "proof": {
+      "spec": 3406
+    }
+  },
+  "history": [
+    {
+      "at": "2027-01-01T18:56:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T18:55:03Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T18:56:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3406
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:02:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T18:56:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3406
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-02T02:02:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the tests of the portal no longer write the environment beside a send, and the real-socket ones have a folder of their own and a limit of 60 s, PR 1843",
+        "proof": {
+          "spec": 3406
+        }
+      },
+      "why": "the tests of the portal no longer write the environment beside a send, and the real-socket ones have a folder of their own and a limit of 60 s, PR 1843"
+    }
+  ]
+}

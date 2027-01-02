@@ -1,0 +1,79 @@
+{
+  "id": "20270101-22614756",
+  "title": "On a Postgres store the hint of a note is repeated at every answer",
+  "severity": "low",
+  "effect": "An agent gets the same hint after each discover; on git it gets it once for each session.",
+  "recommendation": "Keep the memory of the hint without backend._git",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/notehint.py",
+      "line": 73
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3403,
+    "commit": "90e13274427c72b1f6af977dba0eed505343c6e1",
+    "key": null
+  },
+  "repro": {
+    "command": "a note of a po on spec 1, a milestone due soon; cq specs discover 1 twice with one CLAUDE_CODE_SESSION_ID",
+    "output": "noteHint in both answers on Postgres, in the first alone on git"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3413
+    },
+    "at": "2027-01-02T04:16:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T16:49:54Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:16:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3413
+        },
+        "at": "2027-01-02T04:16:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

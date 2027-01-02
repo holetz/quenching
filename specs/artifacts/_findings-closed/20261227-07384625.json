@@ -1,0 +1,57 @@
+{
+  "id": "20261227-07384625",
+  "title": "Tests patching the backend opener at its source can leave mocks in lazily imported command modules",
+  "severity": "low",
+  "theme": "tests",
+  "effect": "A contributor may see tests fail only in certain run orders, because a module first imported during the patch keeps the fake opener for the rest of the process.",
+  "recommendation": "Import the affected command modules before patching, or extend the leftover-mock scan beyond the single context fixture to the other tests that patch the source name.",
+  "where": [
+    {
+      "path": "quenching/tests/test_specs_context.py",
+      "line": 327
+    },
+    {
+      "path": "quenching/tests/test_specs_activity.py",
+      "line": 312
+    },
+    {
+      "path": "quenching/tests/test_specs_test_cost.py",
+      "line": 383
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2794,
+    "commit": null,
+    "key": "import:2794:615971200d15"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+      },
+      "why": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "id": "20261227-fb036a21",
+  "title": "A feature whose only task lines are unread reads as a story on the epic screen and the Portfólio",
+  "severity": "low",
+  "effect": "Its unread lines are in no count's floor, so the epic's counts can look complete",
+  "recommendation": "Take the composite by its declared level, not the presented one, on both screens, with one test",
+  "source": {
+    "stage": "build",
+    "spec": 3150,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:03:17Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected by spec 3215, merged in #1684",
+    "proof": {
+      "spec": 3215
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T17:17:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:48:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T17:17:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3215
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:03:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T17:17:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3215
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:03:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected by spec 3215, merged in #1684",
+        "proof": {
+          "spec": 3215
+        }
+      },
+      "why": "corrected by spec 3215, merged in #1684"
+    }
+  ]
+}

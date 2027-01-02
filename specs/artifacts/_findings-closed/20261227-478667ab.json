@@ -1,0 +1,69 @@
+{
+  "id": "20261227-478667ab",
+  "title": "Doctor governance reports no identity control over an unreadable configuration",
+  "severity": "low",
+  "effect": "cq doctor treats gitIdentity as undeclared when quenching.json cannot be read, so it reports no inert control",
+  "recommendation": "Report the declared controls as unknown when the file cannot be read",
+  "source": {
+    "stage": "session",
+    "spec": 3204,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:15:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "cq doctor shows the declared controls as unknown and names the file it cannot read",
+    "proof": {
+      "spec": 3212
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T15:19:01Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T02:30:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T15:19:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3212
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:15:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T15:19:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3212
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:15:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "cq doctor shows the declared controls as unknown and names the file it cannot read",
+        "proof": {
+          "spec": 3212
+        }
+      },
+      "why": "cq doctor shows the declared controls as unknown and names the file it cannot read"
+    }
+  ]
+}

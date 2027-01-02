@@ -1,0 +1,48 @@
+{
+  "id": "20261227-623a787a",
+  "title": "release proof waits for reads it no longer needs once a red verdict is certain",
+  "severity": "low",
+  "effect": "a not-proved answer can take up to about 240 s longer than it needs when a read is slow",
+  "recommendation": "give the verb a runner that can stop its own gh processes on close",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/release_proof.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3231,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:08:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+      },
+      "why": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+    }
+  ]
+}

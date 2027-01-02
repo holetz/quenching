@@ -1,0 +1,76 @@
+{
+  "id": "20261227-2f38befd",
+  "title": "Spec pointer hook does not check whether the compaction belongs to a subagent",
+  "severity": "low",
+  "theme": "hooks",
+  "effect": "A subagent that compacts can be told it was building the branch's spec and may drift from the task its caller gave it.",
+  "recommendation": "Return nothing when the event carries an agent id, and note that older harness versions do not send that field.",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/spec-pointer.py",
+      "line": 48
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2922,
+    "commit": null,
+    "key": "import:2922:e606bc722043"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:13:18Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in 3225 (PR 1669).",
+    "proof": {
+      "spec": 3225
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3225
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:13:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3225
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:13:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in 3225 (PR 1669).",
+        "proof": {
+          "spec": 3225
+        }
+      },
+      "why": "Fixed and merged in 3225 (PR 1669)."
+    }
+  ]
+}

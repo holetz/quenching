@@ -1,0 +1,75 @@
+{
+  "id": "20261227-a0d69bbb",
+  "title": "release proof: a ruleset check whose context is not text ends in a traceback",
+  "severity": "low",
+  "effect": "cq git release proof would stop with a Python error instead of answering unknown. It never answers proved. Not seen in any real answer.",
+  "recommendation": "treat a non-text context of a rule as a check with no name",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/required_checks.py",
+      "line": 43
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3236,
+    "commit": "fe58e578b6deebcd25d0e1a7f82ed4070be0b38d",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:05:35Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3236: an answer not wholly in a known shape is unknown, never proved",
+    "proof": {
+      "commit": "17b24d03369ec07c1575ec30d8f39722334483bf"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:56:36Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:48:11Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T18:56:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3236
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:05:35Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T18:56:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3236
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:05:35Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3236: an answer not wholly in a known shape is unknown, never proved",
+        "proof": {
+          "commit": "17b24d03369ec07c1575ec30d8f39722334483bf"
+        }
+      },
+      "why": "3236: an answer not wholly in a known shape is unknown, never proved"
+    }
+  ]
+}

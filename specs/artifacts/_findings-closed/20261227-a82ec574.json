@@ -1,0 +1,80 @@
+{
+  "id": "20261227-a82ec574",
+  "title": "Frontmatter reader drops a wrapped plain value's continuation lines without reporting an anomaly",
+  "severity": "low",
+  "theme": "components",
+  "effect": "A tool grant continued on an indented line without a trailing comma is invisible to lint, so an unscoped shell grant placed there is never flagged, although YAML would include it.",
+  "recommendation": "Fold indented continuation lines of plain scalars as YAML does, or at least report them as unread text.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/frontmatter.py",
+      "line": 449
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/frontmatter.py",
+      "line": 594
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3002,
+    "commit": null,
+    "key": "import:3002:ad02d95ecc06"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:23:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+    "proof": {
+      "spec": 3221
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:23:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:23:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+        "proof": {
+          "spec": 3221
+        }
+      },
+      "why": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read"
+    }
+  ]
+}

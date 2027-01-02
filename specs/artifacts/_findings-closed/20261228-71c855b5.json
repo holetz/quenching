@@ -1,0 +1,79 @@
+{
+  "id": "20261228-71c855b5",
+  "title": "A closed step linked to an epic leaves the milestone once its story is archived",
+  "severity": "low",
+  "effect": "The recorded result of a step disappears from the milestone's panel when the story ends, though the standard says closed steps show with their result",
+  "recommendation": "Judge by what is still open only the steps that hold; a closed step keeps every spec its link reached",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/steps.py",
+      "line": 163
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3295,
+    "commit": "0175d70",
+    "key": null
+  },
+  "repro": {
+    "command": "step on epic E with a result; archive its story S1 of milestone c; cq specs milestones c",
+    "output": "steps of c: listed while S1 is open, [] once it is archived (and never listed on the base)"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:06Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected and verified on base and tip, PR 1741",
+    "proof": {
+      "spec": 3296
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T18:22:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:21:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected and verified on base and tip, PR 1741",
+        "proof": {
+          "spec": 3296
+        }
+      },
+      "why": "corrected and verified on base and tip, PR 1741"
+    }
+  ]
+}

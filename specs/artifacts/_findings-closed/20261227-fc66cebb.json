@@ -1,0 +1,75 @@
+{
+  "id": "20261227-fc66cebb",
+  "title": "A file name with a newline splits the leak check's warning line",
+  "severity": "low",
+  "effect": "At a commit, an unread file whose name holds a newline prints the warning over several lines and can imitate a refusal line; the exit code stays right.",
+  "recommendation": "Escape control characters in the names the staged scan prints, as the push scan does.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3220,
+    "commit": "8b445381981251115b3137d8261d50b14895fc78",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:39:29Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3240: the push judges the raw bytes too, and a printed name has no control characters",
+    "proof": {
+      "spec": 3240
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:41:11Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:36:11Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3240
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:39:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3240
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:39:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3240: the push judges the raw bytes too, and a printed name has no control characters",
+        "proof": {
+          "spec": 3240
+        }
+      },
+      "why": "3240: the push judges the raw bytes too, and a printed name has no control characters"
+    }
+  ]
+}

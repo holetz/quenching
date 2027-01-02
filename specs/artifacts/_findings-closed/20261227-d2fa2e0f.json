@@ -1,0 +1,53 @@
+{
+  "id": "20261227-d2fa2e0f",
+  "title": "Portal child creation and bulk epic team change are not atomic",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "A failure midway leaves an unlinked spec or only some epics moved to the new team. The user is told what was written but must finish or undo it by hand.",
+  "recommendation": "Offer a retry that completes the remaining writes, or add a store verb that applies the whole change in one commit.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+      "line": 1429
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+      "line": 584
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2760,
+    "commit": null,
+    "key": "import:2760:f216443c5403"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+      },
+      "why": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "id": "20270102-2e49d4c3",
+  "title": "A key header after a blank line inside the text of a task is not seen when a reason is judged",
+  "severity": "low",
+  "effect": "The body given as the reason is stored. Older than spec 3422.",
+  "recommendation": "Take the block of the task up to the next task, blank lines included",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/task.py",
+      "line": 402
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3422,
+    "commit": "ddccdb70057bad9579f60545423c3f31f50a0939",
+    "key": null
+  },
+  "repro": {
+    "command": "a task with a blank line and then the header in its text; cq specs task 1 --uncheck 1.1 --reason <body>",
+    "output": "exit 0, stored"
+  },
+  "status": {
+    "state": "spec",
+    "at": "2027-01-02T16:41:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "ref": 3428
+  },
+  "history": [
+    {
+      "at": "2027-01-02T16:41:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T07:11:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T16:41:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    }
+  ]
+}

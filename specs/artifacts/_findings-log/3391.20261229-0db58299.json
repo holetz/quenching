@@ -1,0 +1,75 @@
+{
+  "id": "20261229-0db58299",
+  "title": "An http address on another host reads as GitHub when the forge name follows an at sign in its path",
+  "severity": "low",
+  "effect": "github_slug and is_github take the repository of GitHub named after an at sign in the path or query of an address on another host; same in 14.3.0",
+  "recommendation": "Take the authority of the address first; treat with 20261229-4af911f3, by a closed list of forms",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/remote.py",
+      "line": 147
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3357,
+    "commit": "5d0154835d41be5bb147d85abf66e6881d1a68c1",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3391
+    },
+    "at": "2027-01-01T09:25:16Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:30:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T20:19:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3391
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T09:25:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3391
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3391
+        },
+        "at": "2027-01-01T09:25:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

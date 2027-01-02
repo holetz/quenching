@@ -1,0 +1,83 @@
+{
+  "id": "20261228-0bcbf8af",
+  "title": "The mean of a total is not calibrated and can fall below the p50 of one spec",
+  "severity": "medium",
+  "effect": "When build times grow a plan's total goes down, and when they shrink it overshoots",
+  "recommendation": "Calibrate the mean with a factor from the same replay that scales the p50",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/effort.py",
+      "line": 362
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/effort.py",
+      "line": 582
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3286,
+    "commit": "decf7d031f",
+    "key": null
+  },
+  "repro": {
+    "command": "synthetic histories of 60 specs, rising and falling",
+    "output": "rising: p50 155, mean 89, last measured 311; falling: p50 26, mean 95, last measured 15"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T19:50:54Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The mean is calibrated by the replay and never below the p50, PR 1747",
+    "proof": {
+      "spec": 3300
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:09:40Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3300
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:50:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3300
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T19:50:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The mean is calibrated by the replay and never below the p50, PR 1747",
+        "proof": {
+          "spec": 3300
+        }
+      },
+      "why": "The mean is calibrated by the replay and never below the p50, PR 1747"
+    }
+  ]
+}

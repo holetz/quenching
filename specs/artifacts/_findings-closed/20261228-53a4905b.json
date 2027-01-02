@@ -1,0 +1,69 @@
+{
+  "id": "20261228-53a4905b",
+  "title": "cq specs forecast prints `85% by None` for a queue past the ten-year horizon",
+  "severity": "low",
+  "effect": "Whoever reads the text output of --what-if or --dues sees None where a date or a horizon note belongs",
+  "recommendation": "Say beyond the horizon in _side_text and in the --dues lines when p85 is None",
+  "source": {
+    "stage": "build",
+    "spec": 3295,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T19:50:57Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The day comes local from the server, and the text output says beyond the horizon, PR 1750",
+    "proof": {
+      "spec": 3301
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:09:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3301
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:50:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3301
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T19:50:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The day comes local from the server, and the text output says beyond the horizon, PR 1750",
+        "proof": {
+          "spec": 3301
+        }
+      },
+      "why": "The day comes local from the server, and the text output says beyond the horizon, PR 1750"
+    }
+  ]
+}

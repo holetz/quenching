@@ -1,0 +1,30 @@
+{
+  "id": "20270102-68d821cb",
+  "title": "cq deploy runs the core.fsmonitor program of the target's .git/config",
+  "severity": "low",
+  "effect": "A target folder that arrives with its own .git/config (a copied or extracted folder, not a clone) has that program run by a deploy dry run; measured, two runs",
+  "recommendation": "Give every read-only git call over a target `-c core.fsmonitor=false` and the other SAFE options of common/git.py",
+  "source": {
+    "stage": "review",
+    "spec": 3424,
+    "commit": "e756056d2897cee40f4f6309bc07385e9489f60a",
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T07:37:12Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T08:09:33Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "severity",
+      "from": "medium",
+      "to": "low",
+      "why": "it needs a .git folder handed over by other means: a clone does not carry its config. Git itself runs core.fsmonitor for any command in such a folder, a plain git status or the prompt of a shell included, so cq adds no reach of its own"
+    }
+  ]
+}

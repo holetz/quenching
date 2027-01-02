@@ -1,0 +1,126 @@
+{
+  "id": "20261227-1a2772da",
+  "title": "Claude Code's native worktree tools are not refused by the worktree guard",
+  "severity": "low",
+  "theme": "hooks",
+  "effect": "Even with shared.git.worktreeGuard on, a Claude Code session or isolated subagent can create a worktree outside the slot pool, without the pool lock or branch record. OpenCode's native tool is refused, so the two runtimes differ.",
+  "recommendation": "Add a PreToolUse rule that refuses EnterWorktree and worktree-isolated subagents under the key, or document in the key's description and the hooks standard that these paths are not covered.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/config/schema.py",
+      "line": 270
+    },
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 1256
+    },
+    {
+      "path": "quenching/assets/hooks/adopt-worktree.py",
+      "line": 68
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2305,
+    "commit": null,
+    "key": "import:2305:01414147df0a"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3405
+    },
+    "at": "2027-01-02T04:28:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:33:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 2966
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:53:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 2966
+      },
+      "to": {
+        "state": "open",
+        "at": "2027-01-01T06:53:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Not delivered by spec 2966, which covers only a wrapped git clean reaching guard-shell: the native worktree tools are still not refused."
+      },
+      "why": "Not delivered by spec 2966, which covers only a wrapped git clean reaching guard-shell: the native worktree tools are still not refused."
+    },
+    {
+      "at": "2027-01-02T02:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T06:53:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Not delivered by spec 2966, which covers only a wrapped git clean reaching guard-shell: the native worktree tools are still not refused."
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3405
+        },
+        "at": "2027-01-02T04:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

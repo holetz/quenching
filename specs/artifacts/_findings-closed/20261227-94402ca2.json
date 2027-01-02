@@ -1,0 +1,53 @@
+{
+  "id": "20261227-94402ca2",
+  "title": "No cq verb deletes a project from the store",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Someone who creates a project by mistake, or under a wrong id, can edit it or change its state but cannot remove it, so it stays in the project listing.",
+  "recommendation": "Add a removal path for projects, as milestones have, that reports whatever still refers to the project, or document that projects are permanent.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/cli.py",
+      "line": 532
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/projects.py",
+      "line": 214
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2846,
+    "commit": null,
+    "key": "import:2846:0a176b11148c"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A wish for a new capability, not a defect."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A wish for a new capability, not a defect."
+      },
+      "why": "A wish for a new capability, not a defect."
+    }
+  ]
+}

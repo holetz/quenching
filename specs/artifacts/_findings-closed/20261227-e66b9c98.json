@@ -1,0 +1,84 @@
+{
+  "id": "20261227-e66b9c98",
+  "title": "Spec store push retry depends on English git messages",
+  "severity": "low",
+  "theme": "git",
+  "effect": "With a localized git, a dropped large push outside an unattended run may not match the transport markers, so the bigger-buffer retry is skipped and the push is refused, with no data lost.",
+  "recommendation": "Run the store push with LC_ALL=C, so the transport markers are matched against untranslated git output in attended runs too.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 3279
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 102
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/git.py",
+      "line": 306
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2582,
+    "commit": null,
+    "key": "import:2582:b7c7cb3ee9b4"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:36:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in #1671",
+    "proof": {
+      "spec": 3223
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:11Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:40:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:36:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:36:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in #1671",
+        "proof": {
+          "spec": 3223
+        }
+      },
+      "why": "Fixed and merged in #1671"
+    }
+  ]
+}

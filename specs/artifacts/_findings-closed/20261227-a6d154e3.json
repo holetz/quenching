@@ -1,0 +1,48 @@
+{
+  "id": "20261227-a6d154e3",
+  "title": "components migrate leaves agent skills: preload lists naming a grouped member",
+  "severity": "low",
+  "effect": "A migrated repository's agent that preloads a grouped member by its skills: list loses that skill for whoever runs it",
+  "recommendation": "Refuse or rewrite skills: entries that name a router member",
+  "source": {
+    "stage": "build",
+    "spec": 3226,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:32:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "components migrate now refuses an agent that preloads a grouped member in skills:",
+    "proof": {
+      "commit": "882443d8cb03df16f56a6a09ae3e9ee3b630324c"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T17:32:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:22:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:32:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "components migrate now refuses an agent that preloads a grouped member in skills:",
+        "proof": {
+          "commit": "882443d8cb03df16f56a6a09ae3e9ee3b630324c"
+        }
+      },
+      "why": "components migrate now refuses an agent that preloads a grouped member in skills:"
+    }
+  ]
+}

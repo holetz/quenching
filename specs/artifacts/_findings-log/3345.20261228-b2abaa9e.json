@@ -1,0 +1,69 @@
+{
+  "id": "20261228-b2abaa9e",
+  "title": "No test ties a portal write route to its PORTAL_ACTIONS entry",
+  "severity": "low",
+  "effect": "Removing the `place` entry that `portfolio/place` still uses left the whole portal suite green, so a merge can drop a role entry unseen",
+  "recommendation": "Assert in test_specs_roles that every panel write has its entry in PORTAL_ACTIONS",
+  "source": {
+    "stage": "session",
+    "spec": 3262,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3345
+    },
+    "at": "2026-12-29T19:52:59Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T14:23:56Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:52:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3345
+        },
+        "at": "2026-12-29T19:52:59Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

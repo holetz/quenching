@@ -1,0 +1,100 @@
+{
+  "id": "20270101-e01aa30f",
+  "title": "With a configuration file that cannot be read, reads answer an empty git store with success",
+  "severity": "medium",
+  "effect": "In a merge conflict of quenching.json, or after an editor saved a byte order mark, a person is told that there are no specs and no findings.",
+  "recommendation": "Refuse to open a store when the file is there and cannot be read",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+      "line": 235
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3376,
+    "commit": "c2e725bb5b5cd98b82fcc1695fe07f6ef2611677",
+    "key": null
+  },
+  "repro": {
+    "command": "conflict markers in .agents/quenching.json; cq specs list; cq specs findings --json",
+    "output": "no specs on the git front, rc 0; ok true, count 0, rc 0"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3408
+    },
+    "at": "2027-01-02T01:11:52Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T14:25:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T14:25:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T14:25:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3403
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T21:18:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T14:25:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3403
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T21:18:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3408
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T01:11:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T21:18:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3408
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3408
+        },
+        "at": "2027-01-02T01:11:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

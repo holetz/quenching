@@ -1,0 +1,75 @@
+{
+  "id": "20261227-25a3f767",
+  "title": "The MCP confirmation to approve again does not say the approval was revoked",
+  "severity": "medium",
+  "effect": "A person asked by an agent to stamp approved can confirm without knowing the approval of that spec was revoked and why",
+  "recommendation": "Name the revocation date and reason in the confirmation question of specs_record when the spec carries revoked",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/mcp.py",
+      "line": 645
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3200,
+    "commit": "16dbc42",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:24:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The confirmation to approve again says when, by whom and why the approval was revoked",
+    "proof": {
+      "spec": 3210
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:37:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:15:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:37:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:24:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:37:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:24:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The confirmation to approve again says when, by whom and why the approval was revoked",
+        "proof": {
+          "spec": 3210
+        }
+      },
+      "why": "The confirmation to approve again says when, by whom and why the approval was revoked"
+    }
+  ]
+}

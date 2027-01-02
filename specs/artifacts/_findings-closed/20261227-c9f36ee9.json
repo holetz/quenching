@@ -1,0 +1,75 @@
+{
+  "id": "20261227-c9f36ee9",
+  "title": "A normal agent-time measure can leave a spec's elapsed above its total",
+  "severity": "medium",
+  "effect": "A stored session no longer attributed to the spec that grew since gets the clock of all it did when a new session comes in: on a fixture, total 21.0 and elapsed 51.0.",
+  "recommendation": "In shares, never give a session more elapsed than its stored seconds.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3237,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:08:51Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A session never gets more elapsed than its stored seconds, and continued lines are joined outside comments and quotes only; verifier PASS on fixtures (#1695).",
+    "proof": {
+      "spec": 3239
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:41:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:49:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3239
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:08:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3239
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:08:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A session never gets more elapsed than its stored seconds, and continued lines are joined outside comments and quotes only; verifier PASS on fixtures (#1695).",
+        "proof": {
+          "spec": 3239
+        }
+      },
+      "why": "A session never gets more elapsed than its stored seconds, and continued lines are joined outside comments and quotes only; verifier PASS on fixtures (#1695)."
+    }
+  ]
+}

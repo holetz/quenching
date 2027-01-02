@@ -1,0 +1,602 @@
+{
+  "base": "c7c76b8117287ffd4f1327930c9df8943ae59fff",
+  "cases": [
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "report",
+      "side": "pass",
+      "input": "registered https://github.com/acme/widgets; origin ssh://ssh.github.com:443/acme/widgets.git",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_another_door_of_the_host_writes_and_says_it",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered https://github.com/acme/widgets; origin https://www.github.com/acme/widgets",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_same_path_on_another_host_cannot_be_compared",
+      "base": "red",
+      "varies": "www"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered https://github.com/acme/widgets; origin gitlab.com:acme/widgets (scp form)",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_same_path_on_another_host_cannot_be_compared",
+      "base": "red",
+      "varies": "another host"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered https://github.com/acme/widgets; origin https://gh/acme/widgets",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_same_path_on_another_host_cannot_be_compared",
+      "base": "red",
+      "varies": "https on a short name"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered https://gitlab.com/acme/widgets; origin ssh://altssh.gitlab.com:443/acme/widgets.git",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_same_path_on_another_host_cannot_be_compared",
+      "base": "red",
+      "varies": "altssh of GitLab"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered https://bitbucket.org/acme/widgets; origin ssh://altssh.bitbucket.org:443/acme/widgets.git",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_same_path_on_another_host_cannot_be_compared",
+      "base": "red",
+      "varies": "altssh of Bitbucket"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered ssh://git.acme.io/acme/widgets; origin https://git.acme.io/scm/acme/widgets.git",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_path_below_a_prefix_is_the_same_path",
+      "base": "red",
+      "varies": "/scm/ prefix"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered ssh://git.acme.io/acme/widgets; origin https://git.acme.io/gitlab/acme/widgets",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_path_below_a_prefix_is_the_same_path",
+      "base": "red",
+      "varies": "another prefix"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered ssh://git.acme.io/acme/widgets; origin https://<user>@web.acme.io/a/b/acme/widgets",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_path_below_a_prefix_is_the_same_path",
+      "base": "red",
+      "varies": "two parts of prefix, another host and a user"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered https://github.com/acme/widgets; origin gh:acme/widgets (scp form)",
+      "expect": "warn",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_an_ssh_alias_of_the_same_path_cannot_be_compared",
+      "base": "green",
+      "varies": "ssh alias"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered https://github.com/acme/widgets; origin ssh://<user>@github.com:22/acme/widgets",
+      "expect": "same",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_what_was_the_same_stays_silent",
+      "base": "green",
+      "varies": "a user and a port"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "registered https://github.com/acme/widgets; origin https://GitHub.com/Acme/Widgets.git/",
+      "expect": "same",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_what_was_the_same_stays_silent",
+      "base": "green",
+      "varies": "letter case and a trailing .git"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "registered https://github.com/acme/widgets; origin https://github.com/other/widgets",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_another_path_is_another_repository",
+      "base": "green",
+      "varies": "another owner"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "registered https://github.com/acme/widgets; origin https://github.com/acme/gadgets",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_another_path_is_another_repository",
+      "base": "green",
+      "varies": "another name"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "registered https://github.com/acme/widgets; origin https://github.com/fork/widgets",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_another_path_is_another_repository",
+      "base": "green",
+      "varies": "a fork"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "registered https://github.com/acme/widgets; origin https://www.github.com/widgets",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_another_path_is_another_repository",
+      "base": "green",
+      "varies": "one part in common"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "registered https://github.com/acme/widgets; origin https://gitlab.com/xacme/widgets",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_another_path_is_another_repository",
+      "base": "green",
+      "varies": "a part that only ends alike"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "registered https://github.com/acme/widgets; origin /srv/git/acme/widgets",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_another_path_is_another_repository",
+      "base": "green",
+      "varies": "a local path"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "registered /srv/git/acme/widgets; origin /mnt/git/acme/widgets",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_local_path_and_an_azure_one_are_compared_whole",
+      "base": "green",
+      "varies": "two local paths"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "registered https://dev.azure.com/org/one/_git/widgets; origin https://dev.azure.com/org/two/_git/widgets",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_local_path_and_an_azure_one_are_compared_whole",
+      "base": "green",
+      "varies": "Azure, another project"
+    },
+    {
+      "finding": "20270101-7a9746e9",
+      "kind": "report",
+      "side": "pass",
+      "input": "Acme/T and acme/t at shape 1; rename-repository Acme/T acme/t-old --write",
+      "expect": "renamed",
+      "real": {
+        "how": "the cq of c2e725bb5b prepares shape 1 and writes the specs; then the cq of the base renames, own PostgreSQL 18.6",
+        "exit": 2,
+        "output": "relation \"quenching.claim\" does not exist; with the tip: rows acme/t|2, Acme/T|1 -> after prepare and a new spec in each, acme/t|3, acme/t-old|2"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_way_out_works_from_shape_1",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-7a9746e9",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "Acme/T and acme/t at shape 2; rename-repository Acme/T acme/t-old --write",
+      "expect": "renamed",
+      "real": {
+        "none": "the test runs the real PostgreSQL"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_way_out_works_from_shape_2",
+      "base": "green",
+      "varies": "shape 2"
+    },
+    {
+      "finding": "20270101-7a9746e9",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "Acme/T and acme/t at shape 3; rename-repository Acme/T acme/t-old --write",
+      "expect": "renamed",
+      "real": {
+        "none": "the test runs the real PostgreSQL"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_way_out_works_from_shape_3",
+      "base": "green",
+      "varies": "shape 3"
+    },
+    {
+      "finding": "20270101-7a9746e9",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "rename-repository acme/widgets Acme/Other --write, with acme/other held",
+      "expect": "refused",
+      "real": {
+        "none": "the test runs the real PostgreSQL"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_rename_is_not_taken_over_another_name",
+      "base": "green",
+      "varies": "a name another repository holds"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a nested group over https on both sides",
+      "input": "registered https://gitlab.com/acme/widgets; origin https://gitlab.com/group/acme/widgets.git",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_longer_path_over_one_transport_is_another_repository",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "ssh on both sides, the longer path registered",
+      "input": "registered by ssh on gitlab.com, path group/acme/widgets.git; origin in the scp form on gitlab.com, path acme/widgets.git",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_longer_path_over_one_transport_is_another_repository",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "an old Azure form, the organization in the host",
+      "input": "registered by ssh on one.visualstudio.com, path proj/_ssh/widgets; origin by ssh on two.visualstudio.com, the same path",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_an_address_of_azure_that_cannot_be_read_is_compared_whole",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-b2bd3536",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a file address with a host",
+      "input": "registered file://localhost/srv/git/acme/widgets.git; origin https://github.com/acme/widgets",
+      "expect": "other",
+      "real": {
+        "none": "no program decides whether two addresses are one repository"
+      },
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_file_address_with_a_host_is_a_local_path",
+      "base": "green"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_another_door_of_the_host_writes_and_says_it",
+      "command": "QUENCHING_TEST_PG_REQUIRED=1 python -m pytest quenching/tests/test_specs_pg_repositories.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "0 != 2: registered from github.com/acme/widgets and origin here is ssh.github.com/acme/widgets: nothing was written"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_same_path_on_another_host_cannot_be_compared",
+      "command": "QUENCHING_TEST_PG_REQUIRED=1 python -m pytest quenching/tests/test_specs_pg_repositories.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "'alias' != 'other'"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_a_path_below_a_prefix_is_the_same_path",
+      "command": "QUENCHING_TEST_PG_REQUIRED=1 python -m pytest quenching/tests/test_specs_pg_repositories.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "'alias' != 'other'"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_repositories.py::test_the_way_out_works_from_shape_1",
+      "command": "QUENCHING_TEST_PG_REQUIRED=1 python -m pytest quenching/tests/test_specs_pg_repositories.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "0 != 2: relation \"quenching.claim\" does not exist"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "e06078ee3ee84f674746ce949da95db30febddc4",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "35fe91790c2c820236ea96fbfa9fee42def2c3295cb88143c6dd0a794dbcb7a2",
+      "file": "fb7184ddf2445836bf801cb48867a5f7082ee87a663dc40a4447a0c7b1c719d0",
+      "inputs": [
+        {
+          "input": "registered https://gitlab.com/acme/widgets; origin https://gitlab.com/group/acme/widgets.git",
+          "of": "20270101-b2bd3536",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/members.py",
+            "line": 242
+          },
+          "expect": "other",
+          "why": "one host and one transport: the extra part is a nested group",
+          "base": "other",
+          "tip": "alias"
+        },
+        {
+          "input": "registered by ssh on gitlab.com, path group/acme/widgets.git; origin in the scp form on gitlab.com, path acme/widgets.git",
+          "of": "20270101-b2bd3536",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/members.py",
+            "line": 242
+          },
+          "expect": "other",
+          "why": "the same over ssh, the longer path registered",
+          "base": "other",
+          "tip": "alias"
+        },
+        {
+          "input": "registered by ssh on one.visualstudio.com, path proj/_ssh/widgets; origin by ssh on two.visualstudio.com, the same path",
+          "of": "20270101-b2bd3536",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/members.py",
+            "line": 241
+          },
+          "expect": "other",
+          "why": "the organization is the host in this old Azure form",
+          "base": "other",
+          "tip": "alias"
+        },
+        {
+          "input": "registered file://localhost/srv/git/acme/widgets.git; origin https://github.com/acme/widgets",
+          "of": "20270101-b2bd3536",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/members.py",
+            "line": 241
+          },
+          "expect": "other",
+          "why": "a local path with a host in its address",
+          "base": "other",
+          "tip": "alias"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-b2bd3536",
+          "input": "registered https://github.com/acme/widgets; origin ssh://ssh.github.com:443/acme/widgets.git",
+          "base": "refused",
+          "tip": "warn"
+        },
+        {
+          "finding": "20270101-b2bd3536",
+          "input": "registered https://github.com/acme/widgets; origin https://github.com/other/widgets",
+          "base": "other",
+          "tip": "other"
+        },
+        {
+          "finding": "20270101-7a9746e9",
+          "input": "Acme/T and acme/t at shape 1; rename-repository Acme/T acme/t-old --write",
+          "base": "refused",
+          "tip": "renamed"
+        },
+        {
+          "finding": "20270101-7a9746e9",
+          "input": "rename-repository acme/widgets Acme/Other --write, with acme/other held",
+          "base": "refused",
+          "tip": "refused"
+        }
+      ],
+      "defects": [
+        {
+          "input": "registered https://gitlab.com/acme/widgets; origin https://gitlab.com/group/acme/widgets.git",
+          "of": "20270101-b2bd3536",
+          "files": [
+            ".agents/quenching/**",
+            "changelog.d/3382.md",
+            "changelog.d/3404.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/commands/database.py",
+            "quenching/assets/bin/quenching/specs/members.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        },
+        {
+          "input": "registered by ssh on gitlab.com, path group/acme/widgets.git; origin in the scp form on gitlab.com, path acme/widgets.git",
+          "of": "20270101-b2bd3536",
+          "files": [
+            ".agents/quenching/**",
+            "changelog.d/3382.md",
+            "changelog.d/3404.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/commands/database.py",
+            "quenching/assets/bin/quenching/specs/members.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        },
+        {
+          "input": "registered by ssh on one.visualstudio.com, path proj/_ssh/widgets; origin by ssh on two.visualstudio.com, the same path",
+          "of": "20270101-b2bd3536",
+          "files": [
+            ".agents/quenching/**",
+            "changelog.d/3382.md",
+            "changelog.d/3404.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/commands/database.py",
+            "quenching/assets/bin/quenching/specs/members.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        },
+        {
+          "input": "registered file://localhost/srv/git/acme/widgets.git; origin https://github.com/acme/widgets",
+          "of": "20270101-b2bd3536",
+          "files": [
+            ".agents/quenching/**",
+            "changelog.d/3382.md",
+            "changelog.d/3404.md",
+            "docs/how-to/keep-specs-in-postgres.md",
+            "docs/standards/architecture/spec-backend.md",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/commands/database.py",
+            "quenching/assets/bin/quenching/specs/members.py",
+            "quenching/references/specs-develop/specs-surface.md"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "d89e64d45f35fe7f3f205e218ae7813d92aa5e43",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "43f1485498c3ce43ca913d7b39f1035ff1007803eb38b6af2b8a08c4a76f03db",
+      "file": "17e75edc26c031e50ba4634a0b03f8f18d1facc20923aebf59932a43a04f73b0",
+      "inputs": [
+        {
+          "input": "registered by ssh on [::1], path acme/widgets.git, kept by origin_address; origin the same URL",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/members.py",
+            "line": 220
+          },
+          "expect": "same",
+          "why": "the brackets of an IPv6 host are not kept",
+          "base": "other",
+          "tip": "other"
+        },
+        {
+          "input": "a row kept as ../git/widgets.git by the cq of c2e725bb5b; origin ../git/widgets.git in the same clone",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/members.py",
+            "line": 243
+          },
+          "expect": "same",
+          "why": "the kept one is not resolved from the clone",
+          "base": "other",
+          "tip": "other"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-b2bd3536",
+          "input": "registered https://github.com/acme/widgets; origin ssh://ssh.github.com:443/acme/widgets.git",
+          "base": "refused",
+          "tip": "warn"
+        },
+        {
+          "finding": "20270101-b2bd3536",
+          "input": "registered https://github.com/acme/widgets; origin https://github.com/other/widgets",
+          "base": "other",
+          "tip": "other"
+        },
+        {
+          "finding": "20270101-7a9746e9",
+          "input": "Acme/T and acme/t at shape 1; rename-repository Acme/T acme/t-old --write",
+          "base": "refused",
+          "tip": "renamed"
+        },
+        {
+          "finding": "20270101-7a9746e9",
+          "input": "rename-repository acme/widgets Acme/Other --write, with acme/other held",
+          "base": "refused",
+          "tip": "refused"
+        }
+      ],
+      "defects": []
+    }
+  ]
+}

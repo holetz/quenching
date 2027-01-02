@@ -1,0 +1,53 @@
+{
+  "id": "20261227-416bf1fa",
+  "title": "Read-only classification test cannot detect a verb that writes the store when the lock is off",
+  "severity": "low",
+  "theme": "tests",
+  "effect": "A new stamping flag on an existing verb, or a stamping verb filed as harmless with a wrong reason, passes the suite because those runs happen under the read-only lock.",
+  "recommendation": "Add a pass over the non-stamping git verbs with the lock disabled that asserts the store refs stay unchanged.",
+  "where": [
+    {
+      "path": "quenching/tests/test_specs_git_read_only.py",
+      "line": 317
+    },
+    {
+      "path": "quenching/tests/test_specs_git_read_only.py",
+      "line": 28
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2830,
+    "commit": null,
+    "key": "import:2830:e1f0c560b024"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:20Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+      },
+      "why": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+    }
+  ]
+}

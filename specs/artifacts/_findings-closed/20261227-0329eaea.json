@@ -1,0 +1,80 @@
+{
+  "id": "20261227-0329eaea",
+  "title": "Gate record module docstring leaves out the scope condition for accepting a record",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "A maintainer reading it may believe any clean, green record unlocks a merge, while a partial-scope run is refused for most target branches.",
+  "recommendation": "State in the docstring that the record's scope must be one the target base accepts: full by default, with affected allowed only into the integration branch.",
+  "where": [
+    {
+      "path": "scripts/toolchain/gate_record.py",
+      "line": 6
+    },
+    {
+      "path": "quenching/assets/bin/quenching/config/ci.py",
+      "line": 34
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 522,
+    "commit": null,
+    "key": "import:522:1aead7a9a915"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

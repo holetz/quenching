@@ -1,0 +1,80 @@
+{
+  "id": "20261228-17a3dfb0",
+  "title": "A reused worktree slot keeps old node_modules, and the release gate fails late for it",
+  "severity": "low",
+  "theme": "toolchain",
+  "effect": "The gate of 14.0.0 ran 206 s and failed 3 steps on a stale install in integrations/; the setup of the slot does not refresh npm packages.",
+  "recommendation": "Run scripts.toolchain.npm_stale before the gate in the release skill, or let scripts/worktree_setup.py run npm ci when the lock differs.",
+  "where": [
+    {
+      "path": "scripts/worktree_setup.py",
+      "line": 0
+    },
+    {
+      "path": "scripts/verify_repo.sh",
+      "line": 532
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3260,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T19:59:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The release rehearses the bump in a throwaway clone, reports stale npm packages before the gate and checks the dependencies of the released commit, PR 1749",
+    "proof": {
+      "spec": 3290
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T16:47:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T16:20:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T16:47:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3290
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:59:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T16:47:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3290
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T19:59:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The release rehearses the bump in a throwaway clone, reports stale npm packages before the gate and checks the dependencies of the released commit, PR 1749",
+        "proof": {
+          "spec": 3290
+        }
+      },
+      "why": "The release rehearses the bump in a throwaway clone, reports stale npm packages before the gate and checks the dependencies of the released commit, PR 1749"
+    }
+  ]
+}

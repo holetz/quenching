@@ -1,0 +1,63 @@
+{
+  "id": "20261227-9172d417",
+  "title": "The Windows job of a PR is rarely skipped: the affected selector often answers the whole suite",
+  "severity": "low",
+  "effect": "PRs spend a Windows runner without platform risk: all 30 latest merges would start it, 23 through a whole-suite answer.",
+  "recommendation": "Measure the start rate again after the selector is narrowed, and narrow the global paths if it stays high.",
+  "source": {
+    "stage": "build",
+    "spec": 3211,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T18:15:19Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Measured again on 2026-12-29 (spec 3344): the Windows job starts for 30 of 30 merges (16 whole-suite), and still 29 to 30 with the global list emptied or the tests sweep removed; it runs beside the suite on a public repository and delays almost no PR; the fix costs more than the harm (epic 3357)."
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T15:27:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3344
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T18:15:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3344
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T18:15:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Measured again on 2026-12-29 (spec 3344): the Windows job starts for 30 of 30 merges (16 whole-suite), and still 29 to 30 with the global list emptied or the tests sweep removed; it runs beside the suite on a public repository and delays almost no PR; the fix costs more than the harm (epic 3357)."
+      },
+      "why": "Measured again on 2026-12-29 (spec 3344): the Windows job starts for 30 of 30 merges (16 whole-suite), and still 29 to 30 with the global list emptied or the tests sweep removed; it runs beside the suite on a public repository and delays almost no PR; the fix costs more than the harm (epic 3357)."
+    }
+  ]
+}

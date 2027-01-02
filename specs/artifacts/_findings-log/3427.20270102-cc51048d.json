@@ -1,0 +1,79 @@
+{
+  "id": "20270102-cc51048d",
+  "title": "An empty or relative entry of LD_LIBRARY_PATH makes a deploy load a library of the target",
+  "severity": "medium",
+  "effect": "git is started with the target as current folder, and the loader of Linux reads the entry there: a deploy, dry run included, a doctor, the MCP server and the hooks. Older than spec 3427.",
+  "recommendation": "Treat it as PATH and PYTHONPATH, in every copy",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/tools.py",
+      "line": 26
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3427,
+    "commit": "caa6c7e6d70cd32818e4de428880dc0a97030e40",
+    "key": null
+  },
+  "repro": {
+    "command": "cd ~; LD_LIBRARY_PATH=/usr/local/cuda/lib64: cq deploy --target <t> --check, with a libpcre2-8.so.0 in t",
+    "output": "library of the target ran"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3427
+    },
+    "at": "2027-01-02T10:45:05Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T09:48:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T09:48:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T09:48:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3427
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T10:45:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T09:48:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3427
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3427
+        },
+        "at": "2027-01-02T10:45:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20270101-b81e20c0",
+  "title": "`cq specs finding return` on a Postgres store calls pending_state, which that backend does not have",
+  "severity": "medium",
+  "effect": "A repository on Postgres with an open finding about quenching gets a traceback instead of the plan of what would be returned.",
+  "recommendation": "Read pending_state with getattr, as commands/read.py does: a store that commits at once has nothing unsent.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/finding_return.py",
+      "line": 170
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3377,
+    "commit": "cd3e0920c36242563844e3d029430542e8e61bd1",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3378
+    },
+    "at": "2027-01-01T23:57:37Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T14:25:24Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T13:41:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T14:25:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3378
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T23:57:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T14:25:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3378
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3378
+        },
+        "at": "2027-01-01T23:57:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

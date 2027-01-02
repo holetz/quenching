@@ -1,0 +1,83 @@
+{
+  "id": "20261229-e72f8cd2",
+  "title": "next --milestone offers a story as ready while its abandoned sub-epic waits on an unfinished spec",
+  "severity": "medium",
+  "effect": "Regression of 3341 against 14.3.0: an autonomous run over a milestone can build a story before the spec it depends on; next --epic reports the same story as blocked",
+  "recommendation": "Carry the edges of an abandoned epic in the milestone and project scope, as those of an abandoned feature are",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/runset.py",
+      "line": 60
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/milestone_scope.py",
+      "line": 90
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3357,
+    "commit": "5d0154835d41be5bb147d85abf66e6881d1a68c1",
+    "key": null
+  },
+  "repro": {
+    "command": "epic 8 (milestone far) lists 9; 9 is an abandoned epic with dependsOn [11] and lists 10 (approved); 11 is not done; next --milestone far",
+    "output": "develop: order ['10'], after []; with 9 a feature: order [], 10 waiting on 11"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3360
+    },
+    "at": "2026-12-29T20:36:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T20:19:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T20:18:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T20:19:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3360
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:36:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T20:19:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3360
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3360
+        },
+        "at": "2026-12-29T20:36:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

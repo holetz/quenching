@@ -1,0 +1,79 @@
+{
+  "id": "20270102-f9ec2000",
+  "title": "An empty or relative entry of PYTHONPATH makes an upgrade import the modules of the target",
+  "severity": "medium",
+  "effect": "The checks of an upgrade start cq with the target as current folder and the whole environment of the person: a planted argparse.py runs, in a dry run and in the plan of the portal too. Older than spec 3424.",
+  "recommendation": "Make such an entry absolute, or drop it, before anything is started",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/upgrade.py",
+      "line": 92
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3424,
+    "commit": "08fc48b3f3ae04ffdbd8862594942e363852c01c",
+    "key": null
+  },
+  "repro": {
+    "command": "cd ~; PYTHONPATH=/opt/lib: cq deploy --target <t>, with a manifest of an older version in t",
+    "output": "argparse of the target ran"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3427
+    },
+    "at": "2027-01-02T10:45:05Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T08:33:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T08:32:56Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T08:33:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3427
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T10:45:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T08:33:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3427
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3427
+        },
+        "at": "2027-01-02T10:45:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

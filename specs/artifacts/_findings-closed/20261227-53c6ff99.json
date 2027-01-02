@@ -1,0 +1,48 @@
+{
+  "id": "20261227-53c6ff99",
+  "title": "The instruction-text budget is exceeded on develop and no gate reads it",
+  "severity": "low",
+  "effect": "components bench --layers direcionamento exits 1 on the base, so the non-regression ruler stops nothing and a plan can rely on a budget that is already passed.",
+  "recommendation": "Decide whether to re-measure the direcionamento budget or to cut the text, then say whether a gate runs the layer.",
+  "source": {
+    "stage": "session",
+    "spec": 3183,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T21:37:52Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Re-measured at 1,266,518 characters and 1,044 prohibitions; ceilings set to that plus 2%, and the repository gate now runs the direcionamento layer (3178)",
+    "proof": {
+      "spec": 3178
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T21:37:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:30:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T21:37:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Re-measured at 1,266,518 characters and 1,044 prohibitions; ceilings set to that plus 2%, and the repository gate now runs the direcionamento layer (3178)",
+        "proof": {
+          "spec": 3178
+        }
+      },
+      "why": "Re-measured at 1,266,518 characters and 1,044 prohibitions; ceilings set to that plus 2%, and the repository gate now runs the direcionamento layer (3178)"
+    }
+  ]
+}

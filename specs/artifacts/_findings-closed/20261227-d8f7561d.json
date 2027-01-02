@@ -1,0 +1,80 @@
+{
+  "id": "20261227-d8f7561d",
+  "title": "A non-UTF-8 rule file makes deploy fail without naming it and suggests the wrong fix",
+  "severity": "low",
+  "theme": "deploy",
+  "effect": "Someone deploying a repository with a badly encoded file under .agents/rules gets a ct-deploy-source refusal that does not say which file, and is told to use a complete checkout or wheel.",
+  "recommendation": "Catch the decoding error where the rules are read and refuse with the file's path and a remedy to save it as UTF-8.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/tree.py",
+      "line": 492
+    },
+    {
+      "path": "quenching/assets/bin/quenching/deploy/cli.py",
+      "line": 1597
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3008,
+    "commit": null,
+    "key": "import:3008:ba14c9a8cb7c"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:50:44Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed with one test each; a relative interpreter path with backslashes stays open as 20261227-fd5a5e76.",
+    "proof": {
+      "spec": 3222
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:40:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:50:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:50:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed with one test each; a relative interpreter path with backslashes stays open as 20261227-fd5a5e76.",
+        "proof": {
+          "spec": 3222
+        }
+      },
+      "why": "Fixed with one test each; a relative interpreter path with backslashes stays open as 20261227-fd5a5e76."
+    }
+  ]
+}

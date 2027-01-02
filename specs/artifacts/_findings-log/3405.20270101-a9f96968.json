@@ -1,0 +1,75 @@
+{
+  "id": "20270101-a9f96968",
+  "title": "On Windows the edit guards may let another spelling of a user configuration file that does not exist yet be written",
+  "severity": "low",
+  "effect": "A trailing dot or a stream suffix in the name reaches the same file on Windows, so an agent's edit could create it.",
+  "recommendation": "Normalise Windows file name forms before the comparison in both guards, with a case run on Windows",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-edits.py",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3400,
+    "commit": "4db5b7e30601a4f3da6cdc5c38bf288e5eb879c2",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3405
+    },
+    "at": "2027-01-02T04:28:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T12:46:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3405
+        },
+        "at": "2027-01-02T04:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "id": "20261227-84a1e184",
+  "title": "Module copy proof in the git audit matches nothing under the current manifest",
+  "severity": "low",
+  "theme": "git",
+  "effect": "The branch of the audit that recognizes generated module copies is dead with schema 3, since it asks for published entries that no longer exist; only the guard package copies are still proven.",
+  "recommendation": "Remove the old-schema path if no base needs it, or rewrite it to read what the current manifest declares.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/audit.py",
+      "line": 1798
+    },
+    {
+      "path": "quenching/assets/modules.json",
+      "line": 2
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2929,
+    "commit": null,
+    "key": "import:2929:013dd62e6bf4"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:36:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in #1671",
+    "proof": {
+      "spec": 3223
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:11Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:35Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:36:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:36:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in #1671",
+        "proof": {
+          "spec": 3223
+        }
+      },
+      "why": "Fixed and merged in #1671"
+    }
+  ]
+}

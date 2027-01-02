@@ -1,0 +1,75 @@
+{
+  "id": "20261227-399299dc",
+  "title": "release proof misses the Azure continuation token if az changes how its debug log prints that line",
+  "severity": "low",
+  "effect": "With the response headers line intact and the token line in another shape, a cut build list reads as whole and can be proved. Needs a future az; az 2.94.1 prints the matched shape.",
+  "recommendation": "Look for the token name anywhere in the log, any case, and treat it as a cut list; check first that no other header names it.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/release_proof.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3231,
+    "commit": "01306517e25664a8771b75f0d91b5b411f102783",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:05:19Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3236: an answer not wholly in a known shape is unknown, never proved",
+    "proof": {
+      "spec": 3236
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:36:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:21:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T18:36:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3236
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:05:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T18:36:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3236
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:05:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3236: an answer not wholly in a known shape is unknown, never proved",
+        "proof": {
+          "spec": 3236
+        }
+      },
+      "why": "3236: an answer not wholly in a known shape is unknown, never proved"
+    }
+  ]
+}

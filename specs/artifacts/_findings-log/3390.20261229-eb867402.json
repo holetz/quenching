@@ -1,0 +1,75 @@
+{
+  "id": "20261229-eb867402",
+  "title": "worktree acquire ends in a traceback when a merged holder's files cannot be moved",
+  "severity": "low",
+  "effect": "With the primary's work area unwritable, taking a slot from a merged holder raises OSError and leaves that slot locked to the caller, as 14.3.0 did",
+  "recommendation": "Refuse that path as git-worktree-slot-move-failed and restore the holder's lock",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/slots.py",
+      "line": 585
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3360,
+    "commit": "36b974aae61a55469a4b7b9c151ace4ba6687371",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3390
+    },
+    "at": "2027-01-01T08:51:04Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T20:26:01Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3390
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T08:51:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3390
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3390
+        },
+        "at": "2027-01-01T08:51:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

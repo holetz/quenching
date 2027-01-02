@@ -1,0 +1,30 @@
+{
+  "id": "20270102-36579312",
+  "title": "An entry put behind a PATH that was made absolute already is recorded as one written in full",
+  "severity": "low",
+  "effect": "On a second pass with PATH:node_modules/.bin, the search of gh answers the one of the start folder. Regression of spec 3427, in a rare nesting.",
+  "recommendation": "Keep in the record which folders came from a loose entry, at the end of the list too",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/tools.py",
+      "line": 91
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3427,
+    "commit": "82c31cc364278067da8f690e5fac8f65670add56",
+    "key": null
+  },
+  "repro": {
+    "command": "a process with an anchored PATH that adds :node_modules/.bin and starts cq; on_path(gh)",
+    "output": "the gh of the start folder"
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T10:45:16Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

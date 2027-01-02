@@ -1,0 +1,84 @@
+{
+  "id": "20261227-3942921c",
+  "title": "Leak scan skips any file with a NUL byte near its start",
+  "severity": "medium",
+  "theme": "leak",
+  "effect": "A secret or private address inside such a file, including a UTF-16 text file, can be committed and pushed without being judged.",
+  "recommendation": "Decode recognised text encodings before the binary test, or at least name every skipped file in the scan output.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 569
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 584
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 696
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3166,
+    "commit": null,
+    "key": "import:3166:18f5b82d67d1"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:36:39Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in #1672",
+    "proof": {
+      "spec": 3220
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:25:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:36:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:36:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in #1672",
+        "proof": {
+          "spec": 3220
+        }
+      },
+      "why": "Fixed and merged in #1672"
+    }
+  ]
+}

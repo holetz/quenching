@@ -1,0 +1,30 @@
+{
+  "id": "20270102-74ce29d6",
+  "title": "A release reads without limit a changelog or an upgrade file that links to a device",
+  "severity": "low",
+  "effect": "It ends in MemoryError, and in the upgrade case the version files are already changed.",
+  "recommendation": "Require regular files before the first write",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/release.py",
+      "line": 72
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3420,
+    "commit": "7c5cb851690dc35cda3a426bcd65fdc820d475f2",
+    "key": null
+  },
+  "repro": {
+    "command": "CHANGELOG.md linked to /dev/zero; cq specs release 14.4.1, under a limit of memory",
+    "output": "MemoryError"
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T06:46:47Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

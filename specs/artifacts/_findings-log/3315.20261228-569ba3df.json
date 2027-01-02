@@ -1,0 +1,75 @@
+{
+  "id": "20261228-569ba3df",
+  "title": "An e-mail refused in a project's name or goal does not name the field",
+  "severity": "low",
+  "effect": "A person filling the project form is refused without knowing whether the name or the goal holds the e-mail",
+  "recommendation": "Name the field in the refusal, as the secret refusal already does",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/projetos.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3255,
+    "commit": "28005486ff",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3315
+    },
+    "at": "2026-12-29T00:09:55Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T11:35:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:09:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3315
+        },
+        "at": "2026-12-29T00:09:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

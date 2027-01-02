@@ -1,0 +1,76 @@
+{
+  "id": "20261227-0c7c0ebb",
+  "title": "Tool resolution reference enumerates cq fronts without portal or opensource",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "An agent following the reference gets an incomplete list of valid cq subcommands and may treat the omitted ones as unavailable.",
+  "recommendation": "Add portal and opensource to the enumeration, or replace the hand-written list with a pointer to the module listing.",
+  "where": [
+    {
+      "path": "quenching/references/align/tool-resolution.md",
+      "line": 16
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 1813,
+    "commit": null,
+    "key": "import:1813:373f46aa4f81"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:09Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

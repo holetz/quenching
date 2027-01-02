@@ -1,0 +1,80 @@
+{
+  "id": "20261227-cda02b86",
+  "title": "Automation registry taxonomy and template disagree on the page type",
+  "severity": "low",
+  "theme": "components",
+  "effect": "An agent following the taxonomy and one copying the template stamp different types on the same registry page, and validation accepts the template's value, so the mismatch goes unnoticed.",
+  "recommendation": "Change the template's frontmatter to type: project, matching the taxonomy and the project home it is written into.",
+  "where": [
+    {
+      "path": "quenching/assets/templates/automation/registry.md",
+      "line": 2
+    },
+    {
+      "path": "quenching/references/components-command-new/taxonomy.md",
+      "line": 106
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2561,
+    "commit": null,
+    "key": "import:2561:25a6a97006d2"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:40:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

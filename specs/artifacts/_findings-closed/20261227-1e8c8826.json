@@ -1,0 +1,84 @@
+{
+  "id": "20261227-1e8c8826",
+  "title": "The generic leak scan flags the repository's own text when HOME is /root",
+  "severity": "low",
+  "theme": "leak",
+  "effect": "Anyone running the whole-tree leak scan or the gate as root can get a red result from fixture and changelog text rather than from a real leak.",
+  "recommendation": "Exempt or reword the literal root home where it appears in the changelog and the leak test, for instance by composing it in the test, so the result does not depend on who runs the scan.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 289
+    },
+    {
+      "path": "CHANGELOG.md",
+      "line": 1651
+    },
+    {
+      "path": "quenching/tests/test_leak_scan.py",
+      "line": 118
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 764,
+    "commit": null,
+    "key": "import:764:15404f111504"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:36:39Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in #1672",
+    "proof": {
+      "spec": 3220
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:36:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:36:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in #1672",
+        "proof": {
+          "spec": 3220
+        }
+      },
+      "why": "Fixed and merged in #1672"
+    }
+  ]
+}

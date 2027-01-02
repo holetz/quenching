@@ -1,0 +1,75 @@
+{
+  "id": "20261227-5124acb3",
+  "title": "ci_proof reads only the newest 100 runs of the full gate, so an older red run of the same tree is not seen",
+  "severity": "low",
+  "effect": "A release of this repository can take a content as proved while a red or unfinished run of the same tree sits past the first page, when the green run is still on it",
+  "recommendation": "Ask for the runs by the head commits of the tree, or refuse when a run of the tree may be past the page",
+  "where": [
+    {
+      "path": "scripts/toolchain/ci_proof.py",
+      "line": 293
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3185,
+    "commit": "71f7dfbe19894afc6a697e5aa9ce973124e0157c",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T14:38:05Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "ci_proof asks the runs by each commit of the tree and refuses a list cut short",
+    "proof": {
+      "spec": 3209
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:22:56Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T01:10:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:22:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3209
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T14:38:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:22:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3209
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T14:38:05Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "ci_proof asks the runs by each commit of the tree and refuses a list cut short",
+        "proof": {
+          "spec": 3209
+        }
+      },
+      "why": "ci_proof asks the runs by each commit of the tree and refuses a list cut short"
+    }
+  ]
+}

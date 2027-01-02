@@ -1,0 +1,75 @@
+{
+  "id": "20261227-96ff34d0",
+  "title": "A task tick and a pr record are accepted on a spec whose approval was revoked",
+  "severity": "low",
+  "effect": "Only claim and the branch stamp refuse a revoked spec; a build that skipped both can still mark progress, stopped only by the flow text",
+  "recommendation": "Refuse task --check and record pr while the spec carries revoked and no approved",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3200,
+    "commit": "00f835b321e0b141ba0f151711a80abd2dcb59f0",
+    "key": "3200-verifier-s4"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:25:04Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A task tick and a pr record are refused on a revoked spec",
+    "proof": {
+      "spec": 3210
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:39:42Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:38:54Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:39:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:25:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:39:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:25:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A task tick and a pr record are refused on a revoked spec",
+        "proof": {
+          "spec": 3210
+        }
+      },
+      "why": "A task tick and a pr record are refused on a revoked spec"
+    }
+  ]
+}

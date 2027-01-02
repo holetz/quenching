@@ -1,0 +1,52 @@
+{
+  "id": "20270102-ae1b231d",
+  "title": "A creation in a clone whose git folder is read-only ends in a traceback",
+  "severity": "low",
+  "effect": "cq specs new answers a PermissionError and exit 1, with no code and no way out. Older than spec 3409.",
+  "recommendation": "Answer a refusal with a code that names the folder",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 2767
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3409,
+    "commit": "a1cadb4de6",
+    "key": null
+  },
+  "repro": {
+    "command": "chmod -R a-w .git; cq specs new ro --json",
+    "output": "PermissionError .git/objects/00"
+  },
+  "status": {
+    "state": "spec",
+    "at": "2027-01-02T16:41:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "ref": 3428
+  },
+  "history": [
+    {
+      "at": "2027-01-02T16:41:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T05:33:21Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T16:41:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    }
+  ]
+}

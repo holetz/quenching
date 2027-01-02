@@ -1,0 +1,75 @@
+{
+  "id": "20261228-8fd049ba",
+  "title": "A release whose member was wholly discarded has no promotion branch in its status until a person answers",
+  "severity": "low",
+  "effect": "cq git release status gives signal.branch null for a pushed promotion branch, and step-4-promote.md does not say what to do then",
+  "recommendation": "Say in step-4-promote.md, or in the signal, that a discarded member waits for the person's answer",
+  "where": [
+    {
+      "path": "quenching/skills/quenching-git/references/release-stages/step-4-promote.md",
+      "line": 19
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3299,
+    "commit": "36f941e",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3314
+    },
+    "at": "2026-12-28T23:58:17Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:40:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3314
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T23:58:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3314
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3314
+        },
+        "at": "2026-12-28T23:58:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

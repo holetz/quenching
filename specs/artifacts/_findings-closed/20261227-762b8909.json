@@ -1,0 +1,75 @@
+{
+  "id": "20261227-762b8909",
+  "title": "release proof: a classic protection block in an unexpected shape is read as requiring nothing",
+  "severity": "low",
+  "effect": "If GitHub sent the classic required_status_checks in another shape while a ruleset names a check, the proof would not know a classic check was left out. Not seen in any real answer.",
+  "recommendation": "mark the list partial when the classic block or one of its entries is not understood",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/required_checks.py",
+      "line": 61
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3236,
+    "commit": "1c8cf998f18d805bf9e47990b07e32802886db86",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:05:35Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3236: an answer not wholly in a known shape is unknown, never proved",
+    "proof": {
+      "commit": "17b24d03369ec07c1575ec30d8f39722334483bf"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:47:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:38:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T18:47:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3236
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:05:35Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T18:47:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3236
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:05:35Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3236: an answer not wholly in a known shape is unknown, never proved",
+        "proof": {
+          "commit": "17b24d03369ec07c1575ec30d8f39722334483bf"
+        }
+      },
+      "why": "3236: an answer not wholly in a known shape is unknown, never proved"
+    }
+  ]
+}

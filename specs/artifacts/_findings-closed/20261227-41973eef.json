@@ -1,0 +1,48 @@
+{
+  "id": "20261227-41973eef",
+  "title": "Randomized-order CI run fails tests that pass locally with the same files and seed",
+  "severity": "medium",
+  "effect": "A spec PR gets a red Gate light for tests it did not touch and waits for another run (PR 1621, run 52040250476 part 1: waiting, agent-run, portal rights and epic; develop run 52039298622 red on other portal tests).",
+  "recommendation": "Reproduce on CI's four workers with the logged seed and isolate the state shared between tests.",
+  "source": {
+    "stage": "build",
+    "spec": 3150,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T02:40:16Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Probably the fixture leak that spec 3198 cured (PR 1637); it was never reproduced. PR 1621 with develop in is green on f4f3d16932. Reopen if a randomized run fails this way again.",
+    "proof": {
+      "commit": "a2ee0348a184eca3d89991c4730a0c23dcf0f5bd"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T02:40:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T02:14:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T02:40:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Probably the fixture leak that spec 3198 cured (PR 1637); it was never reproduced. PR 1621 with develop in is green on f4f3d16932. Reopen if a randomized run fails this way again.",
+        "proof": {
+          "commit": "a2ee0348a184eca3d89991c4730a0c23dcf0f5bd"
+        }
+      },
+      "why": "Probably the fixture leak that spec 3198 cured (PR 1637); it was never reproduced. PR 1621 with develop in is green on f4f3d16932. Reopen if a randomized run fails this way again."
+    }
+  ]
+}

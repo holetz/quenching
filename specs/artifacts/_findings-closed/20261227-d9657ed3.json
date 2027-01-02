@@ -1,0 +1,84 @@
+{
+  "id": "20261227-d9657ed3",
+  "title": "Claim labels reach the remote with no denylist check in the claim verb itself",
+  "severity": "low",
+  "theme": "leak",
+  "effect": "A private term typed as a label is published wherever the pre-push hook is not active, and where the leak check only warns it does not stop the push either.",
+  "recommendation": "Judge the label against the denylist when the lease is built, as store writes are, and refuse before anything is pushed.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/claim.py",
+      "line": 163
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/claims.py",
+      "line": 293
+    },
+    {
+      "path": "quenching/assets/githooks/pre-push",
+      "line": 15
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2962,
+    "commit": null,
+    "key": "import:2962:eaf4ae0e9edb"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:36:39Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in #1672",
+    "proof": {
+      "spec": 3220
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:34Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:36:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:36:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in #1672",
+        "proof": {
+          "spec": 3220
+        }
+      },
+      "why": "Fixed and merged in #1672"
+    }
+  ]
+}

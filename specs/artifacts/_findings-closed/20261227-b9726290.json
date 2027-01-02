@@ -1,0 +1,53 @@
+{
+  "id": "20261227-b9726290",
+  "title": "Knowledge status density figures include documents under configured ignore globs",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "A repository that excludes trees through ignoreGlobs gets document totals and related figures that count them anyway, so whoever reads the status sees numbers that disagree with what validation scans.",
+  "recommendation": "Pass the configured ignore globs into the density calculation and prune matching paths as the validator does, with a test covering an excluded tree.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/knowledge/cli.py",
+      "line": 101
+    },
+    {
+      "path": "quenching/assets/bin/quenching/knowledge/cli.py",
+      "line": 161
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 1712,
+    "commit": null,
+    "key": "import:1712:b8015f59a5c7"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:39:23Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

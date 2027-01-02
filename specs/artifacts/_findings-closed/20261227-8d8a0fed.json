@@ -1,0 +1,42 @@
+{
+  "id": "20261227-8d8a0fed",
+  "title": "The Portfólio's first open still pays for the composition read of its features",
+  "severity": "low",
+  "effect": "On a git store with 576 stories in features the first open takes 642 ms (655 on develop); the compositions read that spec 3152 brought still takes about 20 to 30 ms of it.",
+  "recommendation": "Read the features' composition after the first paint, or derive members without the parts the row does not use.",
+  "source": {
+    "stage": "build",
+    "spec": 3232,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T21:19:42Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "The compositions read costs 12 to 14 ms on the large store, measured by section, and is the check that gives a story the same state on every screen (3152). Under the 15 ms floor set by the conductor, so it stays."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T21:19:42Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T19:26:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T21:19:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "The compositions read costs 12 to 14 ms on the large store, measured by section, and is the check that gives a story the same state on every screen (3152). Under the 15 ms floor set by the conductor, so it stays."
+      },
+      "why": "The compositions read costs 12 to 14 ms on the large store, measured by section, and is the check that gives a story the same state on every screen (3152). Under the 15 ms floor set by the conductor, so it stays."
+    }
+  ]
+}

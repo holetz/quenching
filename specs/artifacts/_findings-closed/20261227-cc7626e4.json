@@ -1,0 +1,84 @@
+{
+  "id": "20261227-cc7626e4",
+  "title": "The test folder README keeps an orphaned generated proof zone",
+  "severity": "low",
+  "theme": "proof",
+  "effect": "A reader of the test folder finds a block that looks generated and current, although the proof command now maintains the one in the product README, so what it says can mislead.",
+  "recommendation": "Remove the old block from the test README, or replace it with a pointer to the README the proof command updates.",
+  "where": [
+    {
+      "path": "quenching/tests/README.md",
+      "line": 1
+    },
+    {
+      "path": "quenching/README.md",
+      "line": 719
+    },
+    {
+      "path": "quenching/assets/bin/quenching/proof/readme.py",
+      "line": 129
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2182,
+    "commit": null,
+    "key": "import:2182:b612cc91d17f"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:22:03Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

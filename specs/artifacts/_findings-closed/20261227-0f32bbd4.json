@@ -1,0 +1,100 @@
+{
+  "id": "20261227-0f32bbd4",
+  "title": "Front and namespace counts and cited headings lag behind the addition of opensource",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "Readers see conflicting numbers of fronts, a root README missing one non-core front, and source citations to README headings that no longer exist.",
+  "recommendation": "List opensource among the non-core fronts, fix the front counts in the command surface standard, and repoint the documentation sources to the current README headings.",
+  "where": [
+    {
+      "path": "README.md",
+      "line": 84
+    },
+    {
+      "path": "docs/standards/naming/command-surface.md",
+      "line": 128
+    },
+    {
+      "path": "docs/standards/naming/command-surface.md",
+      "line": 137
+    },
+    {
+      "path": "docs/documentation/operating-model.md",
+      "line": 12
+    },
+    {
+      "path": "docs/tutorials/getting-started.md",
+      "line": 12
+    },
+    {
+      "path": "docs/how-to/adopt-quenching.md",
+      "line": 12
+    },
+    {
+      "path": "quenching/README.md",
+      "line": 30
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 1637,
+    "commit": null,
+    "key": "import:1637:89bfa6b29db0"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:09Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

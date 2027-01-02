@@ -1,0 +1,100 @@
+{
+  "id": "20270101-ef86e2df",
+  "title": "A section merged on Postgres after one that was removed lands at the top of the document",
+  "severity": "low",
+  "effect": "Two people restructure one spec: the section of one of them goes before every other.",
+  "recommendation": "Use the nearest earlier section that still exists, or refuse with ORDER",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+      "line": 90
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3375,
+    "commit": "09f8d3b63c49d347d10f07c61fffe77e13db0be4",
+    "key": null
+  },
+  "repro": {
+    "command": "B removes ## Old, A adds ## Risks after it",
+    "output": "order stored: Risks, Problem, Design, Tasks"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3402
+    },
+    "at": "2027-01-01T13:09:05Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T10:12:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:12:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T12:35:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T13:09:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3402
+        },
+        "at": "2027-01-01T13:09:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

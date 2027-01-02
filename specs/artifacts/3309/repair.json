@@ -1,0 +1,499 @@
+{
+  "base": "8935a97a4086f4d9e02a1be0f2ee983da81ea038",
+  "cases": [
+    {
+      "finding": "20261228-0adf3e3c",
+      "kind": "report",
+      "side": "refuse",
+      "input": "the standard says a finding in state spec is named in left",
+      "expect": "the standard says it is neither returned nor named",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_finding_return_copy.py::test_the_standard_says_which_ones_are_named",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-0adf3e3c",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "finding-return over one in repair:77",
+      "expect": "named in left with where it is",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_finding_return_copy.py::test_one_under_way_is_left_with_where_it_is",
+      "base": "green",
+      "varies": "state: repair"
+    },
+    {
+      "finding": "20261228-0adf3e3c",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "finding-return over one in spec:77",
+      "expect": "neither leaves nor left",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_finding_return_copy.py::test_one_a_spec_took_is_no_open_one_and_is_not_named",
+      "base": "green",
+      "varies": "state: spec"
+    },
+    {
+      "finding": "20261228-0d6a7e19",
+      "kind": "report",
+      "side": "refuse",
+      "input": "a log file replaced by 'no json', then doctor",
+      "expect": "doctor names it",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_doctor_names_one_of_the_log",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-0d6a7e19",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a whole log, then findings-log",
+      "expect": "no unreadable key",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_a_whole_log_adds_nothing_to_findings_log",
+      "base": "green",
+      "varies": "a readable file"
+    },
+    {
+      "finding": "20261228-0d6a7e19",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a closed finding, then doctor",
+      "expect": "its file is never read",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_a_closed_one_is_never_read",
+      "base": "green",
+      "varies": "the folder: closed"
+    },
+    {
+      "finding": "20261228-0d6a7e19",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "an unreadable file of spec 3, then promote of spec 2",
+      "expect": "no warning names it",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_the_promote_of_another_spec_does_not_name_it",
+      "base": "green",
+      "varies": "the spec that holds it"
+    },
+    {
+      "finding": "20261228-9101f933",
+      "kind": "report",
+      "side": "refuse",
+      "input": "a finding given to spec 2, then the screen",
+      "expect": "Com spec says 1 and names #2",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_portal_findings.py::test_the_spec_tile_counts_what_open_specs_hold_and_names_them",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-9101f933",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "no finding given to a spec, then the screen",
+      "expect": "the tiles say 2 1 0 0",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_portal_findings.py::test_the_list_counts_filters_in_the_address_and_draws_a_hostile_text_as_text",
+      "base": "green",
+      "varies": "nothing held"
+    },
+    {
+      "finding": "20261228-9101f933",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a finding given to spec 2, then the list",
+      "expect": "it is in no list",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_portal_findings.py::test_one_a_spec_took_is_in_no_list_and_is_in_the_detail_of_that_spec",
+      "base": "green",
+      "varies": "the caller: the list"
+    },
+    {
+      "finding": "20261228-9101f933",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "dismissed while held, and the holder archived",
+      "input": "one of two held findings dismissed, then the spec archived",
+      "expect": "it is not counted",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_portal_findings.py::test_how_many_each_open_spec_holds_is_said_apart_from_the_list",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-9101f933",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the other numbers: known rows",
+      "input": "2 open findings (1 waiting), a third in spec 2 whose log file is `no json`, then the tiles",
+      "expect": "Abertos 2, Esperam 1, exact",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_portal_findings.py::test_an_unread_file_of_the_log_leaves_the_counts_of_the_list_exact",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-9101f933",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "no open row at all",
+      "input": "the only finding is in open spec 2 with its log file `no json`, then the screen",
+      "expect": "Abertos 0 and the empty-store text",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_portal_findings.py::test_an_unread_file_of_the_log_keeps_the_empty_store_text",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-0d6a7e19",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the caller: a person reading text",
+      "input": "same store, `cq specs findings --held` as text",
+      "expect": "names the unreadable id",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_findings_held_as_text_names_it_and_points_to_doctor",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-0d6a7e19",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the caller of the promote: reconcile",
+      "input": "spec 2 merged with an Outcome and an unreadable log finding, `cq specs reconcile --write --json`",
+      "expect": "the row names the finding not settled",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_reconcile_keeps_the_warning_of_its_promote",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-0d6a7e19",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a whole log, reconcile",
+      "input": "a whole log, then `reconcile --write`",
+      "expect": "no warning of a finding",
+      "real": {
+        "none": "the behaviour is cq's own, exercised by the test over a throwaway store; no other program decides it"
+      },
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_reconcile_of_a_whole_log_warns_of_no_finding",
+      "base": "green"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_finding_return_copy.py::test_the_standard_says_which_ones_are_named",
+      "command": "python3 -m scripts.toolchain.test quenching/tests/test_finding_return_copy.py",
+      "exit": 1,
+      "line": "\"One in `repair` is somebody's work.\" not found in the paragraph"
+    },
+    {
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_doctor_names_one_of_the_log",
+      "command": "python3 -m scripts.toolchain.test quenching/tests/test_specs_findings_doctor.py",
+      "exit": 1,
+      "line": "AssertionError: the id of the log file not found in set()"
+    },
+    {
+      "test": "quenching/tests/test_portal_findings.py::test_the_spec_tile_counts_what_open_specs_hold_and_names_them",
+      "command": "python3 -m scripts.toolchain.test quenching/tests/test_portal_findings.py",
+      "exit": 1,
+      "line": "FAILED Screen::test_the_spec_tile_counts_what_open_specs_hold_and_names_them"
+    },
+    {
+      "test": "quenching/tests/test_portal_findings.py::test_how_many_each_open_spec_holds_is_said_apart_from_the_list",
+      "command": "python3 -m scripts.toolchain.test quenching/tests/test_portal_findings.py",
+      "exit": 1,
+      "line": "FAILED Read::test_how_many_each_open_spec_holds_is_said_apart_from_the_list"
+    },
+    {
+      "test": "quenching/tests/test_portal_findings.py::test_an_unread_file_of_the_log_leaves_the_counts_of_the_list_exact",
+      "command": "python3 -m scripts.toolchain.test quenching/tests/test_portal_findings.py",
+      "exit": 1,
+      "line": "FAILED test_an_unread_file_of_the_log_leaves_the_counts_of_the_list_exact"
+    },
+    {
+      "test": "quenching/tests/test_portal_findings.py::test_an_unread_file_of_the_log_keeps_the_empty_store_text",
+      "command": "python3 -m scripts.toolchain.test quenching/tests/test_portal_findings.py",
+      "exit": 1,
+      "line": "FAILED test_an_unread_file_of_the_log_keeps_the_empty_store_text"
+    },
+    {
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_findings_held_as_text_names_it_and_points_to_doctor",
+      "command": "python3 -m scripts.toolchain.test quenching/tests/test_specs_findings_doctor.py",
+      "exit": 1,
+      "line": "FAILED test_findings_held_as_text_names_it_and_points_to_doctor"
+    },
+    {
+      "test": "quenching/tests/test_specs_findings_doctor.py::test_reconcile_keeps_the_warning_of_its_promote",
+      "command": "python3 -m scripts.toolchain.test quenching/tests/test_specs_findings_doctor.py",
+      "exit": 1,
+      "line": "FAILED test_reconcile_keeps_the_warning_of_its_promote"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "984832ba2f23daee72178ade9672baec697a0c9d",
+      "date": "2026-12-28",
+      "reviewer": "fresh",
+      "digest": "c5c4dbcb9fb64794f7cc12bc9977615b99eaa7e0695e724268aa64018d33ec54",
+      "file": "2f450522229c4c72ee0cff0fa88c5677bf8f3f1cead715fed0f94813ca1553a7",
+      "inputs": [
+        {
+          "input": "2 open findings (1 waiting), a third in spec 2 whose log file is `no json`, then the tiles",
+          "of": "20261228-9101f933",
+          "where": {
+            "path": "quenching/assets/portal/shell/screens/tarefas/findings.js",
+            "line": 125
+          },
+          "expect": "Abertos 2, Esperam 1, exact",
+          "why": "unreadable ids of the log join the list's",
+          "base": "Abertos 2, Esperam 1, exact",
+          "tip": "ao menos 2, ao menos 1"
+        },
+        {
+          "input": "the only finding is in open spec 2 with its log file `no json`, then the screen",
+          "of": "20261228-9101f933",
+          "where": {
+            "path": "quenching/assets/portal/shell/screens/tarefas/findings.js",
+            "line": 136
+          },
+          "expect": "Abertos 0 and the empty-store text",
+          "why": "partial is true with no rows",
+          "base": "Abertos 0 and the empty-store text",
+          "tip": "Abertos ?, Numero de achados desconhecido"
+        },
+        {
+          "input": "same store, `cq specs findings --held` as text",
+          "of": "20261228-0d6a7e19",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "line": 66
+          },
+          "expect": "names the unreadable id",
+          "why": "unreadable goes only in the JSON",
+          "base": "no such flag",
+          "tip": "says no open spec holds a finding"
+        },
+        {
+          "input": "spec 2 merged with an Outcome and an unreadable log finding, `cq specs reconcile --write --json`",
+          "of": "20261228-0d6a7e19",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/reconcile.py",
+            "line": 272
+          },
+          "expect": "the row names the finding not settled",
+          "why": "the warn of the promote is dropped",
+          "base": "archived with no warning",
+          "tip": "archived with no warning"
+        },
+        {
+          "input": "a dismissed finding whose closed file is `no json`, then `findings <id>` and `doctor`",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "line": 276
+          },
+          "expect": "doctor names it, or the error does not send there",
+          "why": "the closed folder is not read",
+          "base": "sent to a silent doctor",
+          "tip": "sent to a silent doctor"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261228-0adf3e3c",
+          "input": "the standard says a finding in state spec is named in left",
+          "base": "the standard says it is named in left",
+          "tip": "the standard says it is neither returned nor named"
+        },
+        {
+          "finding": "20261228-0adf3e3c",
+          "input": "finding-return over one in repair:77",
+          "base": "named in left with where it is",
+          "tip": "named in left with where it is"
+        },
+        {
+          "finding": "20261228-0d6a7e19",
+          "input": "a log file replaced by 'no json', then doctor",
+          "base": "doctor names nothing",
+          "tip": "doctor names it"
+        },
+        {
+          "finding": "20261228-0d6a7e19",
+          "input": "a closed finding, then doctor",
+          "base": "its file is never read",
+          "tip": "its file is never read"
+        },
+        {
+          "finding": "20261228-9101f933",
+          "input": "a finding given to spec 2, then the screen",
+          "base": "Com spec says 0",
+          "tip": "Com spec says 1 and names #2"
+        },
+        {
+          "finding": "20261228-9101f933",
+          "input": "no finding given to a spec, then the screen",
+          "base": "the tiles say 2 1 0 0",
+          "tip": "the tiles say 2 1 0 0"
+        }
+      ],
+      "defects": [
+        {
+          "input": "2 open findings (1 waiting), a third in spec 2 whose log file is `no json`, then the tiles",
+          "of": "20261228-9101f933",
+          "files": [
+            "changelog.d/3309.md",
+            "docs/standards/workflows/findings.md",
+            "quenching/assets/bin/quenching/portal/panels/achados.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/promote.py",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/tarefas/findings.js"
+          ]
+        },
+        {
+          "input": "the only finding is in open spec 2 with its log file `no json`, then the screen",
+          "of": "20261228-9101f933",
+          "files": [
+            "changelog.d/3309.md",
+            "docs/standards/workflows/findings.md",
+            "quenching/assets/bin/quenching/portal/panels/achados.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/promote.py",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/tarefas/findings.js"
+          ]
+        },
+        {
+          "input": "same store, `cq specs findings --held` as text",
+          "of": "20261228-0d6a7e19",
+          "files": [
+            "changelog.d/3309.md",
+            "docs/standards/workflows/findings.md",
+            "quenching/assets/bin/quenching/portal/panels/achados.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/promote.py",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/tarefas/findings.js"
+          ]
+        },
+        {
+          "input": "spec 2 merged with an Outcome and an unreadable log finding, `cq specs reconcile --write --json`",
+          "of": "20261228-0d6a7e19",
+          "files": [
+            "changelog.d/3309.md",
+            "docs/standards/workflows/findings.md",
+            "quenching/assets/bin/quenching/portal/panels/achados.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/doctor.py",
+            "quenching/assets/bin/quenching/specs/commands/findings.py",
+            "quenching/assets/bin/quenching/specs/commands/promote.py",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/tarefas/findings.js"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "53daf28a9c236e255a164cbc295f1491d9978e96",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "b5242de801de53d94fd634dfbd7cda3f384ec6027e779a6c05c7b347cddb7203",
+      "file": "a484d4d1266b92ac754559957216330e72b5ce608287fc88930c429859b527d1",
+      "inputs": [
+        {
+          "input": "2 open findings (1 waiting), a third in spec 2 whose log file is `no json`, then `closed=1`",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/portal/shell/screens/tarefas/findings.js",
+            "line": 112
+          },
+          "expect": "Abertos 2, Esperam 1, exact",
+          "why": "findings --closed reads the whole log into unreadable",
+          "base": "ao menos 2, ao menos 1",
+          "tip": "ao menos 2, ao menos 1"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261228-0adf3e3c",
+          "input": "the standard says a finding in state spec is named in left",
+          "base": "the standard says it is named in left",
+          "tip": "the standard says it is neither returned nor named"
+        },
+        {
+          "finding": "20261228-0adf3e3c",
+          "input": "finding-return over one in repair:77",
+          "base": "named in left with where it is",
+          "tip": "named in left with where it is"
+        },
+        {
+          "finding": "20261228-0d6a7e19",
+          "input": "a log file replaced by 'no json', then doctor",
+          "base": "doctor names nothing",
+          "tip": "doctor names it"
+        },
+        {
+          "finding": "20261228-0d6a7e19",
+          "input": "a closed finding, then doctor",
+          "base": "its file is never read",
+          "tip": "its file is never read"
+        },
+        {
+          "finding": "20261228-9101f933",
+          "input": "a finding given to spec 2, then the screen",
+          "base": "Com spec says 0",
+          "tip": "Com spec says 1 and names #2"
+        },
+        {
+          "finding": "20261228-9101f933",
+          "input": "no finding given to a spec, then the screen",
+          "base": "the tiles say 2 1 0 0",
+          "tip": "the tiles say 2 1 0 0"
+        }
+      ],
+      "defects": []
+    }
+  ]
+}

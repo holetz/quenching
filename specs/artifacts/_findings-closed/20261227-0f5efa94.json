@@ -1,0 +1,69 @@
+{
+  "id": "20261227-0f5efa94",
+  "title": "Shipped texts cite other standards that cq does not install",
+  "severity": "low",
+  "effect": "In a target, the reader of a skill, reference or agent follows a citation to a file that is not there.",
+  "recommendation": "Replace each citation by the rule or remove it, then let the link check refuse uninstalled standards.",
+  "source": {
+    "stage": "session",
+    "spec": 3202,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:15:09Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The shipped skills, references and agents cite only standards that cq installs, and half 3 of citation-check.sh refuses the others",
+    "proof": {
+      "spec": 3208
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:22:49Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T02:14:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:22:49Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3208
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:15:09Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:22:49Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3208
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:15:09Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The shipped skills, references and agents cite only standards that cq installs, and half 3 of citation-check.sh refuses the others",
+        "proof": {
+          "spec": 3208
+        }
+      },
+      "why": "The shipped skills, references and agents cite only standards that cq installs, and half 3 of citation-check.sh refuses the others"
+    }
+  ]
+}

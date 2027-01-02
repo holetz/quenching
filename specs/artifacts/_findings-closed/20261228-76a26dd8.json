@@ -1,0 +1,76 @@
+{
+  "id": "20261228-76a26dd8",
+  "title": "The PO flow proposes a milestone's due from a forecast that ignores the queue ahead of it",
+  "severity": "medium",
+  "theme": "forecast",
+  "effect": "With several milestones open, forecast --milestone gives each one the whole throughput, so the PO flow proposes a due that is too early; its other reads, dues and what_if, follow the queue",
+  "recommendation": "In the Deadlines playbook, take the date of an existing milestone from what_if=[\"\"], and say that milestone= and epic= assume everybody works only on it",
+  "where": [
+    {
+      "path": "quenching/skills/quenching-specs/references/po/playbooks.md",
+      "line": 129
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3274,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:48:56Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the request carries direct links only and the due follows the queue, PR 1738",
+    "proof": {
+      "spec": 3287
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T16:34:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:35:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3287
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:48:56Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3287
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:48:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the request carries direct links only and the due follows the queue, PR 1738",
+        "proof": {
+          "spec": 3287
+        }
+      },
+      "why": "the request carries direct links only and the due follows the queue, PR 1738"
+    }
+  ]
+}

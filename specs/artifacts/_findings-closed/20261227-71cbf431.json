@@ -1,0 +1,57 @@
+{
+  "id": "20261227-71cbf431",
+  "title": "The session list command prints invocation arguments and session data without any size limit",
+  "severity": "low",
+  "theme": "components",
+  "effect": "An agent or person listing a long session can receive very large argument strings and name lists, flooding the context or terminal.",
+  "recommendation": "Cap argument, session field and tool name lengths in both the JSON and text output, marking what was cut.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/session/commands/read.py",
+      "line": 30
+    },
+    {
+      "path": "quenching/assets/bin/quenching/session/commands/read.py",
+      "line": 59
+    },
+    {
+      "path": "quenching/assets/bin/quenching/session/parse.py",
+      "line": 238
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2998,
+    "commit": null,
+    "key": "import:2998:8a990c61abf7"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:39:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

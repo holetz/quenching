@@ -1,0 +1,53 @@
+{
+  "id": "20261227-9b18bf70",
+  "title": "Unrecognised-actor refusal suggests an environment variable that host requests ignore",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Someone writing through a host is told to set QUENCHING_ACTOR, which has no effect on their request, so following the advice leaves the write refused.",
+  "recommendation": "In _unrecognised_actor, when the request is answered for by a host, drop the QUENCHING_ACTOR advice and point to fixing that person's handle in the directory.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/roles.py",
+      "line": 291
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/directory.py",
+      "line": 213
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3078,
+    "commit": null,
+    "key": "import:3078:23c1b008d14a"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:39:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

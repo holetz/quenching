@@ -1,0 +1,660 @@
+{
+  "base": "f5380b825aa033ad1297696b4a3067cfd1d4f6ff",
+  "cases": [
+    {
+      "finding": "20261229-a3bfa49a",
+      "kind": "report",
+      "side": "refuse",
+      "input": "a repository with no quenching/, a commit of a deploy manifest and its key",
+      "expect": "none named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_without_the_deploy_source_the_generated_files_are_left_out",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a3bfa49a",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "hand.txt committed beside the manifest and its key",
+      "expect": "hand.txt named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_hand_written_path_beside_a_deploy_is_still_named",
+      "base": "green",
+      "varies": "a hand-written path in the same commit"
+    },
+    {
+      "finding": "20261229-a3bfa49a",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a deploy that deletes an old mirror",
+      "expect": "the deleted mirror named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_generated_mirror_is_left_out_and_a_deleted_one_is_not",
+      "base": "green",
+      "varies": "a deleted mirror"
+    },
+    {
+      "finding": "20261229-a3bfa49a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "12 undeclared paths",
+      "expect": "message with the count and five paths, paths with 12",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_the_message_counts_the_paths_and_names_at_most_five",
+      "base": "red",
+      "varies": "the number of paths"
+    },
+    {
+      "finding": "20261229-a3bfa49a",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "5 undeclared paths",
+      "expect": "all five in message",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_five_paths_are_all_named_in_the_message",
+      "base": "green",
+      "varies": "the number of paths at the limit"
+    },
+    {
+      "finding": "20261229-67999080",
+      "kind": "report",
+      "side": "refuse",
+      "input": "the remedy for b.txt followed step by step",
+      "expect": "--reason named in both steps and every step accepted",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_the_remedy_followed_word_for_word_declares_the_path",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-67999080",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "app/(auth)/page.tsx and b.txt undeclared",
+      "expect": "the parenthesised path left out of add-files",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_the_remedy_leaves_out_what_add_files_would_refuse",
+      "base": "red",
+      "varies": "a path add-files refuses beside one it accepts"
+    },
+    {
+      "finding": "20261229-67999080",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "only app/(auth)/page.tsx undeclared",
+      "expect": "leave the task checked, no uncheck",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_nothing_to_add_leaves_the_task_checked",
+      "base": "red",
+      "varies": "no path add-files accepts"
+    },
+    {
+      "finding": "20261229-67999080",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "an (operational) task that commits b.txt",
+      "expect": "leave the task checked, no uncheck",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_an_operational_task_is_not_sent_to_add_files",
+      "base": "red",
+      "varies": "the task"
+    },
+    {
+      "finding": "20261229-67999080",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "app/[id]/page.tsx undeclared",
+      "expect": "not left out, add-files accepts it",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_bracketed_path_is_not_left_out",
+      "base": "green",
+      "varies": "brackets instead of parentheses"
+    },
+    {
+      "finding": "20261229-a36ea2fd",
+      "kind": "report",
+      "side": "refuse",
+      "input": "files: src/*.py, src/a.py committed",
+      "expect": "none named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_glob_covers_what_it_matches",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a36ea2fd",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "files: src/**/*.py, n?.txt",
+      "expect": "only n10.txt named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_double_star_crosses_folders_and_a_question_mark_takes_one_character",
+      "base": "red",
+      "varies": "** and ?"
+    },
+    {
+      "finding": "20261229-a36ea2fd",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "files: src/*.py, src/c.txt and src/d/b.py committed",
+      "expect": "both named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_star_stays_inside_one_folder",
+      "base": "green",
+      "varies": "another ending, a deeper folder"
+    },
+    {
+      "finding": "20261229-a36ea2fd",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "files: app/[id]/page.tsx, app/i/page.tsx committed",
+      "expect": "app/i/page.tsx named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_brackets_in_an_entry_stay_literal",
+      "base": "green",
+      "varies": "brackets"
+    },
+    {
+      "finding": "20261229-a36ea2fd",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a final slash",
+      "input": "files: packages/*/, commit packages/a/x.py with --task",
+      "expect": "nothing named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_glob_with_a_final_slash_covers_what_is_under_the_folders",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a3bfa49a",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the folder of the deploy",
+      "input": "quenching deployed in sub/: commit sub/.agents/.quenching-deploy.json and its key sub/.agents/a.py from sub/",
+      "expect": "nothing named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_deploy_in_a_subfolder_leaves_its_generated_files_out",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-67999080",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "more refused paths than the message shows",
+      "input": "commit b.txt and (x)/0.txt to (x)/7.txt, follow the remedy",
+      "expect": "every refused path can be told from the warning",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_every_refused_path_is_listed_and_the_rest_can_be_added",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a36ea2fd",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a backslash in the name",
+      "input": "Linux, files: src/*.py, commit a root file named src\\a.py",
+      "expect": "src\\a.py named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_backslash_in_a_committed_name_is_a_character",
+      "base": "green"
+    },
+    {
+      "finding": "20261229-a36ea2fd",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a file beside the folders",
+      "input": "files: packages/*/, packages/x.py committed",
+      "expect": "packages/x.py named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_glob_with_a_final_slash_does_not_cover_a_file_beside_the_folders",
+      "base": "green"
+    },
+    {
+      "finding": "20261229-a3bfa49a",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "a hand-written path beside a subfolder deploy",
+      "input": "a deploy in sub/ beside hand-written .agents/a.py and sub/hand.txt",
+      "expect": "both named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_beside_a_subfolder_deploy_a_hand_written_path_is_still_named",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a3bfa49a",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the folder the command runs in",
+      "input": "a commit from d/, which holds no deploy, under a toplevel manifest",
+      "expect": "only d/hand.txt named",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_from_a_folder_with_no_deploy_the_toplevel_manifest_is_read",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-67999080",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "nothing refused",
+      "input": "b.txt alone undeclared",
+      "expect": "no refused key",
+      "real": {
+        "none": "no program outside cq decides it; the test runs a real git commit and cq's own task command on a memory store"
+      },
+      "test": "quenching/tests/test_git_commit_task.py::test_a_warning_with_nothing_refused_has_no_refused_key",
+      "base": "green"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_without_the_deploy_source_the_generated_files_are_left_out",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_without_the_deploy_source_the_generated_files_are_left_out",
+      "exit": 1,
+      "line": "AssertionError: Lists differ: [] != ['.agents/.quenching-deploy.json', '.agents/a.py']"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_the_message_counts_the_paths_and_names_at_most_five",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_the_message_counts_the_paths_and_names_at_most_five",
+      "exit": 1,
+      "line": "AssertionError: '12 paths' not found in the message"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_the_remedy_followed_word_for_word_declares_the_path",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_the_remedy_followed_word_for_word_declares_the_path",
+      "exit": 1,
+      "line": "AssertionError: 2 != 0 : the remedy names no --reason"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_the_remedy_leaves_out_what_add_files_would_refuse",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_the_remedy_leaves_out_what_add_files_would_refuse",
+      "exit": 1,
+      "line": "AssertionError: 'leave out app/(auth)/page.tsx' not found in the remedy"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_nothing_to_add_leaves_the_task_checked",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_nothing_to_add_leaves_the_task_checked",
+      "exit": 1,
+      "line": "AssertionError: 'uncheck' unexpectedly found in the remedy"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_an_operational_task_is_not_sent_to_add_files",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_an_operational_task_is_not_sent_to_add_files",
+      "exit": 1,
+      "line": "AssertionError: 'uncheck' unexpectedly found in the remedy"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_a_glob_covers_what_it_matches",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_a_glob_covers_what_it_matches",
+      "exit": 1,
+      "line": "AssertionError: Lists differ: [] != ['src/a.py']"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_a_double_star_crosses_folders_and_a_question_mark_takes_one_character",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_a_double_star_crosses_folders_and_a_question_mark_takes_one_character",
+      "exit": 1,
+      "line": "AssertionError: Lists differ: ['n10.txt'] != ['n1.txt', 'n10.txt', 'src/a.py', 'src/d/b.py']"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_a_glob_with_a_final_slash_covers_what_is_under_the_folders",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_a_glob_with_a_final_slash_covers_what_is_under_the_folders",
+      "exit": 1,
+      "line": "AssertionError: packages/a/x.py named"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_a_deploy_in_a_subfolder_leaves_its_generated_files_out",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_a_deploy_in_a_subfolder_leaves_its_generated_files_out",
+      "exit": 1,
+      "line": "AssertionError: the sub manifest and key named"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_every_refused_path_is_listed_and_the_rest_can_be_added",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_every_refused_path_is_listed_and_the_rest_can_be_added",
+      "exit": 1,
+      "line": "KeyError: 'refused'"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_beside_a_subfolder_deploy_a_hand_written_path_is_still_named",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_beside_a_subfolder_deploy_a_hand_written_path_is_still_named",
+      "exit": 1,
+      "line": "AssertionError: the sub manifest and key named beside the two"
+    },
+    {
+      "test": "quenching/tests/test_git_commit_task.py::test_from_a_folder_with_no_deploy_the_toplevel_manifest_is_read",
+      "command": "PYTHONPATH=.quenching/red/quenching/assets/bin python3 -m pytest .quenching/red/quenching/tests/test_git_commit_task.py -k test_from_a_folder_with_no_deploy_the_toplevel_manifest_is_read",
+      "exit": 1,
+      "line": "AssertionError: the manifest and key named"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "b1c1c97f6b2e6880373c017acc280158d2ba0612",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "e3440dd5b0c178cc15a1f1aee95a0d5e71b2ce33e45bab908ba5f230efdfae8b",
+      "file": "6691217a17726a2f9d042f7a781a4d8671f9f87f76501fbf8ecc1bb000eff551",
+      "inputs": [
+        {
+          "input": "files: packages/*/, commit packages/a/x.py with --task",
+          "of": "20261229-a36ea2fd",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/commit.py",
+            "line": 314
+          },
+          "expect": "nothing named",
+          "why": "repo_path strips the final slash before glob_match",
+          "base": "packages/a/x.py named",
+          "tip": "packages/a/x.py named"
+        },
+        {
+          "input": "quenching deployed in sub/: commit sub/.agents/.quenching-deploy.json and its key sub/.agents/a.py from sub/",
+          "of": "20261229-a3bfa49a",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/commit.py",
+            "line": 310
+          },
+          "expect": "nothing named",
+          "why": "the manifest is read only at the git toplevel",
+          "base": "both named",
+          "tip": "both named"
+        },
+        {
+          "input": "commit b.txt and (x)/0.txt to (x)/7.txt, follow the remedy",
+          "of": "20261229-67999080",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/commit.py",
+            "line": 319
+          },
+          "expect": "every refused path can be told from the warning",
+          "why": "five of eight are named and add-files refuses the whole call",
+          "base": "no refused path told",
+          "tip": "five of eight told"
+        },
+        {
+          "input": "Linux, files: src/*.py, commit a root file named src\\a.py",
+          "of": "20261229-a36ea2fd",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/areas.py",
+            "line": 124
+          },
+          "expect": "src\\a.py named",
+          "why": "glob_match turns the backslash of the committed path into a slash",
+          "base": "src\\a.py named",
+          "tip": "nothing named"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-a3bfa49a",
+          "input": "a repository with no quenching/, a commit of a deploy manifest and its key",
+          "base": "named",
+          "tip": "not named"
+        },
+        {
+          "finding": "20261229-a3bfa49a",
+          "input": "hand.txt committed beside the manifest and its key",
+          "base": "named",
+          "tip": "named"
+        },
+        {
+          "finding": "20261229-67999080",
+          "input": "the remedy for b.txt followed step by step",
+          "base": "refused for lack of --reason",
+          "tip": "rc 0 and declared"
+        },
+        {
+          "finding": "20261229-67999080",
+          "input": "app/[id]/page.tsx undeclared",
+          "base": "not left out",
+          "tip": "not left out"
+        },
+        {
+          "finding": "20261229-a36ea2fd",
+          "input": "files: src/*.py, src/a.py committed",
+          "base": "named",
+          "tip": "not named"
+        },
+        {
+          "finding": "20261229-a36ea2fd",
+          "input": "files: src/*.py, src/c.txt and src/d/b.py committed",
+          "base": "both named",
+          "tip": "both named"
+        }
+      ],
+      "defects": [
+        {
+          "input": "files: packages/*/, commit packages/a/x.py with --task",
+          "of": "20261229-a36ea2fd",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "quenching deployed in sub/: commit sub/.agents/.quenching-deploy.json and its key sub/.agents/a.py from sub/",
+          "of": "20261229-a3bfa49a",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "commit b.txt and (x)/0.txt to (x)/7.txt, follow the remedy",
+          "of": "20261229-67999080",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "Linux, files: src/*.py, commit a root file named src\\a.py",
+          "of": "20261229-a36ea2fd",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "a repository with no quenching/, a commit of a deploy manifest and its key",
+          "of": "20261229-a3bfa49a",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "hand.txt committed beside the manifest and its key",
+          "of": "20261229-a3bfa49a",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "the remedy for b.txt followed step by step",
+          "of": "20261229-67999080",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "app/[id]/page.tsx undeclared",
+          "of": "20261229-67999080",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "files: src/*.py, src/a.py committed",
+          "of": "20261229-a36ea2fd",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "58efa80eaba752c9f77c199a57ef271e9a98fda3",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "0f07e327fd6a6042e319c9b34c69ab7b3516e232ead206cb9d1bca55c621cee7",
+      "file": "170a17b417ef7f6fd9e0e40ccc1011a7ffcb9a611039613d24b95b99021f0f93",
+      "inputs": [
+        {
+          "input": "quenching deployed in sub/, a task with files: app.py, from sub/ commit sub/app.py with --task",
+          "of": "20261229-a3bfa49a",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/commit.py",
+            "line": 317
+          },
+          "expect": "nothing named",
+          "why": "declared entries are not given the prefix of the target root",
+          "base": "sub/app.py named",
+          "tip": "sub/app.py named"
+        },
+        {
+          "input": "files: packages/*/src, commit packages/a/src/x.py with --task",
+          "of": "20261229-a36ea2fd",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/commit.py",
+            "line": 322
+          },
+          "expect": "nothing named",
+          "why": "a glob covers itself and not what is under it",
+          "base": "packages/a/src/x.py named",
+          "tip": "packages/a/src/x.py named"
+        },
+        {
+          "input": "files: packages\\*\\, commit packages/a/x.py with --task",
+          "of": "20261229-a36ea2fd",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/commit.py",
+            "line": 306
+          },
+          "expect": "nothing named",
+          "why": "the final slash is looked for before the backslash is turned",
+          "base": "packages/a/x.py named",
+          "tip": "packages/a/x.py named"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-a3bfa49a",
+          "input": "a repository with no quenching/, a commit of a deploy manifest and its key",
+          "base": "both named",
+          "tip": "none named"
+        },
+        {
+          "finding": "20261229-a3bfa49a",
+          "input": "hand.txt committed beside the manifest and its key",
+          "base": "hand.txt named",
+          "tip": "hand.txt named"
+        },
+        {
+          "finding": "20261229-67999080",
+          "input": "the remedy for b.txt followed step by step",
+          "base": "--reason not named",
+          "tip": "--reason named in both steps and every step accepted"
+        },
+        {
+          "finding": "20261229-a36ea2fd",
+          "input": "files: src/*.py, src/a.py committed",
+          "base": "src/a.py named",
+          "tip": "none named"
+        },
+        {
+          "finding": "20261229-a36ea2fd",
+          "input": "files: src/*.py, src/c.txt and src/d/b.py committed",
+          "base": "both named",
+          "tip": "both named"
+        },
+        {
+          "finding": "20261229-67999080",
+          "input": "b.txt alone undeclared",
+          "base": "no refused key",
+          "tip": "no refused key"
+        }
+      ],
+      "defects": [
+        {
+          "input": "quenching deployed in sub/, a task with files: app.py, from sub/ commit sub/app.py with --task",
+          "of": "20261229-a3bfa49a",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "files: packages/*/src, commit packages/a/src/x.py with --task",
+          "of": "20261229-a36ea2fd",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        },
+        {
+          "input": "files: packages\\*\\, commit packages/a/x.py with --task",
+          "of": "20261229-a36ea2fd",
+          "files": [
+            "changelog.d/3321.md",
+            "docs/standards/workflows/plan-git-record.md",
+            "quenching/assets/bin/quenching/git/commit.py"
+          ]
+        }
+      ]
+    }
+  ]
+}

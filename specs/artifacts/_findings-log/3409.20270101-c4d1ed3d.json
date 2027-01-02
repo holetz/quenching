@@ -1,0 +1,69 @@
+{
+  "id": "20270101-c4d1ed3d",
+  "title": "On git a task tick that changes nothing answers success over a tick another process just undid",
+  "severity": "low",
+  "effect": "Two processes of one clone within the tip memo: `task --check` of a ticked task answers exit 0 while the stored task is open; the git store sends no write, so its stale check does not run.",
+  "recommendation": "Judge a git write that changes nothing on freshly read heads",
+  "source": {
+    "stage": "build",
+    "spec": 3395,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3409
+    },
+    "at": "2027-01-02T04:02:44Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:34:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3409
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:02:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3409
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3409
+        },
+        "at": "2027-01-02T04:02:44Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

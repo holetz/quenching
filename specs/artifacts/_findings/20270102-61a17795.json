@@ -1,0 +1,30 @@
+{
+  "id": "20270102-61a17795",
+  "title": "An entry of PATH written /proc/self/cwd still starts a program of the target",
+  "severity": "low",
+  "effect": "The entry is absolute and means the current folder of who reads it. Nobody is known to have one. Older than spec 3427.",
+  "recommendation": "Leave it, or treat it as a dot",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/tools.py",
+      "line": 104
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3427,
+    "commit": "caa6c7e6d70cd32818e4de428880dc0a97030e40",
+    "key": null
+  },
+  "repro": {
+    "command": "cd ~; PATH=/proc/self/cwd:$PATH cq deploy --target <t> --check",
+    "output": "the git of the target ran"
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T09:48:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

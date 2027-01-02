@@ -1,0 +1,49 @@
+{
+  "id": "20261228-d8f9985e",
+  "title": "A release dated ahead of today turns off the unreleased rule of the board and the Gantt",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "With released.date in the future or 9999-99-99 no concluded spec counts as unreleased, while the header still says 'ou sem release'; only the days rule holds",
+  "recommendation": "Leave out of the latest release a date more than one day ahead of today, as 3252 does with the recorded dates, and one that is no date",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/reading.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3253,
+    "commit": "579ee60fd91cbf202d71ce153bd9ee1b7acfc45f",
+    "key": "3253-future-release"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T03:02:33Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

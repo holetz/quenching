@@ -1,0 +1,79 @@
+{
+  "id": "20261228-d48b5c4c",
+  "title": "The management standard's list of what the PO flow may write omits effort",
+  "severity": "low",
+  "effect": "Who reads the standard believes the PO flow may not write the effort, which its playbook writes from a copied request.",
+  "recommendation": "Add effort to the list, with its condition.",
+  "where": [
+    {
+      "path": "docs/standards/workflows/management-model.md",
+      "line": 1235
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "a7ef1f042321e61d7e8f91ed5b9f6f18454ea0a0",
+    "key": null
+  },
+  "repro": {
+    "command": "grep -n 'What it may write' -A3 docs/standards/workflows/management-model.md",
+    "output": "team, area, owner, assignees, milestone, place, project_set, note"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3314
+    },
+    "at": "2026-12-28T23:58:17Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:28:38Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3314
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T23:58:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3314
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3314
+        },
+        "at": "2026-12-28T23:58:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

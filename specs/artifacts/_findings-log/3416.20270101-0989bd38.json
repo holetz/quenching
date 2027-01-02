@@ -1,0 +1,79 @@
+{
+  "id": "20270101-0989bd38",
+  "title": "A deploy over a lost configuration is not refused in a folder whose name starts or ends with a space",
+  "severity": "low",
+  "effect": "HEAD is asked about another path, so the deploy seeds an empty configuration over the lost one.",
+  "recommendation": "Take only the line break off the answer of rev-parse --show-prefix",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 140
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3398,
+    "commit": "505cd39c9ba1d5fb20111fd58e8cb2dba8b454a0",
+    "key": null
+  },
+  "repro": {
+    "command": "a tracked configuration in the folder ' sub'; remove it; cq deploy --target '<top>/ sub' --write",
+    "output": "changes: 798 conflicts: 0 (written)"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3416
+    },
+    "at": "2027-01-02T06:08:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T11:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:08:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3416
+        },
+        "at": "2027-01-02T06:08:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

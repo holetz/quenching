@@ -1,0 +1,79 @@
+{
+  "id": "20270102-6c2bc01e",
+  "title": "From a linked worktree a program inside the main checkout is still started",
+  "severity": "low",
+  "effect": "With the bin folder of the main checkout in PATH by its full name, psql there is refused from the checkout and taken from a worktree of it.",
+  "recommendation": "Pass over the entries inside any checkout of the same clone",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/tools.py",
+      "line": 44
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3379,
+    "commit": "2fa0e565770f25177bc0bf0cbb43aec97516b0b4",
+    "key": null
+  },
+  "repro": {
+    "command": "PATH=<repo>/bin with a psql in it; cq specs list in <repo>/.worktrees/w",
+    "output": "<repo>/bin/psql"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3412
+    },
+    "at": "2027-01-02T03:39:57Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:41:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T02:41:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:41:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3412
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T03:39:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:41:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3412
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3412
+        },
+        "at": "2027-01-02T03:39:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

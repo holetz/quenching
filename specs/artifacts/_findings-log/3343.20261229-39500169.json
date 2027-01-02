@@ -1,0 +1,148 @@
+{
+  "id": "20261229-39500169",
+  "title": "The second spec of a joint merge is stamped while only its reapply is pending",
+  "severity": "medium",
+  "effect": "Under selective a joint merge promoted, reverted on both branches and reapplied on the integration alone holds the first spec and lets the second be stamped released, with its work absent from the primary",
+  "recommendation": "Let the reapply name every spec of the merge it brings back",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 852
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3329,
+    "commit": "36eea1828adc0a35436a1f32b6a5e1f37ffe325e",
+    "key": null
+  },
+  "repro": {
+    "command": "joint merge (1,2) copied to main, its revert copied too, the revert of the revert merged by plan/3-r and not promoted; cq specs record 2 released",
+    "output": "stamp 1 exit 2, stamp 2 exit 0; j.txt only on develop"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3343
+    },
+    "at": "2027-01-01T06:24:06Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T04:06:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T04:06:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T04:06:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3331
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T04:54:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T04:06:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3331
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3331
+        },
+        "at": "2026-12-29T04:54:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    },
+    {
+      "at": "2026-12-29T07:30:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3331
+        },
+        "at": "2026-12-29T04:54:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-29T07:30:48Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+      },
+      "why": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+    },
+    {
+      "at": "2026-12-29T14:49:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T07:30:48Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:24:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3343
+        },
+        "at": "2027-01-01T06:24:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20261229-c03b1a36",
+  "title": "Reusing a free slot overwrites in silence an ignored file outside .quenching that the new branch tracks",
+  "severity": "low",
+  "effect": "A file a person wrote in a slot after its release is lost with exit 0 and no warning; same in 14.3.0",
+  "recommendation": "Refuse the slot, or name the file, when the new branch tracks an ignored file present in it",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/slots.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3357,
+    "commit": "5d0154835d41be5bb147d85abf66e6881d1a68c1",
+    "key": null
+  },
+  "repro": {
+    "command": "write the ignored local.env in a free slot; acquire a branch that tracks local.env",
+    "output": "exit 0, reused true, no copy and no warning"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3390
+    },
+    "at": "2027-01-01T08:51:04Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T20:19:03Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3390
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T08:51:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3390
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3390
+        },
+        "at": "2027-01-01T08:51:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

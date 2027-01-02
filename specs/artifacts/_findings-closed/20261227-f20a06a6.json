@@ -1,0 +1,53 @@
+{
+  "id": "20261227-f20a06a6",
+  "title": "The portal's loaned composition of a feature under a blocked epic says ready where status says blocked",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "Nothing wrong on the screen today, because the list row's open block masks it; code that reads the composition alone would offer held work, and its docstring says it composes as status does.",
+  "recommendation": "Pass the inherited blocks to the portal's composition as status does, or correct the docstring.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/store_loan.py",
+      "line": 278
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+      "line": 383
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3224,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T17:16:31Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Registered with a wrong file path; registered again with the right one."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T17:16:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:16:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T17:16:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Registered with a wrong file path; registered again with the right one."
+      },
+      "why": "Registered with a wrong file path; registered again with the right one."
+    }
+  ]
+}

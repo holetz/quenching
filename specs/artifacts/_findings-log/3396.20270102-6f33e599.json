@@ -1,0 +1,75 @@
+{
+  "id": "20270102-6f33e599",
+  "title": "The spec-backend standard does not say that every checkout of a clone is passed over when psql is searched",
+  "severity": "low",
+  "effect": "Who reads the standard learns the guard of before spec 3412, which named only the repository where cq runs.",
+  "recommendation": "Say in spec-backend.md that the main checkout and the linked worktrees of the same clone are passed over too",
+  "where": [
+    {
+      "path": "docs/standards/architecture/spec-backend.md",
+      "line": 150
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3412,
+    "commit": "0340c7bcd4acbc2e47a7a8e992330a460259380c",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3396
+    },
+    "at": "2027-01-02T06:05:51Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T02:46:44Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:05:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3396
+        },
+        "at": "2027-01-02T06:05:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

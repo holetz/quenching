@@ -1,0 +1,49 @@
+{
+  "id": "20261228-cd188477",
+  "title": "A git user name that draws nothing leaves a blank Nome row or an empty round button",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "With only invisible characters the menu row Nome looks blank; a name that starts with U+2800 shows an empty circle, and one with a lone accent shows only the accent",
+  "recommendation": "Treat a name with nothing visible as no name in the menu row too, and skip U+2800 and lone combining marks for the letter",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/js/shell.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3256,
+    "commit": "b092a3f1cf19bf78ace45b114d94ae7b7f49916c",
+    "key": "3256-invisible-name-row"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T02:13:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

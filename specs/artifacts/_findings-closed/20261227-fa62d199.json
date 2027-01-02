@@ -1,0 +1,75 @@
+{
+  "id": "20261227-fa62d199",
+  "title": "A holder left with under three seconds loses its record, and a third taker of the same --all run may crash",
+  "severity": "low",
+  "effect": "The remainder rounds to 0.0 minutes and the record is dropped with that session; the crash was read in the code and not run.",
+  "recommendation": "Drop a record only when no session is left, and tolerate a holder dropped earlier in the run.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3190,
+    "commit": "8adb2851f3",
+    "key": "3190-tiny-remainder"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:44:24Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Stale on develop: give_up drops a record only when no session is left, a 2 s remainder keeps its record, and three takers of one --all run exit 0 with no crash.",
+    "proof": {
+      "commit": "6d30e20a75d9454ec433aaf9c7f2c0f75a0e065b"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:41:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:40:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3239
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:44:24Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3239
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:44:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Stale on develop: give_up drops a record only when no session is left, a 2 s remainder keeps its record, and three takers of one --all run exit 0 with no crash.",
+        "proof": {
+          "commit": "6d30e20a75d9454ec433aaf9c7f2c0f75a0e065b"
+        }
+      },
+      "why": "Stale on develop: give_up drops a record only when no session is left, a 2 s remainder keeps its record, and three takers of one --all run exit 0 with no crash."
+    }
+  ]
+}

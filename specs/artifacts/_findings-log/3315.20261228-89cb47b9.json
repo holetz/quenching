@@ -1,0 +1,79 @@
+{
+  "id": "20261228-89cb47b9",
+  "title": "Three visual slips: hoje over the first load row, Agrupar broken at 375 px, 1 concluídas",
+  "severity": "low",
+  "effect": "The label hides part of a row of the Gantt load, a button breaks in the middle of the word on a phone, and a count of one is written in the plural.",
+  "recommendation": "Space for the label, no break inside the button, a singular form of the sentence.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/portal.css",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "de8296396dda56be9fad7e772d18f6f745b3452f",
+    "key": null
+  },
+  "repro": {
+    "command": "Gantt load at 1440 px; Portfólio at 375 px; panel of a story with one task done",
+    "output": "screenshots of the round of 2026-12-28"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3315
+    },
+    "at": "2026-12-29T00:09:55Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:33:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:09:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3315
+        },
+        "at": "2026-12-29T00:09:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

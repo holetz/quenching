@@ -1,0 +1,48 @@
+{
+  "id": "20261227-1ed7d997",
+  "title": "The deny in the OpenCode build agent also makes OpenCode refuse shell commands it cannot analyse",
+  "severity": "low",
+  "effect": "The spec builder in OpenCode may get a scanner error on eval or malformed commands that ran before, per the OpenCode permission docs; not exercised",
+  "recommendation": "Try one eval command with the spec runner on a live OpenCode and decide whether the deny stays",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/translate.py",
+      "line": 380
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3187,
+    "commit": "9904c607af001c91677c6d2d1368f4cb7e76cdf2",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:39:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+      },
+      "why": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+    }
+  ]
+}

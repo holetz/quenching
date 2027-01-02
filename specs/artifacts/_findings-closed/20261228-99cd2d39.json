@@ -1,0 +1,48 @@
+{
+  "id": "20261228-99cd2d39",
+  "title": "show reads every finding closed out of the log to find the ones an old spec proves",
+  "severity": "low",
+  "effect": "the detail of any spec gets slower as findings closed with no spec accumulate: 0.10 s with 340 of them, 0.42 s with 10,000",
+  "recommendation": "when a store has thousands there, let findings-settle move the ones closed with a spec as proof and keep them under the closed ones",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3289,
+    "commit": "3685237652372287dc964f959bc997476331f449",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T21:29:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+      },
+      "why": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+    }
+  ]
+}

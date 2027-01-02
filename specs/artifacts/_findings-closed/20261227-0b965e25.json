@@ -1,0 +1,76 @@
+{
+  "id": "20261227-0b965e25",
+  "title": "cq git release proof takes 22 s at the median, and the fetch is only about 0.8 s of it",
+  "severity": "medium",
+  "theme": "speed",
+  "effect": "Each release, promotion check and flows align that asks for the proof waits about 21 s for something not yet profiled",
+  "recommendation": "Profile where the time goes, then cut it with the same verdicts on the same releases; target under 5 s",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/release_proof.py",
+      "line": 330
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3207,
+    "commit": null,
+    "key": "3207-release-proof-22s"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:54:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "release proof asks each page once, at most 6 at a time: about 18-21 s down to about 3 s at the median; the verifier saw one series of 5 with a median of 7.6 s, cause not found",
+    "proof": {
+      "spec": 3218
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:17:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:17:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T16:17:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3218
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:54:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T16:17:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3218
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:54:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "release proof asks each page once, at most 6 at a time: about 18-21 s down to about 3 s at the median; the verifier saw one series of 5 with a median of 7.6 s, cause not found",
+        "proof": {
+          "spec": 3218
+        }
+      },
+      "why": "release proof asks each page once, at most 6 at a time: about 18-21 s down to about 3 s at the median; the verifier saw one series of 5 with a median of 7.6 s, cause not found"
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "id": "20261228-8b5146d2",
+  "title": "The released stamp always asks origin, also when the promotion ran on another remote",
+  "severity": "medium",
+  "effect": "Under selective with remote:<name>, a legitimate stamp is refused with a remedy that does not help, or a spec the real remote still lacks is stamped because the fork's inventory does not list it",
+  "recommendation": "Give the stamp the remote the promotion used, in the command, the MCP tool and the flow text, with origin as the default",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+      "line": 248
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3303,
+    "commit": "055ac9b3da",
+    "key": null
+  },
+  "repro": {
+    "command": "fields._released_refusal with branch_flow, _git_run and build_inventory stubbed to log the remote they are asked for",
+    "output": "sp-released-not-on-primary; branch_flow, fetch and inventory all asked for origin"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3339
+    },
+    "at": "2026-12-29T17:30:10Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T21:46:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T20:09:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T21:46:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3308
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T23:56:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T21:46:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3308
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:56:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3316
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T01:20:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:56:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3316
+      },
+      "to": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T01:20:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was abandoned"
+    },
+    {
+      "at": "2026-12-29T14:45:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T01:20:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:45:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3339,
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T17:30:10Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:45:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3339,
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3339
+        },
+        "at": "2026-12-29T17:30:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

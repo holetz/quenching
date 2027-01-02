@@ -1,0 +1,49 @@
+{
+  "id": "20261228-840de810",
+  "title": "A closing dated two days ahead stays on the board and is hidden on the Gantt",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "The two screens disagree about the same spec when its closing carries a wrong date",
+  "recommendation": "Judge the closing day with one function for both screens",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/reading.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3253,
+    "commit": "579ee60fd91cbf202d71ce153bd9ee1b7acfc45f",
+    "key": "3253-two-days-ahead"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T03:02:34Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

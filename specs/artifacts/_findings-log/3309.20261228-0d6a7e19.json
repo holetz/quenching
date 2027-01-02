@@ -1,0 +1,79 @@
+{
+  "id": "20261228-0d6a7e19",
+  "title": "An unreadable finding in the log is reported by nobody, and the error sends the reader to a doctor that says nothing",
+  "severity": "low",
+  "effect": "A damaged file in _findings-log is not named by doctor, by the promote that should settle it, or by findings-log; reading it by id says to run doctor, which says nothing. Before 3289 doctor named it",
+  "recommendation": "doctor reads the log too and names the unreadable ones; the promote says which finding it could not settle",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/doctor.py",
+      "line": 276
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3289,
+    "commit": "8cdfa07d4c",
+    "key": null
+  },
+  "repro": {
+    "command": "throwaway store: give a finding to spec 2, replace its log file by 'no json', then findings <id>, doctor, promote 2 --to archive --outcome done, findings-log",
+    "output": "exit 2 sp-element-unreadable pointing at doctor; doctor does not name it; promote ok with no mention; findings-log exit 0, findings 0"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-29T00:15:56Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The findings screen counts what open specs hold, an unreadable finding of the log is named by doctor, promote and reconcile, and findings.md says what finding-return names, PR 1763",
+    "proof": {
+      "spec": 3309
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T21:46:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T21:45:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T21:46:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3309
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:15:56Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T21:46:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3309
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-29T00:15:56Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The findings screen counts what open specs hold, an unreadable finding of the log is named by doctor, promote and reconcile, and findings.md says what finding-return names, PR 1763",
+        "proof": {
+          "spec": 3309
+        }
+      },
+      "why": "The findings screen counts what open specs hold, an unreadable finding of the log is named by doctor, promote and reconcile, and findings.md says what finding-return names, PR 1763"
+    }
+  ]
+}

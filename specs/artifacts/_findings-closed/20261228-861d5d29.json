@@ -1,0 +1,79 @@
+{
+  "id": "20261228-861d5d29",
+  "title": "A milestone under Ligações in Projeto leaves the screen instead of opening the panel over it",
+  "severity": "low",
+  "effect": "The person goes to Marcos and stays there after closing the panel.",
+  "recommendation": "Build the link with the one item helper of the kit.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/projeto.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "de8296396dda56be9fad7e772d18f6f745b3452f",
+    "key": null
+  },
+  "repro": {
+    "command": "Projeto, a project with a milestone, click it under Ligações",
+    "output": "the address becomes the Marcos screen"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:00Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+    "proof": {
+      "spec": 3288
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T16:34:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:33:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+        "proof": {
+          "spec": 3288
+        }
+      },
+      "why": "the controls lead where they say and the milestone owner is written in the portal, PR 1739"
+    }
+  ]
+}

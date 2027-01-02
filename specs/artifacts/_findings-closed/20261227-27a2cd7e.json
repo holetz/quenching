@@ -1,0 +1,80 @@
+{
+  "id": "20261227-27a2cd7e",
+  "title": "In merge promotion mode, a failed commit-message read during trailer resolution is not reported",
+  "severity": "low",
+  "theme": "git",
+  "effect": "The inventory can still exit successfully while discounting trailers, so a person may see an already promoted spec listed as waiting. Selective mode refuses instead.",
+  "recommendation": "Refuse in both modes when a commit present in the clone cannot be read, keeping the tolerant path only for commits the clone lacks.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 176
+    },
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 370
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2776,
+    "commit": null,
+    "key": "import:2776:72664e85a370"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:36:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in #1671",
+    "proof": {
+      "spec": 3223
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:11Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:36:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:36:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in #1671",
+        "proof": {
+          "spec": 3223
+        }
+      },
+      "why": "Fixed and merged in #1671"
+    }
+  ]
+}

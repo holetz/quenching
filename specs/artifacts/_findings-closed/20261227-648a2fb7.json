@@ -1,0 +1,69 @@
+{
+  "id": "20261227-648a2fb7",
+  "title": "pf-untested-entrypoint does not read a test that imports every operations module by a computed name",
+  "severity": "medium",
+  "effect": "A project with such a test still gets one error per module that test already imports",
+  "recommendation": "Recognize a test that walks the operations root and imports each module, or keep quiet on doubt",
+  "source": {
+    "stage": "build",
+    "spec": 3195,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:14:17Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3195 merged: computed module loads in the tests move the files left to the grouped line",
+    "proof": {
+      "commit": "7105742da794e900b8a127f0ceb20156a9c7aa7f"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:31:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:13:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:31:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3195
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:14:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:31:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3195
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:14:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3195 merged: computed module loads in the tests move the files left to the grouped line",
+        "proof": {
+          "commit": "7105742da794e900b8a127f0ceb20156a9c7aa7f"
+        }
+      },
+      "why": "3195 merged: computed module loads in the tests move the files left to the grouped line"
+    }
+  ]
+}

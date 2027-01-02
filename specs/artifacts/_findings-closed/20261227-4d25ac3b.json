@@ -1,0 +1,84 @@
+{
+  "id": "20261227-4d25ac3b",
+  "title": "Citation check reads made-up paths in test strings as citations, and the fixture convention is undocumented",
+  "severity": "low",
+  "theme": "gate",
+  "effect": "Authors of tests that invent repository-looking paths get a red citation gate, and nothing in the standards tells them beforehand to root fixture paths outside the repository.",
+  "recommendation": "State the fixture-path convention in the citation verification standard, or narrow the check so that string literals in test files are not read as citations.",
+  "where": [
+    {
+      "path": "quenching/assets/checks/citation-check.sh",
+      "line": 450
+    },
+    {
+      "path": "quenching/assets/checks/citation-check.sh",
+      "line": 398
+    },
+    {
+      "path": "docs/standards/quality/citation-verification.md",
+      "line": 53
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 752,
+    "commit": null,
+    "key": "import:752:493778af3502"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:37:03Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3217, merged in PR #1681",
+    "proof": {
+      "spec": 3217
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:44:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:35:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T16:44:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3217
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:37:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T16:44:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3217
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:37:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3217, merged in PR #1681",
+        "proof": {
+          "spec": 3217
+        }
+      },
+      "why": "Fixed by spec 3217, merged in PR #1681"
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "id": "20261229-a55eaac7",
+  "title": "An approval waits 60 seconds when the remote hangs",
+  "severity": "low",
+  "effect": "The stamp now asks the lease before it writes, so with a remote that accepts and never answers it takes 60.2 s instead of 0.2 s; it still passes",
+  "recommendation": "Give the lease read of the approval a short deadline of its own",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3322,
+    "commit": "99963a6533c1775228dac6362137a8fb266ab98f",
+    "key": null
+  },
+  "repro": {
+    "command": "cq specs record 1 approved --by human-in-context with a remote that hangs",
+    "output": "60.2 s; 5.2 s with QUENCHING_GIT_TIMEOUT_S=5"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3386
+    },
+    "at": "2027-01-02T02:40:12Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:45:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T01:01:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T14:45:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": "repair/3322-99963a6",
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:12:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T14:45:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": "repair/3322-99963a6",
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T20:12:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3359
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T07:12:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T20:12:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3359
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T07:12:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3386
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:40:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T07:12:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3386
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3386
+        },
+        "at": "2027-01-02T02:40:12Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

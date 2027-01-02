@@ -1,0 +1,80 @@
+{
+  "id": "20261227-5ec6a450",
+  "title": "One forecast test fails on a machine at UTC+12 or further east",
+  "severity": "low",
+  "theme": "forecast",
+  "effect": "Whoever runs the forecast tests at UTC+12 or beyond sees one failure; the product is right. The test fixes 12:00Z, already the next local day there, and expects the UTC day.",
+  "recommendation": "Build the two moments of that test with the file's own noon() helper, as its EVENTS do.",
+  "where": [
+    {
+      "path": "quenching/tests/test_specs_forecast.py",
+      "line": 190
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3196,
+    "commit": "cf76ab3043",
+    "key": "3196-forecast-test-utc12"
+  },
+  "repro": {
+    "command": "TZ=Pacific/Auckland python3 -m scripts.toolchain.test quenching/tests/test_specs_forecast.py",
+    "output": "1 failed, 57 passed: ('2026-11-08', 'approved-event') != ('2026-11-09', 'approved')"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T21:45:30Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3244: OKR rows, total, verb and the Gantt count delivered work only; the test takes the local day",
+    "proof": {
+      "spec": 3244
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T20:05:35Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T19:07:13Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T20:05:35Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3244
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T21:45:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T20:05:35Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3244
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T21:45:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3244: OKR rows, total, verb and the Gantt count delivered work only; the test takes the local day",
+        "proof": {
+          "spec": 3244
+        }
+      },
+      "why": "3244: OKR rows, total, verb and the Gantt count delivered work only; the test takes the local day"
+    }
+  ]
+}

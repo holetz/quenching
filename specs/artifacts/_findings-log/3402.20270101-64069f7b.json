@@ -1,0 +1,104 @@
+{
+  "id": "20270101-64069f7b",
+  "title": "On Postgres a descoped task loses its tick when another section changed meanwhile",
+  "severity": "high",
+  "effect": "cq specs task --descope answers exit 0 and state x, but ## Tasks keeps the open task while ## Outcome says it was descoped. On git the same race refuses. It needs a spec that already has an ## Outcome.",
+  "recommendation": "Derive a copy in _record_descope, and have the store keep the text it read where a caller cannot change it",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/task.py",
+      "line": 272
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/tree.py",
+      "line": 608
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3375,
+    "commit": "09f8d3b63c49d347d10f07c61fffe77e13db0be4",
+    "key": null
+  },
+  "repro": {
+    "command": "cmd_task --descope with a second store writing ## Design just before write_spec",
+    "output": "exit 0, state x; stored: - [ ] 1.1 Do it, and - task 1.1 descoped: not needed"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3402
+    },
+    "at": "2027-01-01T13:09:05Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T10:12:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:12:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T12:35:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T13:09:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3402
+        },
+        "at": "2027-01-01T13:09:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "id": "20261227-146fe262",
+  "title": "Delivery doctor exits 1 when its only findings are judgement warnings",
+  "severity": "low",
+  "theme": "delivery",
+  "effect": "A repository with no errors still gets a failing exit code, so users and scripts cannot tell advisory judgement items from real breakage.",
+  "recommendation": "Decide across the doctor fronts whether warnings alone should set the findings exit, then adjust the shared envelope or let delivery mark judgement items as non-failing.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/front.py",
+      "line": 104
+    },
+    {
+      "path": "quenching/assets/bin/quenching/delivery/doctor.py",
+      "line": 23
+    },
+    {
+      "path": "quenching/assets/bin/quenching/delivery/checks.py",
+      "line": 27
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2498,
+    "commit": null,
+    "key": "import:2498:5afdf8c32aee"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:30Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "An accepted limit: the standard or the contract of the fronts states this behaviour."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:14Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "An accepted limit: the standard or the contract of the fronts states this behaviour."
+      },
+      "why": "An accepted limit: the standard or the contract of the fronts states this behaviour."
+    }
+  ]
+}

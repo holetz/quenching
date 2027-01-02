@@ -1,0 +1,79 @@
+{
+  "id": "20270102-82ec7d65",
+  "title": "A repository name edited during a move is kept, and the move answers ok while the file points at another one",
+  "severity": "medium",
+  "effect": "The moved specs leave the listing and new ones go to the other repository; nothing is deleted.",
+  "recommendation": "Compare the address and the repository with those the move used, and answer sp-move-config-not-set when they differ",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/move_store.py",
+      "line": 440
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3410,
+    "commit": "68a9e2d6fa19bd1d9d6648345e5c7a2aefa47139",
+    "key": null
+  },
+  "repro": {
+    "command": "cq specs move-store --to postgres --write; specs.store.postgres.repository changed to another registered name while it runs",
+    "output": "ok, applied; then specs list gives 0"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3411
+    },
+    "at": "2027-01-02T02:43:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T01:53:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T01:53:23Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T01:53:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3411
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:43:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T01:53:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3411
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3411
+        },
+        "at": "2027-01-02T02:43:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

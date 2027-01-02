@@ -1,0 +1,79 @@
+{
+  "id": "20270102-d0b36128",
+  "title": "The move-store stops test fails intermittently with KeyError 'code' in the light CI",
+  "severity": "low",
+  "effect": "A PR that does not touch the store move gets a red Gate light and waits for a rerun.",
+  "recommendation": "Make the test print the payload that had no code, then fix the race it shows.",
+  "where": [
+    {
+      "path": "quenching/tests/test_specs_move_store_stops.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3396,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "Light suite (part 2 of 4) of PR 1856, head fa8e46a8, first attempt",
+    "output": "SUBFAILED(to='postgres', stop='2') Stops::test_a_run_killed_after_each_step_is_finished_by_the_next - KeyError: 'code'; passed on the rerun of the same head"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3421
+    },
+    "at": "2027-01-02T07:13:06Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T06:07:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T06:00:03Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3421
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:13:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3421
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3421
+        },
+        "at": "2027-01-02T07:13:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

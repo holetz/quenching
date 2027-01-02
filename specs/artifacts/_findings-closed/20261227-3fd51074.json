@@ -1,0 +1,80 @@
+{
+  "id": "20261227-3fd51074",
+  "title": "Each milestone view re-reads the whole activity history, so portal pages slow down with every milestone",
+  "severity": "medium",
+  "theme": "portal",
+  "effect": "With 20 milestones on a store of 2245 specs, Marcos, board, Gantt, Portfólio, spec, epic and project pages take 6 to 8 s; reading the history once gave 0.8 to 1.7 s, same answers.",
+  "recommendation": "Make scope_effort read the history once per store content, as the forecast does for departures; portal pages do not draw that effort.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/effort.py",
+      "line": 138
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/marcos.py",
+      "line": 117
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3215,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:27:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected by spec 3233, merged in #1680",
+    "proof": {
+      "spec": 3233
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T17:32:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:16:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T17:32:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3233
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:27:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T17:32:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3233
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:27:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected by spec 3233, merged in #1680",
+        "proof": {
+          "spec": 3233
+        }
+      },
+      "why": "corrected by spec 3233, merged in #1680"
+    }
+  ]
+}

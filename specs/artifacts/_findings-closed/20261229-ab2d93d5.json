@@ -1,0 +1,56 @@
+{
+  "id": "20261229-ab2d93d5",
+  "title": "A repository config that is a broken link is not noticed by the filter lists",
+  "severity": "low",
+  "effect": "With .agents/quenching.json a dangling link, the Board, Portfolio and Gantt take a declared person, team or milestone for unknown and show the whole list; invalid JSON and a file with no permission are noticed",
+  "recommendation": "Let the config answer say policy-unread, and the one answer of the lists read it",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/reading.py",
+      "line": 105
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/config.py",
+      "line": 577
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3334,
+    "commit": "f9a47754c1e3e482609092d1dfd5d142f3ba6355",
+    "key": null
+  },
+  "repro": {
+    "command": "replace .agents/quenching.json with a dangling link; board with owner=<declared person>",
+    "output": "unread None, whole list"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T05:11:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+      },
+      "why": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+    }
+  ]
+}

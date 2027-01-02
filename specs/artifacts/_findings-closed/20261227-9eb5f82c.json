@@ -1,0 +1,76 @@
+{
+  "id": "20261227-9eb5f82c",
+  "title": "PR checks read in the skipped state returns only the skipped rows",
+  "severity": "medium",
+  "theme": "git",
+  "effect": "A consumer looking for a particular named check, such as a verifier, finds it absent from the answer and can report a failure for a check that actually passed.",
+  "recommendation": "Return every check row together with a separate list of the skipped required names, or make the consumer treat the skipped state explicitly before searching for a check by name.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/pull.py",
+      "line": 186
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2811,
+    "commit": null,
+    "key": "import:2811:eb2a377c268b"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:36:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in #1671",
+    "proof": {
+      "spec": 3223
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:11Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:36:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:36:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in #1671",
+        "proof": {
+          "spec": 3223
+        }
+      },
+      "why": "Fixed and merged in #1671"
+    }
+  ]
+}

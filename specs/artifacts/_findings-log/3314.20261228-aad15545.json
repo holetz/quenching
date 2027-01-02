@@ -1,0 +1,75 @@
+{
+  "id": "20261228-aad15545",
+  "title": "cq config set accepts a shared.mcp.mount that the MCP server and the deploy refuse",
+  "severity": "low",
+  "effect": "A mount with a pillar name nobody has is written in the file, from the terminal or the Configuração screen, and the person learns it at the next deploy or session instead of at the write.",
+  "recommendation": "Judge the mount in config/schema.py `validate` with `mcp.catalog.mount_refusal`, imported where it is used.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/config/schema.py",
+      "line": 804
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3250,
+    "commit": "ebaac14",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3314
+    },
+    "at": "2026-12-28T23:58:17Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T01:21:39Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3314
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T23:58:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3314
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3314
+        },
+        "at": "2026-12-28T23:58:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

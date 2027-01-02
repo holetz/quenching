@@ -1,0 +1,53 @@
+{
+  "id": "20261227-639b7438",
+  "title": "Portal pages read each declared milestone and its forecast one by one",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "Load time of board, spec, epic and portfolio pages grows with the number of milestones, and users of large stores may see slow screens; no large-store figure was found in the code read.",
+  "recommendation": "Measure these pages on a large store and, if slow, read all milestones and forecasts in one call or cache them.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/marcos.py",
+      "line": 115
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/marcos.py",
+      "line": 120
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2760,
+    "commit": null,
+    "key": "import:2760:82b097c821c0"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T17:16:33Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Conductor's call, not the owner's. One read for all milestones: same answers, no clear gain (20 milestones, Marcos 8.4 to 6.3 s, spec page 6.3 to 6.0, epic 6.8 to 6.8). The cost is each view re-reading the activity history; sharing it needs specs/commands, outside 3215. Method: local store copy, 2245 specs, panel reads in process, median of 3. Continued in 20261227-3fd51074."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T17:16:33Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T17:16:33Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Conductor's call, not the owner's. One read for all milestones: same answers, no clear gain (20 milestones, Marcos 8.4 to 6.3 s, spec page 6.3 to 6.0, epic 6.8 to 6.8). The cost is each view re-reading the activity history; sharing it needs specs/commands, outside 3215. Method: local store copy, 2245 specs, panel reads in process, median of 3. Continued in 20261227-3fd51074."
+      },
+      "why": "Conductor's call, not the owner's. One read for all milestones: same answers, no clear gain (20 milestones, Marcos 8.4 to 6.3 s, spec page 6.3 to 6.0, epic 6.8 to 6.8). The cost is each view re-reading the activity history; sharing it needs specs/commands, outside 3215. Method: local store copy, 2245 specs, panel reads in process, median of 3. Continued in 20261227-3fd51074."
+    }
+  ]
+}

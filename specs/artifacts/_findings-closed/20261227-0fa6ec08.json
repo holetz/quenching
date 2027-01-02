@@ -1,0 +1,48 @@
+{
+  "id": "20261227-0fa6ec08",
+  "title": "A conformant repository never hears the knowledge align's language offer",
+  "severity": "low",
+  "effect": "A conformant target with no Language line is never offered one: align knowledge stops at its probe before step 5",
+  "recommendation": "Treat the undeclared, unrefused language line as a one-time offer, as the work area is",
+  "where": [
+    {
+      "path": "quenching/references/knowledge-align/align.md",
+      "line": 201
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3216,
+    "commit": "4bd3de36618207a9fc5670bcfdee2c835c5c859d",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:31:03Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+      },
+      "why": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+    }
+  ]
+}

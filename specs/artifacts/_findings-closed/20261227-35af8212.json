@@ -1,0 +1,76 @@
+{
+  "id": "20261227-35af8212",
+  "title": "The no-live-session refusal suggests a command that fails for markers starting with a dash",
+  "severity": "low",
+  "theme": "autopilot",
+  "effect": "A caller who copies the suggested shell line gets an argument parsing error instead of a context measurement.",
+  "recommendation": "Build the line with the equals form of the self option, as the other refusal helper does, and update the test that expects the spaced form.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/session/commands/context.py",
+      "line": 264
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2557,
+    "commit": null,
+    "key": "import:2557:85c94aa1af96"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:13:18Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in 3225 (PR 1669).",
+    "proof": {
+      "spec": 3225
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:33:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3225
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:13:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3225
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:13:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in 3225 (PR 1669).",
+        "proof": {
+          "spec": 3225
+        }
+      },
+      "why": "Fixed and merged in 3225 (PR 1669)."
+    }
+  ]
+}

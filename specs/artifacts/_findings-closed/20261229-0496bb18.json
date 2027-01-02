@@ -1,0 +1,48 @@
+{
+  "id": "20261229-0496bb18",
+  "title": "A release branch cut after an undone copy may print a cherry-pick of work the merge dissolved",
+  "severity": "low",
+  "effect": "When a back-merge was itself reverted and a release branch repeats the undone commit, the merge brings nothing, yet the row of the duplicate prints its cherry-pick; seen once in 9000 random histories",
+  "recommendation": "Leave it as a limit, or ask whether the integration tip still has the lines before printing",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3335,
+    "commit": "50f5575efefcc135c3c0524b97411149f4b22c38",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T05:45:53Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "id": "20261227-776f642b",
+  "title": "README findings from the opensource align point to a knowledge align that has no step to handle them",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "A user who runs the command named on an os-readme row finds nothing there that acts on the README, so the finding can stay open unless they follow the guide by hand.",
+  "recommendation": "Add a step to the knowledge align reference that takes os-readme rows and applies the README guide, or point the rows' command to whatever does handle them.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/opensource/aggregate.py",
+      "line": 174
+    },
+    {
+      "path": "quenching/assets/bin/quenching/opensource/aggregate.py",
+      "line": 193
+    },
+    {
+      "path": "quenching/references/opensource-align/bands.md",
+      "line": 56
+    },
+    {
+      "path": "quenching/references/knowledge-align/align.md",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2621,
+    "commit": null,
+    "key": "import:2621:319e56ee5a36"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:33:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

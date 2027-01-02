@@ -1,0 +1,100 @@
+{
+  "id": "20261228-2803ef27",
+  "title": "The command shown for the simulation leaves out the seed it ran with",
+  "severity": "low",
+  "effect": "Whoever runs the command shown may get other numbers than the screen",
+  "recommendation": "Append --seed with marcos.SEED",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+      "line": 265
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3277,
+    "commit": "8a0c1ac92e",
+    "key": null
+  },
+  "repro": {
+    "command": "simulate?milestone=primeiro&ahead=1",
+    "output": "cq specs forecast --what-if order=primeiro --json, while the read ran with --seed 1"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:06Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected and verified on base and tip, PR 1741",
+    "proof": {
+      "spec": 3296
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T18:00:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:00:12Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:22:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected and verified on base and tip, PR 1741",
+        "proof": {
+          "spec": 3296
+        }
+      },
+      "why": "corrected and verified on base and tip, PR 1741"
+    }
+  ]
+}

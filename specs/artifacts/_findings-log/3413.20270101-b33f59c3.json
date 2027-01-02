@@ -1,0 +1,79 @@
+{
+  "id": "20270101-b33f59c3",
+  "title": "artifact write and artifact rm say unsent on a Postgres store, where the write is saved",
+  "severity": "low",
+  "effect": "A person is told to run a push that the store does not have.",
+  "recommendation": "Say it from what the store answers, as the other verbs do",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/artifacts.py",
+      "line": 148
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3377,
+    "commit": "c7c76b8117287ffd4f1327930c9df8943ae59fff",
+    "key": null
+  },
+  "repro": {
+    "command": "cq specs artifact write 1 f.txt on a Postgres repository",
+    "output": "unsent until cq specs push"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3413
+    },
+    "at": "2027-01-02T04:16:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T18:11:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:16:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3413
+        },
+        "at": "2027-01-02T04:16:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

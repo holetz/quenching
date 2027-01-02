@@ -1,0 +1,84 @@
+{
+  "id": "20261227-0f32e585",
+  "title": "Deploy check run through the installed cq cannot see a stale mirror in the source repository",
+  "severity": "medium",
+  "theme": "deploy",
+  "effect": "A developer of quenching who checks with the deployed launcher gets zero changes, because it builds from its own installed copy, and only learns of the drift when CI fails the lockstep check.",
+  "recommendation": "When the target is self-hosted and the running copy is the installed payload, refuse or warn and point to the source launcher.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/tree.py",
+      "line": 108
+    },
+    {
+      "path": "quenching/assets/bin/quenching/deploy/tree.py",
+      "line": 113
+    },
+    {
+      "path": "quenching/assets/bin/quenching/deploy/cli.py",
+      "line": 1590
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3016,
+    "commit": null,
+    "key": "import:3016:e225f4c59dc4"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 2999
+    },
+    "at": "2027-01-02T03:19:41Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 2999
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T03:19:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 2999
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 2999
+        },
+        "at": "2027-01-02T03:19:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

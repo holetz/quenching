@@ -1,0 +1,49 @@
+{
+  "id": "20261228-624375bf",
+  "title": "The Gantt leaves out a recorded date one day ahead when the spec was archived today",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "With capture or approval dated tomorrow by a writer in another time zone and archive today, the line says only today; true, but the recorded date is not said",
+  "recommendation": "Keep the recorded start in the said dates of the span when the end comes before it",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3252,
+    "commit": "20672565f644723afb62015cf3a0994a761ea0ab",
+    "key": "3252-day-ahead-archived-today"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T02:24:42Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

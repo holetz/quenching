@@ -1,0 +1,49 @@
+{
+  "id": "20261228-3bed248c",
+  "title": "The Configuração screen shows an invalid stored value of the concluded-specs settings as if it applied",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "With -3 or no written in the file the screen shows that value, while the default is what holds",
+  "recommendation": "Show the value in effect, and say that the stored one was refused",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/config/done.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3253,
+    "commit": "579ee60fd91cbf202d71ce153bd9ee1b7acfc45f",
+    "key": "3253-setting-as-written"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T03:02:34Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

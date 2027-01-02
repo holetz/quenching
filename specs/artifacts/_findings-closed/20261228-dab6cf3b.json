@@ -1,0 +1,83 @@
+{
+  "id": "20261228-dab6cf3b",
+  "title": "One block counts as two impediments when execute follows its new rule",
+  "severity": "medium",
+  "effect": "Each block on an outsider inflates the count of Marcos, Entregas and the epic row",
+  "recommendation": "Do not count a blocked story already held by an open step, and update the standard",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/marcos.py",
+      "line": 247
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+      "line": 155
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3277,
+    "commit": "8a0c1ac92e",
+    "key": null
+  },
+  "repro": {
+    "command": "a story with a blocked task in milestone a; count; then step-set infra --add=<story> --depends-on=Infra; count again",
+    "output": "a=1, then a=2"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T19:50:49Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A blocked story that an open or proposed step holds is not counted beside it, PR 1744",
+    "proof": {
+      "spec": 3294
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T18:00:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:00:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T18:00:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3294
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:50:49Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T18:00:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3294
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T19:50:49Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A blocked story that an open or proposed step holds is not counted beside it, PR 1744",
+        "proof": {
+          "spec": 3294
+        }
+      },
+      "why": "A blocked story that an open or proposed step holds is not counted beside it, PR 1744"
+    }
+  ]
+}

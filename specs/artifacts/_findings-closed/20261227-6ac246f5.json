@@ -1,0 +1,63 @@
+{
+  "id": "20261227-6ac246f5",
+  "title": "test_specs_waiting and test_portal_quadro fail on a shared worker of the light suite and pass alone",
+  "severity": "medium",
+  "theme": "tests",
+  "effect": "An unrelated pull request turns red in Light suite part 2 on four tests of the spec store that pass alone: reads of the store come back without the spec's fields or without the open questions",
+  "recommendation": "Look for the state that one test leaves in the worker, together with 20261227-e6eaba40: the CI seed is 52037943713 and part 2 has 53 files",
+  "where": [
+    {
+      "path": "quenching/tests/test_specs_waiting.py",
+      "line": 109
+    },
+    {
+      "path": "quenching/tests/test_portal_quadro.py",
+      "line": 57
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3194,
+    "commit": "830f9d206ac27063dd4158828690db2fe5e37975",
+    "key": null
+  },
+  "repro": {
+    "command": "CI run 52037943713, Light suite part 2, first attempt",
+    "output": "4 failed, 1099 passed; three of test_specs_waiting on gw0 and one of test_portal_quadro; the two files alone: 13 passed"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T02:12:00Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3198 (PR 1637): the test fixtures import the command modules before they patch, so no mock of the store survives in them",
+    "proof": {
+      "commit": "a2ee0348a184eca3d89991c4730a0c23dcf0f5bd"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T02:12:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T01:30:54Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T02:12:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3198 (PR 1637): the test fixtures import the command modules before they patch, so no mock of the store survives in them",
+        "proof": {
+          "commit": "a2ee0348a184eca3d89991c4730a0c23dcf0f5bd"
+        }
+      },
+      "why": "Fixed by spec 3198 (PR 1637): the test fixtures import the command modules before they patch, so no mock of the store survives in them"
+    }
+  ]
+}

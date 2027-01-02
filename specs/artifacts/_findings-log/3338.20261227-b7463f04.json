@@ -1,0 +1,77 @@
+{
+  "id": "20261227-b7463f04",
+  "title": "leak check: a file name that holds a secret is printed in full when the content also has one",
+  "severity": "low",
+  "effect": "The staged and --all scans mask the name only in the name finding; the line of a content finding prints the path as it is, so the secret in the name reaches the terminal. It was so before 3240.",
+  "recommendation": "Pass the location through masked_name in the content findings too.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3240,
+    "commit": "7816726",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3338
+    },
+    "at": "2026-12-29T17:34:37Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:44:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T20:11:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3338,
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T17:34:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3338,
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3338
+        },
+        "at": "2026-12-29T17:34:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

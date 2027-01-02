@@ -1,0 +1,80 @@
+{
+  "id": "20261227-669c735a",
+  "title": "An unreadable window.json cannot be closed, not even by abandoning it",
+  "severity": "low",
+  "theme": "git",
+  "effect": "The release window stays stuck and the person running the release has to delete the remote ref by hand, since every close path parses the document first and fails.",
+  "recommendation": "Let the abandon path delete the ref by its sha when the document cannot be parsed, recording the given reason where the release spec is known.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/window.py",
+      "line": 401
+    },
+    {
+      "path": "quenching/assets/bin/quenching/git/window.py",
+      "line": 89
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2762,
+    "commit": null,
+    "key": "import:2762:5f47c023be5c"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:36:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in #1671",
+    "proof": {
+      "spec": 3223
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:11Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:36:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3223
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:36:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in #1671",
+        "proof": {
+          "spec": 3223
+        }
+      },
+      "why": "Fixed and merged in #1671"
+    }
+  ]
+}

@@ -1,0 +1,801 @@
+{
+  "base": "09f8d3b63c49d347d10f07c61fffe77e13db0be4",
+  "cases": [
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "report",
+      "side": "refuse",
+      "input": "task --descope 1.1 while another writer changes ## Design",
+      "expect": "the tick and the reason are both stored",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 0,
+        "output": "exit 0, state x; stored - [ ] 1.1 Do it"
+      },
+      "test": "quenching/tests/test_specs_write_race.py::test_a_descoped_task_is_closed_and_said",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the command restates what it read",
+      "input": "task --check of a ticked task that another writer unticks",
+      "expect": "refused, nothing written",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 0,
+        "output": "exit 0, checked; stored - [ ] 1.2"
+      },
+      "test": "quenching/tests/test_specs_write_race.py::test_a_restated_tick_that_was_undone_refuses",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "section instead of task",
+      "input": "section --write of the text read while another writer changes it",
+      "expect": "refused, nothing written",
+      "real": {
+        "none": "the merge of two texts is cq's own"
+      },
+      "test": "quenching/tests/test_specs_write_race.py::test_a_restated_section_that_was_changed_refuses",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "the other changes a section the command does not state",
+      "input": "task --check 1.1 while another writer changes ## Impact",
+      "expect": "both land",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 0,
+        "output": "exit 0, both stored"
+      },
+      "test": "quenching/tests/test_specs_write_race.py::test_a_tick_beside_another_section_lands",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-b36a56b9",
+      "kind": "report",
+      "side": "refuse",
+      "input": "A writes Problem, B writes Design, A puts Problem back from the same info",
+      "expect": "the text put back is stored",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 0,
+        "output": "accepted; stored the first text"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_the_text_put_back_is_stored",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-b36a56b9",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "another text",
+      "input": "the same, A writing a third text",
+      "expect": "lands beside B's Design",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 1,
+        "output": "sp-pg-stale-write in ## Problem"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_another_text_lands_beside_what_the_other_wrote",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-b36a56b9",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the other writes the same section",
+      "input": "B writes Problem between A's two writes",
+      "expect": "refused, nothing written",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 1,
+        "output": "sp-pg-stale-write"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_a_section_the_other_changed_since_is_refused",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-b36a56b9",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "no second writer",
+      "input": "A writes twice",
+      "expect": "both land",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 0,
+        "output": "both stored"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_with_nobody_else_both_writes_land",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-22d85282",
+      "kind": "report",
+      "side": "refuse",
+      "input": "an id reservation beaten under default_transaction_isolation = repeatable read",
+      "expect": "made again, answers the next id",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 1,
+        "output": "sp-pg-denied: could not serialize access due to concurrent update"
+      },
+      "test": "quenching/tests/test_specs_pg_contention.py::test_a_beaten_reservation_is_made_again",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-22d85282",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "default isolation",
+      "input": "the same contention under read committed",
+      "expect": "waits and answers the next id",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 0,
+        "output": "(2, None)"
+      },
+      "test": "quenching/tests/test_specs_pg_contention.py::test_a_reservation_waits_for_the_other_one",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-22d85282",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a refusal no retry mends",
+      "input": "a read-only session",
+      "expect": "refused at once with 25006",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 1,
+        "output": "sp-pg-denied 25006"
+      },
+      "test": "quenching/tests/test_specs_pg_contention.py::test_a_refusal_that_no_retry_mends_is_said",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-e918021d",
+      "kind": "report",
+      "side": "refuse",
+      "input": "create a spec with a heading of 4032 characters",
+      "expect": "refusal names the heading and what to do",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 1,
+        "output": "index row size 4072 exceeds btree version 4 maximum 2704 for index spec_section_pkey"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_it_is_refused_by_name",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-e918021d",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "an update instead of a creation",
+      "input": "add the heading to a stored spec",
+      "expect": "refusal names the spec; document unchanged",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 1,
+        "output": "index row size 4072 exceeds btree version 4 maximum 2704"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_one_added_to_a_spec_leaves_it_as_it_was",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-e918021d",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "length and compressibility",
+      "input": "headings of 2000 characters and of 4000 equal characters",
+      "expect": "stored",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 0,
+        "output": "both stored"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_a_long_one_that_the_index_holds_lands",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-ef86e2df",
+      "kind": "report",
+      "side": "refuse",
+      "input": "B removes ## Design, A adds ## Risks after it",
+      "expect": "## Risks follows ## Problem",
+      "real": {
+        "none": "the merge is a function of cq"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_one_added_after_a_section_that_went_away_follows_the_one_before_it",
+      "base": "red"
+    },
+    {
+      "finding": "20270101-ef86e2df",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "nothing left before it",
+      "input": "B removes ## Problem, A adds ## Risks before ## Design",
+      "expect": "## Risks comes before ## Design",
+      "real": {
+        "none": "the merge is a function of cq"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_one_added_with_nothing_left_before_it_comes_first",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-ef86e2df",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "both add the same heading",
+      "input": "A and B add ## Impact",
+      "expect": "refused",
+      "real": {
+        "none": "the merge is a function of cq"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::test_added_sections_go_where_their_writer_put_them",
+      "base": "green"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "task --check 1.1, `## Tasks` last, while another writer adds `## Outcome`",
+      "expect": "both land",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 1,
+        "output": "refused, changed in ## Tasks"
+      },
+      "test": "quenching/tests/test_specs_write_race.py::test_a_tick_beside_a_section_added_at_the_end_lands",
+      "base": "red",
+      "varies": "the other adds a section at the end"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "Postgres: ## Tasks is the last section and 1.2 is ticked; task --check 1.2 while B adds ## Outcome with section --write",
+      "expect": "both land",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 0,
+        "output": "both stored"
+      },
+      "test": "quenching/tests/test_specs_write_race.py::test_a_restated_tick_beside_a_section_added_at_the_end_lands",
+      "base": "green",
+      "varies": "a restated tick"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a merge whose only difference is the blank line an added section leaves",
+      "expect": "joined, one blank line between",
+      "real": {
+        "none": "the merge is a function of cq"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::Merge::test_a_section_added_at_the_end_is_no_change_of_the_one_before",
+      "base": "red",
+      "varies": "the merge function"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "uneven blank lines and no other writer",
+      "expect": "byte for byte the written text",
+      "real": {
+        "none": "the merge is a function of cq"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::Merge::test_the_layout_stands_when_nobody_else_wrote",
+      "base": "green",
+      "varies": "layout"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "git and memory, nobody else: the line of task 1.1 holds the shape of an access key; task --descope 1.1 --reason \"not needed\"",
+      "expect": "exit 0",
+      "real": {
+        "how": "cq on the base, memory and git store, one writer",
+        "exit": 0,
+        "output": "descoped"
+      },
+      "test": "quenching/tests/test_specs_write_race.py::test_a_task_line_that_holds_a_key_is_still_descoped",
+      "base": "green",
+      "varies": "the leak gate"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "task --check 1.1 on such a line",
+      "expect": "exit 0",
+      "real": {
+        "how": "cq on the base, memory and git store, one writer",
+        "exit": 2,
+        "output": "sp-leak"
+      },
+      "test": "quenching/tests/test_specs_write_race.py::test_a_task_line_that_holds_a_key_is_still_ticked",
+      "base": "red",
+      "varies": "another mark"
+    },
+    {
+      "finding": "20270101-64069f7b",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a --reason that holds a key on such a line",
+      "expect": "sp-leak, nothing written",
+      "real": {
+        "how": "cq on the base, memory and git store, one writer",
+        "exit": 2,
+        "output": "sp-leak"
+      },
+      "test": "quenching/tests/test_specs_write_race.py::test_a_reason_that_holds_a_key_is_refused",
+      "base": "green",
+      "varies": "what is added holds a key"
+    },
+    {
+      "finding": "20270101-e918021d",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "Postgres: create a spec with a heading of 5000 equal letters and another of 3000 that no compression shortens",
+      "expect": "both named",
+      "real": {
+        "how": "PostgreSQL 18.6, cq on the base, two writers",
+        "exit": 1,
+        "output": "index row size exceeds the maximum, no heading named"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::LongHeading::test_two_are_both_named",
+      "base": "red",
+      "varies": "two long headings"
+    },
+    {
+      "finding": "20270101-ef86e2df",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "A adds ## Risks between Problem and Design while B renames ## Problem to ## Context",
+      "expect": "refused: the order of the sections",
+      "real": {
+        "none": "the merge is a function of cq"
+      },
+      "test": "quenching/tests/test_specs_pg_writes.py::Merge::test_one_added_before_a_section_the_other_renamed_is_refused",
+      "base": "red",
+      "varies": "the section before is renamed"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_specs_write_race.py::test_a_descoped_task_is_closed_and_said",
+      "command": "pytest quenching/tests/test_specs_write_race.py -k test_a_descoped_task_is_closed_and_said (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: '- [x] 1.1 Do it — descoped: not needed' != '- [ ] 1.1 Do it'"
+    },
+    {
+      "test": "quenching/tests/test_specs_write_race.py::test_a_restated_tick_that_was_undone_refuses",
+      "command": "pytest quenching/tests/test_specs_write_race.py -k test_a_restated_tick_that_was_undone_refuses (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: '- [x] 1.2 Done already' != '- [ ] 1.2 Done already'"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_writes.py::test_the_text_put_back_is_stored",
+      "command": "pytest quenching/tests/test_specs_pg_writes.py -k test_the_text_put_back_is_stored (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: stored 'first' where 'x' was put back"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_writes.py::test_another_text_lands_beside_what_the_other_wrote",
+      "command": "pytest quenching/tests/test_specs_pg_writes.py -k test_another_text_lands_beside_what_the_other_wrote (copied test, base worktree)",
+      "exit": 1,
+      "line": "BackendRefusal: spec 1 changed in the Postgres store after it was read, in `## Problem`"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_contention.py::test_a_beaten_reservation_is_made_again",
+      "command": "pytest quenching/tests/test_specs_pg_contention.py -k test_a_beaten_reservation_is_made_again (copied test, base worktree)",
+      "exit": 1,
+      "line": "BackendRefusal: could not serialize access due to concurrent update"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_writes.py::test_it_is_refused_by_name",
+      "command": "pytest quenching/tests/test_specs_pg_writes.py -k test_it_is_refused_by_name (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: heading not found in 'index row size 4072 exceeds btree version 4 maximum 2704'"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_writes.py::test_one_added_to_a_spec_leaves_it_as_it_was",
+      "command": "pytest quenching/tests/test_specs_pg_writes.py -k test_one_added_to_a_spec_leaves_it_as_it_was (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 'spec 1' not found in 'index row size 4072 exceeds btree version 4 maximum 2704'"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_writes.py::test_one_added_after_a_section_that_went_away_follows_the_one_before_it",
+      "command": "pytest quenching/tests/test_specs_pg_writes.py -k test_one_added_after_a_section_that_went_away_follows_the_one_before_it (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: ## Risks stored before ## Problem"
+    },
+    {
+      "test": "quenching/tests/test_specs_write_race.py::test_a_tick_beside_a_section_added_at_the_end_lands",
+      "command": "pytest quenching/tests/test_specs_write_race.py::test_a_tick_beside_a_section_added_at_the_end_lands (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 0 != 2 : refused task --check"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_writes.py::Merge::test_a_section_added_at_the_end_is_no_change_of_the_one_before",
+      "command": "pytest quenching/tests/test_specs_pg_writes.py::Merge::test_a_section_added_at_the_end_is_no_change_of_the_one_before (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: (text, []) != (None, ['## Tasks'])"
+    },
+    {
+      "test": "quenching/tests/test_specs_write_race.py::test_a_task_line_that_holds_a_key_is_still_ticked",
+      "command": "pytest quenching/tests/test_specs_write_race.py::test_a_task_line_that_holds_a_key_is_still_ticked (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 0 != 2 : sp-leak"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_writes.py::LongHeading::test_two_are_both_named",
+      "command": "pytest quenching/tests/test_specs_pg_writes.py::LongHeading::test_two_are_both_named (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: '## aaaa…' not found in 'index row size 3040 exceeds btree version 4 maximum 2704'"
+    },
+    {
+      "test": "quenching/tests/test_specs_pg_writes.py::Merge::test_one_added_before_a_section_the_other_renamed_is_refused",
+      "command": "pytest quenching/tests/test_specs_pg_writes.py::Merge::test_one_added_before_a_section_the_other_renamed_is_refused (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: (None, ['the order of the sections']) != (text with ## Risks first, [])"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "b2a14923961e9247e85f00b2008f74b70520a106",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "fb8603219877eff5f82394ec922c7df054a44030155d64d5878a82ba54600ac5",
+      "file": "2346c9fe624e6dc956bb1728a600a396de5c299299d88248bd3bf6cf3051d954",
+      "inputs": [
+        {
+          "input": "Postgres: ## Tasks is the last section and 1.2 is ticked; task --check 1.2 while B adds ## Outcome with section --write",
+          "of": "20270101-64069f7b",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "line": 79
+          },
+          "expect": "both land",
+          "why": "the blank line that the new section puts after Tasks counts as a change of Tasks",
+          "base": "both land",
+          "tip": "refused, sp-pg-stale-write"
+        },
+        {
+          "input": "git and memory, nobody else: the line of task 1.1 holds the shape of an access key; task --descope 1.1 --reason \"not needed\"",
+          "of": "20270101-64069f7b",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/tree.py",
+            "line": 607
+          },
+          "expect": "exit 0, ticked, the reason in ## Outcome",
+          "why": "the leak guard now gets the text as read, so the ticked line counts as new",
+          "base": "exit 0, ticked, the reason in ## Outcome",
+          "tip": "refused, sp-leak"
+        },
+        {
+          "input": "Postgres: create a spec with a heading of 5000 equal letters and another of 3000 that no compression shortens",
+          "of": "20270101-e918021d",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "line": 675
+          },
+          "expect": "refused, naming the heading of 3000",
+          "why": "the longest heading is named, and the index judges by the compressed size",
+          "base": "refused, naming none",
+          "tip": "refused, naming the one of 5000"
+        },
+        {
+          "input": "A adds ## Risks between Problem and Design while B renames ## Problem to ## Context",
+          "of": "20270101-ef86e2df",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "line": 90
+          },
+          "expect": "Context, Risks, Design, Tasks, or refused",
+          "why": "no section before Risks stands, so it goes to the top",
+          "base": "Risks, Context, Design, Tasks",
+          "tip": "Risks, Context, Design, Tasks"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-64069f7b",
+          "input": "task --descope 1.1 while another writer changes ## Design",
+          "base": "exit 0, the tick is lost",
+          "tip": "the tick and the reason are both stored"
+        },
+        {
+          "finding": "20270101-64069f7b",
+          "input": "task --check 1.1 while another writer changes ## Impact",
+          "base": "both land",
+          "tip": "both land"
+        },
+        {
+          "finding": "20270101-b36a56b9",
+          "input": "A writes Problem, B writes Design, A puts Problem back from the same info",
+          "base": "the other text stays",
+          "tip": "the text put back is stored"
+        },
+        {
+          "finding": "20270101-b36a56b9",
+          "input": "A writes twice",
+          "base": "both land",
+          "tip": "both land"
+        },
+        {
+          "finding": "20270101-ef86e2df",
+          "input": "B removes ## Design, A adds ## Risks after it",
+          "base": "## Risks at the top",
+          "tip": "## Risks follows ## Problem"
+        },
+        {
+          "finding": "20270101-ef86e2df",
+          "input": "B removes ## Problem, A adds ## Risks before ## Design",
+          "base": "## Risks comes before ## Design",
+          "tip": "## Risks comes before ## Design"
+        },
+        {
+          "finding": "20270101-e918021d",
+          "input": "create a spec with a heading of 4032 characters",
+          "base": "refused, naming an index",
+          "tip": "refusal names the heading and what to do"
+        },
+        {
+          "finding": "20270101-e918021d",
+          "input": "headings of 2000 characters and of 4000 equal characters",
+          "base": "stored",
+          "tip": "stored"
+        },
+        {
+          "finding": "20270101-22d85282",
+          "input": "an id reservation beaten under default_transaction_isolation = repeatable read",
+          "base": "refused, sp-pg-denied",
+          "tip": "made again, answers the next id"
+        },
+        {
+          "finding": "20270101-22d85282",
+          "input": "the same contention under read committed",
+          "base": "waits and answers the next id",
+          "tip": "waits and answers the next id"
+        }
+      ],
+      "defects": [
+        {
+          "input": "Postgres: ## Tasks is the last section and 1.2 is ticked; task --check 1.2 while B adds ## Outcome with section --write",
+          "of": "20270101-64069f7b",
+          "files": [
+            "changelog.d/3395.md",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/backends/tree.py",
+            "quenching/assets/bin/quenching/specs/commands/granular.py",
+            "quenching/assets/bin/quenching/specs/commands/task.py",
+            "quenching/assets/specs/postgres/0001-store.sql"
+          ]
+        },
+        {
+          "input": "git and memory, nobody else: the line of task 1.1 holds the shape of an access key; task --descope 1.1 --reason \"not needed\"",
+          "of": "20270101-64069f7b",
+          "files": [
+            "changelog.d/3395.md",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/backends/tree.py",
+            "quenching/assets/bin/quenching/specs/commands/granular.py",
+            "quenching/assets/bin/quenching/specs/commands/task.py",
+            "quenching/assets/specs/postgres/0001-store.sql"
+          ]
+        },
+        {
+          "input": "Postgres: create a spec with a heading of 5000 equal letters and another of 3000 that no compression shortens",
+          "of": "20270101-e918021d",
+          "files": [
+            "changelog.d/3395.md",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/backends/tree.py",
+            "quenching/assets/bin/quenching/specs/commands/granular.py",
+            "quenching/assets/bin/quenching/specs/commands/task.py",
+            "quenching/assets/specs/postgres/0001-store.sql"
+          ]
+        },
+        {
+          "input": "A adds ## Risks between Problem and Design while B renames ## Problem to ## Context",
+          "of": "20270101-ef86e2df",
+          "files": [
+            "changelog.d/3395.md",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/backends/tree.py",
+            "quenching/assets/bin/quenching/specs/commands/granular.py",
+            "quenching/assets/bin/quenching/specs/commands/task.py",
+            "quenching/assets/specs/postgres/0001-store.sql"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "a07d97ae6e73c883d0d37d0a6c2b5691e229c3c2",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "ab4b660aad9e80f488530063175ce314fa2bb1b1f5c35c85effbf21679eb58de",
+      "file": "9a88f6a255005160db95e3d35123eb9a8f96ebdfae6b1b2333e5a7c71072cd47",
+      "inputs": [
+        {
+          "input": "git and memory: the line of 1.1 ends in the header of a private key; task --block 1.1 --reason with 64 random base64 characters",
+          "of": "20270101-64069f7b",
+          "where": {
+            "path": "quenching/assets/bin/quenching/common/leak.py",
+            "line": 525
+          },
+          "expect": "refused, sp-leak",
+          "why": "the pattern matches the header alone, so the body added after it is not judged",
+          "base": "refused, sp-leak",
+          "tip": "exit 0, the body is stored"
+        },
+        {
+          "input": "git and memory: a denylist of contoso|contoso-bank; section --write of Tasks turns a held 'Call contoso' into 'Call contoso-bank'",
+          "of": "20270101-64069f7b",
+          "where": {
+            "path": "quenching/assets/bin/quenching/common/leak.py",
+            "line": 525
+          },
+          "expect": "refused, sp-leak",
+          "why": "the first alternative matches the same in both lines, and nobody asks whether the name grew",
+          "base": "refused, sp-leak",
+          "tip": "exit 0, the longer name is stored"
+        },
+        {
+          "input": "git with a remote: spec 1 on the remote holds a term listed after; task --check 1.1, a clean section of spec 2, push",
+          "of": "20270101-64069f7b",
+          "where": {
+            "path": "quenching/assets/bin/quenching/common/leak.py",
+            "line": 557
+          },
+          "expect": "spec 2 is sent",
+          "why": "the judge before the send might hold what the write excused",
+          "base": "spec 2 is sent",
+          "tip": "spec 2 is sent"
+        },
+        {
+          "input": "sections Design and Tasks; A adds ## Problem while B adds ## Proposal",
+          "of": "20270101-ef86e2df",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "line": 92
+          },
+          "expect": "both land, Problem before Proposal",
+          "why": "with nothing before Problem that stands, B's Proposal makes the join refuse",
+          "base": "both land, Problem before Proposal",
+          "tip": "refused, the order of the sections"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-64069f7b",
+          "input": "task --descope 1.1 while another writer changes ## Design",
+          "base": "exit 0, the tick is lost",
+          "tip": "the tick and the reason are both stored"
+        },
+        {
+          "finding": "20270101-64069f7b",
+          "input": "task --check 1.1 while another writer changes ## Impact",
+          "base": "both land",
+          "tip": "both land"
+        },
+        {
+          "finding": "20270101-b36a56b9",
+          "input": "A writes Problem, B writes Design, A puts Problem back from the same info",
+          "base": "the other text stays",
+          "tip": "the text put back is stored"
+        },
+        {
+          "finding": "20270101-b36a56b9",
+          "input": "A writes twice",
+          "base": "both land",
+          "tip": "both land"
+        },
+        {
+          "finding": "20270101-ef86e2df",
+          "input": "B removes ## Design, A adds ## Risks after it",
+          "base": "## Risks at the top",
+          "tip": "## Risks follows ## Problem"
+        },
+        {
+          "finding": "20270101-ef86e2df",
+          "input": "B removes ## Problem, A adds ## Risks before ## Design",
+          "base": "## Risks comes before ## Design",
+          "tip": "## Risks comes before ## Design"
+        },
+        {
+          "finding": "20270101-e918021d",
+          "input": "create a spec with a heading of 4032 characters",
+          "base": "refused, naming an index",
+          "tip": "refusal names the heading and what to do"
+        },
+        {
+          "finding": "20270101-e918021d",
+          "input": "headings of 2000 characters and of 4000 equal characters",
+          "base": "stored",
+          "tip": "stored"
+        },
+        {
+          "finding": "20270101-22d85282",
+          "input": "an id reservation beaten under default_transaction_isolation = repeatable read",
+          "base": "refused, sp-pg-denied",
+          "tip": "made again, answers the next id"
+        },
+        {
+          "finding": "20270101-22d85282",
+          "input": "the same contention under read committed",
+          "base": "waits and answers the next id",
+          "tip": "waits and answers the next id"
+        }
+      ],
+      "defects": [
+        {
+          "input": "git and memory: the line of 1.1 ends in the header of a private key; task --block 1.1 --reason with 64 random base64 characters",
+          "of": "20270101-64069f7b",
+          "files": [
+            "changelog.d/3395.md",
+            "quenching/assets/bin/quenching/common/leak.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/backends/tree.py",
+            "quenching/assets/bin/quenching/specs/commands/granular.py",
+            "quenching/assets/bin/quenching/specs/commands/task.py",
+            "quenching/assets/specs/postgres/0001-store.sql"
+          ]
+        },
+        {
+          "input": "git and memory: a denylist of contoso|contoso-bank; section --write of Tasks turns a held 'Call contoso' into 'Call contoso-bank'",
+          "of": "20270101-64069f7b",
+          "files": [
+            "changelog.d/3395.md",
+            "quenching/assets/bin/quenching/common/leak.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/backends/tree.py",
+            "quenching/assets/bin/quenching/specs/commands/granular.py",
+            "quenching/assets/bin/quenching/specs/commands/task.py",
+            "quenching/assets/specs/postgres/0001-store.sql"
+          ]
+        },
+        {
+          "input": "sections Design and Tasks; A adds ## Problem while B adds ## Proposal",
+          "of": "20270101-ef86e2df",
+          "files": [
+            "changelog.d/3395.md",
+            "quenching/assets/bin/quenching/common/leak.py",
+            "quenching/assets/bin/quenching/specs/backends/base.py",
+            "quenching/assets/bin/quenching/specs/backends/pg_rows.py",
+            "quenching/assets/bin/quenching/specs/backends/postgres.py",
+            "quenching/assets/bin/quenching/specs/backends/tree.py",
+            "quenching/assets/bin/quenching/specs/commands/granular.py",
+            "quenching/assets/bin/quenching/specs/commands/task.py",
+            "quenching/assets/specs/postgres/0001-store.sql"
+          ]
+        }
+      ]
+    }
+  ]
+}

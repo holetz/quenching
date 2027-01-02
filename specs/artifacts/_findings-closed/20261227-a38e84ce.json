@@ -1,0 +1,69 @@
+{
+  "id": "20261227-a38e84ce",
+  "title": "A composite's card never follows a member that moved while the composite did not",
+  "severity": "medium",
+  "effect": "The epic or feature card stays at its old lane and member statuses until the composite's own document changes, although _sync_cards documents that it is forced into the transition set",
+  "recommendation": "Loop over the forced composites too in _sync_cards, reading only the composites that hold a changed member",
+  "source": {
+    "stage": "session",
+    "spec": 3203,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T14:42:04Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "An epic's card is asked when one of its direct members moves its lane",
+    "proof": {
+      "spec": 3205
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T02:34:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T02:17:01Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T02:34:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3205
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T14:42:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T02:34:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3205
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T14:42:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "An epic's card is asked when one of its direct members moves its lane",
+        "proof": {
+          "spec": 3205
+        }
+      },
+      "why": "An epic's card is asked when one of its direct members moves its lane"
+    }
+  ]
+}

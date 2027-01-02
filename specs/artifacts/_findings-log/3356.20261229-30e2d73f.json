@@ -1,0 +1,79 @@
+{
+  "id": "20261229-30e2d73f",
+  "title": "Deleting on purpose a configuration whose committed email list is malformed is refused",
+  "severity": "low",
+  "effect": "Regression of 3337 against 14.2.0: git rm of the configuration cannot be committed, and the refusal speaks of a list in a file that is no longer there",
+  "recommendation": "Let the deliberate deletion pass, as _lost_block intends",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/identity.py",
+      "line": 76
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3355,
+    "commit": "0c232e86dcee0aa288595e6bcf7179f4a16a6f2f",
+    "key": null
+  },
+  "repro": {
+    "command": "HEAD holds an empty shared.gitIdentity.allowedEmails; git rm the configuration; git commit through the shipped pre-commit",
+    "output": "14.2.0: exit 0; 0c232e86dc: refused: must be a non-empty list, exit 1"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3356
+    },
+    "at": "2026-12-29T18:06:02Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T17:50:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T17:50:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T17:50:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3356
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T18:06:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T17:50:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3356
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3356
+        },
+        "at": "2026-12-29T18:06:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

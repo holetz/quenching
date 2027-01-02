@@ -1,0 +1,52 @@
+{
+  "id": "20270101-3ff6ff6f",
+  "title": "A relative origin kept as written by an unreleased cq is read as another repository",
+  "severity": "low",
+  "effect": "Only a database prepared by a develop build before 3382 holds such a row: the clone that registered it can no longer write until the address is accepted again.",
+  "recommendation": "Resolve the kept address from the clone too, or close it: no release wrote such a row",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/members.py",
+      "line": 243
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3404,
+    "commit": "d89e64d45f35fe7f3f205e218ae7813d92aa5e43",
+    "key": null
+  },
+  "repro": {
+    "command": "compare_origins('../git/widgets.git', '../git/widgets.git', '/srv/clone')",
+    "output": "other"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-02T02:03:28Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "no release wrote such a row: 14.4.0, the last one, ships no Postgres store (no quenching/assets/specs/postgres in its tree); only a develop build before spec 3382 did"
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:03:28Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T18:39:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-02T02:03:28Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "no release wrote such a row: 14.4.0, the last one, ships no Postgres store (no quenching/assets/specs/postgres in its tree); only a develop build before spec 3382 did"
+      },
+      "why": "no release wrote such a row: 14.4.0, the last one, ships no Postgres store (no quenching/assets/specs/postgres in its tree); only a develop build before spec 3382 did"
+    }
+  ]
+}

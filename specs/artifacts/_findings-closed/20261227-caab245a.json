@@ -1,0 +1,48 @@
+{
+  "id": "20261227-caab245a",
+  "title": "release proof: an empty classic protection on a protected branch counts as understood",
+  "severity": "low",
+  "effect": "protection {} or with only unknown keys (above the required_status_checks block) beside a green ruleset check is still proved. Not a shape GitHub was seen to send.",
+  "recommendation": "Check the keys of protection as the block's keys are checked, with the next change of that function.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/required_checks.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3236,
+    "commit": "7abe10dbee",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T19:05:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "20261227-ee3ba64e",
+  "title": "Import budget ceiling is loose on Python versions older than 3.14",
+  "severity": "low",
+  "theme": "tests",
+  "effect": "One ceiling serves every interpreter, so on the versions that import fewer modules several new standard-library imports can slip in without failing the test.",
+  "recommendation": "Set the total ceiling per Python version, or bound only the modules whose count does not depend on the interpreter and list the heavy ones explicitly.",
+  "where": [
+    {
+      "path": "quenching/tests/test_cq_import_budget.py",
+      "line": 16
+    },
+    {
+      "path": "quenching/tests/test_cq_import_budget.py",
+      "line": 94
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2828,
+    "commit": null,
+    "key": "import:2828:f22cbc384cc7"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:20Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+      },
+      "why": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+    }
+  ]
+}

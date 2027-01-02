@@ -1,0 +1,84 @@
+{
+  "id": "20261227-4a6b9574",
+  "title": "README summary of git cleanup omits the assessment of live worktrees and slots",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "Readers of the product manual would think cleanup only deals with worktrees whose folder is gone, and not learn it can also offer to remove ones still on disk.",
+  "recommendation": "Extend the cleanup row in the source README to say live worktrees and slots are assessed and removed only after confirmed inactivity, then regenerate any mirrors.",
+  "where": [
+    {
+      "path": "quenching/README.md",
+      "line": 225
+    },
+    {
+      "path": "quenching/skills/quenching-git/references/cleanup.md",
+      "line": 124
+    },
+    {
+      "path": "quenching/skills/quenching-git/references/cleanup.md",
+      "line": 192
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 1970,
+    "commit": null,
+    "key": "import:1970:5bfbb12f383b"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:37:13Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

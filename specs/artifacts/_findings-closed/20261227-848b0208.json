@@ -1,0 +1,69 @@
+{
+  "id": "20261227-848b0208",
+  "title": "handoff facts over MCP can read an ended Claude Code session when the only live one is an OpenCode session",
+  "severity": "low",
+  "effect": "An OpenCode caller whose MCP server has no session variable gets the facts of the newest Claude Code transcript of the repository.",
+  "recommendation": "When the only live candidate is an OpenCode session, read that one.",
+  "source": {
+    "stage": "build",
+    "spec": 3225,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:57:53Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "handoff facts reads the only live session of the repository, whichever client it is, and marks an ended one as ended; proved through the CLI and the MCP route (#1694).",
+    "proof": {
+      "spec": 3242
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:41:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:53:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3242
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:57:53Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3242
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:57:53Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "handoff facts reads the only live session of the repository, whichever client it is, and marks an ended one as ended; proved through the CLI and the MCP route (#1694).",
+        "proof": {
+          "spec": 3242
+        }
+      },
+      "why": "handoff facts reads the only live session of the repository, whichever client it is, and marks an ended one as ended; proved through the CLI and the MCP route (#1694)."
+    }
+  ]
+}

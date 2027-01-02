@@ -1,0 +1,83 @@
+{
+  "id": "20261229-f4f7c323",
+  "title": "Under promotion merge a leftover hotfix branch sets signal.partial and the flow stops a release PR that is fine",
+  "severity": "low",
+  "effect": "With two waiting members and a pushed branch holding a -x copy of one, release status gives partial and step 4 says to open no PR, though the head is the integration branch",
+  "recommendation": "Compute partial only when the promotion is selective",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/release_status.py",
+      "line": 313
+    },
+    {
+      "path": "quenching/skills/quenching-git/references/release-stages/step-4-promote.md",
+      "line": 24
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "f37de62566fdf2f786ccc7fc3f7792ea667c52c5",
+    "key": null
+  },
+  "repro": {
+    "command": "the ReleaseOfTwo fixture with promotion unset, push hotfix/urgent with a -x copy of member 11, cq git release status --spec 90 --json",
+    "output": "next promote, partial: git-release-branch-partial, branch hotfix/urgent, specs [12]"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-29T00:42:41Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "repair-set takes every --open id, and a promotion branch is looked for only under selective, PR 1766",
+    "proof": {
+      "spec": 3319
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:22:09Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:21:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T00:22:09Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3319
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:42:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T00:22:09Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3319
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-29T00:42:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "repair-set takes every --open id, and a promotion branch is looked for only under selective, PR 1766",
+        "proof": {
+          "spec": 3319
+        }
+      },
+      "why": "repair-set takes every --open id, and a promotion branch is looked for only under selective, PR 1766"
+    }
+  ]
+}

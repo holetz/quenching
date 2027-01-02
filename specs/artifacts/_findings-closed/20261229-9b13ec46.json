@@ -1,0 +1,48 @@
+{
+  "id": "20261229-9b13ec46",
+  "title": "The run and once-done lines of a deploy preview name the installed cq, which may lack the verb",
+  "severity": "low",
+  "effect": "A person following a preview of an older target can get unknown verb or flag from the printed command",
+  "recommendation": "Build these lines from the same rule as the line of an unknown check, or say they hold after --write",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/upgrade.py",
+      "line": 172
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3333,
+    "commit": "6c3f3730337e5293da5963aa8e775be92f940c8b",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:31Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T04:19:12Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+      },
+      "why": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "id": "20261228-b96ad477",
+  "title": "Revisão ignores the milestones a story inherits from its epic",
+  "severity": "medium",
+  "effect": "The story stands under Sem marco and may be listed as lacking a milestone, while its own panel shows the milestones; the Validation of 3262 asks for a spec of two milestones in both groups.",
+  "recommendation": "Group and judge place by the effective milestones, as the card already does for projects.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/revisao.py",
+      "line": 215
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/revisao.py",
+      "line": 222
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "a7ef1f042321e61d7e8f91ed5b9f6f18454ea0a0",
+    "key": null
+  },
+  "repro": {
+    "command": "epic in m1 and m2, story inside it, read the cards of Revisão",
+    "output": "card milestones [], missing place; detail panel milestones ['m1','m2']"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T15:57:07Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "done",
+    "proof": {
+      "spec": 3279
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T15:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:28:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T15:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3279
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T15:57:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T15:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3279
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T15:57:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "done",
+        "proof": {
+          "spec": 3279
+        }
+      },
+      "why": "done"
+    }
+  ]
+}

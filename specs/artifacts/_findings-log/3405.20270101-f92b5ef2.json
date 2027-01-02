@@ -1,0 +1,121 @@
+{
+  "id": "20270101-f92b5ef2",
+  "title": "The OpenCode guard refuses a search in a folder called .env/ that the Claude Code guard passes",
+  "severity": "low",
+  "effect": "With a virtual environment in a folder .env, grep -rn foo .env/ is refused as printing a .env file in OpenCode alone; the two guards part.",
+  "recommendation": "Read a path that ends in a slash as a folder in judge.ts, as the Python guard does",
+  "where": [
+    {
+      "path": "integrations/opencode-guard/src/judge.ts",
+      "line": 591
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3394,
+    "commit": "96532bfd73e24de5dc843224462e75ecc2015536",
+    "key": null
+  },
+  "repro": {
+    "command": "grep -rn foo .env/ in both guards",
+    "output": "Python: allow; OpenCode: deny; the same at df01f11c5f"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3405
+    },
+    "at": "2027-01-02T04:28:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T10:41:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:41:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T10:41:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3397
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T13:25:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T10:41:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3397
+      },
+      "to": {
+        "state": "open",
+        "at": "2027-01-01T13:25:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "left out of 3397 by D1: with a folder .env that holds a .env file the search prints it; the guards part on purpose until both read the disk"
+      },
+      "why": "left out of 3397 by D1: with a folder .env that holds a .env file the search prints it; the guards part on purpose until both read the disk"
+    },
+    {
+      "at": "2027-01-02T02:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T13:25:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "left out of 3397 by D1: with a folder .env that holds a .env file the search prints it; the guards part on purpose until both read the disk"
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3405
+        },
+        "at": "2027-01-02T04:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "20270102-80eda346",
+  "title": "config set over an .agents that links to a missing folder ends in a traceback",
+  "severity": "low",
+  "effect": "cq config set --layer project answers FileExistsError with no code and no way out; spec 3428 fixed config init alone",
+  "recommendation": "Refuse it as config init does",
+  "source": {
+    "stage": "build",
+    "spec": 3428,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T18:23:27Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

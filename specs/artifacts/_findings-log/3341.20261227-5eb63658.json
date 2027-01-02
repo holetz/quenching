@@ -1,0 +1,75 @@
+{
+  "id": "20261227-5eb63658",
+  "title": "One unreadable member drops every epic's card request of that push, and the message names the wrong card",
+  "severity": "low",
+  "effect": "After a push, no epic's card moves when one candidate member cannot be read, and the warning says the moved spec's card failed though it was updated; no test covers this read",
+  "recommendation": "Drop only the holder that could not be read, name it in the warning, and test a failed member read",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3205,
+    "commit": "1467cab9d341ad80cb19e899ac475e8e20878dbe",
+    "key": "3205-verifier-holders"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3341
+    },
+    "at": "2026-12-29T19:41:52Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:42:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:41:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3341
+        },
+        "at": "2026-12-29T19:41:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

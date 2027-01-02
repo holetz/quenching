@@ -1,0 +1,48 @@
+{
+  "id": "20270101-2473a216",
+  "title": "A network file system mounted as a folder counts as a local push address",
+  "severity": "low",
+  "effect": "A push to a bare repository on a shared mount passes with no confirmation and is visible to other machines.",
+  "recommendation": "The security review decides whether the guard reads the mount table and asks on a network file system.",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3354,
+    "commit": "9f3d721d93d8ee917e78fcb980826ed05bdb2418",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-01T08:29:28Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "about the local-push allowance of spec 3354, closed on 2027-01-01 with nothing merged: develop asks before every push"
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:28Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T07:53:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-01T08:29:28Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "about the local-push allowance of spec 3354, closed on 2027-01-01 with nothing merged: develop asks before every push"
+      },
+      "why": "about the local-push allowance of spec 3354, closed on 2027-01-01 with nothing merged: develop asks before every push"
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "id": "20261229-a3bfa49a",
+  "title": "In a target repository the undeclared-path warning names every generated file of a deploy, twice",
+  "severity": "medium",
+  "effect": "A task that commits a deploy gets hundreds of paths in paths and again in message: 398 paths and 48,461 characters measured, about 12,000 tokens for the agent",
+  "recommendation": "Always leave the deploy manifest and its keys aside, and put a count and the first few paths in message",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/commit.py",
+      "line": 309
+    },
+    {
+      "path": "quenching/assets/bin/quenching/git/commit.py",
+      "line": 326
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "f5380b825aa033ad1297696b4a3067cfd1d4f6ff",
+    "key": null
+  },
+  "repro": {
+    "command": "target deployed by 13.0.0, task declaring only the manifest, new cq deploy --write, cq git commit --spec 1 --task 1.1 --json",
+    "output": "398 named, 393 in the deploy manifest; warning of 48,461 characters; rc 0, ticked"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3323
+    },
+    "at": "2026-12-29T00:59:49Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:30:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:29:59Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T00:30:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3321
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:41:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T00:30:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3321
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T00:41:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3323
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:59:49Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T00:41:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3323
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3323
+        },
+        "at": "2026-12-29T00:59:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

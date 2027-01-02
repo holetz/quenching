@@ -1,0 +1,42 @@
+{
+  "id": "20261228-6e3a0f77",
+  "title": "A spec built by a conducting session never has a measured human attention",
+  "severity": "low",
+  "effect": "The estimate of attention is corrected only by specs worked alone in one session, 4 of the archive in the dry run, so a team that orchestrates its builds learns nothing from it",
+  "recommendation": "Decide whether the attention of a conducting session is shown for the composite as a whole, instead of split between its specs",
+  "source": {
+    "stage": "build",
+    "spec": 3282,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-28T19:10:00Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "the same finding as 20261228-f6d48318, registered by the builder of 3282"
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:40:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-28T19:10:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "the same finding as 20261228-f6d48318, registered by the builder of 3282"
+      },
+      "why": "the same finding as 20261228-f6d48318, registered by the builder of 3282"
+    }
+  ]
+}

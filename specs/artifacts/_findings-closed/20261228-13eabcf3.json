@@ -1,0 +1,54 @@
+{
+  "id": "20261228-13eabcf3",
+  "title": "Archived specs whose pull request is not proven stay on the Gantt while concluded ones are hidden",
+  "severity": "low",
+  "effect": "with the provider unreachable or still being asked, the Gantt lists archived specs as unread lines even with concluded specs hidden, hundreds on a large store",
+  "recommendation": "decide whether an unread archived spec older than the rule's window is drawn on the Gantt",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+      "line": 919
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3253,
+    "commit": "7de165aecc",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T01:26:05Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed in spec 3253: an archived spec is hidden with the concluded ones unless its PR proves it unmerged; shown, it is still said unread",
+    "proof": {
+      "commit": "f6bd1fd2eb8b2304e2478f6ccc19c72b85135c6d"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T01:26:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T01:07:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T01:26:05Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed in spec 3253: an archived spec is hidden with the concluded ones unless its PR proves it unmerged; shown, it is still said unread",
+        "proof": {
+          "commit": "f6bd1fd2eb8b2304e2478f6ccc19c72b85135c6d"
+        }
+      },
+      "why": "Fixed in spec 3253: an archived spec is hidden with the concluded ones unless its PR proves it unmerged; shown, it is still said unread"
+    }
+  ]
+}

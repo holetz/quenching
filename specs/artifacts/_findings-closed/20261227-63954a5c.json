@@ -1,0 +1,75 @@
+{
+  "id": "20261227-63954a5c",
+  "title": "guard-shell takes more than 25 s to read some hostile commands",
+  "severity": "medium",
+  "effect": "a command of 4,000 to 22,000 characters mixing quotes, here-document openings and substitutions outlasts the dispatcher deadline, so whatever only guard-shell had left to say is lost; the same on develop; in the probes a git push -f before or after such text was still denied in 0.2 s",
+  "recommendation": "bound the base reading as the extra readings are bounded and answer ask when the bound is reached, with a timed test on the saved input shape",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3245,
+    "commit": "87b2654787b9a48e785ce5debca9ab684655a8a1",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T02:44:36Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3249: each text is judged once per judgement",
+    "proof": {
+      "spec": 3249
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T23:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T22:22:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T23:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3249
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T02:44:36Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T23:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3249
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T02:44:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3249: each text is judged once per judgement",
+        "proof": {
+          "spec": 3249
+        }
+      },
+      "why": "3249: each text is judged once per judgement"
+    }
+  ]
+}

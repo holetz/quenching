@@ -1,0 +1,84 @@
+{
+  "id": "20261227-b887eafd",
+  "title": "Session spec detection misses --spec on a backslash-continued cq command line",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "When a worktree acquire or PR merge/record command puts --spec on a continuation line, the session is not linked to that spec, so people reading session-to-spec evidence get an incomplete picture.",
+  "recommendation": "Join backslash-newline pairs in the command before applying the shell patterns, and add a test with --spec on the second line.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/session/spec_sessions.py",
+      "line": 55
+    },
+    {
+      "path": "quenching/assets/bin/quenching/session/spec_sessions.py",
+      "line": 61
+    },
+    {
+      "path": "quenching/assets/bin/quenching/session/spec_sessions.py",
+      "line": 96
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2525,
+    "commit": null,
+    "key": "import:2525:3cbf6f5d7671"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:19:55Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed in spec 3190: a backslash-continued cq command is read as one command; fixture test with --spec and the id on the second line.",
+    "proof": {
+      "commit": "e0f152d2b633c9e01c27389f5f8e55db21440b6e"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:33:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3190
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:19:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3190
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:19:55Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed in spec 3190: a backslash-continued cq command is read as one command; fixture test with --spec and the id on the second line.",
+        "proof": {
+          "commit": "e0f152d2b633c9e01c27389f5f8e55db21440b6e"
+        }
+      },
+      "why": "Fixed in spec 3190: a backslash-continued cq command is read as one command; fixture test with --spec and the id on the second line."
+    }
+  ]
+}

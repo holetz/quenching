@@ -1,0 +1,79 @@
+{
+  "id": "20261227-14be1342",
+  "title": "Portal ages and the activity-since-today feed still read the UTC day of a moment as a local day",
+  "severity": "low",
+  "effect": "Away from UTC, a portal age can be off by one day and today's activity can miss or add some hours, for whoever uses the portal",
+  "recommendation": "Derive the day of a moment with common.dates.local_day and bound the feed by the local midnight",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/reading.py",
+      "line": 86
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+      "line": 553
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3196,
+    "commit": "6a4543b38dd5f0c12b7a6e1d1fe65d68df928056",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:03:17Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected by spec 3215, merged in #1684",
+    "proof": {
+      "spec": 3215
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T17:17:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T01:41:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T17:17:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3215
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:03:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T17:17:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3215
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:03:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected by spec 3215, merged in #1684",
+        "proof": {
+          "spec": 3215
+        }
+      },
+      "why": "corrected by spec 3215, merged in #1684"
+    }
+  ]
+}

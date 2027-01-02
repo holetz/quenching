@@ -1,0 +1,79 @@
+{
+  "id": "20270102-5c1bd80d",
+  "title": "After a move to git the quenching_v1 views go on serving the old specs",
+  "severity": "medium",
+  "effect": "A dashboard of a repository that went back to git, or whose move stopped while receiving, shows old specs, and no view says so.",
+  "recommendation": "Show only the repositories that are open, and let a view tell the state",
+  "where": [
+    {
+      "path": "quenching/assets/specs/postgres/0003-views.sql",
+      "line": 196
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3378,
+    "commit": "8b7c2a58b95418d5ea5be1e376d10ef32aa15613",
+    "key": null
+  },
+  "repro": {
+    "command": "move to postgres, move back, cq specs title 1 Renamed, cq specs new; select id, title from quenching_v1.spec",
+    "output": "the old title, and the new spec is missing"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3410
+    },
+    "at": "2027-01-02T01:43:30Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T00:51:42Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T00:51:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T00:51:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3410
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T01:43:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T00:51:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3410
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3410
+        },
+        "at": "2027-01-02T01:43:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

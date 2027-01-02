@@ -1,0 +1,75 @@
+{
+  "id": "20261229-871bffa4",
+  "title": "Início does not say a project is gone for a step that also holds a spec",
+  "severity": "low",
+  "effect": "A person on Início reads `#<id> espera` for the step, while the Gantt and the spec page now say its project no longer exists",
+  "recommendation": "Name the removed project in the Início line of a step that also holds a spec or a milestone",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+      "line": 155
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3340,
+    "commit": "0325a773ee83d4415dbbfbf650fcef1b5dcc3cf9",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3392
+    },
+    "at": "2027-01-01T09:26:21Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:30:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T18:23:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T09:26:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3392
+        },
+        "at": "2027-01-01T09:26:21Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "id": "20261227-b60fd063",
+  "title": "The portal takes the local day while forecast, milestones and rank take the UTC day",
+  "severity": "low",
+  "effect": "West of UTC, for some hours each evening, a milestone or a due date reads by one day on a portal screen and by the next in cq specs milestones, forecast and rank over the same store.",
+  "recommendation": "Settle whether a screen and a verb may disagree for those hours; if not, choose one day for both and for the writers that stamp the UTC day.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/iterations.py",
+      "line": 28
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/service.py",
+      "line": 214
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/forecast.py",
+      "line": 49
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3153,
+    "commit": "5fcbdb696be3f09ce86fa34b1feb2fe54d1e02d2",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:48Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Yes: the portal keeps the local day and the verbs keep UTC",
+    "answer": "Yes: the portal keeps the local day and the verbs keep UTC",
+    "via": "human-in-context"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "waiting",
+        "at": "2026-12-27T00:14:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "question": {
+          "text": "May a portal screen and a verb disagree about today for a few hours?",
+          "options": [
+            "Yes: the portal keeps the local day and the verbs keep UTC",
+            "No: the screen and the verbs must take the same day"
+          ],
+          "recommended": 1
+        }
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:48Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Yes: the portal keeps the local day and the verbs keep UTC",
+        "answer": "Yes: the portal keeps the local day and the verbs keep UTC",
+        "via": "human-in-context"
+      },
+      "why": "Yes: the portal keeps the local day and the verbs keep UTC"
+    }
+  ]
+}

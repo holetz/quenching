@@ -1,0 +1,48 @@
+{
+  "id": "20261227-a22fb27d",
+  "title": "handoff facts can call a running session ended, or read another one, when liveness misses the caller",
+  "severity": "low",
+  "effect": "A session silent over 60 minutes, or a registered Claude Code one with no transcript file, is not counted: the facts may be of another session or marked as ended.",
+  "recommendation": "Pass the session id (--session) in those cases, or let the liveness list count a running session with no transcript.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/handoff.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3242,
+    "commit": "923702c3586dd0516a705e2a9448b73bdcc0bcea",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T19:46:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+      },
+      "why": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+    }
+  ]
+}

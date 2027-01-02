@@ -1,0 +1,84 @@
+{
+  "id": "20261227-e33f9e91",
+  "title": "In Claude Code no if rule starts the shell guard for gh -R o/r pr merge or a gh called by path",
+  "severity": "medium",
+  "effect": "The guard warns on gh -R o/r pr merge 1 and /usr/bin/gh pr merge 1 when it is called, but Bash(gh pr *) matched neither text (measured behind env on CLI 2.1.358), so in Claude Code the warning never shows.",
+  "recommendation": "Decide it with spec 2966, which holds which commands start the hook.",
+  "where": [
+    {
+      "path": "quenching/assets/modules.json",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3221,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:02:04Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "guard-shell's if rules name gh, git and az by name and by path in both shells (CLI 2.1.358): gh -R o/r pr merge 1 and /usr/bin/gh pr merge 1 now start the guard. Not covered: gh.exe in the Bash tool, a backslash path, bash -c (spec 2966), deny-claude-coauthor's own rules",
+    "proof": {
+      "commit": "d2b3761b366a19ac74cb08331b3c019d828de4a0"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:10:09Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "severity",
+      "from": "low",
+      "to": "medium",
+      "why": "gh -R o/r pr merge and a gh called by its path are ordinary spellings, and in Claude Code they start no hook, so the guard never sees them"
+    },
+    {
+      "at": "2026-12-27T18:10:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:55:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T18:10:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3234
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:02:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T18:10:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3234
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:02:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "guard-shell's if rules name gh, git and az by name and by path in both shells (CLI 2.1.358): gh -R o/r pr merge 1 and /usr/bin/gh pr merge 1 now start the guard. Not covered: gh.exe in the Bash tool, a backslash path, bash -c (spec 2966), deny-claude-coauthor's own rules",
+        "proof": {
+          "commit": "d2b3761b366a19ac74cb08331b3c019d828de4a0"
+        }
+      },
+      "why": "guard-shell's if rules name gh, git and az by name and by path in both shells (CLI 2.1.358): gh -R o/r pr merge 1 and /usr/bin/gh pr merge 1 now start the guard. Not covered: gh.exe in the Bash tool, a backslash path, bash -c (spec 2966), deny-claude-coauthor's own rules"
+    }
+  ]
+}

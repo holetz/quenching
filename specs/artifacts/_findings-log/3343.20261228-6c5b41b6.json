@@ -1,0 +1,69 @@
+{
+  "id": "20261228-6c5b41b6",
+  "title": "The git backend still carries the pending-host store of a hosted write, with no caller",
+  "severity": "low",
+  "effect": "`host_store`, the pending-host refs and the `judge` of `push` stay as dead code that the standard spec-backend still describes.",
+  "recommendation": "Remove them from specs/backends/git.py and docs/standards/architecture/spec-backend.md.",
+  "source": {
+    "stage": "build",
+    "spec": 3263,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3343
+    },
+    "at": "2027-01-01T06:24:06Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T11:58:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:24:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3343
+        },
+        "at": "2027-01-01T06:24:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

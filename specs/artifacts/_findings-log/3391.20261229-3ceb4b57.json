@@ -1,0 +1,69 @@
+{
+  "id": "20261229-3ceb4b57",
+  "title": "Selective promotion with remote:<name> still reads origin for the inventory and the promotion branch",
+  "severity": "low",
+  "effect": "A person promoting to another remote follows a flow text whose inventory and promotion_branch calls pass no remote, so the branch is judged and cut from origin",
+  "recommendation": "Pass the remote to those calls in promote.md and give promotion_branch the argument where it lacks it",
+  "source": {
+    "stage": "build",
+    "spec": 3339,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3391
+    },
+    "at": "2027-01-01T09:25:16Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:30:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T16:58:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3391
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T09:25:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3391
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3391
+        },
+        "at": "2027-01-01T09:25:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

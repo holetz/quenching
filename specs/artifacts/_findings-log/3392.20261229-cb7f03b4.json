@@ -1,0 +1,75 @@
+{
+  "id": "20261229-cb7f03b4",
+  "title": "Home's epic progress card shows 0% when the count of done stories is unknown",
+  "severity": "low",
+  "effect": "While no story is known done and some are unread or waiting, the card reads 0% beside '? de N', so a reader takes the progress for measured.",
+  "recommendation": "Show no percentage when the done count is a floor of zero.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+      "line": 515
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3352,
+    "commit": "c4463a315526ab1c5a4bfdd471e2c7a6b421c023",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3392
+    },
+    "at": "2027-01-01T09:26:21Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:30:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T17:06:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T09:26:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3392
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3392
+        },
+        "at": "2027-01-01T09:26:21Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

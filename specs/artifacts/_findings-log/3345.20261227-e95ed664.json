@@ -1,0 +1,75 @@
+{
+  "id": "20261227-e95ed664",
+  "title": "Half 3 does not count the design brand pack as a standard a target can have",
+  "severity": "low",
+  "effect": "A citation of docs/standards/design/production.md, which design align installs in a target, is refused as a file a target cannot have",
+  "recommendation": "Count assets/design/brand-pack/docs/ among the carriers in half 3",
+  "where": [
+    {
+      "path": "quenching/assets/checks/citation-check.sh",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3217,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3345
+    },
+    "at": "2026-12-29T19:52:59Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:11:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:52:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3345
+        },
+        "at": "2026-12-29T19:52:59Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

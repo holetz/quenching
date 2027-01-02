@@ -1,0 +1,100 @@
+{
+  "id": "20270101-b36a56b9",
+  "title": "A second write from the same info on Postgres is merged over the wrong base",
+  "severity": "medium",
+  "effect": "After a write that needed no merge the version of info advances and its text stays at the old one. The next write with a race between is accepted and dropped, or refused for the writer's own change. No command does it today; the equality case documents supports it.",
+  "recommendation": "Set info text to the written text whenever _version advances",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/tree.py",
+      "line": 620
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3375,
+    "commit": "09f8d3b63c49d347d10f07c61fffe77e13db0be4",
+    "key": null
+  },
+  "repro": {
+    "command": "A writes Problem, B writes Design, A writes Problem again, all over one info of A",
+    "output": "first text put back: accepted, stored Problem A1; another text: refused, changed in ## Problem, though only A had changed it"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3402
+    },
+    "at": "2027-01-01T13:09:05Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T10:12:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:12:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T12:35:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T13:09:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3402
+        },
+        "at": "2027-01-01T13:09:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

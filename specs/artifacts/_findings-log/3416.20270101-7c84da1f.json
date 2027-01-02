@@ -1,0 +1,69 @@
+{
+  "id": "20270101-7c84da1f",
+  "title": "An ask the deploy writes in opencode.json prevails over a global deny of the same command",
+  "severity": "low",
+  "effect": "A person whose global OpenCode config denies the per-user setup or the finding return is asked instead of refused in this project, and the deploy output does not name it",
+  "recommendation": "Leave out, or name in the output, an ask that a global deny overlaps",
+  "source": {
+    "stage": "build",
+    "spec": 3389,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3416
+    },
+    "at": "2027-01-02T06:08:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T09:05:03Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:08:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:16Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3416
+        },
+        "at": "2027-01-02T06:08:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

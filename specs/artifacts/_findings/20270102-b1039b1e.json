@@ -1,0 +1,26 @@
+{
+  "id": "20270102-b1039b1e",
+  "title": "A started build cannot descope or uncheck an approved task that holds a key header",
+  "severity": "low",
+  "effect": "The refusal now names how to hold the spec and append work, but the old task stays as it is, so the spec closes as done only over it.",
+  "recommendation": "Decide with a person whether such a task may be closed with no reason; no guard is loosened without that",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/task.py",
+      "line": 304
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3426,
+    "commit": "e9036f2",
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T07:52:35Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

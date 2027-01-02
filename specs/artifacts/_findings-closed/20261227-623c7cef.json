@@ -1,0 +1,84 @@
+{
+  "id": "20261227-623c7cef",
+  "title": "Report mold standard sends readers to the wrong file for the mold section",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "A maintainer following the standard opens spec-driven.md, finds no mold section there, and may edit or cite the wrong file.",
+  "recommendation": "Point the body text and the resource key of the standard at quenching/references/specs-develop/report-mold.md, and recheck the citing-command count while there.",
+  "where": [
+    {
+      "path": "docs/standards/architecture/report-mold.md",
+      "line": 28
+    },
+    {
+      "path": "docs/standards/architecture/report-mold.md",
+      "line": 5
+    },
+    {
+      "path": "quenching/references/specs-develop/report-mold.md",
+      "line": 5
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 1631,
+    "commit": null,
+    "key": "import:1631:3202608d484b"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:25:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

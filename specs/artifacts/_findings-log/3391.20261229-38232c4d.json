@@ -1,0 +1,75 @@
+{
+  "id": "20261229-38232c4d",
+  "title": "github_slug reads no repository from a remote URL that names a port other than 443 on ssh.github.com",
+  "severity": "low",
+  "effect": "A repository whose origin is an https URL of github.com with port 443, or an ssh URL of github.com with port 22, gets an empty slug in callers of github_slug; the portal commit link strips the port itself.",
+  "recommendation": "Decide whether github_slug accepts the default port of each scheme, and dismiss it if nobody uses those forms.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/remote.py",
+      "line": 352
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3358,
+    "commit": "488617330da2b7a272d8048f6193a25f5f3728bf",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3391
+    },
+    "at": "2027-01-01T09:25:16Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:30:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T18:11:59Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3391
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T09:25:16Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:30:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3391
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3391
+        },
+        "at": "2027-01-01T09:25:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

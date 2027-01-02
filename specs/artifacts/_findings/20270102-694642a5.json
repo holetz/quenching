@@ -1,0 +1,38 @@
+{
+  "id": "20270102-694642a5",
+  "title": "With .tmp declared, the eval and measurement scripts and the opencode-cache handoff draft still write under .quenching/",
+  "severity": "low",
+  "effect": "An output or draft made in a worktree stays in that checkout's .quenching/ and is not seen from the shared work area by other sessions or the cleanup listing",
+  "recommendation": "Decide which of these outputs should resolve through the work area and which stay per checkout",
+  "where": [
+    {
+      "path": "scripts/run_evals.py",
+      "line": 1161
+    },
+    {
+      "path": "scripts/toolchain/measure_io.py",
+      "line": 6
+    },
+    {
+      "path": "scripts/toolchain/measure_contention.py",
+      "line": 44
+    },
+    {
+      "path": "integrations/opencode-cache/src/core/handoff.ts",
+      "line": 129
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3191,
+    "commit": "1b56c373ea523d7198d856211d64d6caa61e0ad6",
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T16:10:13Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

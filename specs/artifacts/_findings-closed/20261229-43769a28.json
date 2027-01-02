@@ -1,0 +1,125 @@
+{
+  "id": "20261229-43769a28",
+  "title": "A squash merge that names a spec keeps no part of it: the released stamp passes while the primary lacks it",
+  "severity": "medium",
+  "effect": "Under selective, a spec whose second part entered the integration as a one-parent commit with its id in Related work items is stamped released once its own merge is promoted; the commit is only in unowned",
+  "recommendation": "Refuse the released stamp while a commit of unowned names the spec, read by workref.named_specs",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 0
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3330,
+    "commit": "2b845949b5f106089ea28c105a37a3a606c840bf",
+    "key": null
+  },
+  "repro": {
+    "command": "cq git inventory over a develop commit 'Merged PR 3: x' with 'Related work items: #104'",
+    "output": "specs: [], unowned: [single-parent]"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:19Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Accepted limit: spec 3336 went back to the narrower check by the person's decision, and branching.md already says a squash and a merge inside the merged branch are not read"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T04:06:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T03:44:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T04:06:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3331
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T04:54:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T04:06:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3331
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3331
+        },
+        "at": "2026-12-29T04:54:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    },
+    {
+      "at": "2026-12-29T07:30:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3331
+        },
+        "at": "2026-12-29T04:54:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-29T07:30:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+      },
+      "why": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+    },
+    {
+      "at": "2026-12-29T14:50:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T07:30:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Accepted limit: spec 3336 went back to the narrower check by the person's decision, and branching.md already says a squash and a merge inside the merged branch are not read"
+      },
+      "why": "Accepted limit: spec 3336 went back to the narrower check by the person's decision, and branching.md already says a squash and a merge inside the merged branch are not read"
+    }
+  ]
+}

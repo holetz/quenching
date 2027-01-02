@@ -1,0 +1,84 @@
+{
+  "id": "20261227-107ea148",
+  "title": "handoff_facts called without an id may read another session of the same repository",
+  "severity": "medium",
+  "theme": "specs",
+  "effect": "With concurrent sessions, a handoff can record the files, commits and last request of a different conversation while claiming they are this one's.",
+  "recommendation": "Have the handoff flow pass the caller's session id, or make the verb refuse or clearly flag a most-recent fallback.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/handoff.py",
+      "line": 240
+    },
+    {
+      "path": "quenching/skills/quenching-specs/references/handoff.md",
+      "line": 24
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/cli.py",
+      "line": 386
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2555,
+    "commit": null,
+    "key": "import:2555:8ade0bd5cb71"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:13:18Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed and merged in 3225 (PR 1669).",
+    "proof": {
+      "spec": 3225
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:33:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3225
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:13:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3225
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:13:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed and merged in 3225 (PR 1669).",
+        "proof": {
+          "spec": 3225
+        }
+      },
+      "why": "Fixed and merged in 3225 (PR 1669)."
+    }
+  ]
+}

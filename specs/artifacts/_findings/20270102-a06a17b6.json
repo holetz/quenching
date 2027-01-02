@@ -1,0 +1,20 @@
+{
+  "id": "20270102-a06a17b6",
+  "title": "cq components bench cycle runs the runtime committed in the measured repository",
+  "severity": "low",
+  "effect": "The cycle copies the measured root's .agents/quenching and runs its cq, so measuring a hostile clone runs that clone's code from a trusted cq.",
+  "recommendation": "Run the running cq there unless the measured root is its own source, or say in the command that it executes the target's runtime.",
+  "source": {
+    "stage": "build",
+    "spec": 3420,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T06:20:41Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

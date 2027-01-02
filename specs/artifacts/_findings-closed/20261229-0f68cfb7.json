@@ -1,0 +1,52 @@
+{
+  "id": "20261229-0f68cfb7",
+  "title": "Two pushed branches with the same copies: release status names the first by name as the partial promotion branch",
+  "severity": "low",
+  "effect": "Under selective, a hotfix branch that ties with the promotion branch is named in signal.partial, and step 4 points resume at the wrong branch",
+  "recommendation": "On a tie name both, or prefer the branch a promotion record of the clone names",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/release_status.py",
+      "line": 217
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3319,
+    "commit": "e9e5cfdb64",
+    "key": null
+  },
+  "repro": {
+    "command": "ReleaseOfTwo, selective, promote/r and hotfix/urgent each with a -x copy of 11, cq git release status --spec 90 --json",
+    "output": "partial.branch hotfix/urgent (base 5f1a1898f0 and e9e5cfdb64)"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:27:01Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+      },
+      "why": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+    }
+  ]
+}

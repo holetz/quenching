@@ -1,0 +1,100 @@
+{
+  "id": "20261228-20dc46bc",
+  "title": "Engaged time is counted twice when an earlier session arrives later",
+  "severity": "medium",
+  "effect": "humanTime can exceed the clock, though it is documented as a floor",
+  "recommendation": "Compare the raw session lengths and recompute the shares, as agentTime does",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 407
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3286,
+    "commit": "decf7d031f",
+    "key": null
+  },
+  "repro": {
+    "command": "session A, minutes 10-40, measured first; session B, minutes 5-40, read by a plain write",
+    "output": "50.0 minutes stored; a replace gives 35.0"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T21:01:41Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "humanTime keeps the engaged intervals of each session and totals the length of their union; the case of the finding and the three inputs of the repair's review give the right total, PR 1752",
+    "proof": {
+      "spec": 3305
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:36Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:09:40Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T19:10:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3302
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:41:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T19:10:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3302
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T19:41:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3305
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T21:01:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T19:41:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3305
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T21:01:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "humanTime keeps the engaged intervals of each session and totals the length of their union; the case of the finding and the three inputs of the repair's review give the right total, PR 1752",
+        "proof": {
+          "spec": 3305
+        }
+      },
+      "why": "humanTime keeps the engaged intervals of each session and totals the length of their union; the case of the finding and the three inputs of the repair's review give the right total, PR 1752"
+    }
+  ]
+}

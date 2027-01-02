@@ -1,0 +1,52 @@
+{
+  "id": "20270102-19a5ea9f",
+  "title": "The deploy and the bootstrap say that no Python runs when the only one is pinned or kept in the repository",
+  "severity": "low",
+  "effect": "With a version manager that pins the version in the repository alone, the deploy says python3 does not run and the hooks fail to start, which is likely false there; with only a .venv, the bootstrap says to install Python and does not say that QUENCHING_PYTHON may point to it. Files and exit codes are right.",
+  "recommendation": "Say that it was not checked inside the repository, and name QUENCHING_PYTHON",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/mcpfiles.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3424,
+    "commit": "08fc48b3f3ae04ffdbd8862594942e363852c01c",
+    "key": null
+  },
+  "repro": {
+    "command": "a pyenv shim with no global version and a .python-version in the target; cq deploy --target <t>",
+    "output": "python3 does not run on this machine, the MCP server and the hooks it calls fail to start"
+  },
+  "status": {
+    "state": "spec",
+    "at": "2027-01-02T16:41:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "ref": 3428
+  },
+  "history": [
+    {
+      "at": "2027-01-02T16:41:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T09:18:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T16:41:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    }
+  ]
+}

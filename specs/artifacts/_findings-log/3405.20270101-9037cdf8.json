@@ -1,0 +1,83 @@
+{
+  "id": "20270101-9037cdf8",
+  "title": "The .env rule reads a # after an escaped blank as a comment and misses the .env after it",
+  "severity": "low",
+  "effect": "An agent that runs cat notes\\ #1 .env sees the values in the session: the guard drops everything from the # on, on both harnesses.",
+  "recommendation": "Start a comment only at a # whose preceding blank is not escaped, in strip_noise and stripNoise",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 366
+    },
+    {
+      "path": "integrations/opencode-guard/src/shell.ts",
+      "line": 335
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3397,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "judge and judgeShell on: cat x\\ #y .env",
+    "output": "no denial on develop at 8ecd80ce7d; bash prints the file"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3405
+    },
+    "at": "2027-01-02T04:28:43Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T11:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:28:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3405
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3405
+        },
+        "at": "2027-01-02T04:28:43Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

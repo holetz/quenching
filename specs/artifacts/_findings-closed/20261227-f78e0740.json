@@ -1,0 +1,53 @@
+{
+  "id": "20261227-f78e0740",
+  "title": "Eval runs with --host do not isolate the without arm from the installed quenching",
+  "severity": "low",
+  "theme": "evals",
+  "effect": "Whoever compares arms on a host run may get a baseline that read the local plugin or repository, shrinking or distorting the measured gain.",
+  "recommendation": "Sandbox the arm process so those paths are hidden, or treat host comparisons with any outsideFixture hit as invalid and prefer the container mode.",
+  "where": [
+    {
+      "path": "scripts/run_evals.py",
+      "line": 17
+    },
+    {
+      "path": "scripts/run_evals.py",
+      "line": 286
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2918,
+    "commit": null,
+    "key": "import:2918:d8e776543983"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+      },
+      "why": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261227-8a2878f2",
+  "title": "A note sent again after its form was closed or the page reloaded is written twice",
+  "severity": "low",
+  "effect": "After a lost answer, a person who closes the form or reloads and types the same text again adds a second note or decision line, though the notice says the same text is not written twice.",
+  "recommendation": "Keep the key with the typed text beyond the form, or narrow the notice to sending again from the same form.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/js/kit.js",
+      "line": 640
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3154,
+    "commit": "01b28e2d96",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:02:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected by spec 3214, merged in #1668",
+    "proof": {
+      "spec": 3214
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:33:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:58:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:33:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3214
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:02:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:33:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3214
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:02:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected by spec 3214, merged in #1668",
+        "proof": {
+          "spec": 3214
+        }
+      },
+      "why": "corrected by spec 3214, merged in #1668"
+    }
+  ]
+}

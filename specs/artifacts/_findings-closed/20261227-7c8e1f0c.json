@@ -1,0 +1,53 @@
+{
+  "id": "20261227-7c8e1f0c",
+  "title": "cq knowledge gives no suggestion for a mistyped verb",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "Someone who types a near-miss such as a truncated 'status' gets argparse's generic invalid-choice error, without the 'did you mean' hint the parser offers for subcommands.",
+  "recommendation": "Extend the suggestion in NoAbbrevParser._check_value to positional choices used as verbs, or declare the knowledge verbs as subparsers.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/knowledge/cli.py",
+      "line": 448
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/output.py",
+      "line": 171
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2748,
+    "commit": null,
+    "key": "import:2748:716578d6100c"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:40:25Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

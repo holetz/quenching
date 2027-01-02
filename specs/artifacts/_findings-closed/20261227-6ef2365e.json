@@ -1,0 +1,54 @@
+{
+  "id": "20261227-6ef2365e",
+  "title": "In Claude Code no `if` rule starts the shell guard for a gh command behind `env` options",
+  "severity": "medium",
+  "effect": "env -i gh pr merge alone starts no hook in Claude Code, so the rules the guard now applies to it act only in OpenCode or when another if rule matches the text.",
+  "recommendation": "Decide whether to add wide if rules such as Bash(*gh pr *), weighing the process each match starts.",
+  "where": [
+    {
+      "path": "quenching/assets/modules.json",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3221,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:55:25Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "New if rule Bash(env *). CLI 2.1.358 already started the hook for env -i gh pr merge 1 and env FOO=1 git push by Bash(gh pr *) and Bash(git *); the rule adds env -i gh -R o/r pr merge 1 and env -i /usr/bin/gh pr merge 1. Not covered by it: /usr/bin/env (only by the rule of the program) and bash -c (spec 2966). Cost: one hook start, median 36 ms, only with an env part.",
+    "proof": {
+      "commit": "c4cb7c51fcae85cd5a8ffd63640c8a612fe326ef"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T17:55:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:38:44Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:55:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "New if rule Bash(env *). CLI 2.1.358 already started the hook for env -i gh pr merge 1 and env FOO=1 git push by Bash(gh pr *) and Bash(git *); the rule adds env -i gh -R o/r pr merge 1 and env -i /usr/bin/gh pr merge 1. Not covered by it: /usr/bin/env (only by the rule of the program) and bash -c (spec 2966). Cost: one hook start, median 36 ms, only with an env part.",
+        "proof": {
+          "commit": "c4cb7c51fcae85cd5a8ffd63640c8a612fe326ef"
+        }
+      },
+      "why": "New if rule Bash(env *). CLI 2.1.358 already started the hook for env -i gh pr merge 1 and env FOO=1 git push by Bash(gh pr *) and Bash(git *); the rule adds env -i gh -R o/r pr merge 1 and env -i /usr/bin/gh pr merge 1. Not covered by it: /usr/bin/env (only by the rule of the program) and bash -c (spec 2966). Cost: one hook start, median 36 ms, only with an env part."
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "id": "20261227-552700c4",
+  "title": "A team change that fails midway hides from the screen the epics already written",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "Read in the code, not run: on sp-git-fetch-failed the page shows its own sentence, 'O remoto não respondeu.', so the person does not see which epics were already changed, though the server says it.",
+  "recommendation": "Show the server's list of what was already written beside the page's own sentence.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/js/kit.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3214,
+    "commit": "1afca33e70",
+    "key": "3214-partial-team-change-hidden"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:49:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed in spec 3232 (#1692): a team change done in part says on the page which epics were already written.",
+    "proof": {
+      "spec": 3232
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:26:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:02:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T19:26:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3232
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:49:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T19:26:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3232
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed in spec 3232 (#1692): a team change done in part says on the page which epics were already written.",
+        "proof": {
+          "spec": 3232
+        }
+      },
+      "why": "Fixed in spec 3232 (#1692): a team change done in part says on the page which epics were already written."
+    }
+  ]
+}

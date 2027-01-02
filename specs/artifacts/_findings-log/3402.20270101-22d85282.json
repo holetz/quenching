@@ -1,0 +1,100 @@
+{
+  "id": "20270101-22d85282",
+  "title": "Creating a spec is refused under contention when the database defaults to repeatable read",
+  "severity": "low",
+  "effect": "A reservation does not retry SQLSTATE 40001, which a write does; no spec is lost.",
+  "recommendation": "Retry RETRY_STATES in _reserve",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/postgres.py",
+      "line": 492
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3375,
+    "commit": "09f8d3b63c49d347d10f07c61fffe77e13db0be4",
+    "key": null
+  },
+  "repro": {
+    "command": "6 writers, 90 creations, default_transaction_isolation = repeatable read",
+    "output": "67 ok, 23 sp-pg-denied: could not serialize access due to concurrent update"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3402
+    },
+    "at": "2027-01-01T13:09:05Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T10:12:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:12:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T12:35:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T10:12:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3395
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T13:09:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T12:35:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3402
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3402
+        },
+        "at": "2027-01-01T13:09:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

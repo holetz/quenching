@@ -1,0 +1,79 @@
+{
+  "id": "20261228-c807ef81",
+  "title": "Ligar a um marco in the detail panel acts on every key typed",
+  "severity": "medium",
+  "effect": "Typing the name of a milestone in the closed list links each milestone passed on the way: over Revisão they enter the request, on the other screens the same menu writes to the store.",
+  "recommendation": "Same fix as the owner list of the selection bar: choose, then apply.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/js/detail.js",
+      "line": 119
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "de8296396dda56be9fad7e772d18f6f745b3452f",
+    "key": null
+  },
+  "repro": {
+    "command": "over Revisão open a story, Marco > Trocar, type 'Marco D'",
+    "output": "the request also gained m0 and m3"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T15:57:20Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "done",
+    "proof": {
+      "spec": 3279
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T15:34:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:33:56Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T15:34:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3279
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T15:57:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T15:34:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3279
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T15:57:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "done",
+        "proof": {
+          "spec": 3279
+        }
+      },
+      "why": "done"
+    }
+  ]
+}

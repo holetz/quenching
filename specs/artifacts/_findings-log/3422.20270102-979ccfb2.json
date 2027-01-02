@@ -1,0 +1,79 @@
+{
+  "id": "20270102-979ccfb2",
+  "title": "A key header that is not whole on the task line is not seen when the reason is judged",
+  "severity": "low",
+  "effect": "With the header in the verify line of the task, or cut between the line and the reason, the body is stored and printed.",
+  "recommendation": "Judge the whole block of the task joined with the reason",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/task.py",
+      "line": 386
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3405,
+    "commit": "37b9c67ae7dc197ebcf3bb9ee184e536316e273f",
+    "key": null
+  },
+  "repro": {
+    "command": "the header in verify:, then cq specs task 1 --uncheck 1.5 --reason <body>",
+    "output": "exit 0, the body is stored"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3422
+    },
+    "at": "2027-01-02T07:11:39Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T06:07:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T04:29:14Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3422
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:11:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3422
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3422
+        },
+        "at": "2027-01-02T07:11:39Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

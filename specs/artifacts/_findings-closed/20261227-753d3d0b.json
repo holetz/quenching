@@ -1,0 +1,49 @@
+{
+  "id": "20261227-753d3d0b",
+  "title": "Code does not enforce the context budget of the top-level autopilot conductor",
+  "severity": "medium",
+  "theme": "autopilot",
+  "effect": "Long rounds run from the main session can grow far past the budget and compact repeatedly, raising cost and risking lost state for the operator.",
+  "recommendation": "Measure the main conductor between waves as the orchestrator is measured, and hand the round record to a fresh context when it is over budget.",
+  "where": [
+    {
+      "path": "docs/standards/automation/context-discipline.md",
+      "line": 283
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2908,
+    "commit": null,
+    "key": "import:2908:7ea9013eef55"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:30Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "An accepted limit: the standard or the contract of the fronts states this behaviour."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "An accepted limit: the standard or the contract of the fronts states this behaviour."
+      },
+      "why": "An accepted limit: the standard or the contract of the fronts states this behaviour."
+    }
+  ]
+}

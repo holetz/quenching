@@ -1,0 +1,49 @@
+{
+  "id": "20261228-ccb1b9ff",
+  "title": "A planned date far ahead stretches the Gantt axis to millions of pixels",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "A spec planned to end in 9999 gives 416,069 ticks and an axis of about 19 million px; develop did it before 3252 too",
+  "recommendation": "Give the axis an upper limit in scale(), run the bar to the edge and say the real date in the text, with the markers cut the same way",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3252,
+    "commit": "20672565f644723afb62015cf3a0994a761ea0ab",
+    "key": "3252-far-planned-date"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:23Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T02:24:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+      },
+      "why": "Real but not worth a change now: it needs invalid or implausible data to show, and nothing is lost"
+    }
+  ]
+}

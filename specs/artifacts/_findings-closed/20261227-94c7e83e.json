@@ -1,0 +1,49 @@
+{
+  "id": "20261227-94c7e83e",
+  "title": "Denylist lookup in a broken JSON layer can miss a key written with escapes",
+  "severity": "low",
+  "theme": "leak",
+  "effect": "A user or local config that fails to parse and spells the denylist key with escape sequences is treated as declaring none, so its owner gets no protection and no notice from this lookup.",
+  "recommendation": "Report an unparseable layer as unknown when its raw text holds backslash escapes that could hide the key, or state this limit in the docstring of denylist_declaration.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 736
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3098,
+    "commit": null,
+    "key": "import:3098:e968710a3637"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:39:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

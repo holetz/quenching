@@ -1,0 +1,69 @@
+{
+  "id": "20261229-9dedf50a",
+  "title": "developed trusts the first refined stamp of a spec imported already developed within a day of its capture date",
+  "severity": "low",
+  "effect": "A plan dated yesterday, already refined and imported today, is read as born here: a later refinement becomes its first development and the recap hides what merged in between",
+  "recommendation": "Let the create event of an import say the document came already refined",
+  "source": {
+    "stage": "build",
+    "spec": 3320,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3322
+    },
+    "at": "2026-12-29T01:01:48Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:37:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:28:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T01:01:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3322
+        },
+        "at": "2026-12-29T01:01:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

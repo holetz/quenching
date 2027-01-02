@@ -1,0 +1,42 @@
+{
+  "id": "20261228-35f49a8e",
+  "title": "Some contrived commands of 2,000 characters still keep the shell guard busy for seconds",
+  "severity": "low",
+  "effect": "A contrived command of about 1,980 characters can take up to about 10 s to judge in the OpenCode guard (two shapes: 6 to 10 s and 3 to 5 s), so the session waits that long for the answer.",
+  "recommendation": "Profile the two shapes: 'cd -P a; echo \"$(cat <<E\\n$(git switch main)\\n' repeated, and '(cd a; git switch main) && ' repeated then \"$'\\\\''<<E\\r\\n\"; see also 20261227-c81c0759.",
+  "source": {
+    "stage": "build",
+    "spec": 3249,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T02:37:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

@@ -1,0 +1,273 @@
+{
+  "base": "343b529ca6f39796f4ac2d8efd2b46ea0837d6f8",
+  "cases": [
+    {
+      "finding": "20270101-37793abf",
+      "kind": "report",
+      "side": "refuse",
+      "input": "git started on a thread while the request helper is called",
+      "expect": "every start succeeds",
+      "test": "quenching/tests/test_portal_environment.py::BesideAThreadThatStartsGit::test_git_starts_while_the_request_helper_is_called",
+      "base": "red",
+      "real": {
+        "how": "200 starts of git with no env on a thread, the tests' request helper called over and over",
+        "exit": 1,
+        "output": "base: starts failed with [Errno 14] Bad address: 'git'; fixed: none"
+      }
+    },
+    {
+      "finding": "20270101-37793abf",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a call as the person the environment already names",
+      "expect": "nothing is written to os.environ",
+      "test": "quenching/tests/test_portal_environment.py::Writes::test_the_helper_writes_nothing_where_the_environment_holds_already",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: the writes to os.environ are counted"
+      },
+      "varies": "no change of value"
+    },
+    {
+      "finding": "20270101-37793abf",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the command helper as the person the environment already names",
+      "expect": "nothing is written to os.environ",
+      "test": "quenching/tests/test_portal_environment.py::Writes::test_the_command_helper_writes_nothing_where_the_environment_holds_already",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: the writes to os.environ are counted"
+      },
+      "varies": "the caller: the command helper"
+    },
+    {
+      "finding": "20270101-37793abf",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a call as another person while a send is scheduled",
+      "expect": "no write while the send is alive",
+      "test": "quenching/tests/test_portal_environment.py::Writes::test_a_call_as_another_person_writes_only_once_the_send_ended",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: the writes to os.environ are counted"
+      },
+      "varies": "the actor differs"
+    },
+    {
+      "finding": "20270101-37793abf",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a call as another person",
+      "expect": "the environment is as before",
+      "test": "quenching/tests/test_portal_environment.py::Writes::test_the_environment_is_as_it_was_after_a_call_as_another_person",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: the writes to os.environ are counted"
+      },
+      "varies": "after the call"
+    },
+    {
+      "finding": "20270101-37793abf",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "the same reads asked as ana, then bruno, then ana",
+      "expect": "each is answered for who asked",
+      "test": "quenching/tests/test_portal_revisao.py::Reading::test_the_reader_is_never_answered_from_another_persons_cache",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: the writes to os.environ are counted"
+      },
+      "varies": "the actor reaches the verb"
+    },
+    {
+      "finding": "20270101-a903d0ef",
+      "kind": "report",
+      "side": "refuse",
+      "input": "the first /api/shell of a real socket takes more than 5 s on a loaded machine",
+      "expect": "the test waits for the answer and passes",
+      "test": "quenching/tests/test_portal_server.py::Socket::test_a_real_socket_serves_the_shell_and_rejects_a_forged_host",
+      "base": "red",
+      "real": {
+        "how": "the socket test pinned to one core beside 60 busy processes",
+        "exit": 1,
+        "output": "base: TimeoutError: timed out; fixed: 1 passed"
+      }
+    },
+    {
+      "finding": "20270101-a903d0ef",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a POST answered 413 on a real socket, then the same connection",
+      "expect": "the connection closes",
+      "test": "quenching/tests/test_portal_server.py::Socket::test_after_a_413_the_connection_closes_instead_of_reading_the_rest_as_a_request",
+      "base": "green",
+      "real": {
+        "none": "no program decides it"
+      },
+      "varies": "the request"
+    },
+    {
+      "finding": "20270101-a903d0ef",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a forged Host with a valid token",
+      "expect": "403, as before",
+      "test": "quenching/tests/test_portal_server.py::Gates::test_bad_host_is_refused_even_with_a_valid_token",
+      "base": "green",
+      "real": {
+        "none": "no program decides it"
+      },
+      "varies": "the Host header"
+    },
+    {
+      "finding": "20270101-37793abf",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the file: a test outside the portal's files that serves a real portal beside its own writes",
+      "input": "test_specs_lost_config.py::AStoreNobodyDeclared::test_beside_the_store_branch_every_write_goes_to_the_branch alone, every write to the environment recorded, cleanups included",
+      "expect": "no write while a send waits or runs",
+      "test": "quenching/tests/test_portal_environment.py::ATestOfAnotherFileThatSends::test_it_never_writes_the_environment_beside_a_send",
+      "base": "red",
+      "real": {
+        "how": "the named test run with os.putenv and os.unsetenv watched for a live _Sender",
+        "exit": 1,
+        "output": "base: 430 writes beside a live send; fixed: 0"
+      }
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_portal_environment.py::BesideAThreadThatStartsGit::test_git_starts_while_the_request_helper_is_called",
+      "command": "pytest of the copied test in .quenching/red (PYTHONPATH of the base)",
+      "exit": 1,
+      "line": "AssertionError: starts failed with [Errno 14] Bad address: 'git'"
+    },
+    {
+      "test": "quenching/tests/test_portal_environment.py::Writes::test_the_helper_writes_nothing_where_the_environment_holds_already",
+      "command": "pytest of the copied test in .quenching/red (PYTHONPATH of the base)",
+      "exit": 1,
+      "line": "AssertionError: os.environ was written (beside a live send, or with no change)"
+    },
+    {
+      "test": "quenching/tests/test_portal_environment.py::Writes::test_the_command_helper_writes_nothing_where_the_environment_holds_already",
+      "command": "pytest of the copied test in .quenching/red (PYTHONPATH of the base)",
+      "exit": 1,
+      "line": "AssertionError: os.environ was written (beside a live send, or with no change)"
+    },
+    {
+      "test": "quenching/tests/test_portal_environment.py::Writes::test_a_call_as_another_person_writes_only_once_the_send_ended",
+      "command": "pytest of the copied test in .quenching/red (PYTHONPATH of the base)",
+      "exit": 1,
+      "line": "AssertionError: os.environ was written (beside a live send, or with no change)"
+    },
+    {
+      "test": "quenching/tests/test_portal_server.py::Socket::test_a_real_socket_serves_the_shell_and_rejects_a_forged_host",
+      "command": "pytest of the copied test in .quenching/red (PYTHONPATH of the base)",
+      "exit": 1,
+      "line": "TimeoutError: timed out (one core, 60 busy processes)"
+    },
+    {
+      "test": "quenching/tests/test_portal_environment.py::ATestOfAnotherFileThatSends::test_it_never_writes_the_environment_beside_a_send",
+      "command": "pytest of the copied test in .quenching/red (PYTHONPATH of the base)",
+      "exit": 1,
+      "line": "AssertionError: 0 != 430"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "fffa357e7ddf604b7aec71bd78630aa9f68e45cf",
+      "date": "2027-01-01",
+      "reviewer": "fresh",
+      "digest": "9c1a8287fb0404de31215db0b8eb4d3ef605a7ffd6d0a60c17969248d8fa726c",
+      "file": "457f926d08f4d314dda33d0371c1044adb28dd416333cd29bc42ea8f5af8eb12",
+      "inputs": [
+        {
+          "input": "test_specs_lost_config.py::AStoreNobodyDeclared::test_beside_the_store_branch_every_write_goes_to_the_branch alone, every write to the environment recorded, cleanups included",
+          "of": "20270101-37793abf",
+          "where": {
+            "path": "quenching/tests/test_specs_lost_config.py",
+            "line": 313
+          },
+          "expect": "no write while a send waits or runs",
+          "why": "the file was not moved to the helper: a bare mock.patch.dict beside a real portal that sends",
+          "base": "374 writes beside a live send",
+          "tip": "374 writes beside a live send"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-37793abf",
+          "input": "git started on a thread while the request helper is called",
+          "base": "the test fails",
+          "tip": "every start succeeds"
+        },
+        {
+          "finding": "20270101-37793abf",
+          "input": "a call as another person",
+          "base": "the environment is as before",
+          "tip": "the environment is as before"
+        },
+        {
+          "finding": "20270101-a903d0ef",
+          "input": "the first /api/shell of a real socket takes more than 5 s on a loaded machine",
+          "base": "the test fails",
+          "tip": "the test waits for the answer and passes"
+        },
+        {
+          "finding": "20270101-a903d0ef",
+          "input": "a POST answered 413 on a real socket, then the same connection",
+          "base": "the connection closes",
+          "tip": "the connection closes"
+        }
+      ],
+      "defects": [
+        {
+          "input": "test_specs_lost_config.py::AStoreNobodyDeclared::test_beside_the_store_branch_every_write_goes_to_the_branch alone, every write to the environment recorded, cleanups included",
+          "of": "20270101-37793abf",
+          "files": [
+            "docs/standards/ci-cd/test-cost.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/store_loan.py"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "f3106a63e3d45638d4f124986155fc83d5b18fff",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "333033cee427c4f5fb3f5900c74713cc0cb48cf7a4c92594b6f03c61fc29fd9f",
+      "file": "0c664d98a7975cc42cd9410242b5274ce5e7c259b35d0b732256c13e9c41c5b8",
+      "inputs": [],
+      "checks": [
+        {
+          "finding": "20270101-37793abf",
+          "input": "git started on a thread while the request helper is called",
+          "base": "the test fails",
+          "tip": "every start succeeds"
+        },
+        {
+          "finding": "20270101-37793abf",
+          "input": "a call as another person",
+          "base": "the environment is as before",
+          "tip": "the environment is as before"
+        },
+        {
+          "finding": "20270101-a903d0ef",
+          "input": "the first /api/shell of a real socket takes more than 5 s on a loaded machine",
+          "base": "the test fails",
+          "tip": "the test waits for the answer and passes"
+        },
+        {
+          "finding": "20270101-a903d0ef",
+          "input": "a POST answered 413 on a real socket, then the same connection",
+          "base": "the connection closes",
+          "tip": "the connection closes"
+        }
+      ],
+      "defects": []
+    }
+  ]
+}

@@ -1,0 +1,912 @@
+{
+  "base": "8ecd80ce7d6c61f92ee30d1d0fa50a4de48dac01",
+  "cases": [
+    {
+      "finding": "20270101-a80c169b",
+      "kind": "report",
+      "side": "refuse",
+      "input": "lost .agents/quenching.json with a byte order mark in HEAD, deploy --write --force",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_lost_file_head_tracks_refuses_whatever_its_content",
+      "base": "red",
+      "real": {
+        "how": "git ls-tree --name-only HEAD -- .agents/quenching.json, file with a BOM removed from the tree",
+        "exit": 0,
+        "output": ".agents/quenching.json"
+      }
+    },
+    {
+      "finding": "20270101-a80c169b",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "lost file holding broken JSON",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_lost_file_head_tracks_refuses_whatever_its_content",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "broken JSON"
+    },
+    {
+      "finding": "20270101-a80c169b",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "lost file holding an empty file",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_lost_file_head_tracks_refuses_whatever_its_content",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "an empty file"
+    },
+    {
+      "finding": "20270101-a80c169b",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "lost file holding a JSON list",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_lost_file_head_tracks_refuses_whatever_its_content",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "a JSON list"
+    },
+    {
+      "finding": "20270101-a80c169b",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "lost file holding JSON nested too deep",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_lost_file_head_tracks_refuses_whatever_its_content",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "JSON nested too deep"
+    },
+    {
+      "finding": "20270101-a80c169b",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "lost tracked symlink, target there and then gone",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_tracked_symlink_that_is_lost_refuses_with_its_target_there_or_gone",
+      "base": "red",
+      "real": {
+        "how": "git ls-tree HEAD of a tracked symlink",
+        "exit": 0,
+        "output": "120000 blob 711aa4da .agents/quenching.json"
+      },
+      "varies": "the file is a symlink"
+    },
+    {
+      "finding": "20270101-a80c169b",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "repository with no commit; first deploy, second deploy, deploy --remove in a repository that never tracked the file",
+      "expect": "deploy",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_repository_with_no_commit_or_that_never_tracked_the_file_deploys_as_before",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "HEAD does not track the path"
+    },
+    {
+      "finding": "20270101-7902852a",
+      "kind": "report",
+      "side": "refuse",
+      "input": "--target a symlink to a subproject that lost its file",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_subproject_named_by_a_symlink_refuses",
+      "base": "red",
+      "real": {
+        "how": "git -C <link> rev-parse --show-prefix",
+        "exit": 0,
+        "output": "sub/"
+      }
+    },
+    {
+      "finding": "20270101-7902852a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the same link inside another repository",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_subproject_named_by_a_symlink_refuses",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "where the link sits"
+    },
+    {
+      "finding": "20270101-7902852a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "--target sub",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_subproject_named_by_a_relative_path_or_by_dot_dot_refuses",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "the path written sub"
+    },
+    {
+      "finding": "20270101-7902852a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "--target sub/../sub",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_subproject_named_by_a_relative_path_or_by_dot_dot_refuses",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "the path written sub/../sub"
+    },
+    {
+      "finding": "20270101-7902852a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "--target <top>/sub/./",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_subproject_named_by_a_relative_path_or_by_dot_dot_refuses",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "the path written <top>/sub/./"
+    },
+    {
+      "finding": "20270101-7902852a",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "--target the subproject of a linked worktree that lost the file",
+      "expect": "refuse",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_linked_worktree_that_lost_the_file_refuses",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "a linked worktree"
+    },
+    {
+      "finding": "20270101-7902852a",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "--target a symlink to a folder HEAD tracks nothing for",
+      "expect": "deploy",
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_symlink_to_a_folder_head_tracks_nothing_for_does_not_refuse",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "the folder the link names"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "report",
+      "side": "refuse",
+      "input": "ignored vendor/x is a repository with a.txt; the branch tracks vendor/x/a.txt",
+      "expect": "pass over",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_file_of_a_repository_nested_in_the_slot_is_not_overwritten",
+      "base": "red",
+      "real": {
+        "how": "git in a temporary folder, HOME inside it",
+        "exit": 0,
+        "output": "git ls-files --others prints nothing; git switch replaces a.txt"
+      }
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a folder becomes a file, an ignored repository inside it",
+      "expect": "pass over",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_folder_that_becomes_a_file_keeps_the_repository_inside_it",
+      "base": "green",
+      "real": {
+        "how": "git in a temporary folder, HOME inside it",
+        "exit": 0,
+        "output": "git switch removes d/v/m in silence"
+      },
+      "varies": "the branch retypes the folder"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "submodule becomes a file, an ignored file inside it",
+      "expect": "pass over",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_submodule_that_becomes_a_file_keeps_the_ignored_file_inside_it",
+      "base": "red",
+      "real": {
+        "how": "git in a temporary folder, HOME inside it",
+        "exit": 0,
+        "output": "status T; git switch replaces the folder, the ignored file with it"
+      },
+      "varies": "a submodule"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "submodule becomes a folder with the same file name",
+      "expect": "pass over",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_submodule_that_becomes_a_folder_keeps_the_slot",
+      "base": "red",
+      "real": {
+        "how": "git switch",
+        "exit": 1,
+        "output": "error: The following untracked working tree files would be overwritten by checkout: sub/a.txt"
+      },
+      "varies": "submodule to folder"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "an ignored symlink where the branch tracks a file and a folder",
+      "expect": "pass over",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_an_ignored_link_the_branch_tracks_keeps_the_slot",
+      "base": "red",
+      "real": {
+        "how": "git in a temporary folder, HOME inside it",
+        "exit": 0,
+        "output": "git switch replaces the ignored link with the file"
+      },
+      "varies": "a link"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "clean submodule becomes a file",
+      "expect": "take",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_submodule_with_nothing_of_the_person_does_not_keep_the_slot",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "nothing of the person in it"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a nested repository the branch does not touch",
+      "expect": "take",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_nested_repository_the_branch_does_not_touch_does_not_keep_the_slot",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "the branch adds nothing there"
+    },
+    {
+      "finding": "20270101-62cc6285",
+      "kind": "report",
+      "side": "refuse",
+      "input": "delivered story of a closed sub-epic of an open epic, concluded shown",
+      "expect": "under the open epic",
+      "test": "quenching/tests/test_portal_gantt_done.py::SubEpics::test_a_story_of_a_closed_sub_epic_is_drawn_under_the_open_epic",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      }
+    },
+    {
+      "finding": "20270101-62cc6285",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "two closed levels, and a feature",
+      "expect": "under the open epic",
+      "test": "quenching/tests/test_portal_gantt_done.py::SubEpics::test_the_walk_goes_up_two_closed_levels_and_through_a_feature",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "depth and a feature"
+    },
+    {
+      "finding": "20270101-62cc6285",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "story of an open sub-epic",
+      "expect": "under the sub-epic",
+      "test": "quenching/tests/test_portal_gantt_done.py::SubEpics::test_an_open_sub_epic_keeps_its_own_specs",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "the sub-epic is open"
+    },
+    {
+      "finding": "20270101-62cc6285",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "closed epic with no parent, and two closed epics listing each other",
+      "expect": "as before, the walk ends",
+      "test": "quenching/tests/test_portal_gantt_done.py::SubEpics::test_a_closed_epic_with_no_parent_or_in_a_cycle_ends_the_walk",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "a missing parent, a cycle"
+    },
+    {
+      "finding": "20270101-e7b7fc0e",
+      "kind": "report",
+      "side": "refuse",
+      "input": "store._finalizer.detach() in the place of store.cleanup(), SIGHUP",
+      "expect": "test fails",
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_stops_the_server_and_drops_the_store",
+      "base": "red",
+      "real": {
+        "how": "pytest in a base worktree with store._finalizer.detach() in the place of store.cleanup()",
+        "exit": 1,
+        "output": "base test: the four signal tests pass; new test: they fail"
+      }
+    },
+    {
+      "finding": "20270101-e7b7fc0e",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the same mutation, SIGTERM",
+      "expect": "test fails",
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_kill_still_drops_the_store",
+      "base": "red",
+      "real": {
+        "how": "pytest in a base worktree with store._finalizer.detach() in the place of store.cleanup()",
+        "exit": 1,
+        "output": "base test: the four signal tests pass; new test: they fail"
+      },
+      "varies": "the signal"
+    },
+    {
+      "finding": "20270101-e7b7fc0e",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "an ignored SIGHUP with store.cleanup() in place",
+      "expect": "test passes",
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_somebody_chose_to_ignore_keeps_serving",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "nothing is to be removed"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "HEAD tracks d/caf\\xe9.txt (Latin-1 byte, clean); plan/2-y turns folder d into a file; min 1, max 1; acquire plan/2-y",
+      "expect": "take",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_tracked_name_that_is_not_utf_8_does_not_keep_the_slot",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "a tracked name that is not UTF-8"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "core.ignorecase=true: HEAD tracks Readme.txt, clean; plan/2-y renames it to README.txt; acquire plan/2-y",
+      "expect": "take",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_tracked_file_renamed_by_case_alone_does_not_keep_the_slot",
+      "base": "green",
+      "real": {
+        "none": "a file system that ignores case, stood in by a patched os.path.lexists"
+      },
+      "varies": "a rename by case alone"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a submodule sub with an ignored sub/mine.txt; plan/2-y removes the submodule and tracks sub/new.txt; acquire plan/2-y",
+      "expect": "pass over",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_submodule_replaced_by_a_folder_of_other_names_keeps_the_slot",
+      "base": "red",
+      "real": {
+        "how": "git in a temporary folder, HOME inside it",
+        "exit": 0,
+        "output": "git switch succeeds and leaves sub/a.txt and sub/mine.txt untracked"
+      },
+      "varies": "the branch's file has another name"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "a clean submodule replaced by a folder of other names",
+      "expect": "pass over",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_clean_submodule_replaced_by_a_folder_keeps_the_slot",
+      "base": "red",
+      "real": {
+        "how": "git in a temporary folder, HOME inside it",
+        "exit": 0,
+        "output": "git switch succeeds and leaves the submodule's files untracked"
+      },
+      "varies": "nothing ignored in it"
+    },
+    {
+      "finding": "20270101-a3e29cae",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "an ignored caf\\xe9.env the branch tracks",
+      "expect": "pass over",
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_an_ignored_file_whose_name_is_not_utf_8_is_not_overwritten",
+      "base": "red",
+      "real": {
+        "how": "git in a temporary folder, HOME inside it",
+        "exit": 0,
+        "output": "git switch replaces the ignored file"
+      },
+      "varies": "an ignored name that is not UTF-8"
+    },
+    {
+      "finding": "20270101-62cc6285",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "open epic Top lists abandoned sub-epic A, A lists open story S, open epic Other lists S; gantt with done=1",
+      "expect": "under Other alone",
+      "test": "quenching/tests/test_portal_gantt_done.py::SubEpics::test_an_abandoned_sub_epic_brings_nothing_to_the_epic_above",
+      "base": "green",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "the sub-epic is abandoned"
+    },
+    {
+      "finding": "20270101-62cc6285",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "open epic Top lists open story O and concluded sub-epic B with three delivered stories; the percentage of Top on the Gantt and on the Portfolio",
+      "expect": "the Gantt says what the Portfolio says, 50%",
+      "test": "quenching/tests/test_portal_gantt_done.py::SubEpics::test_the_epic_bar_says_the_number_of_the_portfolio",
+      "base": "red",
+      "real": {
+        "none": "no program decides it: it is what cq does"
+      },
+      "varies": "the count of the group"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_lost_file_head_tracks_refuses_whatever_its_content",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "byte order mark, broken, empty, a list, nested too deep: ct-deploy-config-lost not raised"
+    },
+    {
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_tracked_symlink_that_is_lost_refuses_with_its_target_there_or_gone",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "the deploy was not refused"
+    },
+    {
+      "test": "quenching/tests/test_lost_config_controls.py::Deploy::test_a_subproject_named_by_a_symlink_refuses",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "the deploy through the link was not refused"
+    },
+    {
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_file_of_a_repository_nested_in_the_slot_is_not_overwritten",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "expected git-worktree-slot-would-overwrite, got exit 0"
+    },
+    {
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_submodule_that_becomes_a_file_keeps_the_ignored_file_inside_it",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "expected git-worktree-slot-would-overwrite, got exit 0"
+    },
+    {
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_submodule_that_becomes_a_folder_keeps_the_slot",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "expected git-worktree-slot-would-overwrite, got git-worktree-switch-failed"
+    },
+    {
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_an_ignored_link_the_branch_tracks_keeps_the_slot",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "expected git-worktree-slot-would-overwrite, got exit 0"
+    },
+    {
+      "test": "quenching/tests/test_portal_gantt_done.py::SubEpics::test_a_story_of_a_closed_sub_epic_is_drawn_under_the_open_epic",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "epics of the story name the closed sub-epic"
+    },
+    {
+      "test": "quenching/tests/test_portal_gantt_done.py::SubEpics::test_the_walk_goes_up_two_closed_levels_and_through_a_feature",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "epics name the closed level"
+    },
+    {
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_hangup_stops_the_server_and_drops_the_store",
+      "command": "the new test files over the base with scripts/portal_round.py mutated",
+      "exit": 1,
+      "line": "fails only with the mutation; the base test passes under it"
+    },
+    {
+      "test": "quenching/tests/test_toolchain_portal_round.py::PortalRound::test_a_kill_still_drops_the_store",
+      "command": "the new test files over the base with scripts/portal_round.py mutated",
+      "exit": 1,
+      "line": "fails only with the mutation; the base test passes under it"
+    },
+    {
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_submodule_replaced_by_a_folder_of_other_names_keeps_the_slot",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "the slot was taken"
+    },
+    {
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_a_clean_submodule_replaced_by_a_folder_keeps_the_slot",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "the slot was taken"
+    },
+    {
+      "test": "quenching/tests/test_git_worktree_slots.py::TheCeiling::test_an_ignored_file_whose_name_is_not_utf_8_is_not_overwritten",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "the slot was taken and the file replaced"
+    },
+    {
+      "test": "quenching/tests/test_portal_gantt_done.py::SubEpics::test_the_epic_bar_says_the_number_of_the_portfolio",
+      "command": "pytest -p no:cacheprovider <files> in .quenching/red at the base, tests copied",
+      "exit": 1,
+      "line": "KeyError: progress"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "505cd39c9ba1d5fb20111fd58e8cb2dba8b454a0",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "b595648264efd427ade4ecdcce1f462da8105761624b966605396a792a6a1c95",
+      "file": "3c68e8656403c0e1ae788f8fafa11d65829b824a851913fc921bf79529faa5a5",
+      "inputs": [
+        {
+          "input": "HEAD tracks d/caf\\xe9.txt (Latin-1 byte, clean); plan/2-y turns folder d into a file; min 1, max 1; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/slots.py",
+            "line": 648
+          },
+          "expect": "slot taken",
+          "why": "ls-tree is decoded with replace and listdir gives a surrogate, so a tracked file looks like the person's",
+          "base": "slot taken",
+          "tip": "refused, would-overwrite"
+        },
+        {
+          "input": "a free slot holds an ignored file caf\\xe9.env (Latin-1 byte) = MINE; plan/2-y tracks the same path; acquire plan/2-y",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/slots.py",
+            "line": 618
+          },
+          "expect": "the file still MINE",
+          "why": "the names of the diff are decoded with replace, so the file is never found",
+          "base": "the file overwritten",
+          "tip": "the file overwritten"
+        },
+        {
+          "input": "a submodule sub with an ignored sub/mine.txt; plan/2-y removes the submodule and tracks sub/new.txt; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/slots.py",
+            "line": 626
+          },
+          "expect": "refused, or taken with mine.txt kept and git status clean",
+          "why": "sub/new.txt is not on disk, so sub is never inspected",
+          "base": "taken, mine.txt kept, status not clean",
+          "tip": "taken, mine.txt kept, status not clean"
+        },
+        {
+          "input": "core.ignorecase=true: HEAD tracks Readme.txt, clean; plan/2-y renames it to README.txt; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/slots.py",
+            "line": 646
+          },
+          "expect": "slot taken",
+          "why": "the pathspec of ls-tree minds the case; run with lexists patched to ignore case, no such file system here",
+          "base": "slot taken",
+          "tip": "refused, would-overwrite"
+        },
+        {
+          "input": "open epic Top lists abandoned sub-epic A, A lists open story S, open epic Other lists S; gantt with done=1",
+          "of": "20270101-62cc6285",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "line": 1284
+          },
+          "expect": "S under Other alone",
+          "why": "the walk goes up through an abandoned epic",
+          "base": "S under Other alone",
+          "tip": "S under Top and Other"
+        },
+        {
+          "input": "open epic Top lists open story O and concluded sub-epic B with three delivered stories; the percentage of Top on the Gantt and on the Portfolio",
+          "of": "20270101-62cc6285",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "line": 1284
+          },
+          "expect": "the same on both",
+          "why": "the Gantt counts the stories of B, the Portfolio counts B as one member",
+          "base": "0% and 50%",
+          "tip": "75% and 50%"
+        },
+        {
+          "input": ".agents is a tracked symlink to conf/agents; rm conf/agents/quenching.json; cq deploy --target . --write",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/common/config.py",
+            "line": 144
+          },
+          "expect": "ct-deploy-config-lost",
+          "why": "ls-tree does not cross a symlink (20270101-6cc2168d)",
+          "base": "written, git block empty",
+          "tip": "written, git block empty"
+        },
+        {
+          "input": "the subproject folder ' sub' (leading space) lost its tracked file; cq deploy --target '<top>/ sub' --write",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/common/config.py",
+            "line": 140
+          },
+          "expect": "ct-deploy-config-lost",
+          "why": "strip() on --show-prefix takes the space off",
+          "base": "written",
+          "tip": "written"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-a80c169b",
+          "input": "lost .agents/quenching.json with a byte order mark in HEAD, deploy --write --force",
+          "base": "deploy",
+          "tip": "refuse"
+        },
+        {
+          "finding": "20270101-a80c169b",
+          "input": "repository with no commit; first deploy, second deploy, deploy --remove in a repository that never tracked the file",
+          "base": "deploy",
+          "tip": "deploy"
+        },
+        {
+          "finding": "20270101-7902852a",
+          "input": "--target a symlink to a subproject that lost its file",
+          "base": "deploy",
+          "tip": "refuse"
+        },
+        {
+          "finding": "20270101-7902852a",
+          "input": "--target a symlink to a folder HEAD tracks nothing for",
+          "base": "deploy",
+          "tip": "deploy"
+        },
+        {
+          "finding": "20270101-a3e29cae",
+          "input": "ignored vendor/x is a repository with a.txt; the branch tracks vendor/x/a.txt",
+          "base": "overwritten",
+          "tip": "pass over"
+        },
+        {
+          "finding": "20270101-a3e29cae",
+          "input": "clean submodule becomes a file",
+          "base": "take",
+          "tip": "take"
+        },
+        {
+          "finding": "20270101-62cc6285",
+          "input": "delivered story of a closed sub-epic of an open epic, concluded shown",
+          "base": "outside every epic",
+          "tip": "under the open epic"
+        },
+        {
+          "finding": "20270101-62cc6285",
+          "input": "story of an open sub-epic",
+          "base": "under the sub-epic",
+          "tip": "under the sub-epic"
+        },
+        {
+          "finding": "20270101-e7b7fc0e",
+          "input": "store._finalizer.detach() in the place of store.cleanup(), SIGHUP",
+          "base": "test passes",
+          "tip": "test fails"
+        },
+        {
+          "finding": "20270101-e7b7fc0e",
+          "input": "an ignored SIGHUP with store.cleanup() in place",
+          "base": "test passes",
+          "tip": "test passes"
+        }
+      ],
+      "defects": [
+        {
+          "input": "HEAD tracks d/caf\\xe9.txt (Latin-1 byte, clean); plan/2-y turns folder d into a file; min 1, max 1; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "files": [
+            "quenching/assets/bin/quenching/git/slots.py"
+          ]
+        },
+        {
+          "input": "a submodule sub with an ignored sub/mine.txt; plan/2-y removes the submodule and tracks sub/new.txt; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "files": [
+            "quenching/assets/bin/quenching/git/slots.py"
+          ]
+        },
+        {
+          "input": "core.ignorecase=true: HEAD tracks Readme.txt, clean; plan/2-y renames it to README.txt; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "files": [
+            "quenching/assets/bin/quenching/git/slots.py"
+          ]
+        },
+        {
+          "input": "open epic Top lists abandoned sub-epic A, A lists open story S, open epic Other lists S; gantt with done=1",
+          "of": "20270101-62cc6285",
+          "files": [
+            "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "quenching/assets/portal/shell/screens/portfolio/gantt.js"
+          ]
+        },
+        {
+          "input": "open epic Top lists open story O and concluded sub-epic B with three delivered stories; the percentage of Top on the Gantt and on the Portfolio",
+          "of": "20270101-62cc6285",
+          "files": [
+            "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "quenching/assets/portal/shell/screens/portfolio/gantt.js"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "d0a7a0d02b9c8f8fc60aea4e4c9b5b7de9ed4200",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "8cd56ce1f926ebedc4332a85c9e7e51fe1ab9d87cbe4fa385ab88f7ad46973c7",
+      "file": "ab52f9e7856c39b2021c9a6969056ef684815b27c68b0e36028e6dc17d26ce5a",
+      "inputs": [
+        {
+          "input": "submodule sub never initialised in the free slot, with the person's sub/mine.txt; plan/2-y turns sub into a file; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/slots.py",
+            "line": 627
+          },
+          "expect": "refused, the file kept",
+          "why": "the new reading looks only inside a checkout with a .git",
+          "base": "taken, the file gone",
+          "tip": "taken, the file gone"
+        },
+        {
+          "input": "the same sub with the person's sub/a.txt; plan/2-y tracks sub/a.txt; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "where": {
+            "path": "quenching/assets/bin/quenching/git/slots.py",
+            "line": 644
+          },
+          "expect": "git-worktree-slot-would-overwrite, the file kept",
+          "why": "found and then dropped, so the switch itself refuses",
+          "base": "git-worktree-switch-failed, the file kept",
+          "tip": "git-worktree-switch-failed, the file kept"
+        },
+        {
+          "input": "epic Top lists delivered A (in project P) and open B (outside); gantt with project=P and done=1, run with the items cut to A",
+          "of": "20270101-62cc6285",
+          "where": {
+            "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+            "line": 182
+          },
+          "expect": "1 story, 100%",
+          "why": "the progress counts every member and the lines only those of the project",
+          "base": "1 story, 100%",
+          "tip": "1 story, 50%"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20270101-a80c169b",
+          "input": "lost .agents/quenching.json with a byte order mark in HEAD, deploy --write --force",
+          "base": "deploy",
+          "tip": "refuse"
+        },
+        {
+          "finding": "20270101-a80c169b",
+          "input": "repository with no commit; first deploy, second deploy, deploy --remove in a repository that never tracked the file",
+          "base": "deploy",
+          "tip": "deploy"
+        },
+        {
+          "finding": "20270101-7902852a",
+          "input": "--target a symlink to a subproject that lost its file",
+          "base": "deploy",
+          "tip": "refuse"
+        },
+        {
+          "finding": "20270101-7902852a",
+          "input": "--target a symlink to a folder HEAD tracks nothing for",
+          "base": "deploy",
+          "tip": "deploy"
+        },
+        {
+          "finding": "20270101-a3e29cae",
+          "input": "ignored vendor/x is a repository with a.txt; the branch tracks vendor/x/a.txt",
+          "base": "overwritten",
+          "tip": "pass over"
+        },
+        {
+          "finding": "20270101-a3e29cae",
+          "input": "clean submodule becomes a file",
+          "base": "take",
+          "tip": "take"
+        },
+        {
+          "finding": "20270101-62cc6285",
+          "input": "delivered story of a closed sub-epic of an open epic, concluded shown",
+          "base": "outside every epic",
+          "tip": "under the open epic"
+        },
+        {
+          "finding": "20270101-62cc6285",
+          "input": "story of an open sub-epic",
+          "base": "under the sub-epic",
+          "tip": "under the sub-epic"
+        },
+        {
+          "finding": "20270101-e7b7fc0e",
+          "input": "store._finalizer.detach() in the place of store.cleanup(), SIGHUP",
+          "base": "test passes",
+          "tip": "test fails"
+        },
+        {
+          "finding": "20270101-e7b7fc0e",
+          "input": "an ignored SIGHUP with store.cleanup() in place",
+          "base": "test passes",
+          "tip": "test passes"
+        }
+      ],
+      "defects": [
+        {
+          "input": "submodule sub never initialised in the free slot, with the person's sub/mine.txt; plan/2-y turns sub into a file; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "files": [
+            "quenching/assets/bin/quenching/git/slots.py"
+          ]
+        },
+        {
+          "input": "the same sub with the person's sub/a.txt; plan/2-y tracks sub/a.txt; acquire plan/2-y",
+          "of": "20270101-a3e29cae",
+          "files": [
+            "quenching/assets/bin/quenching/git/slots.py"
+          ]
+        },
+        {
+          "input": "epic Top lists delivered A (in project P) and open B (outside); gantt with project=P and done=1, run with the items cut to A",
+          "of": "20270101-62cc6285",
+          "files": [
+            "quenching/assets/bin/quenching/portal/panels/portfolio.py",
+            "quenching/assets/portal/shell/screens/portfolio/gantt.js"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "id": "20261228-66b8713b",
+  "title": "`step-set --depends-on` alone skips the role check",
+  "severity": "high",
+  "effect": "A person whose role may not capture still writes to the shared store, because the new flag is missing from the list that marks step-set as a write",
+  "recommendation": "Add depends_on to that list, with a test that every write flag of step-set is guarded",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/roles.py",
+      "line": 169
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3277,
+    "commit": "8a0c1ac92e",
+    "key": null
+  },
+  "repro": {
+    "command": "rolePolicy enforce, capture: [po], actor of role dev: cq specs step-set acesso --due=2099-01-01, then --depends-on=\"Outra area\"",
+    "output": "--due: exit 2 sp-role-forbidden; --depends-on: exit 0, dependsOn written"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:06Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected and verified on base and tip, PR 1741",
+    "proof": {
+      "spec": 3296
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T18:00:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:00:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:22:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected and verified on base and tip, PR 1741",
+        "proof": {
+          "spec": 3296
+        }
+      },
+      "why": "corrected and verified on base and tip, PR 1741"
+    }
+  ]
+}

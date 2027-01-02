@@ -1,0 +1,69 @@
+{
+  "id": "20270102-9aec3fa8",
+  "title": "warn-deploy-health tells a target with a quenching/assets/bin/cq to deploy by running that folder's code",
+  "severity": "medium",
+  "effect": "a repository that only vendors quenching, or a hostile clone, gets a session-start remedy that runs the cq of its own folder",
+  "recommendation": "name the source cq only when the installed surface was deployed from that folder, else the <quenching checkout> form",
+  "source": {
+    "stage": "build",
+    "spec": 3418,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3416
+    },
+    "at": "2027-01-02T06:08:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T04:01:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T03:45:08Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T04:01:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:08:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T04:01:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3416
+        },
+        "at": "2027-01-02T06:08:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

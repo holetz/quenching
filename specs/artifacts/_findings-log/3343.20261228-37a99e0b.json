@@ -1,0 +1,79 @@
+{
+  "id": "20261228-37a99e0b",
+  "title": "An empty commit made by hand for a promotion conflict no run saw still counts as delivery",
+  "severity": "low",
+  "effect": "With a present-day record, a conflict met and emptied outside the verb leaves no mark, so the inventory drops the spec and the released stamp passes; branching.md, The limit, does not say it",
+  "recommendation": "Say the limit in branching.md, and consider holding any empty commit the run did not make itself",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/promotion.py",
+      "line": 0
+    },
+    {
+      "path": "docs/standards/git/branching.md",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3304,
+    "commit": "055ac9b",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3343
+    },
+    "at": "2027-01-01T06:24:06Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T20:06:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:24:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3343
+        },
+        "at": "2027-01-01T06:24:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20270101-897ed261",
+  "title": "Two git-store tests fail under machine load and pass alone",
+  "severity": "low",
+  "effect": "A local gate on a busy machine goes red on a branch that did not break it.",
+  "recommendation": "Make the spawn comparison and the slow-remote writers independent of elapsed time.",
+  "where": [
+    {
+      "path": "quenching/tests/test_specs_repair_status.py",
+      "line": 56
+    },
+    {
+      "path": "quenching/tests/test_specs_write_turn.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3403,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3409
+    },
+    "at": "2027-01-02T04:02:44Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T16:25:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3409
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T04:02:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3409
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3409
+        },
+        "at": "2027-01-02T04:02:44Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

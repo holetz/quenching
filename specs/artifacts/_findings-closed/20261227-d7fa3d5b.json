@@ -1,0 +1,76 @@
+{
+  "id": "20261227-d7fa3d5b",
+  "title": "The light CI of a spec PR runs no Windows test, so a path defect shows only at the promotion",
+  "severity": "medium",
+  "theme": "speed",
+  "effect": "Spec 3189 merged with a release check that read no policy on Windows; the full gate found it in the release promotion, which stopped for a fix.",
+  "recommendation": "Run the Windows job (under 2 minutes) in ci-develop.yml when the PR touches a file its focused tests select; measure its effect on the PR time first.",
+  "where": [
+    {
+      "path": ".github/workflows/ci-develop.yml",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3189,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:23:20Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A pull request that touches what the Windows tests read runs them before it merges",
+    "proof": {
+      "spec": 3211
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T15:02:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:56:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T15:02:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3211
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:23:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T15:02:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3211
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:23:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A pull request that touches what the Windows tests read runs them before it merges",
+        "proof": {
+          "spec": 3211
+        }
+      },
+      "why": "A pull request that touches what the Windows tests read runs them before it merges"
+    }
+  ]
+}

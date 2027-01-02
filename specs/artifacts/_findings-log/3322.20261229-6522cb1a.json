@@ -1,0 +1,104 @@
+{
+  "id": "20261229-6522cb1a",
+  "title": "East of UTC the fallback day of developed skips commits merged just after the capture",
+  "severity": "low",
+  "effect": "The local capture day is read as T00:00Z, so in Tokyo a morning capture misses the merges until UTC midnight, while the standard says the fallback never lists fewer",
+  "recommendation": "Return the day before the capture in the fallback",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+      "line": 634
+    },
+    {
+      "path": "docs/standards/workflows/management-model.md",
+      "line": 1352
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "5f1a1898f04e72f61659005a108b0cddd58b1072",
+    "key": null
+  },
+  "repro": {
+    "command": "clock 2026-12-28T23:00Z, TZ=Asia/Tokyo, no feed; developed; git log --since of the recap over a commit at 23:30Z",
+    "output": "developed 2026-12-29, the commit is not listed"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3322
+    },
+    "at": "2026-12-29T01:01:48Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:24:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:24:09Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T00:24:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3320
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:37:36Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T00:24:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3320
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T01:01:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3322
+        },
+        "at": "2026-12-29T01:01:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

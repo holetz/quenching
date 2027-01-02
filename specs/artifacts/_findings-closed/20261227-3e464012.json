@@ -1,0 +1,57 @@
+{
+  "id": "20261227-3e464012",
+  "title": "GIT_CONFIG_GLOBAL isolation is ignored by git 2.30",
+  "severity": "low",
+  "theme": "git",
+  "effect": "On git 2.30, the oldest version cq targets, the cycle benchmark and the security ignore probe still read the person's global git config, which can skew their results.",
+  "recommendation": "Also point HOME and XDG_CONFIG_HOME at an empty temporary directory in both environments, so the isolation holds on versions older than 2.32.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/bench_cycle.py",
+      "line": 145
+    },
+    {
+      "path": "quenching/assets/bin/quenching/security/probe.py",
+      "line": 197
+    },
+    {
+      "path": "docs/standards/quality/parse-honesty.md",
+      "line": 129
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2582,
+    "commit": null,
+    "key": "import:2582:57d8e2e2f24a"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:40:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

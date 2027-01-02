@@ -1,0 +1,53 @@
+{
+  "id": "20261227-c0dde2b1",
+  "title": "Components bridge lazily imports the line-ending helper from deploy internals",
+  "severity": "low",
+  "theme": "components",
+  "effect": "Developers have a components command depending on the deploy tree module through a function-local import, so changes in deploy can break the bridge unnoticed at load time.",
+  "recommendation": "Move the canonical line-ending function to the common package and import it at module level from both bridge and deploy.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/bridge.py",
+      "line": 73
+    },
+    {
+      "path": "quenching/assets/bin/quenching/deploy/tree.py",
+      "line": 146
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 233,
+    "commit": null,
+    "key": "import:233:c7ea5435bd2b"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:14Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20261228-84e5e044",
+  "title": "The page of a repair says Tasks is missing beside a task count, without the reason the command gives",
+  "severity": "low",
+  "effect": "A person reads `Faltam ... Tasks` and `Tasks concluídas 0 de 1` together; only `cq specs next` says that no task names the finding, with its id",
+  "recommendation": "Show on the spec page the reason `next` prints, with the id of the finding that has no task",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/js/detail.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3298,
+    "commit": "3da897a",
+    "key": null
+  },
+  "repro": {
+    "command": "scripts/portal_round.py store, a repair with one task that names no finding, #/tarefas/board?d=spec:7",
+    "output": "Faltam Proposta, ... Tasks; Tasks concluídas 0 de 1; the finding id is nowhere on the page"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3340
+    },
+    "at": "2026-12-29T20:12:07Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T20:03:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:12:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3340
+        },
+        "at": "2026-12-29T20:12:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

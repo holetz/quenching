@@ -1,0 +1,53 @@
+{
+  "id": "20261227-4544e395",
+  "title": "Eval suite for hook-new has no case exercising the flow's exclusion boundary",
+  "severity": "low",
+  "theme": "evals",
+  "effect": "Maintainers get a warning from the suite check, and a regression where the flow accepts work it should turn away would go unmeasured.",
+  "recommendation": "Add a case to the hook-new suite that asks for something outside the flow's scope, with a branch label naming that boundary and assertions that the request is redirected.",
+  "where": [
+    {
+      "path": "quenching/assets/evals/components/hook/new/evals.json",
+      "line": 3
+    },
+    {
+      "path": "scripts/run_evals.py",
+      "line": 198
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2037,
+    "commit": null,
+    "key": "import:2037:43727e399c99"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+      },
+      "why": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+    }
+  ]
+}

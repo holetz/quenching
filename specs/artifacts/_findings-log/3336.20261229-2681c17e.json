@@ -1,0 +1,121 @@
+{
+  "id": "20261229-2681c17e",
+  "title": "A delivered spec is held by a duplicate of its own commit on another spec's branch",
+  "severity": "medium",
+  "effect": "A stacked branch rebased, or a commit cherry-picked into another branch, refuses the released stamp of a spec whose work is all on the primary, until the other spec is promoted, or for ever",
+  "recommendation": "A commit holds a spec only while what it changes is absent from the primary",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 492
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3329,
+    "commit": "f094b18e5128791f11199f5b5a2fa80c034e797c",
+    "key": null
+  },
+  "repro": {
+    "command": "plan/1-a with one commit, plan/2-b cut from it, plan/1-a rebased, both merged; promote 1; cq specs record 1 released",
+    "output": "exit 2, 1 has a part in what eee510e29 brought with spec 2; 14.1.0 exit 0; the primary has all of 1"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3336
+    },
+    "at": "2026-12-29T07:30:31Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T04:58:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T04:58:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T04:58:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3335
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T07:13:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T04:58:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3335
+      },
+      "to": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T07:13:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was abandoned"
+    },
+    {
+      "at": "2026-12-29T07:13:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T07:13:17Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T07:13:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3336
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T07:30:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T07:13:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3336
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3336
+        },
+        "at": "2026-12-29T07:30:31Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

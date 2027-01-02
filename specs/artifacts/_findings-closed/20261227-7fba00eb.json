@@ -1,0 +1,57 @@
+{
+  "id": "20261227-7fba00eb",
+  "title": "Git audit range reads turn non-UTF-8 file names into replacement characters",
+  "severity": "low",
+  "theme": "git",
+  "effect": "For a repository holding a name that is not valid UTF-8, the audit reports a path that does not exist on disk, so checks keyed on it can miss the file.",
+  "recommendation": "Read these NUL-separated listings as raw output and decode with the same path helper the status and name readers use.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/audit.py",
+      "line": 121
+    },
+    {
+      "path": "quenching/assets/bin/quenching/git/audit.py",
+      "line": 135
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/git.py",
+      "line": 344
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2522,
+    "commit": null,
+    "key": "import:2522:3b6010e48842"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:14Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

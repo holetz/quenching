@@ -1,0 +1,48 @@
+{
+  "id": "20261227-eecac5c0",
+  "title": "components migrate takes a shortcut path that detours through an existing folder",
+  "severity": "low",
+  "effect": "Read x/../.agents/skills/bi/references/beta.md is taken as a pure pointer when x/ exists, so a folder name written as an instruction would go with the shortcut; an unclosed backtick or < around the path is taken too.",
+  "recommendation": "Compare the path as written, without a .. that crosses another folder, if this function is touched again.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3226,
+    "commit": "a0cd9feee1e2d2b541045a600a7d40a16541f798",
+    "key": "migrate-detour-path"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:14:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

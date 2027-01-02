@@ -1,0 +1,76 @@
+{
+  "id": "20261227-e7d41f72",
+  "title": "The OKR screen calls an archived spec done though its pull request is not merged",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "A person reads as delivered a contribution whose pull request is not merged, in the row and in the total of the key result.",
+  "recommendation": "Change the row and the cq specs okrs total together, or they contradict each other, and give the pull request lookup a limit: the screen's data carries every contribution, not only the 50 shown.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/okrs.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3215,
+    "commit": "ab370bba5a",
+    "key": "3215-okr-row-and-total"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T21:45:30Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3244: OKR rows, total, verb and the Gantt count delivered work only; the test takes the local day",
+    "proof": {
+      "spec": 3244
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T20:05:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T19:03:23Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T20:05:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3244
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T21:45:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T20:05:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3244
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T21:45:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3244: OKR rows, total, verb and the Gantt count delivered work only; the test takes the local day",
+        "proof": {
+          "spec": 3244
+        }
+      },
+      "why": "3244: OKR rows, total, verb and the Gantt count delivered work only; the test takes the local day"
+    }
+  ]
+}

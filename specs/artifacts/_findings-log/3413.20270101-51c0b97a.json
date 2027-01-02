@@ -1,0 +1,69 @@
+{
+  "id": "20270101-51c0b97a",
+  "title": "Claim verbs on a git store do not read the mark of a store that moved",
+  "severity": "low",
+  "effect": "A clone that still declares git after the store moved can reserve a build on claim refs nobody else reads.",
+  "recommendation": "Make claims.open_store refuse on a git store marked as moved, as the store writes do.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/claims.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3377,
+    "commit": "cd3e0920c36242563844e3d029430542e8e61bd1",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-02T02:59:06Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "not reproducible on develop: claim acquire and take on a store marked moved exit 2 naming the move and leave no claim ref"
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T13:41:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:59:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3413
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-02T02:59:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "not reproducible on develop: claim acquire and take on a store marked moved exit 2 naming the move and leave no claim ref"
+      },
+      "why": "not reproducible on develop: claim acquire and take on a store marked moved exit 2 naming the move and leave no claim ref"
+    }
+  ]
+}

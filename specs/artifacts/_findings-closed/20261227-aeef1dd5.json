@@ -1,0 +1,57 @@
+{
+  "id": "20261227-aeef1dd5",
+  "title": "Deploy does not mirror the asset folders of modules outside the selection",
+  "severity": "low",
+  "theme": "deploy",
+  "effect": "A target that tracks design or opensource assets without selecting the module keeps copies that deploy neither refreshes nor owns, so they can age unnoticed.",
+  "recommendation": "Extend the mirror pass beyond packages and skills to the folders in ASSETS_BY_MODULE, or document that assets are excluded.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/tree.py",
+      "line": 717
+    },
+    {
+      "path": "quenching/assets/bin/quenching/deploy/tree.py",
+      "line": 661
+    },
+    {
+      "path": "quenching/assets/bin/quenching/deploy/tree.py",
+      "line": 88
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 660,
+    "commit": null,
+    "key": "import:660:4f1a3c2c6d2d"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:35:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

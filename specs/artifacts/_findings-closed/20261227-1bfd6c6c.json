@@ -1,0 +1,75 @@
+{
+  "id": "20261227-1bfd6c6c",
+  "title": "Shipped templates and cq code still name docs/standards files a target does not get",
+  "severity": "low",
+  "effect": "A target reader can be sent to a standard it never had by text outside skills, references and agents, which half 3 of citation-check.sh does not sweep.",
+  "recommendation": "Sweep assets/templates, assets/bin and assets/hooks citations and decide whether half 3 covers them.",
+  "where": [
+    {
+      "path": "quenching/assets/checks/citation-check.sh",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3208,
+    "commit": "37fc68a61e24ba65910a07b3450bc9e9fdf9ded8",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:37:03Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3217, merged in PR #1681",
+    "proof": {
+      "spec": 3217
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:16:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:32:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3217
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:37:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3217
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:37:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3217, merged in PR #1681",
+        "proof": {
+          "spec": 3217
+        }
+      },
+      "why": "Fixed by spec 3217, merged in PR #1681"
+    }
+  ]
+}

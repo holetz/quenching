@@ -1,0 +1,75 @@
+{
+  "id": "20261227-53f86e55",
+  "title": "Half 3 of citation-check.sh does not see a standard cited without the docs/ prefix",
+  "severity": "low",
+  "effect": "A shipped text can still send a target reader to a standard it never had, as four citations in agents, skills and references did when spec 3208 was reviewed",
+  "recommendation": "Read a path under a known standards folder without the prefix too, or decide the short form is allowed and say so in the check",
+  "where": [
+    {
+      "path": "quenching/assets/checks/citation-check.sh",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3208,
+    "commit": "ec7857ebb2857fbec5dc4b7d9e269ad3710fd3de",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:37:03Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3217, merged in PR #1681",
+    "proof": {
+      "spec": 3217
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:16:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:52:45Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3217
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:37:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3217
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:37:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3217, merged in PR #1681",
+        "proof": {
+          "spec": 3217
+        }
+      },
+      "why": "Fixed by spec 3217, merged in PR #1681"
+    }
+  ]
+}

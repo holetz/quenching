@@ -1,0 +1,48 @@
+{
+  "id": "20261228-8f93e7ed",
+  "title": "Kit contract version not moved although the portal kit gained the project dialogs",
+  "severity": "low",
+  "effect": "An extension screen cannot tell from the contract version whether the kit has the new exports",
+  "recommendation": "Move the kit contract version, or record that additive exports do not move it",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/js/kit.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3255,
+    "commit": "28005486ff",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:31Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T11:35:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+      },
+      "why": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+    }
+  ]
+}

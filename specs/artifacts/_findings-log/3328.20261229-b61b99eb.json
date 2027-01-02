@@ -1,0 +1,104 @@
+{
+  "id": "20261229-b61b99eb",
+  "title": "Every unknown upgrade check runs twice, so a deploy contacts the remote 28 times where it made 6 calls",
+  "severity": "medium",
+  "effect": "done and applies are the same command in all six shipped actions; with 2 s for each ssh call the deploy goes from 13 s to 59 s, again on each deploy until a key is declared",
+  "recommendation": "Reuse the first result when applies and done have the same words, and read each yes from that exit",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/upgrade.py",
+      "line": 112
+    },
+    {
+      "path": "quenching/assets/bin/quenching/deploy/upgrade.py",
+      "line": 115
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "a4080e1caf2e10c05cc33a11be38edf564f473c1",
+    "key": null
+  },
+  "repro": {
+    "command": "one cq deploy with an undeclared self-hosted origin and 2 s of delay for each ssh call, before and after 3325",
+    "output": "13.3 s and 6 calls before, 58.8 s and 28 calls after"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3328
+    },
+    "at": "2026-12-29T03:56:39Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T02:57:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T02:57:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T02:57:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3327
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T03:30:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T02:57:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3327
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T03:30:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3328
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T03:56:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T03:30:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3328
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3328
+        },
+        "at": "2026-12-29T03:56:39Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

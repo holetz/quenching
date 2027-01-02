@@ -1,0 +1,48 @@
+{
+  "id": "20261227-c64e404a",
+  "title": "components migrate does not refuse a skills: preload in agent files outside three folders",
+  "severity": "low",
+  "effect": "An agent under .github/agents, .codex/agents or a plugin's agents folder that preloads a grouped member keeps the old name after the grouping, and it points at nothing.",
+  "recommendation": "Read the preload list of agent files in every host folder the migration knows, with a test for each.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/migrate.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3226,
+    "commit": "882443d8cb03df16f56a6a09ae3e9ee3b630324c",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:40Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:42:16Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+      },
+      "why": "Rare setup or a case not confirmed in real use: reopen when a person or a target meets it"
+    }
+  ]
+}

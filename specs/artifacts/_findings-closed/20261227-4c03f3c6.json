@@ -1,0 +1,76 @@
+{
+  "id": "20261227-4c03f3c6",
+  "title": "The full gate's job limit of 20 minutes is close to what a slow runner takes",
+  "severity": "medium",
+  "theme": "speed",
+  "effect": "On 27/12 a promotion went red with all 10132 tests green: the 3.13 gate was cancelled at 20 minutes on a slow runner, and the last 12 green runs took 8 to 16.",
+  "recommendation": "Raise the gate's timeout-minutes to 35 now, and split the full suite in parts as the light gate does, measuring the promotion time.",
+  "where": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "line": 30
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": null,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:22:29Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3213, merged in PR #1676: the full gate runs in four parts per Python",
+    "proof": {
+      "spec": 3213
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T15:51:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T15:25:11Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T15:51:59Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3213
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:22:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T15:51:59Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3213
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:22:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3213, merged in PR #1676: the full gate runs in four parts per Python",
+        "proof": {
+          "spec": 3213
+        }
+      },
+      "why": "Fixed by spec 3213, merged in PR #1676: the full gate runs in four parts per Python"
+    }
+  ]
+}

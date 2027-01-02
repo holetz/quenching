@@ -1,0 +1,79 @@
+{
+  "id": "20270102-ab69ba2a",
+  "title": "A move turns a quenching.json that is a symbolic link into a regular file",
+  "severity": "low",
+  "effect": "The target of the link keeps the old text, and other checkouts that share it do not see the change.",
+  "recommendation": "Write through the link",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/move_store.py",
+      "line": 413
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3378,
+    "commit": "8b7c2a58b95418d5ea5be1e376d10ef32aa15613",
+    "key": null
+  },
+  "repro": {
+    "command": "quenching.json as a link; cq specs move-store --to postgres --write",
+    "output": "a regular file, the target unchanged"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3415
+    },
+    "at": "2027-01-02T06:34:15Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T00:51:21Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:34:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3415
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3415
+        },
+        "at": "2027-01-02T06:34:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "20261229-3ee5dde8",
+  "title": "A wrapped description whose first line ends in a comma loses its third line",
+  "severity": "low",
+  "effect": "The knowledge check still warns about a valid page of this form; same in 14.3.0",
+  "recommendation": "Fold the rest of the lines after the comma loop too",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/frontmatter.py",
+      "line": 454
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3357,
+    "commit": "5d0154835d41be5bb147d85abf66e6881d1a68c1",
+    "key": null
+  },
+  "repro": {
+    "command": "parse_frontmatter('---\\ndescription: one,\\n  two\\n  three\\n---\\n')",
+    "output": "'one, two' and the anomaly unread-text"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3396
+    },
+    "at": "2027-01-02T06:05:51Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T20:18:50Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:05:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3396
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3396
+        },
+        "at": "2027-01-02T06:05:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "20261228-c15093af",
+  "title": "Branch of spec 3264 (0b2ab8e936) fails test_portal_open_screen FeatureLineNotRead on its own tip",
+  "severity": "high",
+  "effect": "The closing gate of 3264 and of every story that merges it is red: the epic row the test reads is no longer drawn",
+  "recommendation": "Fix in spec 3264 before its merge; reproduced on its tip in a detached worktree",
+  "source": {
+    "stage": "build",
+    "spec": 3264,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T12:27:04Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed on the branch of 3264: the test reads the epic row of the nested table, same assertions",
+    "proof": {
+      "commit": "4d9feb4f27003873e215530638e84a7c9caa904d"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T12:27:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T12:18:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T12:27:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed on the branch of 3264: the test reads the epic row of the nested table, same assertions",
+        "proof": {
+          "commit": "4d9feb4f27003873e215530638e84a7c9caa904d"
+        }
+      },
+      "why": "Fixed on the branch of 3264: the test reads the epic row of the nested table, same assertions"
+    }
+  ]
+}

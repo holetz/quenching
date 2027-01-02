@@ -1,0 +1,80 @@
+{
+  "id": "20261227-0577c3e8",
+  "title": "The portal's loaned composition of a feature under a blocked epic says ready where status says blocked",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "Nothing wrong on the screen today, because the list row's open block masks it; code that reads the composition alone would offer held work, and its docstring says it composes as status does.",
+  "recommendation": "Pass the inherited blocks to the portal's composition as status does, or correct the docstring.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+      "line": 278
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+      "line": 383
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3224,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:49:51Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed in spec 3232 (#1692): the portal's composition takes the inherited blocks through the function status uses.",
+    "proof": {
+      "spec": 3232
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:26:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:16:35Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T19:26:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3232
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:49:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T19:26:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3232
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed in spec 3232 (#1692): the portal's composition takes the inherited blocks through the function status uses.",
+        "proof": {
+          "spec": 3232
+        }
+      },
+      "why": "Fixed in spec 3232 (#1692): the portal's composition takes the inherited blocks through the function status uses."
+    }
+  ]
+}

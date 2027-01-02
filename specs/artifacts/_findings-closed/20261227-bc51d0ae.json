@@ -1,0 +1,76 @@
+{
+  "id": "20261227-bc51d0ae",
+  "title": "The portal's first open is some tens of ms slower than before epic 3158 on a large store",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "On a git store with 576 stories in features the first open costs 47 to 63 ms more (median paired difference, 62 pairs) on shell, Portfólio and Gantt, 24 ms on the epic page; on a small store 18 ms, shell only. Warm reads moved 6 ms or less. Not bisected: merges outside the epic are in the interval.",
+  "recommendation": "Time the commits between c1672da113 and a2c0b94f4d to find the merge that added it before changing code; the composition read of 20261227-8d8a0fed is one candidate.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3158,
+    "commit": "a2c0b94f4d",
+    "key": "3158-first-open-after-epic"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T21:19:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Cause: 3224 derived the inherited blocks 8 to 16 times per open. Spec 3246 (#1701) derives them once per store state and encodes the portal's reads plainly. Large store, first open, paired against before the epic: Shell +12 ms, Gantt +16, Portfólio -24, Marcos -22, epic -43.",
+    "proof": {
+      "spec": 3246
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T20:54:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T20:04:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T20:54:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3246
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T21:19:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T20:54:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3246
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T21:19:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Cause: 3224 derived the inherited blocks 8 to 16 times per open. Spec 3246 (#1701) derives them once per store state and encodes the portal's reads plainly. Large store, first open, paired against before the epic: Shell +12 ms, Gantt +16, Portfólio -24, Marcos -22, epic -43.",
+        "proof": {
+          "spec": 3246
+        }
+      },
+      "why": "Cause: 3224 derived the inherited blocks 8 to 16 times per open. Spec 3246 (#1701) derives them once per store state and encodes the portal's reads plainly. Large store, first open, paired against before the epic: Shell +12 ms, Gantt +16, Portfólio -24, Marcos -22, epic -43."
+    }
+  ]
+}

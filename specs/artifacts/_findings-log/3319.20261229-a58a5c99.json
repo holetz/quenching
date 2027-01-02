@@ -1,0 +1,83 @@
+{
+  "id": "20261229-a58a5c99",
+  "title": "The MCP repair_set with several open ids keeps only the last and answers ok",
+  "severity": "medium",
+  "effect": "The tool emits --open=a --open=b and argparse keeps the last: findings of no review are dropped with ok true and left empty, and the sp-repair-mixed refusal is passed over",
+  "recommendation": "Declare --open with action extend, and test two ids of no review through MCP",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/cli.py",
+      "line": 742
+    },
+    {
+      "path": "quenching/assets/bin/quenching/mcp/catalog.py",
+      "line": 650
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "f37de62566fdf2f786ccc7fc3f7792ea667c52c5",
+    "key": null
+  },
+  "repro": {
+    "command": "two build findings with a reproduction; specs_write repair_set open=[a, b] against cq specs repair-set 2 --open a b",
+    "output": "MCP: findings [b], left []; CLI: both"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-29T00:42:41Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "repair-set takes every --open id, and a promotion branch is looked for only under selective, PR 1766",
+    "proof": {
+      "spec": 3319
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:22:09Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:21:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T00:22:09Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3319
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:42:41Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T00:22:09Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3319
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-29T00:42:41Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "repair-set takes every --open id, and a promotion branch is looked for only under selective, PR 1766",
+        "proof": {
+          "spec": 3319
+        }
+      },
+      "why": "repair-set takes every --open id, and a promotion branch is looked for only under selective, PR 1766"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261227-ecace192",
+  "title": "The headroom step of develop does not say what to do for an agent with no declared ceiling",
+  "severity": "low",
+  "effect": "A target repository's own agent has no agentBudget, so the plan's author has no headroom to state and no instruction.",
+  "recommendation": "Say that an agent with no agentBudget has no ceiling and needs no headroom line.",
+  "where": [
+    {
+      "path": "quenching/skills/quenching-specs/references/develop.md",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3183,
+    "commit": "ec2e1fa275",
+    "key": "3183-no-ceiling"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3343
+    },
+    "at": "2027-01-01T06:24:06Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:44:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:24:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3343
+        },
+        "at": "2027-01-01T06:24:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

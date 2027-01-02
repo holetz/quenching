@@ -1,0 +1,84 @@
+{
+  "id": "20261227-82c69489",
+  "title": "An unreadable legacy configuration file is skipped when the current file exists",
+  "severity": "low",
+  "theme": "identity",
+  "effect": "With .agents/quenching.json present and .claude/quenching.json a dangling link, a directory or out of reach, an allowlist kept only in the legacy file is dropped: cq git identity --staged exits 0 for an outside email",
+  "recommendation": "In _declared, refuse when the chosen file is not the legacy one and something that cannot be read stands at the legacy path; this changes behaviour",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 80
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/config.py",
+      "line": 123
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/identity.py",
+      "line": 74
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3204,
+    "commit": "40834e159022d90e6563ec5c08725993ee03231b",
+    "key": "sec-3204-legacy-unreadable"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:15:33Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The identity check refuses over an unreadable legacy file beside a valid current one",
+    "proof": {
+      "spec": 3212
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T15:19:01Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:17:20Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T15:19:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3212
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:15:33Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T15:19:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3212
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:15:33Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The identity check refuses over an unreadable legacy file beside a valid current one",
+        "proof": {
+          "spec": 3212
+        }
+      },
+      "why": "The identity check refuses over an unreadable legacy file beside a valid current one"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "id": "20270102-28c7deb6",
+  "title": "On Windows a repository whose folder has an ampersand and no blank may not start a declared ./x.cmd",
+  "severity": "low",
+  "effect": "The full path reaches cmd with no quotes. Read and not run; proof.cost did this before.",
+  "recommendation": "Quote the path, or refuse it with the reason",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/tools.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3425,
+    "commit": "9c9b52f6606de2c3824823087d0b68dbc5c6ea39",
+    "key": null
+  },
+  "repro": {
+    "command": "a repository at C:\\R&D\\repo; shared.git.regenerate = ./x.cmd",
+    "output": "not run: read from the code"
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T07:59:41Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

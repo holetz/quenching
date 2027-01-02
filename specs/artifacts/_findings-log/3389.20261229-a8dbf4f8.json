@@ -1,0 +1,69 @@
+{
+  "id": "20261229-a8dbf4f8",
+  "title": "An allow the person wrote for part of cq bootstrap can still leave the --write ask unwritten",
+  "severity": "medium",
+  "effect": "On a first deploy, a person who allowed `cq bootstrap:*` but refused `cq bootstrap --write`, or allowed only a narrower write, gets no ask: an agent can run the full write by the launcher path. A comment or second line holding --write, a my-cq entry point and ? or [...] wildcards are misread too. An ask already written stays.",
+  "recommendation": "In access.settled, do not settle when an ask or deny of theirs also names the setup; accept only an allow of the full cq bootstrap --write",
+  "source": {
+    "stage": "build",
+    "spec": 3350,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3389
+    },
+    "at": "2027-01-01T10:28:02Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T17:58:13Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3389
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T10:28:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3389
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3389
+        },
+        "at": "2027-01-01T10:28:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

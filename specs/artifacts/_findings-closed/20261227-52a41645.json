@@ -1,0 +1,76 @@
+{
+  "id": "20261227-52a41645",
+  "title": "Edit guard misses a fork setting written with a quoted key",
+  "severity": "low",
+  "theme": "hooks",
+  "effect": "A skill author who writes the frontmatter key in quotes gets a forked skill past the edit guard, so that skill runs where it cannot put questions to the user and nobody is warned.",
+  "recommendation": "Let the guard's pattern accept the key with optional quotes, or parse the frontmatter instead, and add a test case for the quoted form.",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-edits.py",
+      "line": 51
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3006,
+    "commit": null,
+    "key": "import:3006:ba6948277c85"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:23:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+    "proof": {
+      "spec": 3221
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:23:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:23:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+        "proof": {
+          "spec": 3221
+        }
+      },
+      "why": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read"
+    }
+  ]
+}

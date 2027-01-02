@@ -1,0 +1,84 @@
+{
+  "id": "20261227-27b98c5d",
+  "title": "OpenCode guard does not expand a named-user tilde in cd, unlike the Python guard",
+  "severity": "low",
+  "theme": "hooks",
+  "effect": "A call starting outside the repository can reach the primary checkout through ~username and switch its branch under OpenCode, while the Python guard resolves the same path. Verdicts differ between the two clients.",
+  "recommendation": "Resolve ~username the way the Python guard does, or treat such a target as unreadable and judge the switch conservatively. Add a parity test for both implementations.",
+  "where": [
+    {
+      "path": "integrations/opencode-guard/src/judge.ts",
+      "line": 1303
+    },
+    {
+      "path": "integrations/opencode-guard/src/shell.ts",
+      "line": 650
+    },
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 891
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3101,
+    "commit": null,
+    "key": "import:3101:6df40e62a6e0"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:23:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+    "proof": {
+      "spec": 3221
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:25:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:23:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3221
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:23:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read",
+        "proof": {
+          "spec": 3221
+        }
+      },
+      "why": "Built in 3221: the guards and the grant checks read these forms, or name what they do not read"
+    }
+  ]
+}

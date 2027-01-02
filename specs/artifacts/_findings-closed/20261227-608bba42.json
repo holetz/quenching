@@ -1,0 +1,42 @@
+{
+  "id": "20261227-608bba42",
+  "title": "What the simple guard and computed-load rules of op-unarmed-write and pf-untested-entrypoint cannot tell",
+  "severity": "low",
+  "effect": "A guarded write in a helper the rule cannot follow is only in the grouped warning, and a load over a list the check does not read, such as parametrize tuples, groups every entry point left",
+  "recommendation": "Follow more call paths and list shapes only if a real project shows the warning hides a case that should be an error or silent",
+  "source": {
+    "stage": "build",
+    "spec": 3195,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:48:44Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

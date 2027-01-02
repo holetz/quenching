@@ -1,0 +1,53 @@
+{
+  "id": "20261227-e0691552",
+  "title": "The task-level test run does not lint command bodies for bare cq citations",
+  "severity": "low",
+  "theme": "gate",
+  "effect": "A builder editing a reference can commit a CLI citation where a tool call is required and learn of it only at the full gate, which costs an extra corrective commit.",
+  "recommendation": "Have the task test runner run the components lint, or its citation-form rules alone, when the diff touches command bodies or references.",
+  "where": [
+    {
+      "path": "scripts/toolchain/test.py",
+      "line": 184
+    },
+    {
+      "path": "scripts/verify_repo.sh",
+      "line": 434
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 754,
+    "commit": null,
+    "key": "import:754:6823e21efbe7"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+      },
+      "why": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+    }
+  ]
+}

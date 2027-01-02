@@ -1,0 +1,83 @@
+{
+  "id": "20261229-da4e0164",
+  "title": "A 14.1.0 source that does not know the newer commit erases the pending upgrade list for good",
+  "severity": "medium",
+  "effect": "Its deploy only warns, rewrites the manifest with no upgradePending, and the new cq does not ask again because the installed version already reads 14.1.0; the actions are forgotten",
+  "recommendation": "Write a marker with the list; when the manifest lacks it, ask every shipped action again and let the checks discard what is done",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/cli.py",
+      "line": 333
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/upgrade.py",
+      "line": 256
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "f37de62566fdf2f786ccc7fc3f7792ea667c52c5",
+    "key": null
+  },
+  "repro": {
+    "command": "upgrade a target to develop, then cq deploy --write from a clone at 8935a97a40 without the newer objects, then the new cq deploy --actions and --write",
+    "output": "rc 0 with a warning; upgradePending None; new --actions: nothing pending"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3318
+    },
+    "at": "2026-12-29T00:47:35Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:21:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:21:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T00:21:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3318
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:47:35Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T00:21:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3318
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3318
+        },
+        "at": "2026-12-29T00:47:35Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

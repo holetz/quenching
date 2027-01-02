@@ -1,0 +1,79 @@
+{
+  "id": "20270102-dcf02031",
+  "title": "On Postgres an adopted item whose first rewrite failed never becomes a card",
+  "severity": "medium",
+  "effect": "specs new --card N during a failure of the tracker leaves the item with no mark, and every later change is refused with advice that cannot work. Regression of spec 3414.",
+  "recommendation": "Name in the refusal the repair that works; do not trust a flag of the database",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/postgres.py",
+      "line": 711
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3414,
+    "commit": "16d966acc0",
+    "key": null
+  },
+  "repro": {
+    "command": "a provider that refuses the first write; cq specs new Fix --card 7; then cq specs tags 1 front:specs",
+    "output": "the item #7 does not carry the mark of a card; make any lifecycle change again"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3426
+    },
+    "at": "2027-01-02T09:14:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T07:32:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T07:32:45Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T09:14:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3426
+        },
+        "at": "2027-01-02T09:14:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

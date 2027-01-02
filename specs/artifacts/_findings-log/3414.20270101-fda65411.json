@@ -1,0 +1,75 @@
+{
+  "id": "20270101-fda65411",
+  "title": "Two concurrent database prepare runs give a raw or misleading answer to the one that lost",
+  "severity": "low",
+  "effect": "On an empty database the loser sees a raw Postgres duplicate key error; when a rename takes the name first, prepare --share still answers registers true. Nothing is mixed or lost: later writes are refused.",
+  "recommendation": "Map the duplicate key to sp-pg-shared, and read who holds the name again before prepare answers.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/database.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3382,
+    "commit": "7ee859d",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3414
+    },
+    "at": "2027-01-02T07:17:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T17:20:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:17:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3414
+        },
+        "at": "2027-01-02T07:17:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

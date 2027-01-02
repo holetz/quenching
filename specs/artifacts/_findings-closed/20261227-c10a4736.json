@@ -1,0 +1,75 @@
+{
+  "id": "20261227-c10a4736",
+  "title": "runset --autonomous lists a revoked spec as a candidate like any unapproved one",
+  "severity": "low",
+  "effect": "A conductor of an epic learns of the revocation only from status or from the refused claim, after it planned the wave",
+  "recommendation": "Leave a revoked spec out of order with its own reason in commands/runset.py",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/runset.py",
+      "line": 135
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3200,
+    "commit": "16dbc42",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:24:39Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The run set leaves a revoked spec out with its own reason",
+    "proof": {
+      "spec": 3210
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:37:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:15:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:37:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:24:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:37:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:24:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The run set leaves a revoked spec out with its own reason",
+        "proof": {
+          "spec": 3210
+        }
+      },
+      "why": "The run set leaves a revoked spec out with its own reason"
+    }
+  ]
+}

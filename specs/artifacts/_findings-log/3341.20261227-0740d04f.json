@@ -1,0 +1,69 @@
+{
+  "id": "20261227-0740d04f",
+  "title": "status ends in a traceback when a spec document, asked or a member of an epic, is not UTF-8",
+  "severity": "low",
+  "effect": "a person with one damaged document gets a UnicodeDecodeError instead of a refusal that names the spec, in the CLI and in the portal screens that read it",
+  "recommendation": "refuse by name, as the activity feed already reads around an undecodable line",
+  "source": {
+    "stage": "build",
+    "spec": 3248,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3341
+    },
+    "at": "2026-12-29T19:41:52Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T22:30:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:41:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3341
+        },
+        "at": "2026-12-29T19:41:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

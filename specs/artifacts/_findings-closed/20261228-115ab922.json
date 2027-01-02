@@ -1,0 +1,79 @@
+{
+  "id": "20261228-115ab922",
+  "title": "link move leaves a spec in two epics when another clone moved it first",
+  "severity": "medium",
+  "effect": "Two people who move the same spec from two clones both get success, and the spec ends up as a member of two epics; validate and doctor say nothing. The Validation of 3265 asks for a refusal with sp-link-moved.",
+  "recommendation": "Check --from again against the remote document on every attempt of the push, as project-set --expect does, and refuse with sp-link-moved.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 1557
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "2c0ea30ba8be550f5e028638f59ae4d146f5df5c",
+    "key": null
+  },
+  "repro": {
+    "command": "two clones of one bare store, spec 1 in epic 2: A link move 1 --from 2 --to 3; B link move 1 --from 2 --to 4; A specs push; B specs push",
+    "output": "both pushed; epic 3: ['1'], epic 4: ['1']"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T15:25:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "done",
+    "proof": {
+      "spec": 3273
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T15:09:29Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:09:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T15:09:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3273
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T15:25:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T15:09:29Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3273
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T15:25:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "done",
+        "proof": {
+          "spec": 3273
+        }
+      },
+      "why": "done"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261228-0a527c47",
+  "title": "The load row of the Gantt cuts its own subtitle: the estimated count is only in the tooltip",
+  "severity": "low",
+  "effect": "A person reading the load view sees 'estimado: 1…' cut at 1440 px and less at 375 px",
+  "recommendation": "Let the load row's subtitle wrap to a second line, or shorten the limit and peak text",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio/gantt.js",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3267,
+    "commit": "65a238d4d5",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3315
+    },
+    "at": "2026-12-29T00:09:55Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T12:41:21Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:09:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3315
+        },
+        "at": "2026-12-29T00:09:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "id": "20261228-d55697ac",
+  "title": "The nested Portfólio lists an epic below a loose story ranked after all of the epic's stories",
+  "severity": "low",
+  "effect": "A person reading the table in order of priority sees a lower-ranked loose story above the epic that holds the two highest-ranked ones.",
+  "recommendation": "Decide whether a parent with a rank of its own should take that of its first open child in the Portfólio.",
+  "source": {
+    "stage": "review",
+    "spec": 3263,
+    "commit": "34b4c63beb",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:31Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:31Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T13:19:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:31Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+      },
+      "why": "Minor wording or display detail: nobody is led to a wrong action, so no change is planned"
+    }
+  ]
+}

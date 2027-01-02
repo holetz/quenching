@@ -1,0 +1,75 @@
+{
+  "id": "20261227-1e54e5b2",
+  "title": "An npm advisory with a malformed version range or name is dropped by npm, and the vulnerability check passes",
+  "severity": "low",
+  "effect": "A registry that sends a malformed advisory makes npm audit report no vulnerability with exit 0, so cq never sees it and a release is not blocked",
+  "recommendation": "State this limit in docs/standards/architecture/toolchain-front.md; cq cannot detect it from npm's answer",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/toolchain/sources.py",
+      "line": 634
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3189,
+    "commit": "a9dcafaa7fb5591044ea43a3e3362c6ec840a009",
+    "key": "3189-verifier-malformed"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3343
+    },
+    "at": "2027-01-01T06:24:06Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:52:33Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T06:24:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3343
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3343
+        },
+        "at": "2027-01-01T06:24:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

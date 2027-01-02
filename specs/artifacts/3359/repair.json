@@ -1,0 +1,820 @@
+{
+  "base": "5d0154835d41be5bb147d85abf66e6881d1a68c1",
+  "cases": [
+    {
+      "finding": "20261229-a55eaac7",
+      "kind": "report",
+      "side": "refuse",
+      "input": "approved by=human-in-context, the remote accepts and never answers",
+      "expect": "ends within the 10 s deadline with a warning, not after the git limit",
+      "real": {
+        "how": "real git: ls-remote with remote.origin.uploadpack sleeping 30 s, under `timeout 3`, HOME in a temp folder",
+        "exit": 124,
+        "output": "exit=124 took=3s; without the sleeping uploadpack exit 0"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_an_approval_does_not_wait_the_git_limit_and_says_what_it_did_not_read",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a55eaac7",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the same with QUENCHING_GIT_TIMEOUT_S below the deadline",
+      "expect": "the lower limit still applies",
+      "real": {
+        "how": "real git: ls-remote with remote.origin.uploadpack sleeping 30 s, under `timeout 3`, HOME in a temp folder",
+        "exit": 124,
+        "output": "exit=124 took=3s; without the sleeping uploadpack exit 0"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_a_lower_git_limit_still_applies",
+      "base": "green",
+      "varies": "the limit that is lower"
+    },
+    {
+      "finding": "20261229-a55eaac7",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "approved with a remote that answers",
+      "expect": "stamped, nothing on stderr",
+      "real": {
+        "how": "real git: ls-remote with remote.origin.uploadpack sleeping 30 s, under `timeout 3`, HOME in a temp folder",
+        "exit": 124,
+        "output": "exit=124 took=3s; without the sleeping uploadpack exit 0"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_an_answering_remote_is_read_and_nothing_is_warned",
+      "base": "green",
+      "varies": "the remote answers"
+    },
+    {
+      "finding": "20261229-a55eaac7",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "branch stamp, revocation lease held, the remote answers after 3 s",
+      "expect": "sp-record-revoking: the branch keeps the git limit",
+      "real": {
+        "how": "real git: ls-remote with remote.origin.uploadpack sleeping 30 s, under `timeout 3`, HOME in a temp folder",
+        "exit": 124,
+        "output": "exit=124 took=3s; without the sleeping uploadpack exit 0"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_the_branch_stamp_keeps_the_git_limit",
+      "base": "green",
+      "varies": "the record stamped"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "report",
+      "side": "refuse",
+      "input": "clone B: approved refused sp-record-revoking, the revocation lands, approved by=human again",
+      "expect": "judged on the revoked spec, never the old copy's answer",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_approving_again_after_the_refusal_is_judged_on_the_revoked_spec",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "clone B, never refused, restates approved after the revocation",
+      "expect": "sp-record-revoked",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_clone_that_was_never_refused_is_not_told_it_stands",
+      "base": "red",
+      "varies": "no refusal before"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "the same with by=session",
+      "expect": "sp-record-revoked",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_another_word_than_the_one_held_is_told_of_the_revocation",
+      "base": "red",
+      "varies": "the value of by"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "clone B reads `approved` after sp-record-revoking",
+      "expect": "no approval",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_read_after_the_refusal_sees_the_revocation",
+      "base": "red",
+      "varies": "a read instead of a stamp"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "clone B restates a standing approval",
+      "expect": "unchanged, exit 0",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_standing_approval_restated_answers_as_before",
+      "base": "green",
+      "varies": "no revocation"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "clone B restates with the remote away",
+      "expect": "the copy's answer, as before",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_with_the_remote_away_the_restated_approval_answers_from_the_copy",
+      "base": "green",
+      "varies": "the remote does not answer"
+    },
+    {
+      "finding": "20261229-deb88c68",
+      "kind": "report",
+      "side": "refuse",
+      "input": "runner blocked about the approval, status still shows approved",
+      "expect": "stops, no relaunch",
+      "real": {
+        "none": "a text an agent reads; no program decides it"
+      },
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests::test_a_block_on_an_approval_that_still_stands_launches_no_runner",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-deb88c68",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the revocation is still under way",
+      "input": "runner blocked on the approval, status.claim has stage revoke",
+      "expect": "says so and stops",
+      "real": {
+        "none": "a text an agent reads; no program decides it"
+      },
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests::test_a_revocation_under_way_launches_no_runner",
+      "base": "green"
+    },
+    {
+      "finding": "20261229-deb88c68",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "a needs-human block that was answered",
+      "expect": "the runner is launched again",
+      "real": {
+        "none": "a text an agent reads; no program decides it"
+      },
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests::test_an_answered_block_still_launches_the_runner_again",
+      "base": "green",
+      "varies": "the block's subject"
+    },
+    {
+      "finding": "20261229-a55eaac7",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the value of by",
+      "input": "ready spec never approved and never revoked, the remote hangs: record approved --set by=session",
+      "expect": "ends within about 20 s, with a warning",
+      "real": {
+        "how": "real git: ls-remote with remote.origin.uploadpack sleeping 30 s, under `timeout 3`, HOME in a temp folder",
+        "exit": 124,
+        "output": "exit=124 took=3s; without the sleeping uploadpack exit 0"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_session_on_a_spec_never_revoked_ends_within_the_deadline",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a55eaac7",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a copy expired by a refusal",
+      "input": "clone B with a standing approval is refused sp-record-revoking, its remote then hangs, and it runs record approved --set by=human again",
+      "expect": "ends within about 20 s, with a warning",
+      "real": {
+        "how": "real git: ls-remote with remote.origin.uploadpack sleeping 30 s, under `timeout 3`, HOME in a temp folder",
+        "exit": 124,
+        "output": "exit=124 took=3s; without the sleeping uploadpack exit 0"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_copy_told_of_a_revocation_ends_within_the_deadline",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a55eaac7",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the caller: the MCP gate",
+      "input": "ready spec, the remote hangs: mcp._gate_record of approved by=human",
+      "expect": "returns within about 10 s, saying the remote could not be read",
+      "real": {
+        "how": "real git: ls-remote with remote.origin.uploadpack sleeping 30 s, under `timeout 3`, HOME in a temp folder",
+        "exit": 124,
+        "output": "exit=124 took=3s; without the sleeping uploadpack exit 0"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_the_question_to_the_person_ends_within_the_deadline",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a55eaac7",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "what the warning says",
+      "input": "clone B with a standing approval, the remote hangs: record approved --set by=human, reading stderr",
+      "expect": "the copy's answer, and no warning that speaks of creating a spec",
+      "real": {
+        "how": "real git: ls-remote with remote.origin.uploadpack sleeping 30 s, under `timeout 3`, HOME in a temp folder",
+        "exit": 124,
+        "output": "exit=124 took=3s; without the sleeping uploadpack exit 0"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_a_cut_restatement_does_not_speak_of_creating_a_spec",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-a55eaac7",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "what the warning advises",
+      "input": "ready spec, the remote hangs: record approved --set by=human-in-context, reading stderr",
+      "expect": "the warning does not advise QUENCHING_GIT_TIMEOUT_S",
+      "real": {
+        "how": "real git: ls-remote with remote.origin.uploadpack sleeping 30 s, under `timeout 3`, HOME in a temp folder",
+        "exit": 124,
+        "output": "exit=124 took=3s; without the sleeping uploadpack exit 0"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_a_cut_read_advises_no_variable",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "a read in between",
+      "input": "clone B is refused sp-record-revoking, reads record approved while the lease is held, the revocation lands, and it reads again within 30 s",
+      "expect": "no approval: exit 1, value null",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_read_while_the_lease_is_held_keeps_no_old_copy",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the verb told: claim",
+      "input": "clone B runs claim acquire while the revocation lease is held, the revocation lands, and it reads record approved within 30 s",
+      "expect": "no approval: exit 1, value null",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_claim_told_of_the_revocation_keeps_no_old_copy",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the verb told: branch",
+      "input": "clone B is refused sp-record-revoking on record branch, the revocation lands, and it reads record approved within 30 s",
+      "expect": "no approval: exit 1, value null",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_branch_stamp_told_of_the_revocation_keeps_no_old_copy",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "an unsent approval",
+      "input": "clone B approves by=human and does not push, and approves by=human again",
+      "expect": "exit 0, unchanged, nothing on stderr",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::ApprovingAgain::test_an_unsent_approval_restated_answers_as_before",
+      "base": "green"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "pass",
+      "varies": "approved again since",
+      "input": "clone A revokes and approves again by=human-in-context and pushes; within 30 s clone B records approved --set by=human-in-context",
+      "expect": "exit 0, value by=human-in-context",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_new_approval_after_a_revocation_is_no_standing_revocation",
+      "base": "red"
+    },
+    {
+      "finding": "20261229-e764b955",
+      "kind": "sibling",
+      "side": "refuse",
+      "varies": "the remote does not answer",
+      "input": "clone B, told of the revocation, reads and restates approved with the remote away",
+      "expect": "refused, no approval answered",
+      "real": {
+        "none": "cq's own cache and record rules decide; no outside program"
+      },
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_told_copy_does_not_answer_with_the_remote_away",
+      "base": "red"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_an_approval_does_not_wait_the_git_limit_and_says_what_it_did_not_read",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)",
+      "exit": 1,
+      "line": "AssertionError: 8.08 not less than 6"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_approving_again_after_the_refusal_is_judged_on_the_revoked_spec",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)",
+      "exit": 1,
+      "line": "AssertionError: '\\nrevoked:' not found in the other clone's document (old approval answered)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_clone_that_was_never_refused_is_not_told_it_stands",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)",
+      "exit": 1,
+      "line": "AssertionError: (2, 'sp-record-revoked') != (0, None)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_another_word_than_the_one_held_is_told_of_the_revocation",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)",
+      "exit": 1,
+      "line": "AssertionError: (2, 'sp-record-revoked') != (2, 'sp-record-write-once')"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_read_after_the_refusal_sees_the_revocation",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)",
+      "exit": 1,
+      "line": "AssertionError: (1, None) != (0, {'date': '2026-12-29', 'by': 'human'})"
+    },
+    {
+      "test": "quenching/tests/test_execute_recap.py::ExecuteRecapTests::test_a_block_on_an_approval_that_still_stands_launches_no_runner",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)",
+      "exit": 1,
+      "line": "AssertionError: 'stops' not found in ''"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_session_on_a_spec_never_revoked_ends_within_the_deadline",
+      "exit": 1,
+      "line": "AssertionError: 38.49204482099958 not less than 6",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_copy_told_of_a_revocation_ends_within_the_deadline",
+      "exit": 1,
+      "line": "AttributeError: <module 'quenching.specs.commands.fields' from '.quenching/red/quenching/assets/bin/quenching/specs/commands/fi",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_the_question_to_the_person_ends_within_the_deadline",
+      "exit": 1,
+      "line": "AssertionError: 30.268246653999995 not less than 6",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_a_cut_restatement_does_not_speak_of_creating_a_spec",
+      "exit": 1,
+      "line": "AssertionError: 'was cut' not found in ''",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheRemoteThatHangs::test_a_cut_read_advises_no_variable",
+      "exit": 1,
+      "line": "AssertionError: 'was cut' not found in ''",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_read_while_the_lease_is_held_keeps_no_old_copy",
+      "exit": 1,
+      "line": "AssertionError: Tuples differ: (1, None) != (0, {'date': '2027-01-01', 'by': 'human'})",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_claim_told_of_the_revocation_keeps_no_old_copy",
+      "exit": 1,
+      "line": "AssertionError: Tuples differ: (1, None) != (0, {'date': '2027-01-01', 'by': 'human'})",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_branch_stamp_told_of_the_revocation_keeps_no_old_copy",
+      "exit": 1,
+      "line": "AssertionError: Tuples differ: (1, None) != (0, {'date': '2027-01-01', 'by': 'human'})",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_new_approval_after_a_revocation_is_no_standing_revocation",
+      "exit": 1,
+      "line": "AssertionError: Tuples differ: (0, 'human-in-context') != (2, None)",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    },
+    {
+      "test": "quenching/tests/test_specs_revoke.py::TheOldCopy::test_a_told_copy_does_not_answer_with_the_remote_away",
+      "exit": 1,
+      "line": "AssertionError: Tuples differ: (2, None) != (0, {'date': '2027-01-01', 'by': 'human'})",
+      "command": "PYTHONPATH=quenching/assets/bin python -m pytest (copied test, base worktree .quenching/red)"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "99d2561f9a8d960aff589add7b84931c87f742e3",
+      "date": "2027-01-01",
+      "reviewer": "fresh",
+      "digest": "91db7aa33d9f49ae8f37d4ff46cd59a5d824cc837162be1a0c0570d02e537009",
+      "file": "bfb338a4fd34e31e592c5030eae02dfa582d733cdeb0f28172a8c9bfe5d81b80",
+      "inputs": [
+        {
+          "input": "ready spec never approved and never revoked, the remote hangs: record approved --set by=session",
+          "of": "20261229-a55eaac7",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "line": 595
+          },
+          "expect": "ends within about 20 s, with a warning",
+          "why": "_reapproval_refusal calls read_spec_fetched with no deadline for a `by` that is no person",
+          "base": "answers after 181 s",
+          "tip": "answers after 131 s"
+        },
+        {
+          "input": "clone B with a standing approval is refused sp-record-revoking, its remote then hangs, and it runs record approved --set by=human again",
+          "of": "20261229-a55eaac7",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+            "line": 996
+          },
+          "expect": "ends within about 20 s, with a warning",
+          "why": "expire_fetch makes the next read fetch, before and outside the deadline",
+          "base": "answers after 60 s",
+          "tip": "answers after more than 120 s, the store limit"
+        },
+        {
+          "input": "ready spec, the remote hangs: mcp._gate_record of approved by=human",
+          "of": "20261229-a55eaac7",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/mcp.py",
+            "line": 688
+          },
+          "expect": "returns within about 10 s, saying the remote could not be read",
+          "why": "the question put to the person fetches with no deadline",
+          "base": "returns after 120 s",
+          "tip": "returns after 120 s"
+        },
+        {
+          "input": "clone B with a standing approval, the remote hangs: record approved --set by=human, reading stderr",
+          "of": "20261229-a55eaac7",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+            "line": 97
+          },
+          "expect": "the copy's answer, and no warning that speaks of creating a spec",
+          "why": "a fetch cut by any deadline says the limit of creating a spec ran out",
+          "base": "the copy's answer and no such warning",
+          "tip": "the warning says the time limit for creating a spec ran out"
+        },
+        {
+          "input": "ready spec, the remote hangs: record approved --set by=human-in-context, reading stderr",
+          "of": "20261229-a55eaac7",
+          "where": {
+            "path": "quenching/assets/bin/quenching/common/git.py",
+            "line": 369
+          },
+          "expect": "the warning does not advise QUENCHING_GIT_TIMEOUT_S",
+          "why": "timeout_message advises a variable that cannot lengthen the 10 s",
+          "base": "no such advice",
+          "tip": "the warning advises QUENCHING_GIT_TIMEOUT_S"
+        },
+        {
+          "input": "clone B is refused sp-record-revoking, reads record approved while the lease is held, the revocation lands, and it reads again within 30 s",
+          "of": "20261229-e764b955",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "line": 621
+          },
+          "expect": "no approval: exit 1, value null",
+          "why": "the refusal says to read again, and doing so at once makes the old copy fresh",
+          "base": "exit 0, by=human",
+          "tip": "exit 0, by=human"
+        },
+        {
+          "input": "clone B runs claim acquire while the revocation lease is held, the revocation lands, and it reads record approved within 30 s",
+          "of": "20261229-e764b955",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/claim.py",
+            "line": 149
+          },
+          "expect": "no approval: exit 1, value null",
+          "why": "acquire gives the same refusal without expiring the copy",
+          "base": "exit 0, by=human",
+          "tip": "exit 0, by=human"
+        },
+        {
+          "input": "clone B is refused sp-record-revoking on record branch, the revocation lands, and it reads record approved within 30 s",
+          "of": "20261229-e764b955",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "line": 629
+          },
+          "expect": "no approval: exit 1, value null",
+          "why": "the branch path shares the expiry",
+          "base": "exit 0, by=human",
+          "tip": "no approval: exit 1, value null"
+        },
+        {
+          "input": "clone B approves by=human and does not push, and approves by=human again",
+          "of": "20261229-e764b955",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "line": 646
+          },
+          "expect": "exit 0, unchanged, nothing on stderr",
+          "why": "an approval held only in unsent writes still stands",
+          "base": "exit 0, unchanged, nothing on stderr",
+          "tip": "exit 0, unchanged, nothing on stderr"
+        },
+        {
+          "input": "clone A revokes and approves again by=human-in-context and pushes; within 30 s clone B records approved --set by=human-in-context",
+          "of": "20261229-e764b955",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "line": 779
+          },
+          "expect": "exit 0, value by=human-in-context",
+          "why": "a new approval after a revocation is not a standing revocation",
+          "base": "exit 2, sp-record-write-once",
+          "tip": "exit 0, value by=human-in-context"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-a55eaac7",
+          "input": "approved by=human-in-context, the remote accepts and never answers",
+          "base": "waits for the git limit, 8 s in the test",
+          "tip": "ends within the 10 s deadline with a warning, not after the git limit"
+        },
+        {
+          "finding": "20261229-a55eaac7",
+          "input": "approved with a remote that answers",
+          "base": "stamped, nothing on stderr",
+          "tip": "stamped, nothing on stderr"
+        },
+        {
+          "finding": "20261229-e764b955",
+          "input": "clone B: approved refused sp-record-revoking, the revocation lands, approved by=human again",
+          "base": "the old copy's answer",
+          "tip": "judged on the revoked spec, never the old copy's answer"
+        },
+        {
+          "finding": "20261229-e764b955",
+          "input": "clone B restates a standing approval",
+          "base": "unchanged, exit 0",
+          "tip": "unchanged, exit 0"
+        },
+        {
+          "finding": "20261229-deb88c68",
+          "input": "runner blocked about the approval, status still shows approved",
+          "base": "no stop in the text",
+          "tip": "stops, no relaunch"
+        },
+        {
+          "finding": "20261229-deb88c68",
+          "input": "a needs-human block that was answered",
+          "base": "the runner is launched again",
+          "tip": "the runner is launched again"
+        }
+      ],
+      "defects": [
+        {
+          "input": "ready spec never approved and never revoked, the remote hangs: record approved --set by=session",
+          "of": "20261229-a55eaac7",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py"
+          ]
+        },
+        {
+          "input": "clone B with a standing approval is refused sp-record-revoking, its remote then hangs, and it runs record approved --set by=human again",
+          "of": "20261229-a55eaac7",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py"
+          ]
+        },
+        {
+          "input": "ready spec, the remote hangs: mcp._gate_record of approved by=human",
+          "of": "20261229-a55eaac7",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py"
+          ]
+        },
+        {
+          "input": "clone B with a standing approval, the remote hangs: record approved --set by=human, reading stderr",
+          "of": "20261229-a55eaac7",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py"
+          ]
+        },
+        {
+          "input": "ready spec, the remote hangs: record approved --set by=human-in-context, reading stderr",
+          "of": "20261229-a55eaac7",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py"
+          ]
+        },
+        {
+          "input": "clone B is refused sp-record-revoking, reads record approved while the lease is held, the revocation lands, and it reads again within 30 s",
+          "of": "20261229-e764b955",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py"
+          ]
+        },
+        {
+          "input": "clone B runs claim acquire while the revocation lease is held, the revocation lands, and it reads record approved within 30 s",
+          "of": "20261229-e764b955",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "cb97b0dde60a822025ea9e24c05994c8918949df",
+      "date": "2027-01-01",
+      "reviewer": "resumed",
+      "digest": "bb32ac33b7cffdf843b179ffed306b03169f18e26f2d30f3c7aad728cefc2115",
+      "file": "dcb22a2747e4d25e998f3677c5c7132c127aa98a55b5e56fd0eac2b561e69ce7",
+      "inputs": [
+        {
+          "input": "clone B writes Risks and does not push, is told of the revocation, the revocation lands, and B records approved --set by=human",
+          "of": "20261229-e764b955",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "line": 639
+          },
+          "expect": "B's unsent text is still there",
+          "why": "the fetched document replaces the local one with no blob to compare",
+          "base": "B's unsent text is still there",
+          "tip": "B's unsent text is gone, replaced by the remote's"
+        },
+        {
+          "input": "clone B is told, the revocation lands, clone A changes Design, and B records approved --set by=human --expect <version of its old copy> with QUENCHING_SPECS_NO_FETCH=1",
+          "of": "20261229-e764b955",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "line": 763
+          },
+          "expect": "exit 2, sp-approve-changed",
+          "why": "--expect is judged on the old copy and the write goes over the fetched one",
+          "base": "exit 0, stamped on the old copy",
+          "tip": "exit 0, stamped on a text the person did not read"
+        },
+        {
+          "input": "the revocation lease is held, clone B was never told, its remote answers each call after 6 s: record approved --set by=human",
+          "of": "20261229-a55eaac7",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "line": 619
+          },
+          "expect": "exit 2, sp-record-revoking",
+          "why": "a lease known to exist and not read counts as none",
+          "base": "exit 2, sp-record-revoking",
+          "tip": "exit 0, the approval stands"
+        },
+        {
+          "input": "QUENCHING_GIT_TIMEOUT_S=2 and a receive-pack that answers after 4 s: specs new",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+            "line": 537
+          },
+          "expect": "exit 0, the id reserved",
+          "why": "specs new shares the deadline code, and now obeys the variable",
+          "base": "exit 0, the id reserved",
+          "tip": "exit 0, the id is provisional"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261229-a55eaac7",
+          "input": "approved by=human-in-context, the remote accepts and never answers",
+          "base": "waits for the git limit, 8 s in the test",
+          "tip": "ends within the 10 s deadline with a warning, not after the git limit"
+        },
+        {
+          "finding": "20261229-a55eaac7",
+          "input": "approved with a remote that answers",
+          "base": "stamped, nothing on stderr",
+          "tip": "stamped, nothing on stderr"
+        },
+        {
+          "finding": "20261229-e764b955",
+          "input": "clone B: approved refused sp-record-revoking, the revocation lands, approved by=human again",
+          "base": "the old copy's answer",
+          "tip": "judged on the revoked spec, never the old copy's answer"
+        },
+        {
+          "finding": "20261229-e764b955",
+          "input": "clone B restates a standing approval",
+          "base": "unchanged, exit 0",
+          "tip": "unchanged, exit 0"
+        },
+        {
+          "finding": "20261229-deb88c68",
+          "input": "runner blocked about the approval, status still shows approved",
+          "base": "no stop in the text",
+          "tip": "stops, no relaunch"
+        },
+        {
+          "finding": "20261229-deb88c68",
+          "input": "a needs-human block that was answered",
+          "base": "the runner is launched again",
+          "tip": "the runner is launched again"
+        }
+      ],
+      "defects": [
+        {
+          "input": "clone B writes Risks and does not push, is told of the revocation, the revocation lands, and B records approved --set by=human",
+          "of": "20261229-e764b955",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/claim.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/assets/bin/quenching/specs/mcp.py"
+          ]
+        },
+        {
+          "input": "clone B is told, the revocation lands, clone A changes Design, and B records approved --set by=human --expect <version of its old copy> with QUENCHING_SPECS_NO_FETCH=1",
+          "of": "20261229-e764b955",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/claim.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/assets/bin/quenching/specs/mcp.py"
+          ]
+        },
+        {
+          "input": "the revocation lease is held, clone B was never told, its remote answers each call after 6 s: record approved --set by=human",
+          "of": "20261229-a55eaac7",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/claim.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/assets/bin/quenching/specs/mcp.py"
+          ]
+        },
+        {
+          "input": "QUENCHING_GIT_TIMEOUT_S=2 and a receive-pack that answers after 4 s: specs new",
+          "of": "-",
+          "files": [
+            "docs/standards/workflows/spec-claims.md",
+            "quenching/assets/bin/quenching/common/git.py",
+            "quenching/assets/bin/quenching/specs/backends/git.py",
+            "quenching/assets/bin/quenching/specs/commands/claim.py",
+            "quenching/assets/bin/quenching/specs/commands/cli.py",
+            "quenching/assets/bin/quenching/specs/commands/fields.py",
+            "quenching/assets/bin/quenching/specs/mcp.py"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261227-a4e88b8a",
+  "title": "With 6 writers each sending a batch, one call can still fail and leave its ids unmoved",
+  "severity": "low",
+  "effect": "In 5 of 6 runs with 6 concurrent batch calls in one clone (delay 1 s), one call failed with sp-git-push-failed or sp-git-cas-exhausted: 41-42 of 50 findings linked until the same call is run again.",
+  "recommendation": "Re-measure on real use; if it repeats, decide on writers waiting their turn or more attempts for a batch.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 2947
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3199,
+    "commit": "6e3250c6d0",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T23:03:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3247: local writers wait their turn and a push goes on while the branch moves",
+    "proof": {
+      "spec": 3247
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T21:43:35Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:10:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T21:43:35Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3247
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T23:03:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T21:43:35Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3247
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T23:03:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3247: local writers wait their turn and a push goes on while the branch moves",
+        "proof": {
+          "spec": 3247
+        }
+      },
+      "why": "3247: local writers wait their turn and a push goes on while the branch moves"
+    }
+  ]
+}

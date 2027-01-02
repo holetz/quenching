@@ -1,0 +1,79 @@
+{
+  "id": "20270102-58159cd6",
+  "title": "An entry of LD_LIBRARY_PATH that begins with $LIB or $PLATFORM is relative, and is left as it is",
+  "severity": "low",
+  "effect": "ld.so reads $LIB as lib/x86_64-linux-gnu or lib64 under the current folder, so a program started in a target loads a library of the target; only a person whose LD_LIBRARY_PATH begins an entry so. Spec 3427 leaves it by instruction.",
+  "recommendation": "Treat an entry that begins with $LIB or $PLATFORM as relative; only $ORIGIN expands to a folder written in full",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/tools.py",
+      "line": 32
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3427,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "cd <t>; LD_LIBRARY_PATH='$LIB' git --version, with a file lib/x86_64-linux-gnu/libpcre2-8.so.0 in <t>",
+    "output": "git: error while loading shared libraries: lib/x86_64-linux-gnu/libpcre2-8.so.0: file too short"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3427
+    },
+    "at": "2027-01-02T10:45:05Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T10:11:04Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T09:57:54Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T10:11:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3427
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T10:45:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T10:11:04Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3427
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3427
+        },
+        "at": "2027-01-02T10:45:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

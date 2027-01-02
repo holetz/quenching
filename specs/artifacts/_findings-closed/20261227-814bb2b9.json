@@ -1,0 +1,53 @@
+{
+  "id": "20261227-814bb2b9",
+  "title": "Declared artifact language is English while recent artifacts are written in Portuguese",
+  "severity": "medium",
+  "theme": "docs",
+  "effect": "Agents and authors get conflicting signals: the standard requires English, yet changelog fragments in the tree are in pt-BR, so new artifacts keep drifting.",
+  "recommendation": "The owner should decide which language applies, then either change the standard and the artifactLanguage setting or enforce English on new specs, commits and fragments.",
+  "where": [
+    {
+      "path": "docs/standards/agents/communication.md",
+      "line": 81
+    },
+    {
+      "path": "changelog.d/2866.md",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2588,
+    "commit": null,
+    "key": "import:2588:4b36c5a25f03"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:51Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Decided on 2026-12-25: the declared language is English and the newest fragments follow it; only older unreleased fragments are in Portuguese."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:21:47Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Decided on 2026-12-25: the declared language is English and the newest fragments follow it; only older unreleased fragments are in Portuguese."
+      },
+      "why": "Decided on 2026-12-25: the declared language is English and the newest fragments follow it; only older unreleased fragments are in Portuguese."
+    }
+  ]
+}

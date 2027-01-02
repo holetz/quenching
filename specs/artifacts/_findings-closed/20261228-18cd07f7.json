@@ -1,0 +1,48 @@
+{
+  "id": "20261228-18cd07f7",
+  "title": "On this repository the calibrated group mean replays slightly further from the measured total than the raw mean",
+  "severity": "low",
+  "effect": "Agent totals here read 0.91 of the actual time in the replay instead of 0.93, so a team may still plan short",
+  "recommendation": "Replay the factor again when the history has grown and reconsider the window it reads",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/effort.py",
+      "line": 218
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3300,
+    "commit": "d13a62d587d2dbd1520c61283693a2f37c3b3fd2",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:30:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+      },
+      "why": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+    }
+  ]
+}

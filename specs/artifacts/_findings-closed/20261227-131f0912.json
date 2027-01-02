@@ -1,0 +1,49 @@
+{
+  "id": "20261227-131f0912",
+  "title": "Slot release can leave a merged work branch behind without saying why",
+  "severity": "low",
+  "theme": "git",
+  "effect": "When the branch is merged into a base that the current HEAD does not contain, git refuses the safe delete and the branch piles up with no reason in the answer.",
+  "recommendation": "After proving the branch is an ancestor of the release base, delete it in a way that does not depend on HEAD, or report the refusal and git's message as the reason it was kept.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/slots.py",
+      "line": 1407
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 3085,
+    "commit": null,
+    "key": "import:3085:4d5025fbfeba"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+      },
+      "why": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "20261227-d02892ec",
+  "title": "Copilot bench fixture still sets the sandbox key without the .enabled suffix",
+  "severity": "low",
+  "theme": "tests",
+  "effect": "The test proves detection with a setting name that VS Code reportedly does not read, so readers may copy a key that enables nothing.",
+  "recommendation": "Confirm the key in the VS Code manual, then update the fixture and the test expectation to the documented name.",
+  "where": [
+    {
+      "path": "quenching/tests/fixtures/copilot-bench/.vscode/settings.json",
+      "line": 14
+    },
+    {
+      "path": "quenching/tests/test_copilot_bench.py",
+      "line": 39
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 457,
+    "commit": null,
+    "key": "import:457:e8ae1bac681a"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:38Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:35:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+      },
+      "why": "Cost over gain: it touches only our own tests, fixtures or paid evals; no user is affected."
+    }
+  ]
+}

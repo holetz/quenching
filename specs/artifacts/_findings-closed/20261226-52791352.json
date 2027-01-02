@@ -1,0 +1,63 @@
+{
+  "id": "20261226-52791352",
+  "title": "The flows align probe fetches the remote once per release read",
+  "severity": "low",
+  "effect": "release status and release proof each run git fetch in one align, so a target pays the network wait twice",
+  "recommendation": "Let release proof fetch only when the clone is behind the remote, as spec 3173 does for release files",
+  "source": {
+    "stage": "session",
+    "spec": 3173,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:17:28Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Measured in spec 3207: the second fetch is about 0.8 s of the 22 s median of release proof, so removing it saves nothing measurable and touches release code. The other 21 s are a finding of their own"
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:22:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-26T23:17:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:22:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3207
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:17:28Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:22:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3207
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:17:28Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Measured in spec 3207: the second fetch is about 0.8 s of the 22 s median of release proof, so removing it saves nothing measurable and touches release code. The other 21 s are a finding of their own"
+      },
+      "why": "Measured in spec 3207: the second fetch is about 0.8 s of the 22 s median of release proof, so removing it saves nothing measurable and touches release code. The other 21 s are a finding of their own"
+    }
+  ]
+}

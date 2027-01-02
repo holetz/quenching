@@ -1,0 +1,75 @@
+{
+  "id": "20261227-6e1e71ee",
+  "title": "Reusing a free slot can overwrite a file left under .quenching when the new branch tracks that path",
+  "severity": "low",
+  "effect": "A file written into an already free slot is silently replaced by the tracked one; targets that ignored .quenching before behaved this way too.",
+  "recommendation": "Move or keep files under .quenching when a free slot is taken, as release does.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/links.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3222,
+    "commit": "06e6426403",
+    "key": "3222-free-slot-overwrite"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3342
+    },
+    "at": "2026-12-29T20:01:40Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:50:29Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:01:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3342
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3342
+        },
+        "at": "2026-12-29T20:01:40Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "20261227-8f7b394a",
+  "title": "Taking a session back can raise the holder's elapsed far above its total",
+  "severity": "medium",
+  "effect": "On the real store the take-back of two sessions left spec 3136 with total 32.5 and elapsed 106.0 (25.4 before): a remaining session keeps its old stored seconds but gets the clock of all it did since. The dry run shows only the total.",
+  "recommendation": "In shares, never give a session more elapsed than its stored seconds; show elapsed in the moved row; then recompute the elapsed of 3136.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 216
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3190,
+    "commit": "8adb2851f3",
+    "key": "3190-elapsed-over-total"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T19:01:44Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A take-back leaves the holder's kept entries as they were; the dry run shows every changed field on every spec; a refused push with --drop leaves no session in two records",
+    "proof": {
+      "spec": 3237
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T18:44:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:43:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T18:44:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3237
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T19:01:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T18:44:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3237
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T19:01:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A take-back leaves the holder's kept entries as they were; the dry run shows every changed field on every spec; a refused push with --drop leaves no session in two records",
+        "proof": {
+          "spec": 3237
+        }
+      },
+      "why": "A take-back leaves the holder's kept entries as they were; the dry run shows every changed field on every spec; a refused push with --drop leaves no session in two records"
+    }
+  ]
+}

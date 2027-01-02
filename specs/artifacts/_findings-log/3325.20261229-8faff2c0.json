@@ -1,0 +1,100 @@
+{
+  "id": "20261229-8faff2c0",
+  "title": "A complete align in the main checkout ends with finished upgrade work still recorded",
+  "severity": "low",
+  "effect": "settle-actions writes nothing in the main checkout, the skill says it drops what is done and asks for no write after it, so cq doctor names finished actions until some later deploy",
+  "recommendation": "On written: false with ids in settled, say that the next cq deploy --write clears them, or put that write in the plan",
+  "where": [
+    {
+      "path": "quenching/skills/quenching-align/SKILL.md",
+      "line": 64
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "8b43193e4451b8dc9d3650077a53c556b4638d05",
+    "key": null
+  },
+  "repro": {
+    "command": "main checkout with two pending actions, do both and commit; cq deploy --actions; cq deploy --settle-actions --json; cq doctor",
+    "output": "settled two ids, written false, both still in the manifest and named by doctor"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3325
+    },
+    "at": "2026-12-29T02:51:25Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:50:32Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:50:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T00:50:32Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3324
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T01:35:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T00:50:32Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3324
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T01:35:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3325
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T02:51:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T01:35:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3325
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3325
+        },
+        "at": "2026-12-29T02:51:25Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

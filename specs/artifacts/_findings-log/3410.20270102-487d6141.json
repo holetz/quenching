@@ -1,0 +1,79 @@
+{
+  "id": "20270102-487d6141",
+  "title": "A move of the store erases an edit made to quenching.json while it runs",
+  "severity": "medium",
+  "effect": "The text of the file is worked out before the copy and written at the end: a key set in between is gone, and both commands answer ok.",
+  "recommendation": "Read the file again right before it is written, and change that text",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/move_store.py",
+      "line": 438
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3378,
+    "commit": "8b7c2a58b95418d5ea5be1e376d10ef32aa15613",
+    "key": null
+  },
+  "repro": {
+    "command": "cq specs move-store --to postgres --write; 1.2 s later cq config set --layer project shared.git.worktreeGuard true",
+    "output": "both ok; worktreeGuard is not in the file"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3410
+    },
+    "at": "2027-01-02T01:43:30Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T00:51:42Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T00:51:18Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T00:51:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3410
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T01:43:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T00:51:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3410
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3410
+        },
+        "at": "2027-01-02T01:43:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

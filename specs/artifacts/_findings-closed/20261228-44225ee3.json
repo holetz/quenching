@@ -1,0 +1,79 @@
+{
+  "id": "20261228-44225ee3",
+  "title": "The note about the mean of the group touches the left edge of the Entregas table",
+  "severity": "low",
+  "effect": "The first line of the table card reads as broken layout, on every milestone and epic view",
+  "recommendation": "Give the note the padding of the card, or move it to the paragraph below the table",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/entregas.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3283,
+    "commit": "515eadd526",
+    "key": null
+  },
+  "repro": {
+    "command": "open #/entregas at 1280 px",
+    "output": "the note starts at the border of the card, above the header of the table"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T20:03:24Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Inherited projects are shown apart and not offered, and the note has the padding of the card; seen in the browser at 17f57b5c58, PR 1750",
+    "proof": {
+      "spec": 3301
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:06:21Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3301
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T20:03:24Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3301
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T20:03:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Inherited projects are shown apart and not offered, and the note has the padding of the card; seen in the browser at 17f57b5c58, PR 1750",
+        "proof": {
+          "spec": 3301
+        }
+      },
+      "why": "Inherited projects are shown apart and not offered, and the note has the padding of the card; seen in the browser at 17f57b5c58, PR 1750"
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "id": "20270102-360c1e2b",
+  "title": "The deploy reminder of this repository still fires for a runtime-only edit",
+  "severity": "low",
+  "effect": "A developer of quenching who edits only quenching/assets/bin is told to redeploy, and the redeploy changes nothing since that runtime is no longer copied.",
+  "recommendation": "Leave assets/bin, except common/leak_patterns.py, out of SURFACE in scripts/hooks/pending.py and of the matching opencode-guard reminder.",
+  "source": {
+    "stage": "build",
+    "spec": 2999,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "spec",
+    "at": "2027-01-02T16:41:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "ref": 3428
+  },
+  "history": [
+    {
+      "at": "2027-01-02T03:20:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T02:59:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T03:20:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T05:34:45Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T03:20:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3416
+      },
+      "to": {
+        "state": "open",
+        "at": "2027-01-02T05:34:45Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Descoped from 3416: a runtime edit can change a deployed file (deploy/tree.py writes the launchers) and the set of runtime files that cannot is not closed in a few lines, so pending.py stays as on develop"
+      },
+      "why": "Descoped from 3416: a runtime edit can change a deployed file (deploy/tree.py writes the launchers) and the set of runtime files that cannot is not closed in a few lines, so pending.py stays as on develop"
+    },
+    {
+      "at": "2027-01-02T16:41:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T05:34:45Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Descoped from 3416: a runtime edit can change a deployed file (deploy/tree.py writes the launchers) and the set of runtime files that cannot is not closed in a few lines, so pending.py stays as on develop"
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T16:41:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    }
+  ]
+}

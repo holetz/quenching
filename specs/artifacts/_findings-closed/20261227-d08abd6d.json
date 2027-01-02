@@ -1,0 +1,69 @@
+{
+  "id": "20261227-d08abd6d",
+  "title": "No verb revokes an approval once approved is stamped",
+  "severity": "medium",
+  "effect": "A wrong or stolen approval stays on the spec and whoever builds from it takes it as the go",
+  "recommendation": "Give a person a way to revoke approved that keeps the trail",
+  "source": {
+    "stage": "session",
+    "spec": 3080,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T16:30:14Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "an approval can be revoked before the build starts, with the trail kept (spec 3200)",
+    "proof": {
+      "spec": 3200
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T02:08:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T02:03:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T02:08:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3200
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T16:30:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T02:08:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3200
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T16:30:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "an approval can be revoked before the build starts, with the trail kept (spec 3200)",
+        "proof": {
+          "spec": 3200
+        }
+      },
+      "why": "an approval can be revoked before the build starts, with the trail kept (spec 3200)"
+    }
+  ]
+}

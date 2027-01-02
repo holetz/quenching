@@ -1,0 +1,83 @@
+{
+  "id": "20270101-37793abf",
+  "title": "test_portal_send::test_the_click_is_answered_before_the_push failed once in CI with `[Errno 14] Bad address: 'git'`",
+  "severity": "medium",
+  "effect": "A spec PR goes red on a test its branch does not touch, and the portal's background send reports the pending ref as unreadable.",
+  "recommendation": "Check for a spawn of git in the sender thread while os.environ is being changed (a cause not yet proven), and pass spawns an explicit env copy if so.",
+  "where": [
+    {
+      "path": "quenching/tests/test_portal_send.py",
+      "line": 0
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+      "line": 405
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3377,
+    "commit": null,
+    "key": null
+  },
+  "repro": {
+    "command": "CI run 53149224066, Light suite (part 4 of 4), head 3801428; 60 local runs of the one test on origin/develop c2e725b did not reproduce it",
+    "output": "sp-git-pending-unread: git did not say whether 'refs/quenching/pending/quenching' holds unsent writes ([Errno 14] Bad address: 'git')"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-02T02:02:17Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the tests of the portal no longer write the environment beside a send, and the real-socket ones have a folder of their own and a limit of 60 s, PR 1843",
+    "proof": {
+      "spec": 3406
+    }
+  },
+  "history": [
+    {
+      "at": "2027-01-01T18:56:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T14:21:53Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T18:56:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3406
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:02:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T18:56:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3406
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-02T02:02:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the tests of the portal no longer write the environment beside a send, and the real-socket ones have a folder of their own and a limit of 60 s, PR 1843",
+        "proof": {
+          "spec": 3406
+        }
+      },
+      "why": "the tests of the portal no longer write the environment beside a send, and the real-socket ones have a folder of their own and a limit of 60 s, PR 1843"
+    }
+  ]
+}

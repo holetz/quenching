@@ -1,0 +1,77 @@
+{
+  "id": "20261227-e5cffcc1",
+  "title": "In a sparse checkout without .agents/ the printed git restore command exits 1",
+  "severity": "low",
+  "effect": "A guarded write refuses over the lost configuration file, as it should, but the fix it prints does not bring the file back, because git skips a path outside the sparse set",
+  "recommendation": "Print the command with --ignore-skip-worktree-bits, or name the sparse checkout in the message",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/config.py",
+      "line": 500
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3212,
+    "commit": "2909e8a7e18822a5374a47eb01454cc7caa06f45",
+    "key": "3212-sparse-restore"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3337
+    },
+    "at": "2026-12-29T17:16:55Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:44:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T15:52:23Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3337,
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T17:16:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3337,
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3337
+        },
+        "at": "2026-12-29T17:16:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

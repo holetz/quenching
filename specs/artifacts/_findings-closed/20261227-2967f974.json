@@ -1,0 +1,130 @@
+{
+  "id": "20261227-2967f974",
+  "title": "Agent lint silently passes definitions it cannot open",
+  "severity": "low",
+  "theme": "components",
+  "effect": "A dangling or looping link, a directory with a Markdown name or an unreadable file under agents is judged as empty text, so lint reports success for a definition it never read.",
+  "recommendation": "Emit the unreadable finding for open errors as well as for decoding errors when listing agent definitions.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/surface.py",
+      "line": 79
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/surface.py",
+      "line": 338
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/io.py",
+      "line": 21
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/lint.py",
+      "line": 473
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2989,
+    "commit": null,
+    "key": "import:2989:0764f25a56a4"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:30:25Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "agent lint reports sk-unreadable for a definition it cannot open",
+    "proof": {
+      "commit": "1e3dc96c40bffb906d013a8dbdf2cff1ae5dbcde"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    },
+    {
+      "at": "2026-12-27T16:48:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-27T16:48:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A check that reports success for a file it could not open is a defect; reopened on the conductor's review of the dismissals."
+      },
+      "why": "A check that reports success for a file it could not open is a defect; reopened on the conductor's review of the dismissals."
+    },
+    {
+      "at": "2026-12-27T16:49:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:48:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A check that reports success for a file it could not open is a defect; reopened on the conductor's review of the dismissals."
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:49:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3183
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:30:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:49:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3183
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:30:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "agent lint reports sk-unreadable for a definition it cannot open",
+        "proof": {
+          "commit": "1e3dc96c40bffb906d013a8dbdf2cff1ae5dbcde"
+        }
+      },
+      "why": "agent lint reports sk-unreadable for a definition it cannot open"
+    }
+  ]
+}

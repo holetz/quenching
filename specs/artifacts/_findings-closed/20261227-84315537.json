@@ -1,0 +1,49 @@
+{
+  "id": "20261227-84315537",
+  "title": "Older local-only repositories with an expired HEAD reflog are not recognised as started here",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Without a reachable remote or a local store ref, a long-lived project whose early reflog entries git has pruned fails the local-origin check and can be refused.",
+  "recommendation": "Accept another proof of local origin when the reflog has been pruned, or make the refusal explain the expiry and how to recover.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 812
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2831,
+    "commit": null,
+    "key": "import:2831:93b41130b63b"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:19Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

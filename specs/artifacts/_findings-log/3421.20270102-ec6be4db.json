@@ -1,0 +1,69 @@
+{
+  "id": "20270102-ec6be4db",
+  "title": "The copilot session cost test of the running client fails now and then in CI",
+  "severity": "medium",
+  "effect": "A PR and develop itself go red in the light suite on a test they do not touch: test_the_running_client_is_the_source_when_no_flag_asks got exit 2, seen on the develop run of PR 1850 and on PR 1855, and it passed locally and on the next head",
+  "recommendation": "Fix the environment that test reads to detect the running client",
+  "source": {
+    "stage": "build",
+    "spec": 3416,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3421
+    },
+    "at": "2027-01-02T07:13:06Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T06:07:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T05:21:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3421
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:13:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3421
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3421
+        },
+        "at": "2027-01-02T07:13:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

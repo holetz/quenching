@@ -1,0 +1,69 @@
+{
+  "id": "20261228-74c5e1cc",
+  "title": "Portal: the owner of a milestone has no write in the portal",
+  "severity": "low",
+  "effect": "The milestone panel shows Dono with no Trocar, so a person changes it only in the terminal",
+  "recommendation": "add a panel write over milestone-set --owner and the control beside Dono",
+  "source": {
+    "stage": "build",
+    "spec": 3261,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:00Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+    "proof": {
+      "spec": 3288
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T16:35:01Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T13:08:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T16:35:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T16:35:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+        "proof": {
+          "spec": 3288
+        }
+      },
+      "why": "the controls lead where they say and the milestone owner is written in the portal, PR 1739"
+    }
+  ]
+}

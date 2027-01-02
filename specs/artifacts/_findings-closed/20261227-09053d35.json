@@ -1,0 +1,80 @@
+{
+  "id": "20261227-09053d35",
+  "title": "Cache bar prices 1-hour writes at the host's 5-minute rate",
+  "severity": "medium",
+  "theme": "quota",
+  "effect": "When the host supplies full prices and the chat uses the 1-hour cache, users see a next-message cost below the real one, which can also soften the warning colour.",
+  "recommendation": "In costs(), when the TTL is 60 minutes, derive the write price from input times the 1h multiplier rather than taking the host's cacheWrite value, and cover it with a test.",
+  "where": [
+    {
+      "path": "integrations/opencode-cache/src/core/logic.ts",
+      "line": 87
+    },
+    {
+      "path": "integrations/opencode-cache/src/core/logic.ts",
+      "line": 68
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2534,
+    "commit": null,
+    "key": "import:2534:f7a27a5fb645"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:37:08Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Stale: the OpenCode cache band no longer reads host prices; it prices from quenching's table and applies the 1-hour write multiplier when the chat uses the 1-hour cache. hostPrice() is called only by a test.",
+    "proof": {
+      "commit": "d3d063f952c3a2b30d632fc473661c630316f672"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:40:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3227
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:37:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3227
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:37:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Stale: the OpenCode cache band no longer reads host prices; it prices from quenching's table and applies the 1-hour write multiplier when the chat uses the 1-hour cache. hostPrice() is called only by a test.",
+        "proof": {
+          "commit": "d3d063f952c3a2b30d632fc473661c630316f672"
+        }
+      },
+      "why": "Stale: the OpenCode cache band no longer reads host prices; it prices from quenching's table and applies the 1-hour write multiplier when the chat uses the 1-hour cache. hostPrice() is called only by a test."
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "20261227-037e458f",
+  "title": "child-new accepts an ordinary story as parent and turns it into a feature",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "A direct API caller can change a story's nature by mistake, although the screen only offers epics and features as parents.",
+  "recommendation": "Have child-new check the parent's level or composition and refuse a plain story before creating anything.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+      "line": 1416
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/epic.py",
+      "line": 312
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2760,
+    "commit": null,
+    "key": "import:2760:5f75bfa7ca64"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+      },
+      "why": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+    }
+  ]
+}

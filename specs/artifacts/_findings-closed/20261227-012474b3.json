@@ -1,0 +1,53 @@
+{
+  "id": "20261227-012474b3",
+  "title": "This repository's installed profiles leave out opensource",
+  "severity": "low",
+  "theme": "config",
+  "effect": "The align conductor treats the opensource front as not installed here, so maintainers get no conducted check of their community and license artifacts.",
+  "recommendation": "Add opensource to shared.profiles.installed and update the test that pins the set, or record that leaving it out is intended.",
+  "where": [
+    {
+      "path": ".agents/quenching.json",
+      "line": 76
+    },
+    {
+      "path": "quenching/tests/test_install_profiles.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 1637,
+    "commit": null,
+    "key": "import:1637:99d425e4b742"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:54Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A setting of this repository, for its owner to turn on if wanted; no user is affected."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:09Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A setting of this repository, for its owner to turn on if wanted; no user is affected."
+      },
+      "why": "A setting of this repository, for its owner to turn on if wanted; no user is affected."
+    }
+  ]
+}

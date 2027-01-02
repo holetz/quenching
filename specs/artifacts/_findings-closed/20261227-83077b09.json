@@ -1,0 +1,76 @@
+{
+  "id": "20261227-83077b09",
+  "title": "Issue template links to the repository's former GitHub name",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "Whoever opens an issue is sent to the contributing guide through the old repository address, so the link works only while GitHub keeps redirecting it.",
+  "recommendation": "Point the contact link of the issue template at holetz/quenching, as the READMEs already do.",
+  "where": [
+    {
+      "path": ".github/ISSUE_TEMPLATE/config.yml",
+      "line": 4
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 207,
+    "commit": null,
+    "key": "import:207:818282cc8563"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:22:03Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

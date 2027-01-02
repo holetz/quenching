@@ -1,0 +1,69 @@
+{
+  "id": "20261229-c9809e5a",
+  "title": "Any rule that names specs finding-return settles its ask, an allow of the dry run included",
+  "severity": "low",
+  "effect": "A person who allowed only the dry run of finding-return gets no ask before --write, which publishes outside the repository. It predates spec 3350.",
+  "recommendation": "Settle it as the bootstrap ask is settled: only by an allow that covers --write",
+  "source": {
+    "stage": "build",
+    "spec": 3350,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3389
+    },
+    "at": "2027-01-01T10:28:02Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T17:58:04Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3389
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T10:28:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3389
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3389
+        },
+        "at": "2027-01-01T10:28:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

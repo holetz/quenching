@@ -1,0 +1,75 @@
+{
+  "id": "20261227-347a1668",
+  "title": "Text output of proof status still omits the conditional notes in a Python project",
+  "severity": "low",
+  "effect": "In a Python project a person reading the terminal summary does not see which checks did not run or could not be told.",
+  "recommendation": "Print the conditional notes in the text status for every runner, if the owner accepts that the Python output changes.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/proof/cli.py",
+      "line": 172
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3228,
+    "commit": "4feaa501c5d5c65f1687d3eb1c1bc63ec65c9462",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3345
+    },
+    "at": "2026-12-29T19:52:59Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T17:41:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:52:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3345
+        },
+        "at": "2026-12-29T19:52:59Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

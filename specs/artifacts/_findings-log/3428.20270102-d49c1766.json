@@ -1,0 +1,52 @@
+{
+  "id": "20270102-d49c1766",
+  "title": "A deploy manifest with a wrong type in mcp.command or files ends in a traceback",
+  "severity": "low",
+  "effect": "Nothing runs; the person gets a TypeError and no way out.",
+  "recommendation": "Refuse the manifest with its code",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/mcpfiles.py",
+      "line": 119
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3424,
+    "commit": "08fc48b3f3ae04ffdbd8862594942e363852c01c",
+    "key": null
+  },
+  "repro": {
+    "command": "mcp.command = [3] in .agents/.quenching-deploy.json; cq deploy --target <t>",
+    "output": "TypeError"
+  },
+  "status": {
+    "state": "spec",
+    "at": "2027-01-02T16:41:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "ref": 3428
+  },
+  "history": [
+    {
+      "at": "2027-01-02T16:41:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T08:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T16:41:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "id": "20261229-fd0bd2d3",
+  "title": "The deploy hides the remedy of an unknown upgrade check, so nobody learns which key ends it",
+  "severity": "medium",
+  "effect": "On an alias or self-hosted origin four actions stay unknown on every deploy; cq deploy, --actions and doctor show only the check and its exit, while the refusal names the one key that ends them",
+  "recommendation": "Keep the code and the remedy of the refusal in the report entry, print the remedy once when several checks share it, and have the align step report it",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/deploy/upgrade.py",
+      "line": 104
+    },
+    {
+      "path": "quenching/skills/quenching-align/SKILL.md",
+      "line": 63
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "a4080e1caf2e10c05cc33a11be38edf564f473c1",
+    "key": null
+  },
+  "repro": {
+    "command": "manifest at 12.4.0 without the list, origin on a self-hosted host, cq deploy --actions --json",
+    "output": "status unknown, check, exit 2; no code and no remedy"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3328
+    },
+    "at": "2026-12-29T03:56:39Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T02:57:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T02:57:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T02:57:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3327
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T03:30:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T02:57:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3327
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T03:30:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3328
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T03:56:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T03:30:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3328
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3328
+        },
+        "at": "2026-12-29T03:56:39Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

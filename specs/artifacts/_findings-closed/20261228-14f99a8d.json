@@ -1,0 +1,79 @@
+{
+  "id": "20261228-14f99a8d",
+  "title": "The milestone chip on a Board card opens the story, not the milestone",
+  "severity": "low",
+  "effect": "With the mouse, the link of the card covers the chip, so one more click is needed to reach the milestone; the keyboard works.",
+  "recommendation": "Put the chip above the link of the card.",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/tarefas.js",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3260,
+    "commit": "de8296396dda56be9fad7e772d18f6f745b3452f",
+    "key": null
+  },
+  "repro": {
+    "command": "click the milestone chip of a Board card",
+    "output": "the panel of the story opens"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:00Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+    "proof": {
+      "spec": 3288
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T16:34:54Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T15:33:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T16:34:54Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3288
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the controls lead where they say and the milestone owner is written in the portal, PR 1739",
+        "proof": {
+          "spec": 3288
+        }
+      },
+      "why": "the controls lead where they say and the milestone owner is written in the portal, PR 1739"
+    }
+  ]
+}

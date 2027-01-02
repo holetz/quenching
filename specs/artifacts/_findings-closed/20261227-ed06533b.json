@@ -1,0 +1,75 @@
+{
+  "id": "20261227-ed06533b",
+  "title": "The git audit still reads module trees of the old manifest schema to absolve a relocated grant",
+  "severity": "low",
+  "effect": "_modules and _origin of the audit keep a path for published modules, which no manifest of schema 3 declares, so a base with an old manifest can still absolve a copied agent or skill from the grants list.",
+  "recommendation": "Remove the module roots from _modules and _origin with the tests that pin them, keeping the namespace map.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/audit.py",
+      "line": 1271
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3223,
+    "commit": "ece4bdc93f4bbc02b6cc2972c8d8f5e71f5f1bdc",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:42:01Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3241: a copy under an old module root is read as new and its grants are listed",
+    "proof": {
+      "spec": 3241
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T19:41:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:59:44Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3241
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:42:01Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T19:41:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3241
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:42:01Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3241: a copy under an old module root is read as new and its grants are listed",
+        "proof": {
+          "spec": 3241
+        }
+      },
+      "why": "3241: a copy under an old module root is read as new and its grants are listed"
+    }
+  ]
+}

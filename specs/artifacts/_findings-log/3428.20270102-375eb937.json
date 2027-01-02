@@ -1,0 +1,52 @@
+{
+  "id": "20270102-375eb937",
+  "title": "A key body that comes before its header on the line is shown in the excerpt",
+  "severity": "low",
+  "effect": "Older than spec 3422.",
+  "recommendation": "Mask the whole line of a private-key match",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 359
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3422,
+    "commit": "ddccdb70057bad9579f60545423c3f31f50a0939",
+    "key": null
+  },
+  "repro": {
+    "command": "a reason with the body and then the header, --json",
+    "output": "the body is in the excerpt"
+  },
+  "status": {
+    "state": "spec",
+    "at": "2027-01-02T16:41:12Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "ref": 3428
+  },
+  "history": [
+    {
+      "at": "2027-01-02T16:41:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T07:11:54Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T16:41:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3428
+      },
+      "why": null
+    }
+  ]
+}

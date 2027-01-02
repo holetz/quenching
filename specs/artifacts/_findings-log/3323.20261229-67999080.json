@@ -1,0 +1,100 @@
+{
+  "id": "20261229-67999080",
+  "title": "The remedy of the undeclared-path warning is refused when followed word for word",
+  "severity": "low",
+  "effect": "uncheck and add-files both ask for a --reason it does not name, and a path with parentheses is refused by add-files after the task is already unchecked",
+  "recommendation": "Name --reason in both steps and leave out of the remedy the paths add-files would refuse",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/commit.py",
+      "line": 327
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "f5380b825aa033ad1297696b4a3067cfd1d4f6ff",
+    "key": null
+  },
+  "repro": {
+    "command": "cq specs task 1 --uncheck 1.1; cq specs task 1 --add-files 1.1 --file .mcp.json; with --reason; --add-files 1.2 --file 'app/(auth)/page.tsx' --reason r",
+    "output": "requires --reason (rc 1) twice; with it rc 0; the parenthesised path rc 2"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3323
+    },
+    "at": "2026-12-29T00:59:49Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:30:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:30:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T00:30:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3321
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:41:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T00:30:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3321
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T00:41:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3323
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:59:49Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T00:41:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3323
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3323
+        },
+        "at": "2026-12-29T00:59:49Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

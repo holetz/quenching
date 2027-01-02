@@ -1,0 +1,69 @@
+{
+  "id": "20261228-3451bb84",
+  "title": "Inherited projects are still offered for linking, and the bulk project dialog of the Board does not mark them",
+  "severity": "low",
+  "effect": "A person who picks a project a story already inherits from its epic links it directly, and with several specs selected nothing says which projects are inherited",
+  "recommendation": "Leave inherited projects out of the picker, as the milestone picker does, and mark them in the bulk dialog",
+  "source": {
+    "stage": "build",
+    "spec": 3287,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T20:03:24Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Inherited projects are shown apart and not offered, and the note has the padding of the card; seen in the browser at 17f57b5c58, PR 1750",
+    "proof": {
+      "spec": 3301
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T17:59:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3301
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T20:03:24Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3301
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T20:03:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Inherited projects are shown apart and not offered, and the note has the padding of the card; seen in the browser at 17f57b5c58, PR 1750",
+        "proof": {
+          "spec": 3301
+        }
+      },
+      "why": "Inherited projects are shown apart and not offered, and the note has the padding of the card; seen in the browser at 17f57b5c58, PR 1750"
+    }
+  ]
+}

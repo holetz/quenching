@@ -1,0 +1,125 @@
+{
+  "id": "20261228-5e48a377",
+  "title": "A spec whose changes were all discarded in a promotion conflict reads as delivered",
+  "severity": "high",
+  "effect": "The flow stamps released on a spec whose change never reached the primary, and nothing on the screen tells it from a copy that is empty because the primary already has it",
+  "recommendation": "Record a copy emptied after a source conflict as discarded, and declare it only with a person's explicit yes",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/promotion.py",
+      "line": 242
+    },
+    {
+      "path": "quenching/assets/bin/quenching/git/promotion.py",
+      "line": 457
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3286,
+    "commit": "decf7d031f",
+    "key": null
+  },
+  "repro": {
+    "command": "selective promotion; spec 101 conflicts with a hotfix; git checkout --ours; --resume; merge; inventory",
+    "output": "skipped 101 (empty), declared; then: nothing on the integration branch is missing from the primary, while app.txt differs"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T20:06:24Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The verb refuses to stamp released on a spec the primary still lacks: test_specs_released_stamp.py::test_a_discarded_spec_is_refused_and_nothing_is_written (discard, resume, merge, stamp), PR 1751",
+    "proof": {
+      "spec": 3304
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:09:38Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3299
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:35:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3299
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-28T19:35:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3299 closes the inventory half in code; the released stamp is still decided by flow text, so the finding goes to 3304"
+      },
+      "why": "3299 closes the inventory half in code; the released stamp is still decided by flow text, so the finding goes to 3304"
+    },
+    {
+      "at": "2026-12-28T19:35:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:35:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3299 closes the inventory half in code; the released stamp is still decided by flow text, so the finding goes to 3304"
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T19:35:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3304
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T20:06:24Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T19:35:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3304
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T20:06:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The verb refuses to stamp released on a spec the primary still lacks: test_specs_released_stamp.py::test_a_discarded_spec_is_refused_and_nothing_is_written (discard, resume, merge, stamp), PR 1751",
+        "proof": {
+          "spec": 3304
+        }
+      },
+      "why": "The verb refuses to stamp released on a spec the primary still lacks: test_specs_released_stamp.py::test_a_discarded_spec_is_refused_and_nothing_is_written (discard, resume, merge, stamp), PR 1751"
+    }
+  ]
+}

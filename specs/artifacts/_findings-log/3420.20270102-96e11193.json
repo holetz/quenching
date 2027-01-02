@@ -1,0 +1,69 @@
+{
+  "id": "20270102-96e11193",
+  "title": "The release regenerate step runs the cq of the target's quenching folder",
+  "severity": "medium",
+  "effect": "cq specs release in a repository that vendors quenching, or in a hostile clone, executes quenching/assets/bin/cq of that folder with the publisher's credentials",
+  "recommendation": "Run that step only where runs_from_source holds for the checkout, else the installed launcher",
+  "source": {
+    "stage": "build",
+    "spec": 3416,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3420
+    },
+    "at": "2027-01-02T06:46:33Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T06:07:21Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T04:56:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3420
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T06:46:33Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T06:07:21Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3420
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3420
+        },
+        "at": "2027-01-02T06:46:33Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

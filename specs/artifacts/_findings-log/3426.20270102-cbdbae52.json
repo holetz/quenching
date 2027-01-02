@@ -1,0 +1,79 @@
+{
+  "id": "20270102-cbdbae52",
+  "title": "knowledge validate warns on a right folder row whose description holds a comment",
+  "severity": "low",
+  "effect": "The comment leaves the row and not the description, so the advice never clears the warning. Regression of spec 3396.",
+  "recommendation": "Strip both sides or neither",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/knowledge/structure.py",
+      "line": 251
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3396,
+    "commit": "16d966acc0",
+    "key": null
+  },
+  "repro": {
+    "command": "a description with an HTML comment in it, and its row copied as advised; cq knowledge validate docs",
+    "output": "the warning stays"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3426
+    },
+    "at": "2027-01-02T09:14:58Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T07:32:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T07:32:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T09:14:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3426
+        },
+        "at": "2027-01-02T09:14:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "id": "20261229-deb88c68",
+  "title": "via-runner starts the runner again when status still shows approved after a block about the approval",
+  "severity": "low",
+  "effect": "The design of 3322 says it stops there; the text stops only on a claim of stage revoke, so the runner can start again and block again",
+  "recommendation": "Stop when the runner blocked on the approval and status still shows approved",
+  "where": [
+    {
+      "path": "quenching/skills/quenching-specs/references/specs-execute/via-runner.md",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3322,
+    "commit": "99963a6533c1775228dac6362137a8fb266ab98f",
+    "key": null
+  },
+  "repro": {
+    "command": "read via-runner.md step 2 with approved set, a blocked return about the approval and no revoke claim",
+    "output": "no line stops; found by reading, not by a session"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3386
+    },
+    "at": "2027-01-02T02:40:12Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:45:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T01:01:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T14:45:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": "repair/3322-99963a6",
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:12:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T14:45:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": "repair/3322-99963a6",
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T20:12:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3359
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T07:12:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T20:12:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3359
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T07:12:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3386
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:40:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T07:12:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3386
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3386
+        },
+        "at": "2027-01-02T02:40:12Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

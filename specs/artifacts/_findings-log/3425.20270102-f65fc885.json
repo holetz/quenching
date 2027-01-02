@@ -1,0 +1,69 @@
+{
+  "id": "20270102-f65fc885",
+  "title": "On Windows a bare program name run with the target as current directory can resolve to the target's own file",
+  "severity": "medium",
+  "effect": "shutil.which and CreateProcess search the current directory first, so a git, gh, az or py file at the root of a hostile clone could run from cq. Read from the code and Python documentation, not reproduced: no Windows here.",
+  "recommendation": "Resolve programs through one helper that drops the current directory from the search, or set NoDefaultCurrentDirectoryInExePath at cq start, and prove it on the Windows job.",
+  "source": {
+    "stage": "build",
+    "spec": 3420,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3425
+    },
+    "at": "2027-01-02T07:59:27Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T06:35:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T06:20:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T06:35:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3425
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:59:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T06:35:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3425
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3425
+        },
+        "at": "2027-01-02T07:59:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

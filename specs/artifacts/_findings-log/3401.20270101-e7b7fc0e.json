@@ -1,0 +1,104 @@
+{
+  "id": "20270101-e7b7fc0e",
+  "title": "The faster signal tests of portal_round pass when the store is left behind",
+  "severity": "low",
+  "effect": "The served process imports _paths, whose atexit removes the folder the test expects serve to remove, so the test cannot see that failure.",
+  "recommendation": "Run serve from a small script that does not import _paths",
+  "where": [
+    {
+      "path": "quenching/tests/test_toolchain_portal_round.py",
+      "line": 52
+    },
+    {
+      "path": "quenching/tests/_paths.py",
+      "line": 102
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3393,
+    "commit": "8ecd80ce7d6c61f92ee30d1d0fa50a4de48dac01",
+    "key": null
+  },
+  "repro": {
+    "command": "store._finalizer.detach() in the place of store.cleanup() in scripts/portal_round.py, then the four signal tests",
+    "output": "old file: 4 failures; new file: 4 tests OK"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3401
+    },
+    "at": "2027-01-01T13:24:26Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T10:59:11Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T10:58:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T10:59:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3398
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T12:04:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T10:59:11Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3398
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T12:04:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3401
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T13:24:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T12:04:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3401
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3401
+        },
+        "at": "2027-01-01T13:24:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

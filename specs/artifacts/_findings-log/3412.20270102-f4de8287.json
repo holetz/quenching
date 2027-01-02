@@ -1,0 +1,79 @@
+{
+  "id": "20270102-f4de8287",
+  "title": "A Databricks login kept in the plaintext file is refused, and the remedy cq gives does not fix it",
+  "severity": "medium",
+  "effect": "cq takes DATABRICKS_AUTH_STORAGE away from the CLI, which then looks in the keyring: who keeps the login in the file by that variable is told to log in again, and that writes the same file.",
+  "recommendation": "Let DATABRICKS_AUTH_STORAGE through: it says where the token is kept, not whose it is or of which workspace",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/databricks_login.py",
+      "line": 102
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3379,
+    "commit": "2fa0e565770f25177bc0bf0cbb43aec97516b0b4",
+    "key": null
+  },
+  "repro": {
+    "command": "CLI 1.0.0, a cached login in the file, DATABRICKS_AUTH_STORAGE=plaintext; cq specs list on a store with the databricks login",
+    "output": "sp-databricks-login, run databricks auth login"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3412
+    },
+    "at": "2027-01-02T03:39:57Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:41:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T02:41:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:41:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3412
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T03:39:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:41:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3412
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3412
+        },
+        "at": "2027-01-02T03:39:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

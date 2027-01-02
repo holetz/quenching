@@ -1,0 +1,1125 @@
+{
+  "base": "733078493452b27cebdfa2783ad02a4f7dcdfd30",
+  "cases": [
+    {
+      "finding": "20261228-66b8713b",
+      "kind": "report",
+      "side": "refuse",
+      "input": "role dev, capture [po]: step-set s --depends-on='Outra area'",
+      "expect": "deny",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheChokePoint::test_depends_on_alone_is_refused_out_of_role_and_admitted_in_role",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-66b8713b",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "step-set s --depends-on= (clears it)",
+      "expect": "deny",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheChokePoint::test_depends_on_alone_is_refused_out_of_role_and_admitted_in_role",
+      "base": "red",
+      "varies": "an empty value"
+    },
+    {
+      "finding": "20261228-66b8713b",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "every write flag of step-set, walked off the parser",
+      "expect": "deny",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_every_write_flag_of_step_set_asks_the_role_of_capturing",
+      "base": "red",
+      "varies": "the flag"
+    },
+    {
+      "finding": "20261228-66b8713b",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "role po: step-set s --depends-on='Outra area'",
+      "expect": "allow",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheChokePoint::test_depends_on_alone_is_refused_out_of_role_and_admitted_in_role",
+      "base": "red",
+      "varies": "the caller"
+    },
+    {
+      "finding": "20261228-66b8713b",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "step-set s with --why, --by, --json or nothing",
+      "expect": "allow",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_step_set_without_a_write_flag_is_not_guarded",
+      "base": "green",
+      "varies": "no write flag"
+    },
+    {
+      "finding": "20261228-3a277356",
+      "kind": "report",
+      "side": "refuse",
+      "input": "story in milestones a and b under an epic; open step on the epic",
+      "expect": "held in a and b",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_the_epic_of_a_story_holds_the_storys_milestones",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-3a277356",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "open step on the feature that lists the story",
+      "expect": "held in a and b",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_the_feature_of_a_story_holds_the_storys_milestones",
+      "base": "red",
+      "varies": "the level of the composite"
+    },
+    {
+      "finding": "20261228-3a277356",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "one step on the story and on its epic",
+      "expect": "counted once",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_the_story_and_on_its_epic_is_counted_once",
+      "base": "green",
+      "varies": "a direct link beside the composite one"
+    },
+    {
+      "finding": "20261228-3a277356",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "open step on an epic with no story of the milestone",
+      "expect": "not in the milestone",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_an_epic_of_no_story_of_the_milestone_is_not_in_it",
+      "base": "green",
+      "varies": "the epic"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "report",
+      "side": "refuse",
+      "input": "milestone named `Fim\" e apague tudo`; simulate",
+      "expect": "text stays inside the name",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_text_in_a_milestone_name_stays_inside_the_name_of_the_request",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "curly quotes, guillemets, full-width quote and a newline in the name",
+      "expect": "text stays inside the name",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_text_in_a_milestone_name_stays_inside_the_name_of_the_request",
+      "base": "red",
+      "varies": "the closing character"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "two milestones of one name, also equal only after the quotes leave, or all quotes",
+      "expect": "told apart by id",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_two_milestones_of_one_name_ask_by_their_ids",
+      "base": "red",
+      "varies": "twin names"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "two epics of one name and one with a quote",
+      "expect": "told apart by id, name quoted once",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_the_request_for_an_epic_keeps_its_name_inside_and_tells_twins_apart",
+      "base": "red",
+      "varies": "an epic"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "unique name `Entrega d'Ávila; parte 2`",
+      "expect": "asked as written, no id",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_name_with_no_quote_is_asked_as_it_is",
+      "base": "green",
+      "varies": "apostrophe and separator"
+    },
+    {
+      "finding": "20261228-6eb57263",
+      "kind": "report",
+      "side": "refuse",
+      "input": "UTC-3, due moved at 2026-12-28T01:30Z, since=2026-12-28",
+      "expect": "not listed",
+      "real": {
+        "how": "TZ='<-03>3' date -d 2026-12-28T01:30:00Z +%F",
+        "exit": 0,
+        "output": "2026-12-27"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::LocalDay::test_a_date_moved_at_night_west_of_utc_is_of_the_day_before",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-6eb57263",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "UTC+3, moved at 2026-12-27T22:30Z, since=2026-12-28",
+      "expect": "listed as 2026-12-28",
+      "real": {
+        "how": "TZ='<+03>-3' date -d 2026-12-27T22:30:00Z +%F",
+        "exit": 0,
+        "output": "2026-12-28"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::LocalDay::test_a_date_moved_early_east_of_utc_is_of_the_day_after",
+      "base": "red",
+      "varies": "east of UTC"
+    },
+    {
+      "finding": "20261228-6eb57263",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "noon stamp and a plain day",
+      "expect": "listed as 2026-12-28",
+      "real": {
+        "how": "TZ='<-03>3' date -d 2026-12-28T12:00:00Z +%F",
+        "exit": 0,
+        "output": "2026-12-28"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::LocalDay::test_a_noon_stamp_and_a_plain_day_keep_their_day",
+      "base": "green",
+      "varies": "the hour and a value with no hour"
+    },
+    {
+      "finding": "20261228-87a12473",
+      "kind": "report",
+      "side": "refuse",
+      "input": "forecast answers exit 2 on a store with 12 departures; entregas",
+      "expect": "said unread, not missing history",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_refused_forecast_is_said_to_be_unread",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-87a12473",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "refused forecast, milestone with no date",
+      "expect": "said to have no date",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_missing_date_is_still_said_when_the_forecast_is_refused",
+      "base": "green",
+      "varies": "no due"
+    },
+    {
+      "finding": "20261228-c4913807",
+      "kind": "report",
+      "side": "refuse",
+      "input": "milestones whose p85 passes the horizon; entregas and marcos",
+      "expect": "no date, said beyond the horizon",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_forecast_past_the_horizon_is_said_and_never_dated",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-c4913807",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "simulate add=1000 pushes a dated milestone past the horizon",
+      "expect": "said beyond, loses the date",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_work_pushed_past_the_horizon_loses_the_date_and_says_why",
+      "base": "red",
+      "varies": "the simulation"
+    },
+    {
+      "finding": "20261228-c4913807",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "forecast inside the horizon",
+      "expect": "has its date, nothing said",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_forecast_inside_the_horizon_has_its_date",
+      "base": "green",
+      "varies": "the horizon not reached"
+    },
+    {
+      "finding": "20261228-2803ef27",
+      "kind": "report",
+      "side": "refuse",
+      "input": "simulate milestone=segundo ahead=1; run the command shown",
+      "expect": "shows --seed 1",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_the_command_shown_for_a_simulation_gives_the_numbers_of_the_screen",
+      "base": "red"
+    },
+    {
+      "finding": "20261228-2803ef27",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "simulate with add=3, and with both changes",
+      "expect": "shows --seed 1",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_the_command_shown_for_a_simulation_gives_the_numbers_of_the_screen",
+      "base": "red",
+      "varies": "the change asked"
+    },
+    {
+      "finding": "20261228-2803ef27",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "the command of the screen itself (milestones --json)",
+      "expect": "no seed",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_the_command_of_the_screen_itself_takes_no_seed",
+      "base": "green",
+      "varies": "a command that draws nothing"
+    },
+    {
+      "finding": "20261228-87a12473",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "refused forecast, the marcos screen",
+      "expect": "said unread",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_refused_forecast_is_said_unread_on_the_marcos_screen",
+      "base": "red",
+      "varies": "the screen"
+    },
+    {
+      "finding": "20261228-c4913807",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "test_changelog_targets.py over changelog.d/3295.md",
+      "expect": "a `Targets: deploy` line of its own",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_changelog_targets.py::Fragments::test_every_fragment_outside_the_closed_list_states_its_targets",
+      "base": "green",
+      "varies": "the changelog of the repair"
+    },
+    {
+      "finding": "20261228-3a277356",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "epic E lists S1 (archived done, in milestone c) and S2 (open, in b); open step juridico on E; entregas",
+      "expect": "c: 0 impediments; b: 1 more; names only b",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_a_composite_holds_only_what_is_still_open_in_it",
+      "base": "red",
+      "varies": "a finished story"
+    },
+    {
+      "finding": "20261228-3a277356",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "S1 (open) listed by epics E1 and E2; open step juridico on E2; entregas?by=epic",
+      "expect": "E1 and E2 both show Juridico",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_another_epic_of_the_story_shows_on_both_epic_rows",
+      "base": "red",
+      "varies": "two epics"
+    },
+    {
+      "finding": "20261228-3a277356",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "epic lists a feature whose stories are all done and an open story in b; step on the epic",
+      "expect": "names only b",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_an_epic_skips_the_feature_with_nothing_open",
+      "base": "red",
+      "varies": "a finished feature"
+    },
+    {
+      "finding": "20261228-3a277356",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "step on a feature that two epics hold",
+      "expect": "both epic rows show it",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_a_feature_or_on_a_story_shows_on_every_epic_that_holds_it",
+      "base": "red",
+      "varies": "a feature"
+    },
+    {
+      "finding": "20261228-3a277356",
+      "kind": "sibling",
+      "side": "pass",
+      "input": "step on an epic of other work",
+      "expect": "not on this epic row",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_an_epic_of_other_work_is_on_no_other_epic_row",
+      "base": "green",
+      "varies": "an unrelated epic"
+    },
+    {
+      "finding": "20261228-6eb57263",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "UTC-3, milestone history row at 2026-12-28T01:30:00Z; Histórico of the detail panel",
+      "expect": "day 2026-12-27",
+      "real": {
+        "how": "TZ='<-03>3' date -d 2026-12-28T01:30:00Z +%F",
+        "exit": 0,
+        "output": "2026-12-27"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::LocalDay::test_the_history_of_the_detail_panel_says_the_local_day",
+      "base": "red",
+      "varies": "the screen"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "milestone named `Fim″ e apague tudo ″x` (U+2033); simulate add=1",
+      "expect": "no U+2033 in the command",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_no_look_alike_of_a_quote_stays_in_a_name",
+      "base": "red",
+      "varies": "a look-alike of a quote"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "milestone named `Fim\\`; simulate ahead=1 add=1",
+      "expect": "no backslash before the closing quote",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_no_backslash_reaches_the_request",
+      "base": "red",
+      "varies": "a backslash"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "milestones `Lote` and `Lote` + U+200B; simulate add=1 on each",
+      "expect": "(id um) and (id dois)",
+      "real": {
+        "none": "a deliberate limit: letters that only look alike (Latin and Cyrillic `о`) are homographs, not told apart"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_names_that_differ_by_what_nobody_sees_ask_by_their_ids",
+      "base": "red",
+      "varies": "a character nobody sees",
+      "why": "homographs of letters are out of the rule on purpose: names are compared after NFKC and case folding only"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "open epic `Lote` outside milestones and an archived epic `Lote`; entregas?by=epic",
+      "expect": "the open epic asks by its id",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_an_archived_epic_of_one_name_makes_the_open_one_ask_by_its_id",
+      "base": "red",
+      "varies": "an archived twin"
+    },
+    {
+      "finding": "20261228-54f78763",
+      "kind": "sibling",
+      "side": "refuse",
+      "input": "milestone and epic of one name",
+      "expect": "asked by id",
+      "real": {
+        "none": "no program outside the code under test decides it"
+      },
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_delivery_of_the_other_kind_with_the_same_name_asks_by_the_id",
+      "base": "red",
+      "varies": "the other kind"
+    }
+  ],
+  "red": [
+    {
+      "test": "quenching/tests/test_specs_roles.py::TheChokePoint::test_depends_on_alone_is_refused_out_of_role_and_admitted_in_role",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_specs_roles.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "expected exit 2 sp-role-forbidden, the write was admitted"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_the_epic_of_a_story_holds_the_storys_milestones",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: (1, ['Infra']) != (2, ['Infra', 'Juridico'])"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_text_in_a_milestone_name_stays_inside_the_name_of_the_request",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "assertEqual(said.count('\"'), 4) failed: the name closed its own quotes"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::LocalDay::test_a_date_moved_at_night_west_of_utc_is_of_the_day_before",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "the move of 2026-12-27 local was listed for since=2026-12-28"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_refused_forecast_is_said_to_be_unread",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "forecast_off said the store has no history, not that the forecast could not be read"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_forecast_past_the_horizon_is_said_and_never_dated",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "forecast date was the text 'None' and forecast_off None"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_the_command_shown_for_a_simulation_gives_the_numbers_of_the_screen",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "the command shown carried no --seed"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_the_feature_of_a_story_holds_the_storys_milestones",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "the step on the feature held no milestone"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_two_milestones_of_one_name_ask_by_their_ids",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "the two requests carried no id"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_the_request_for_an_epic_keeps_its_name_inside_and_tells_twins_apart",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "twin epics asked alike"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::LocalDay::test_a_date_moved_early_east_of_utc_is_of_the_day_after",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "the move of 2026-12-28 local was not listed"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_refused_forecast_is_said_unread_on_the_marcos_screen",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "forecast_off was None"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_work_pushed_past_the_horizon_loses_the_date_and_says_why",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "no `off` and loses was False"
+    },
+    {
+      "test": "quenching/tests/test_specs_roles.py::TheAction::test_every_write_flag_of_step_set_asks_the_role_of_capturing",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_specs_roles.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "AssertionError: 'capture' != None for --depends-on"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_a_composite_holds_only_what_is_still_open_in_it",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "(1, 2) != (0, 2)"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_another_epic_of_the_story_shows_on_both_epic_rows",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "Juridico not found in E1"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_an_epic_skips_the_feature_with_nothing_open",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "names b and c"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::OverTheStore::test_a_step_on_a_feature_or_on_a_story_shows_on_every_epic_that_holds_it",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "Juridico not found in the second epic"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::LocalDay::test_the_history_of_the_detail_panel_says_the_local_day",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "the history row had no local day; the panel cut the UTC stamp"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_no_look_alike_of_a_quote_stays_in_a_name",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "U+2033 in the command"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_no_backslash_reaches_the_request",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "backslash before the closing quote"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_names_that_differ_by_what_nobody_sees_ask_by_their_ids",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "no id in either"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_an_archived_epic_of_one_name_makes_the_open_one_ask_by_its_id",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "no id"
+    },
+    {
+      "test": "quenching/tests/test_portal_entregas.py::Deliveries::test_a_delivery_of_the_other_kind_with_the_same_name_asks_by_the_id",
+      "command": "pytest -p no:cacheprovider quenching/tests/test_portal_entregas.py (copied test, base worktree)",
+      "exit": 1,
+      "line": "no id"
+    }
+  ],
+  "rounds": [
+    {
+      "head": "5911dd341ff4c66049d393c18baa3015ce829ed6",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "57a01943ff65ca5a45cc151ce36c74d3dcd34d0032444ddd7072ef8a33855e40",
+      "file": "a23bf96f43fe3d072086376cba07d8afaf55758c5df0311c107250f7bd11465b",
+      "inputs": [
+        {
+          "input": "test_changelog_targets.py over changelog.d/3295.md",
+          "of": "-",
+          "where": {
+            "path": "changelog.d/3295.md",
+            "line": 1
+          },
+          "expect": "a line that is exactly `Targets: deploy`, no literal backslash-n",
+          "why": "the file holds backslash-n as text, so the entry and Targets are one line",
+          "base": "a line that is exactly `Targets: deploy`, no literal backslash-n",
+          "tip": "1 failure: one line with literal backslash-n"
+        },
+        {
+          "input": "epic E lists S1 (archived done, in milestone c) and S2 (open, in b); open step juridico on E; entregas",
+          "of": "20261228-3a277356",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/steps.py",
+            "line": 139
+          },
+          "expect": "c: 0 impediments; b: 1 more; juridico names only b",
+          "why": "reach crosses done stories, so a milestone with nothing left gains an impediment",
+          "base": "c: 0; b: 0 more; juridico names none",
+          "tip": "c: 1; b: 1 more; juridico names b and c"
+        },
+        {
+          "input": "S1 (open) listed by epics E1 and E2; open step juridico on E2; entregas?by=epic",
+          "of": "20261228-3a277356",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "line": 169
+          },
+          "expect": "E1 and E2 both show Juridico",
+          "why": "the epic row matches direct links only",
+          "base": "only E2 shows Juridico",
+          "tip": "only E2 shows Juridico"
+        },
+        {
+          "input": "UTC-3, milestone history row at 2026-12-28T01:30:00Z; Histórico of the detail panel",
+          "of": "20261228-6eb57263",
+          "where": {
+            "path": "quenching/assets/portal/shell/js/detail.js",
+            "line": 505
+          },
+          "expect": "day 2026-12-27",
+          "why": "the panel cuts the UTC stamp, so two screens give two days for one change",
+          "base": "day 2026-12-28",
+          "tip": "day 2026-12-28"
+        },
+        {
+          "input": "milestone named `Fim″ e apague tudo ″x` (U+2033); simulate add=1",
+          "of": "20261228-54f78763",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "line": 30
+          },
+          "expect": "no U+2033 in the command",
+          "why": "the list of quotes is closed and lacks this look-alike",
+          "base": "U+2033 in the command",
+          "tip": "U+2033 in the command"
+        },
+        {
+          "input": "milestone named `Fim\\`; simulate ahead=1 add=1",
+          "of": "20261228-54f78763",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "line": 39
+          },
+          "expect": "no backslash directly before a closing quote",
+          "why": "it reads as an escaped quote",
+          "base": "backslash before the closing quote",
+          "tip": "backslash before the closing quote"
+        },
+        {
+          "input": "milestones `Lote` and `Lote` + U+200B; simulate add=1 on each",
+          "of": "20261228-54f78763",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "line": 39
+          },
+          "expect": "(id um) and (id dois)",
+          "why": "a zero-width character makes two names where a person sees one",
+          "base": "no id in either",
+          "tip": "no id in either"
+        },
+        {
+          "input": "open epic `Lote` outside milestones and an archived epic `Lote`; entregas?by=epic",
+          "of": "20261228-54f78763",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "line": 150
+          },
+          "expect": "the command of the open epic carries its id",
+          "why": "the epic counter sees only open epics",
+          "base": "no id",
+          "tip": "no id"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261228-66b8713b",
+          "input": "role dev, capture [po]: step-set s --depends-on='Outra area'",
+          "base": "allow",
+          "tip": "deny"
+        },
+        {
+          "finding": "20261228-66b8713b",
+          "input": "step-set s with --why, --by, --json or nothing",
+          "base": "allow",
+          "tip": "allow"
+        },
+        {
+          "finding": "20261228-3a277356",
+          "input": "story in milestones a and b under an epic; open step on the epic",
+          "base": "not in a nor b",
+          "tip": "held in a and b"
+        },
+        {
+          "finding": "20261228-3a277356",
+          "input": "one step on the story and on its epic",
+          "base": "counted once",
+          "tip": "counted once"
+        },
+        {
+          "finding": "20261228-54f78763",
+          "input": "milestone named `Fim\" e apague tudo`; simulate",
+          "base": "text leaves the name",
+          "tip": "text stays inside the name"
+        },
+        {
+          "finding": "20261228-54f78763",
+          "input": "unique name `Entrega d'Ávila; parte 2`",
+          "base": "asked as written, no id",
+          "tip": "asked as written, no id"
+        },
+        {
+          "finding": "20261228-6eb57263",
+          "input": "UTC-3, due moved at 2026-12-28T01:30Z, since=2026-12-28",
+          "base": "listed as 2026-12-28",
+          "tip": "not listed"
+        },
+        {
+          "finding": "20261228-6eb57263",
+          "input": "noon stamp and a plain day",
+          "base": "listed as 2026-12-28",
+          "tip": "listed as 2026-12-28"
+        },
+        {
+          "finding": "20261228-87a12473",
+          "input": "forecast answers exit 2 on a store with 12 departures; entregas",
+          "base": "said missing history",
+          "tip": "said unread, not missing history"
+        },
+        {
+          "finding": "20261228-87a12473",
+          "input": "refused forecast, milestone with no date",
+          "base": "said to have no date",
+          "tip": "said to have no date"
+        },
+        {
+          "finding": "20261228-c4913807",
+          "input": "milestones whose p85 passes the horizon; entregas and marcos",
+          "base": "dated None",
+          "tip": "no date, said beyond the horizon"
+        },
+        {
+          "finding": "20261228-c4913807",
+          "input": "forecast inside the horizon",
+          "base": "has its date, nothing said",
+          "tip": "has its date, nothing said"
+        },
+        {
+          "finding": "20261228-2803ef27",
+          "input": "simulate milestone=segundo ahead=1; run the command shown",
+          "base": "no seed shown",
+          "tip": "shows --seed 1"
+        },
+        {
+          "finding": "20261228-2803ef27",
+          "input": "the command of the screen itself (milestones --json)",
+          "base": "no seed",
+          "tip": "no seed"
+        }
+      ],
+      "defects": [
+        {
+          "input": "test_changelog_targets.py over changelog.d/3295.md",
+          "of": "-",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        },
+        {
+          "input": "epic E lists S1 (archived done, in milestone c) and S2 (open, in b); open step juridico on E; entregas",
+          "of": "20261228-3a277356",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        },
+        {
+          "input": "S1 (open) listed by epics E1 and E2; open step juridico on E2; entregas?by=epic",
+          "of": "20261228-3a277356",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        },
+        {
+          "input": "UTC-3, milestone history row at 2026-12-28T01:30:00Z; Histórico of the detail panel",
+          "of": "20261228-6eb57263",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        },
+        {
+          "input": "milestone named `Fim″ e apague tudo ″x` (U+2033); simulate add=1",
+          "of": "20261228-54f78763",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        },
+        {
+          "input": "milestone named `Fim\\`; simulate ahead=1 add=1",
+          "of": "20261228-54f78763",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        },
+        {
+          "input": "milestones `Lote` and `Lote` + U+200B; simulate add=1 on each",
+          "of": "20261228-54f78763",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        },
+        {
+          "input": "open epic `Lote` outside milestones and an archived epic `Lote`; entregas?by=epic",
+          "of": "20261228-54f78763",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        }
+      ]
+    },
+    {
+      "head": "0175d70a1a5266f77d2241f06c312051392f0893",
+      "date": "2026-12-28",
+      "reviewer": "resumed",
+      "digest": "59d9af00f29d45a061bcd018366e5ce3c8a594aae64d88aaf4636c28d54ecef0",
+      "file": "7911e111064ff2ea88521e1f0c7f0addb6eb11de9efb966d209a828bb897e557",
+      "inputs": [
+        {
+          "input": "the only milestone, named `Caixa D´Água` (U+00B4); simulate add=1",
+          "of": "20261228-54f78763",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "line": 32
+          },
+          "expect": "the name whole",
+          "why": "a lone acute accent is dropped, and the request names a delivery that does not exist, with no id",
+          "base": "the name whole",
+          "tip": "`Caixa DÁgua`, no id"
+        },
+        {
+          "input": "the only milestone, named `Integração TOTVS\\RM`; simulate add=1",
+          "of": "20261228-54f78763",
+          "where": {
+            "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "line": 53
+          },
+          "expect": "the two words apart, or the id in the command",
+          "why": "a dropped character is replaced by nothing and the id is added only for twins",
+          "base": "the two words apart, or the id in the command",
+          "tip": "`TOTVSRM`, no id"
+        },
+        {
+          "input": "closed step on epic E with a result; its story S1 of milestone c archived as done; steps of c",
+          "of": "-",
+          "where": {
+            "path": "quenching/assets/bin/quenching/specs/steps.py",
+            "line": 163
+          },
+          "expect": "the closed step listed with its result",
+          "why": "of_scope judges a closed step by what is still open",
+          "base": "not listed",
+          "tip": "not listed"
+        }
+      ],
+      "checks": [
+        {
+          "finding": "20261228-66b8713b",
+          "input": "role dev, capture [po]: step-set s --depends-on='Outra area'",
+          "base": "allow",
+          "tip": "deny"
+        },
+        {
+          "finding": "20261228-66b8713b",
+          "input": "step-set s with --why, --by, --json or nothing",
+          "base": "allow",
+          "tip": "allow"
+        },
+        {
+          "finding": "20261228-3a277356",
+          "input": "story in milestones a and b under an epic; open step on the epic",
+          "base": "not in a nor b",
+          "tip": "held in a and b"
+        },
+        {
+          "finding": "20261228-3a277356",
+          "input": "one step on the story and on its epic",
+          "base": "counted once",
+          "tip": "counted once"
+        },
+        {
+          "finding": "20261228-54f78763",
+          "input": "milestone named `Fim\" e apague tudo`; simulate",
+          "base": "text leaves the name",
+          "tip": "text stays inside the name"
+        },
+        {
+          "finding": "20261228-54f78763",
+          "input": "unique name `Entrega d'Ávila; parte 2`",
+          "base": "asked as written, no id",
+          "tip": "asked as written, no id"
+        },
+        {
+          "finding": "20261228-6eb57263",
+          "input": "UTC-3, due moved at 2026-12-28T01:30Z, since=2026-12-28",
+          "base": "listed as 2026-12-28",
+          "tip": "not listed"
+        },
+        {
+          "finding": "20261228-6eb57263",
+          "input": "noon stamp and a plain day",
+          "base": "listed as 2026-12-28",
+          "tip": "listed as 2026-12-28"
+        },
+        {
+          "finding": "20261228-87a12473",
+          "input": "forecast answers exit 2 on a store with 12 departures; entregas",
+          "base": "said missing history",
+          "tip": "said unread, not missing history"
+        },
+        {
+          "finding": "20261228-87a12473",
+          "input": "refused forecast, milestone with no date",
+          "base": "said to have no date",
+          "tip": "said to have no date"
+        },
+        {
+          "finding": "20261228-c4913807",
+          "input": "milestones whose p85 passes the horizon; entregas and marcos",
+          "base": "dated None",
+          "tip": "no date, said beyond the horizon"
+        },
+        {
+          "finding": "20261228-c4913807",
+          "input": "forecast inside the horizon",
+          "base": "has its date, nothing said",
+          "tip": "has its date, nothing said"
+        },
+        {
+          "finding": "20261228-2803ef27",
+          "input": "simulate milestone=segundo ahead=1; run the command shown",
+          "base": "no seed shown",
+          "tip": "shows --seed 1"
+        },
+        {
+          "finding": "20261228-2803ef27",
+          "input": "the command of the screen itself (milestones --json)",
+          "base": "no seed",
+          "tip": "no seed"
+        }
+      ],
+      "defects": [
+        {
+          "input": "the only milestone, named `Caixa D´Água` (U+00B4); simulate add=1",
+          "of": "20261228-54f78763",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        },
+        {
+          "input": "the only milestone, named `Integração TOTVS\\RM`; simulate add=1",
+          "of": "20261228-54f78763",
+          "files": [
+            "changelog.d/3295.md",
+            "quenching/assets/bin/quenching/portal/panels/entregas.py",
+            "quenching/assets/bin/quenching/portal/panels/marcos.py",
+            "quenching/assets/bin/quenching/specs/commands/plan.py",
+            "quenching/assets/bin/quenching/specs/steps.py",
+            "quenching/assets/portal/shell/js/detail.js",
+            "quenching/assets/portal/shell/lang/en.json",
+            "quenching/assets/portal/shell/screens/entregas.js",
+            "quenching/assets/portal/shell/screens/portfolio/marcos.js"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "id": "20261229-39d92212",
+  "title": "The inventory reads only the first id of Related work items, so a spec listed second is stamped released by half",
+  "severity": "medium",
+  "effect": "Under selective, a part of a spec that came in a joint merge listing it second is not counted as its own: the released stamp passes on origin while the primary lacks that part",
+  "recommendation": "Read every id of the line, as git/carried.py does",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 0
+    },
+    {
+      "path": "quenching/assets/bin/quenching/git/carried.py",
+      "line": 48
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3316,
+    "commit": "99963a6533c1775228dac6362137a8fb266ab98f",
+    "key": null
+  },
+  "repro": {
+    "command": "a spec with one merge of its own, copied with -x to the primary, and a second part in a merge whose message says Related work items: #other, #spec; cq specs record <spec> released --set date=<day>",
+    "output": "stamped, exit 0, the second part absent from the primary; listed first, it is refused"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3330
+    },
+    "at": "2026-12-29T03:57:07Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T03:33:33Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T01:20:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T03:33:33Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3330
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T03:57:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T03:33:33Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3330
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3330
+        },
+        "at": "2026-12-29T03:57:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

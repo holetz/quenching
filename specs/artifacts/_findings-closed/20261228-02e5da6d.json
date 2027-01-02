@@ -1,0 +1,75 @@
+{
+  "id": "20261228-02e5da6d",
+  "title": "The Início card of concluded specs draws 'ao menos N' wider than the card",
+  "severity": "low",
+  "effect": "At 1024 and 1440 px a person sees the number of concluded specs run over the next card",
+  "recommendation": "Let the value of a KPI card shrink or wrap when it carries 'ao menos'",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/portal.css",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3256,
+    "commit": "dae509a0f8323a0ee70f3aa34c94eb8c3bb21947",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T02:14:03Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The card fits 'ao menos N'; checked in a browser against develop, where it ran 40 px over",
+    "proof": {
+      "commit": "7a0d722b78c4d94b56f9659c63ba42d5d219e32f"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T01:27:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T01:05:41Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T01:27:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3256
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T02:14:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T01:27:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3256
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T02:14:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The card fits 'ao menos N'; checked in a browser against develop, where it ran 40 px over",
+        "proof": {
+          "commit": "7a0d722b78c4d94b56f9659c63ba42d5d219e32f"
+        }
+      },
+      "why": "The card fits 'ao menos N'; checked in a browser against develop, where it ran 40 px over"
+    }
+  ]
+}

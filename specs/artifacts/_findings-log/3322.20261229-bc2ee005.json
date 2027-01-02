@@ -1,0 +1,100 @@
+{
+  "id": "20261229-bc2ee005",
+  "title": "developed moves to the refinement day on a spec imported already developed",
+  "severity": "medium",
+  "effect": "An import writes a create event and no refined one, so the first refinement here counts as the first development: after the recap's own Refine the second recap hides everything merged since the real one",
+  "recommendation": "Trust the first stamp only when the create event falls on the capture day, give or take one; otherwise answer the capture day",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+      "line": 644
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "5f1a1898f04e72f61659005a108b0cddd58b1072",
+    "key": null
+  },
+  "repro": {
+    "command": "import a plan dated 2026-11-20 and refined 2026-12-01; status; record refined; status",
+    "output": "developed 2026-11-20 before, 2026-12-29 after"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3322
+    },
+    "at": "2026-12-29T01:01:48Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:24:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:24:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T00:24:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3320
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:37:36Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T00:24:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3320
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T01:01:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3322
+        },
+        "at": "2026-12-29T01:01:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

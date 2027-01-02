@@ -1,0 +1,100 @@
+{
+  "id": "20270101-a3929b61",
+  "title": "teams, people, areas and milestones answer an empty list with no notice when the Postgres store was not read",
+  "severity": "medium",
+  "effect": "With no login, no password variable or a refused host, a person or an agent reads could not read as nothing declared; config show says nothing either.",
+  "recommendation": "Record the refusals that happen before the connection too, and let these verbs refuse",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/__init__.py",
+      "line": 328
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3376,
+    "commit": "c2e725bb5b5cd98b82fcc1695fe07f6ef2611677",
+    "key": null
+  },
+  "repro": {
+    "command": "one team stored; cq specs teams --json with no login",
+    "output": "ok true, count 0, teams empty, stderr empty, rc 0"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3407
+    },
+    "at": "2027-01-01T22:21:33Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T14:25:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T14:25:01Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T14:25:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3403
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T21:18:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T14:25:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3403
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T21:18:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3407
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T22:21:33Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T21:18:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3407
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3407
+        },
+        "at": "2027-01-01T22:21:33Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

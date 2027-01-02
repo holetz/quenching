@@ -1,0 +1,69 @@
+{
+  "id": "20261229-2f0306ab",
+  "title": "The approval question at the close of develop does not show that an earlier approval was revoked",
+  "severity": "low",
+  "effect": "A person who develops a revoked spec again can approve it without seeing who revoked it or why",
+  "recommendation": "Let the closing step of develop show a standing revoked before its question, as the execute recap does",
+  "source": {
+    "stage": "build",
+    "spec": 3320,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3322
+    },
+    "at": "2026-12-29T01:01:48Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:37:40Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:28:25Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T01:01:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:40Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3322
+        },
+        "at": "2026-12-29T01:01:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

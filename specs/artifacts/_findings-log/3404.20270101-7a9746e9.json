@@ -1,0 +1,79 @@
+{
+  "id": "20270101-7a9746e9",
+  "title": "A database at shape 1 with two names that differ in case alone can be neither upgraded nor repaired",
+  "severity": "medium",
+  "effect": "prepare refuses and names rename-repository, which locks a table that shape 1 does not have: every repository of that database stays read-only until somebody writes SQL.",
+  "recommendation": "Lock claim only when the table is there, and test the way out from shape 1",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/database.py",
+      "line": 370
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3382,
+    "commit": "c7c76b8117287ffd4f1327930c9df8943ae59fff",
+    "key": null
+  },
+  "repro": {
+    "command": "Acme/T and acme/t registered by c2e725bb5b; cq specs database rename-repository Acme/T acme/t-old --write",
+    "output": "relation quenching.claim does not exist; cq specs new: the database is at shape 1, nothing was written"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-01T19:15:52Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "only the path of origin tells two repositories apart, and the rename works from shape 1, PR 1838",
+    "proof": {
+      "spec": 3404
+    }
+  },
+  "history": [
+    {
+      "at": "2027-01-01T18:11:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T18:11:23Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T18:11:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3404
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T19:15:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T18:11:30Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3404
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-01T19:15:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "only the path of origin tells two repositories apart, and the rename works from shape 1, PR 1838",
+        "proof": {
+          "spec": 3404
+        }
+      },
+      "why": "only the path of origin tells two repositories apart, and the rename works from shape 1, PR 1838"
+    }
+  ]
+}

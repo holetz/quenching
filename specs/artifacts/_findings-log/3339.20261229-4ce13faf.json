@@ -1,0 +1,150 @@
+{
+  "id": "20261229-4ce13faf",
+  "title": "A Related work items line that opens with prose takes a merge from its real spec",
+  "severity": "medium",
+  "effect": "Under selective the spec the commits name is stamped released with nothing of it on the primary, and the inventory tells to promote the id mentioned in the prose; promotion: merge changes too",
+  "recommendation": "Read ids only in a list right after the colon, as the pattern before 3330 did",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/workref.py",
+      "line": 28
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3329,
+    "commit": "36eea1828adc0a35436a1f32b6a5e1f37ffe325e",
+    "key": null
+  },
+  "repro": {
+    "command": "inventory of a merge 'Merged PR 7: tidy' whose body is 'Related work items: none (follow-up of #9)' and whose commit is 'plan/1-x: 1.1 work'; then cq specs record 1 released",
+    "output": "9 by workItem; stamp of 1 exits 0, where the base answers 1 by subject and exit 2"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3339
+    },
+    "at": "2026-12-29T17:30:10Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T04:06:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T04:06:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T04:06:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3331
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T04:54:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T04:06:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3331
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3331
+        },
+        "at": "2026-12-29T04:54:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    },
+    {
+      "at": "2026-12-29T07:30:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3331
+        },
+        "at": "2026-12-29T04:54:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-29T07:30:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+      },
+      "why": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+    },
+    {
+      "at": "2026-12-29T14:45:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T07:30:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:45:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3339,
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T17:30:10Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:45:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3339,
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3339
+        },
+        "at": "2026-12-29T17:30:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

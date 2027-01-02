@@ -1,0 +1,75 @@
+{
+  "id": "20261227-cd736c74",
+  "title": "The proof report drops its note for a coverage artifact that ratchet cannot read",
+  "severity": "low",
+  "effect": "On an empty or broken coverage artifact the report does not say that no run measures the floor, while ratchet refuses with pf-coverage-invalid. The pf-no-floor error stays, so nothing passes that should not.",
+  "recommendation": "Drop the note only for an artifact ratchet can read, or name the unreadable artifact in the report.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/proof/checks.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3228,
+    "commit": "cfa85bb6c5",
+    "key": "3228-unreadable-artifact-note"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3345
+    },
+    "at": "2026-12-29T19:52:59Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:27:45Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:52:59Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3345
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3345
+        },
+        "at": "2026-12-29T19:52:59Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

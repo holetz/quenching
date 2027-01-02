@@ -1,0 +1,92 @@
+{
+  "id": "20261227-d68fddf9",
+  "title": "Some suggested command lines use POSIX quoting even on Windows",
+  "severity": "low",
+  "theme": "windows",
+  "effect": "Windows users who paste these suggestions can have arguments with spaces or special characters split or passed with literal quote marks.",
+  "recommendation": "Build every command line meant for a person to run with the shared shell_line helper, which already picks the quoting by operating system.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/mcp/shorten.py",
+      "line": 49
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/deploy_data.py",
+      "line": 54
+    },
+    {
+      "path": "quenching/assets/bin/quenching/session/commands/context.py",
+      "line": 212
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/claims.py",
+      "line": 297
+    },
+    {
+      "path": "quenching/assets/bin/quenching/common/output.py",
+      "line": 49
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2884,
+    "commit": null,
+    "key": "import:2884:f81e4dbdf234"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T18:50:44Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed with one test each; a relative interpreter path with backslashes stays open as 20261227-fd5a5e76.",
+    "proof": {
+      "spec": 3222
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:40:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T18:50:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3222
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T18:50:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed with one test each; a relative interpreter path with backslashes stays open as 20261227-fd5a5e76.",
+        "proof": {
+          "spec": 3222
+        }
+      },
+      "why": "Fixed with one test each; a relative interpreter path with backslashes stays open as 20261227-fd5a5e76."
+    }
+  ]
+}

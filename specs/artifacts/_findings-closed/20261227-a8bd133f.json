@@ -1,0 +1,80 @@
+{
+  "id": "20261227-a8bd133f",
+  "title": "Spec runner agent still tells the worker to type a bare cq command",
+  "severity": "low",
+  "theme": "components",
+  "effect": "On a target where cq is not on PATH, the runner's worktree adoption step fails as written; the unrestricted shell grant means lint raises nothing about it.",
+  "recommendation": "Write the installed launcher path in the agent body, as the orchestrator agent does, or have the deploy rewrite it.",
+  "where": [
+    {
+      "path": "quenching/agents/spec-runner.md",
+      "line": 37
+    },
+    {
+      "path": ".claude/agents/quenching-spec-runner.md",
+      "line": 39
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2989,
+    "commit": null,
+    "key": "import:2989:480ab0d5c6b5"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

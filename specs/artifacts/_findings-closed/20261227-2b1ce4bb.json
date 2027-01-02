@@ -1,0 +1,53 @@
+{
+  "id": "20261227-2b1ce4bb",
+  "title": "Migration dry run does not report element values that the push would replace",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Someone previewing the migration sees only the local milestone title when the remote also changed it, and learns of the replacement only at push time.",
+  "recommendation": "Keep the result of the fetched view in the migration and add its element conflicts to the report and its printed warnings.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/migrate.py",
+      "line": 320
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 1026
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2940,
+    "commit": null,
+    "key": "import:2940:347b359b4850"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:35Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+      },
+      "why": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+    }
+  ]
+}

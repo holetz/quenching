@@ -1,0 +1,54 @@
+{
+  "id": "20261227-cc99d560",
+  "title": "A replayed hosted rank is accepted once the board returns to the ranking it was made on",
+  "severity": "low",
+  "effect": "Someone able to resend a captured request with the person's session can move the spec again in that person's name",
+  "recommendation": "Bind a move to a single-use key, or add the levels to the board version",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/tarefas.py",
+      "line": 78
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3080,
+    "commit": "220db7aafc",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T23:41:58Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Spec 3263 removed the hosted write and the portal's rank move, so nothing takes this path any more",
+    "proof": {
+      "spec": 3263
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:41:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T23:41:58Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Spec 3263 removed the hosted write and the portal's rank move, so nothing takes this path any more",
+        "proof": {
+          "spec": 3263
+        }
+      },
+      "why": "Spec 3263 removed the hosted write and the portal's rank move, so nothing takes this path any more"
+    }
+  ]
+}

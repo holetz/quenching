@@ -1,0 +1,100 @@
+{
+  "id": "20270101-ba7bad4b",
+  "title": "cq git state, git conventions and config check crash when the Postgres login or address is refused before connecting",
+  "severity": "medium",
+  "effect": "Everyone who clones a Postgres repository before the login is set up gets a traceback, where the Design promises an answer from the files; over the MCP it is mcp-core-failure.",
+  "recommendation": "Use the refusal that declared_store already returns",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/config.py",
+      "line": 175
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3376,
+    "commit": "c2e725bb5b5cd98b82fcc1695fe07f6ef2611677",
+    "key": null
+  },
+  "repro": {
+    "command": "cq git state with no specs.credential.postgres in the user layer",
+    "output": "TypeError: NoneType object is not subscriptable, rc 1"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3407
+    },
+    "at": "2027-01-01T22:21:33Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T14:25:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T14:25:01Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T14:25:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3403
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T21:18:17Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T14:25:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3403
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T21:18:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3407
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T22:21:33Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T21:18:17Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3407
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3407
+        },
+        "at": "2027-01-01T22:21:33Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

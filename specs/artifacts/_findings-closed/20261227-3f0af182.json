@@ -1,0 +1,53 @@
+{
+  "id": "20261227-3f0af182",
+  "title": "Server branch policy settings are not compared with what the project declares",
+  "severity": "low",
+  "theme": "git",
+  "effect": "On Azure DevOps, approver minimum, self-approval and merge strategy on the integration and production branches can drift from the project's intent without anyone being told.",
+  "recommendation": "Extend the build policy preflight to read the other branch policies and warn where they differ from the declared settings on both branches.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/build_policy.py",
+      "line": 0
+    },
+    {
+      "path": "quenching/assets/bin/quenching/git/preflight.py",
+      "line": 261
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2807,
+    "commit": null,
+    "key": "import:2807:5d24fbe7475c"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A wish for a new capability, not a defect."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:00Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A wish for a new capability, not a defect."
+      },
+      "why": "A wish for a new capability, not a defect."
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "20261229-dc8d0509",
+  "title": "The undeclared-path warning of a merge commit still names a file auto-merged from changes on both sides",
+  "severity": "low",
+  "effect": "An agent closing a merge is told about a file it did not edit; the list is shorter than before but not exact.",
+  "recommendation": "Leave it unless it recurs; dropping it needs a comparison with the automatic merge result.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/commit.py",
+      "line": 348
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3342,
+    "commit": "a60246f",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-02T02:53:08Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "its own recommendation: leave it unless it recurs; it is a warning that refuses nothing, and dropping it needs a comparison with the automatic merge"
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:53:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T18:12:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-02T02:53:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "its own recommendation: leave it unless it recurs; it is a warning that refuses nothing, and dropping it needs a comparison with the automatic merge"
+      },
+      "why": "its own recommendation: leave it unless it recurs; it is a warning that refuses nothing, and dropping it needs a comparison with the automatic merge"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "id": "20261227-ba24c797",
+  "title": "Report mold standard never mentions the session-size sub-section of the mold",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "Authors relying on the standard do not learn that the mold carries a session-size line, so a command body can omit or reinvent it.",
+  "recommendation": "Add a short citation of the session-size sub-section to the standard through a documentation task that lists the file in its scope.",
+  "where": [
+    {
+      "path": "docs/standards/architecture/report-mold.md",
+      "line": 0
+    },
+    {
+      "path": "quenching/references/specs-develop/report-mold.md",
+      "line": 110
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 1631,
+    "commit": null,
+    "key": "import:1631:1bafe8125d95"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:25:28Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

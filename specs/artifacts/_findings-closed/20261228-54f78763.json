@@ -1,0 +1,104 @@
+{
+  "id": "20261228-54f78763",
+  "title": "The PO command of Entregas does not escape or identify the delivery",
+  "severity": "medium",
+  "effect": "Text in a name reads as extra instructions to the agent that receives the paste, and two milestones of one name give the same request",
+  "recommendation": "Put the id in the request and take the quotes out of the name",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+      "line": 246
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/entregas.py",
+      "line": 171
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3277,
+    "commit": "8a0c1ac92e",
+    "key": null
+  },
+  "repro": {
+    "command": "name a milestone with a closing quote and more text, and two others with the same name; simulate?milestone=<id>&add=1",
+    "output": "the text after the quote stands outside the name; the two requests are identical"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T19:05:07Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "the PO request names a delivery by its id alone, PR 1743",
+    "proof": {
+      "spec": 3297
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T18:00:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:00:11Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:22:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3297
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:05:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3297
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T19:05:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "the PO request names a delivery by its id alone, PR 1743",
+        "proof": {
+          "spec": 3297
+        }
+      },
+      "why": "the PO request names a delivery by its id alone, PR 1743"
+    }
+  ]
+}

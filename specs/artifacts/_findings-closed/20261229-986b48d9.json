@@ -1,0 +1,121 @@
+{
+  "id": "20261229-986b48d9",
+  "title": "A stacked pull request merged inside another spec's branch is not counted as a part of its own spec",
+  "severity": "medium",
+  "effect": "Under selective, plan/104-b merged into plan/105-a gives one row, 105, that does not name 104: the released stamp of 104 passes while the primary lacks its commits; undone reads only the innermost merge",
+  "recommendation": "Add what the merges inside an entry name to the alsoNames of its row",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/inventory.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3330,
+    "commit": "2b845949b5f106089ea28c105a37a3a606c840bf",
+    "key": null
+  },
+  "repro": {
+    "command": "cq git inventory after merging plan/104-b into plan/105-a and that into develop",
+    "output": "specs: 105 with 2 commits, alsoNames: []"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:19Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Accepted limit: spec 3336 went back to the narrower check by the person's decision, and branching.md already says a squash and a merge inside the merged branch are not read"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T04:06:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T03:44:06Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T04:06:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3331
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T04:54:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T04:06:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3331
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3331
+        },
+        "at": "2026-12-29T04:54:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    },
+    {
+      "at": "2026-12-29T07:30:44Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3331
+        },
+        "at": "2026-12-29T04:54:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-29T07:30:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+      },
+      "why": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+    },
+    {
+      "at": "2026-12-29T14:50:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T07:30:44Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "3336 reverted 3331, which had fixed it: true again on develop, by the decision of the person"
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Accepted limit: spec 3336 went back to the narrower check by the person's decision, and branching.md already says a squash and a merge inside the merged branch are not read"
+      },
+      "why": "Accepted limit: spec 3336 went back to the narrower check by the person's decision, and branching.md already says a squash and a merge inside the merged branch are not read"
+    }
+  ]
+}

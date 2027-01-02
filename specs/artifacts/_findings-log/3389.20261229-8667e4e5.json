@@ -1,0 +1,75 @@
+{
+  "id": "20261229-8667e4e5",
+  "title": "leak check: the error for a staged file git cannot read names the path unmasked",
+  "severity": "low",
+  "effect": "A file name holding a secret of a shape with no provider prefix, or a term of the private list, is printed whole in the line saying leaks were not judged",
+  "recommendation": "Pass the path of that error through masked_name",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3338,
+    "commit": "a67d26af4aba9620b23f72854694e38b7146023d",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3389
+    },
+    "at": "2027-01-01T10:28:02Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T17:22:56Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3389
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T10:28:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T08:29:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3389
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3389
+        },
+        "at": "2027-01-01T10:28:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

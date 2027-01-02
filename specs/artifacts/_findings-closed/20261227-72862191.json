@@ -1,0 +1,53 @@
+{
+  "id": "20261227-72862191",
+  "title": "Committed brand-pack copy keeps secondary color components that differ from the source",
+  "severity": "low",
+  "theme": "deploy",
+  "effect": "The installed copy's numeric components for the secondary color disagree with its own hex value and with the source pack, so anyone reading that copy gets a different color.",
+  "recommendation": "Refresh the copy from the source pack, or remove it from version control if this repository does not install the design module.",
+  "where": [
+    {
+      "path": ".agents/quenching/assets/design/brand-pack/.design/tokens.json",
+      "line": 84
+    },
+    {
+      "path": "quenching/assets/design/brand-pack/.design/tokens.json",
+      "line": 84
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2983,
+    "commit": null,
+    "key": "import:2983:f3509ac0587c"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:43Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:43Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:33Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:43Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+      },
+      "why": "Cost over gain: a wording, a placement or an informative line; no answer that decides anything is wrong."
+    }
+  ]
+}

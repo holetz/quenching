@@ -1,0 +1,53 @@
+{
+  "id": "20261227-a45ca52f",
+  "title": "Bridge copies skill content through a source link that points outside the repository",
+  "severity": "low",
+  "theme": "components",
+  "effect": "In a repository whose skills source is, or contains, a link to an outside folder, files from that folder are duplicated into the Claude skills tree, where they may be committed unintentionally.",
+  "recommendation": "Check that each source file resolves inside the repository before copying, and refuse with the path of the offending link otherwise.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/bridge.py",
+      "line": 123
+    },
+    {
+      "path": "quenching/assets/bin/quenching/components/commands/bridge.py",
+      "line": 196
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2990,
+    "commit": null,
+    "key": "import:2990:e66ab900f9a9"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "id": "20261227-c7e51e95",
+  "title": "A lost configuration file below the git top raises no refusal",
+  "severity": "low",
+  "effect": "With the configuration folder below the git top, deleting a tracked quenching.json that restricts writes drops its role policy in silence: find_repo_root falls back to the top, which HEAD holds no file for",
+  "recommendation": "Look for a configuration HEAD tracks from the asked folder up to the git top before falling back",
+  "source": {
+    "stage": "build",
+    "spec": 3212,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3337
+    },
+    "at": "2026-12-29T17:16:55Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:44:23Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T15:40:15Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3337,
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T17:16:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:23Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3337,
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3337
+        },
+        "at": "2026-12-29T17:16:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

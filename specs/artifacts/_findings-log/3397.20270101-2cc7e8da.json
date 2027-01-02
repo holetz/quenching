@@ -1,0 +1,104 @@
+{
+  "id": "20270101-2cc7e8da",
+  "title": "The .env rule takes the searched text for a file when an option with a value comes first",
+  "severity": "low",
+  "effect": "An agent that searches the source for the text .env is refused although no such file is named.",
+  "recommendation": "Add the options that take a value to the tables: -j -d --type --type-not --sort --color --max-depth --max-columns --threads --exclude-from --binary-files --label",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 91
+    },
+    {
+      "path": "integrations/opencode-guard/src/judge.ts",
+      "line": 537
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3385,
+    "commit": "733e4dd2ec78c6f87d7a9e6277cfb5d151620640",
+    "key": null
+  },
+  "repro": {
+    "command": "decide and judgeShell on: rg -j 4 '.env' src ; rg --type py '.env' src ; grep -rn --exclude-from .gitignore '.env' .",
+    "output": "allow on 8aa90eb26a, deny on 733e4dd2ec, for each one"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3397
+    },
+    "at": "2027-01-01T14:05:11Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:35:09Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T08:34:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T08:35:09Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3394
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T10:41:25Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T08:35:09Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3394
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T10:41:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3397
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T14:05:11Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T10:41:25Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3397
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3397
+        },
+        "at": "2027-01-01T14:05:11Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

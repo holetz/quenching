@@ -1,0 +1,104 @@
+{
+  "id": "20261229-4c9402c6",
+  "title": "On the runner route the approval question does not say that the approval was revoked",
+  "severity": "low",
+  "effect": "via-runner.md goes from step 1 to the recap and only step 2 reads revoked, so a person approves again without seeing who revoked it or why, and the build starts",
+  "recommendation": "The recap's opening check reads revoked and shows its date, author and reason before the question",
+  "where": [
+    {
+      "path": "quenching/skills/quenching-specs/references/specs-execute/via-runner.md",
+      "line": 9
+    },
+    {
+      "path": "quenching/skills/quenching-specs/references/specs-execute/step-3b-recap.md",
+      "line": 7
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3312,
+    "commit": "5f1a1898f04e72f61659005a108b0cddd58b1072",
+    "key": null
+  },
+  "repro": {
+    "command": "grep -c revoked on the four step files; approve, revoke, status, approve",
+    "output": "0 in via-runner, step-3 and step-3b; after approving again rc 0 and revoked None"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3322
+    },
+    "at": "2026-12-29T01:01:48Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T00:24:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:24:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T00:24:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3320
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:37:36Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T00:24:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3320
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T01:01:48Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T00:37:36Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3322
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3322
+        },
+        "at": "2026-12-29T01:01:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

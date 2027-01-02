@@ -1,0 +1,79 @@
+{
+  "id": "20261228-aeb68a94",
+  "title": "The remedy of a hook refusal of the promotion leads to another refusal",
+  "severity": "medium",
+  "effect": "Whoever follows the instruction does not resume the promotion",
+  "recommendation": "Give the declaring commit its own remedy: commit the fix, then --resume",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/promotion.py",
+      "line": 223
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3286,
+    "commit": "decf7d031f",
+    "key": null
+  },
+  "repro": {
+    "command": "a pre-commit hook refuses the empty commit; stage the fix; --resume",
+    "output": "git-promotion-hook-refused, then git-promotion-dirty"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T19:40:52Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The declaring commit has its own remedy: commit the fix, then --resume (test_the_remedy_of_a_refused_declaration_resumes_the_promotion), PR 1745",
+    "proof": {
+      "spec": 3299
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T19:10:19Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:09:38Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3299
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T19:40:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T19:10:19Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3299
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T19:40:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The declaring commit has its own remedy: commit the fix, then --resume (test_the_remedy_of_a_refused_declaration_resumes_the_promotion), PR 1745",
+        "proof": {
+          "spec": 3299
+        }
+      },
+      "why": "The declaring commit has its own remedy: commit the fix, then --resume (test_the_remedy_of_a_refused_declaration_resumes_the_promotion), PR 1745"
+    }
+  ]
+}

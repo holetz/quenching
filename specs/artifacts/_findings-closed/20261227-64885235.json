@@ -1,0 +1,53 @@
+{
+  "id": "20261227-64885235",
+  "title": "Delivery audit misses a checkout brought in by a step-list parameter in Azure pipelines",
+  "severity": "low",
+  "theme": "delivery",
+  "effect": "A job whose steps arrive through a parameter expression, with no template key, may disable the source checkout there. The audit still counts the job as having the code, so pipeline owners get no checkout warning.",
+  "recommendation": "Treat an unexpanded parameter expression in a steps list as unknown checkout provenance, as is already done for unreadable step templates, and cover it with a test.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/delivery/inventory.py",
+      "line": 221
+    },
+    {
+      "path": "quenching/assets/bin/quenching/delivery/inventory.py",
+      "line": 269
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2820,
+    "commit": null,
+    "key": "import:2820:091e2acf73c3"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:28:59Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "id": "20261227-dab03933",
+  "title": "pf-skip-tool does not know that a package may install a binary under another name",
+  "severity": "low",
+  "effect": "a target whose CI installs the package by its package name, without naming the binary, gets a warning although the tool is there",
+  "recommendation": "measure in targets before adding any alias list; the owner can name the binary in the CI file",
+  "source": {
+    "stage": "build",
+    "spec": 3148,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T00:22:34Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+      },
+      "why": "A small cost or estimate drift with no complaint from real use: reopen with a measurement if it shows"
+    }
+  ]
+}

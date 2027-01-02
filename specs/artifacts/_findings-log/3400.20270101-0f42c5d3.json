@@ -1,0 +1,69 @@
+{
+  "id": "20270101-0f42c5d3",
+  "title": "An agent can still write specs.credential by editing the user configuration file with its own editor",
+  "severity": "medium",
+  "effect": "The refusal of cq does not stop a hand edit, so a host no person read could receive the password.",
+  "recommendation": "Refuse a write of the user configuration file of quenching in both guards",
+  "source": {
+    "stage": "session",
+    "spec": 3399,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3400
+    },
+    "at": "2027-01-01T15:20:46Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-01T11:50:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T11:12:12Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T11:50:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3400
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T15:20:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T11:50:22Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3400
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3400
+        },
+        "at": "2027-01-01T15:20:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

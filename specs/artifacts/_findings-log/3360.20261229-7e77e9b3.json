@@ -1,0 +1,83 @@
+{
+  "id": "20261229-7e77e9b3",
+  "title": "With an unwritable .quenching in the primary checkout, worktree acquire calls a free slot held",
+  "severity": "low",
+  "effect": "Regression of 3342 against 14.3.0: exit 2 says all slots are held and sends the person after a holder that does not exist; the folder is never named",
+  "recommendation": "Refuse with the folder and the error of the system",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/slots.py",
+      "line": 520
+    },
+    {
+      "path": "quenching/assets/bin/quenching/git/slots.py",
+      "line": 884
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3357,
+    "commit": "5d0154835d41be5bb147d85abf66e6881d1a68c1",
+    "key": null
+  },
+  "repro": {
+    "command": "one slot, released, with .quenching/n.md in it; chmod 555 the primary's .quenching; acquire another branch",
+    "output": "develop: exit 2 git-worktree-slots-full; 14.3.0: exit 0, slot reused"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3360
+    },
+    "at": "2026-12-29T20:36:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T20:19:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T20:18:48Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T20:19:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3360
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:36:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T20:19:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3360
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3360
+        },
+        "at": "2026-12-29T20:36:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "id": "20261229-e764b955",
+  "title": "Right after a revocation another clone still answers that the approval stands, for up to 30 seconds",
+  "severity": "low",
+  "effect": "The refusal says to read the spec again; within the 30 s of the cache status and record approved answer from the old copy with exit 0, so the person believes they approved again and never sees the reason. No build starts: the claim fetches and refuses",
+  "recommendation": "Judge the write-once answer of approved on read_spec_fetched, and mark the cache as old when sp-record-revoking is answered",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/fields.py",
+      "line": 722
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 81
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3322,
+    "commit": "99963a6533c1775228dac6362137a8fb266ab98f",
+    "key": null
+  },
+  "repro": {
+    "command": "clone A revokes; clone B records approved during it, then again as soon as A ends",
+    "output": "rc 2 sp-record-revoking, then rc 0 with the old approval while the remote holds revoked"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3386
+    },
+    "at": "2027-01-02T02:40:12Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:45:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T01:05:09Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T14:45:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": "repair/3322-99963a6",
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:12:39Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T14:45:12Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": "repair/3322-99963a6",
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-29T20:12:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3359
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T07:12:00Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-29T20:12:39Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3359
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-01T07:12:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3386
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T02:40:12Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-01T07:12:00Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3386
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3386
+        },
+        "at": "2027-01-02T02:40:12Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

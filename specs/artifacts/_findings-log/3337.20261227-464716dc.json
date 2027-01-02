@@ -1,0 +1,78 @@
+{
+  "id": "20261227-464716dc",
+  "title": "The identity allowlist of a lost quenching.json that HEAD still tracks is dropped in silence",
+  "severity": "low",
+  "theme": "identity",
+  "effect": "With the configuration file gone from the working tree and still tracked by HEAD, the identity check counts it as absent and exits 0, so a commit with an outside email passes with nothing judged",
+  "recommendation": "Refuse in the identity check when HEAD tracks the file and it declares a list, naming git restore <file>, as the role policy does for 20261226-023651b1",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/identity.py",
+      "line": 62
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3204,
+    "commit": null,
+    "key": "3204-lost-file-drops-allowlist"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3337
+    },
+    "at": "2026-12-29T17:16:55Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:44:18Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T15:13:50Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3337,
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T17:16:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:44:18Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3337,
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3337
+        },
+        "at": "2026-12-29T17:16:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

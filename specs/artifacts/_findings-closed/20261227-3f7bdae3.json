@@ -1,0 +1,53 @@
+{
+  "id": "20261227-3f7bdae3",
+  "title": "Portal loan can cache a status answer whose pending state is unknown",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "If git fails to answer about unsent writes during a status read, portal users may keep seeing an unknown pending state until the store refs move, even after git recovers.",
+  "recommendation": "Flag the answer as a refused store read when the pending state cannot be determined, or skip caching any answer that reports it as unknown.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/store_loan.py",
+      "line": 307
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+      "line": 861
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2819,
+    "commit": null,
+    "key": "import:2819:d6b68e88a770"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:28:59Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+      },
+      "why": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "id": "20261227-9d4a8bdb",
+  "title": "On a repository with no origin remote the 3127 and 3131 upgrade actions stay recorded as unknown",
+  "severity": "low",
+  "effect": "Such a target carries two pending upgrade actions that no deploy can settle, because their checks exit 2 without a spec store",
+  "recommendation": "Answer not applicable from those checks when there is no origin",
+  "source": {
+    "stage": "build",
+    "spec": 3219,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T18:08:06Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "does not reproduce on develop at 861cdec1ce: the checks of 3127 and 3131 exit 0 with no remote, since 3325; evidence in the Design of 3346"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:50:08Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3346
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T18:07:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3346
+      },
+      "to": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T18:07:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was abandoned"
+    },
+    {
+      "at": "2026-12-29T18:08:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T18:07:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T18:08:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "does not reproduce on develop at 861cdec1ce: the checks of 3127 and 3131 exit 0 with no remote, since 3325; evidence in the Design of 3346"
+      },
+      "why": "does not reproduce on develop at 861cdec1ce: the checks of 3127 and 3131 exit 0 with no remote, since 3325; evidence in the Design of 3346"
+    }
+  ]
+}

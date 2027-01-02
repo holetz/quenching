@@ -1,0 +1,117 @@
+{
+  "id": "20261227-8131a68a",
+  "title": "An upgrade action cannot check for one configuration key, so it stays pending on unrelated config check findings",
+  "severity": "low",
+  "effect": "A target that never declared the removed key keeps the action pending while config check reports a missing seeded key, another unknown key or a malformed tag",
+  "recommendation": "Give the checks a read verb that answers for one key, and use it in 3177-guidance-develop",
+  "where": [
+    {
+      "path": "quenching/assets/upgrades/3177-guidance-develop.json",
+      "line": 5
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3177,
+    "commit": "aac0c53d3ceb1866ff28820120626fd3b6262762",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:14:03Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "an action asks about one key with cq config check <key>, and settles on a 13.1.0 target",
+    "proof": {
+      "spec": 3219
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:16:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T01:22:24Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3216
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:23:24Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T16:16:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3216
+      },
+      "to": {
+        "state": "open",
+        "at": "2026-12-27T16:23:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "It leaves 3216: a new spec of epic 3146 repairs it, together with related gaps"
+      },
+      "why": "It leaves 3216: a new spec of epic 3146 repairs it, together with related gaps"
+    },
+    {
+      "at": "2026-12-27T16:37:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:23:24Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "It leaves 3216: a new spec of epic 3146 repairs it, together with related gaps"
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:37:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3219
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:14:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:37:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3219
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:14:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "an action asks about one key with cq config check <key>, and settles on a 13.1.0 target",
+        "proof": {
+          "spec": 3219
+        }
+      },
+      "why": "an action asks about one key with cq config check <key>, and settles on a 13.1.0 target"
+    }
+  ]
+}

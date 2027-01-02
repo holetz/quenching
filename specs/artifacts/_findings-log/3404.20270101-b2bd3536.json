@@ -1,0 +1,79 @@
+{
+  "id": "20270101-b2bd3536",
+  "title": "A clone whose origin names the same repository by another host address can no longer write",
+  "severity": "medium",
+  "effect": "Who reaches the host by ssh on port 443, or by www, loses every write to the store; accepting that address locks out the clones with the usual one.",
+  "recommendation": "Warn when only the host differs, as for an ssh alias, and refuse when the path does",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/members.py",
+      "line": 231
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3382,
+    "commit": "c7c76b8117287ffd4f1327930c9df8943ae59fff",
+    "key": null
+  },
+  "repro": {
+    "command": "registered from https://github.com/acme/hh.git; origin by ssh on ssh.github.com port 443, path acme/hh.git; cq specs new D",
+    "output": "was registered from github.com/acme/hh and origin here is ssh.github.com/acme/hh: nothing was written, rc 2"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-01T19:15:52Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "only the path of origin tells two repositories apart, and the rename works from shape 1, PR 1838",
+    "proof": {
+      "spec": 3404
+    }
+  },
+  "history": [
+    {
+      "at": "2027-01-01T18:11:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T18:11:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2027-01-01T18:11:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3404
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-01T19:15:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2027-01-01T18:11:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3404
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-01T19:15:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "only the path of origin tells two repositories apart, and the rename works from shape 1, PR 1838",
+        "proof": {
+          "spec": 3404
+        }
+      },
+      "why": "only the path of origin tells two repositories apart, and the rename works from shape 1, PR 1838"
+    }
+  ]
+}

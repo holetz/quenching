@@ -1,0 +1,80 @@
+{
+  "id": "20261227-8c635e98",
+  "title": "write_specs docstring claims triage writes priorities in one batch",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "The triage flow records one priority per spec, so a maintainer trusting the docstring would expect an all-or-nothing write that does not happen.",
+  "recommendation": "Reword the docstring to stop naming triage as the batch caller, or give triage a batched record write if a single atomic write is wanted.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/git.py",
+      "line": 1533
+    },
+    {
+      "path": "quenching/skills/quenching-specs/references/triage.md",
+      "line": 132
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2123,
+    "commit": null,
+    "key": "import:2123:0142a05f3a26"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:41:08Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

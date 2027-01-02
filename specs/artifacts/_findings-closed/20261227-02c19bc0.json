@@ -1,0 +1,53 @@
+{
+  "id": "20261227-02c19bc0",
+  "title": "Worktree check in the after-task hook step needs git 2.31",
+  "severity": "low",
+  "theme": "git",
+  "effect": "On git 2.30 the two rev-parse outputs can differ in a subfolder of the primary checkout, so a run treats it as a worktree and skips the hook.",
+  "recommendation": "Reword the step to compare resolved directories without --path-format, and update the test that pins the current command text.",
+  "where": [
+    {
+      "path": "quenching/skills/quenching-specs/references/specs-execute/step-5g-after-task-hook.md",
+      "line": 10
+    },
+    {
+      "path": "quenching/tests/test_specs_execute.py",
+      "line": 267
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2582,
+    "commit": null,
+    "key": "import:2582:ec413372c198"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:26Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:26Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:40:26Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:26Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+      },
+      "why": "Cost over gain: it needs a rare input or setup (a broken link, an odd encoding, an old git, a race in the same second), and no work is lost."
+    }
+  ]
+}

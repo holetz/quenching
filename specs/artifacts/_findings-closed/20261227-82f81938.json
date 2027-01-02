@@ -1,0 +1,75 @@
+{
+  "id": "20261227-82f81938",
+  "title": "A claim id is not normalised, so 0042 and 42 hold two different leases",
+  "severity": "low",
+  "effect": "A build reserved under a zero-padded id does not stop a revocation or another machine's build of the same spec",
+  "recommendation": "Normalise a numeric claim id in commands/claim.py before it names the ref",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/claim.py",
+      "line": 68
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3200,
+    "commit": "16dbc42",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:24:42Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "A claim id is one lease whatever zeros pad it; an older cq still writes padded ids, an accepted race",
+    "proof": {
+      "spec": 3210
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T14:37:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:15:32Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-27T14:37:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:24:42Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-27T14:37:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3210
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:24:42Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "A claim id is one lease whatever zeros pad it; an older cq still writes padded ids, an accepted race",
+        "proof": {
+          "spec": 3210
+        }
+      },
+      "why": "A claim id is one lease whatever zeros pad it; an older cq still writes padded ids, an accepted race"
+    }
+  ]
+}

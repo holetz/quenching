@@ -1,0 +1,79 @@
+{
+  "id": "20270101-8d42f9ce",
+  "title": "prepare --reader accepts a role that already reads the base tables",
+  "severity": "low",
+  "effect": "The answer says that the role reads the views, without --with-texts, while it goes on reading every text by the tables.",
+  "recommendation": "Look at the read rights of the role too, and name what it already reaches",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/database.py",
+      "line": 170
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3381,
+    "commit": "c7c76b8117287ffd4f1327930c9df8943ae59fff",
+    "key": null
+  },
+  "repro": {
+    "command": "grant select on quenching.spec_section to dash; cq specs database prepare --reader dash --write",
+    "output": "dash reads the views; select from quenching.spec_section as dash gives 37 rows"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3414
+    },
+    "at": "2027-01-02T07:17:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T18:11:23Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:17:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3414
+        },
+        "at": "2027-01-02T07:17:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

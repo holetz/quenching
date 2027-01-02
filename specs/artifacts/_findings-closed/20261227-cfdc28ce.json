@@ -1,0 +1,80 @@
+{
+  "id": "20261227-cfdc28ce",
+  "title": "GitHub and Azure backend refusals quote CLI error output without path normalisation",
+  "severity": "low",
+  "theme": "leak",
+  "effect": "Local filesystem paths printed by gh or az can reach messages that get copied into specs, logs or reports, exposing details of the user's machine.",
+  "recommendation": "Pass the quoted CLI text through the same path normalisation and credential stripping that the git store applies.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/github.py",
+      "line": 194
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/azure.py",
+      "line": 222
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2825,
+    "commit": null,
+    "key": "import:2825:18a57915bb9f"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:51:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "gh and az refusals already pass the quoted CLI text through shown_error (credentials and home path)",
+    "proof": {
+      "commit": "76aae909f2076cfeb3fe4b088f3234b37fb2cfbf"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:45:46Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:20Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:51:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:45:46Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3220
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:51:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "gh and az refusals already pass the quoted CLI text through shown_error (credentials and home path)",
+        "proof": {
+          "commit": "76aae909f2076cfeb3fe4b088f3234b37fb2cfbf"
+        }
+      },
+      "why": "gh and az refusals already pass the quoted CLI text through shown_error (credentials and home path)"
+    }
+  ]
+}

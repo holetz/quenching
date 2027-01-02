@@ -1,0 +1,76 @@
+{
+  "id": "20261227-ad64b86a",
+  "title": "The leak test of the portal stops four writes before they reach the remote",
+  "severity": "low",
+  "theme": "tests",
+  "effect": "For capture, note, epic-team and rank, test_portal_no_leak.py asserts an input or lookup refusal and never exercises the failing remote; a later leak on that path would pass. A verifier probed it by hand and found none.",
+  "recommendation": "Send those four writes also with valid bodies and the marker remote unreachable, and look for the marker in the answer.",
+  "where": [
+    {
+      "path": "quenching/tests/test_portal_no_leak.py",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3150,
+    "commit": "36c29a3ef4641ddaf0e9a6e6c3b5c19900d12719",
+    "key": "3150-leak-test-four-writes"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:02:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected by spec 3214, merged in #1668",
+    "proof": {
+      "spec": 3214
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:33:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:20:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:33:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3214
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:02:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:33:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3214
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:02:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected by spec 3214, merged in #1668",
+        "proof": {
+          "spec": 3214
+        }
+      },
+      "why": "corrected by spec 3214, merged in #1668"
+    }
+  ]
+}

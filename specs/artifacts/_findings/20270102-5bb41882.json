@@ -1,0 +1,30 @@
+{
+  "id": "20270102-5bb41882",
+  "title": "A line break in the name of a folder splits the list of worktrees that a release reads",
+  "severity": "low",
+  "effect": "The line given to a person may name another folder; older than spec 3420.",
+  "recommendation": "Read git worktree list --porcelain with -z",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/git/release.py",
+      "line": 202
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3416,
+    "commit": "7c5cb851690dc35cda3a426bcd65fdc820d475f2",
+    "key": null
+  },
+  "repro": {
+    "command": "a folder named a, two line breaks, worktree /x/evil; cq git release status",
+    "output": "cd /x/evil in the line"
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T06:46:46Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

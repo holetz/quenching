@@ -1,0 +1,92 @@
+{
+  "id": "20261227-4ca1f068",
+  "title": "Front, waiting, single-spec next and status ignore a block inherited from a composite",
+  "severity": "medium",
+  "theme": "specs",
+  "effect": "A story held by a blocked composite can be offered or shown as ready by these views while the set listings treat it as blocked, so work may start on it.",
+  "recommendation": "Use the same composite block lookup the set listings use in these four reads, and name the holder in the answer.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/next.py",
+      "line": 376
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/next.py",
+      "line": 513
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/waiting.py",
+      "line": 58
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+      "line": 531
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/runset.py",
+      "line": 62
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2927,
+    "commit": null,
+    "key": "import:2927:6d91714cc814"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T16:55:05Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "one shared rule (steps.inherited_blocks) now answers for next, status, list, waiting and the composite views",
+    "proof": {
+      "commit": "5713297ed6270d3c07befce5297a7604141786f0"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:35Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3224
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:55:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3224
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T16:55:05Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "one shared rule (steps.inherited_blocks) now answers for next, status, list, waiting and the composite views",
+        "proof": {
+          "commit": "5713297ed6270d3c07befce5297a7604141786f0"
+        }
+      },
+      "why": "one shared rule (steps.inherited_blocks) now answers for next, status, list, waiting and the composite views"
+    }
+  ]
+}

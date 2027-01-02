@@ -1,0 +1,30 @@
+{
+  "id": "20270102-346fe5ff",
+  "title": "A notes file of very many short lines passes the dry run and cannot move to Postgres",
+  "severity": "low",
+  "effect": "2,500,000 short lines (206 MB) under the 268,000,000-byte limit: as shipped --write hits the 120 s limit and rolls back, nothing kept; with the time limit raised the read-back fails as too large, the copy stays in `receiving` and every later move with that repository name gives the same error. Git stays in force. 1,500,000 short lines (123 MB) move. Same on develop.",
+  "recommendation": "A recorded limit (3415, D1 = A). To move: split the file on the `quenching` branch, give `specs.store.postgres.repository` a new name, prepare it with --share and move; the old copy cannot be renamed by `cq`.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/postgres.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3415,
+    "commit": "06a77455e0a71bc20e9bb2ec5d897a640619a271",
+    "key": null
+  },
+  "repro": {
+    "command": "cq specs move-store --to postgres --write, with a notes file of 2,500,000 short lines",
+    "output": "total size of jsonb array elements exceeds the maximum of 268435455 bytes"
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T06:11:06Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

@@ -1,0 +1,48 @@
+{
+  "id": "20261227-9e621419",
+  "title": "Store-reading tests of the portal and the specs fail by test order in Gate light",
+  "severity": "medium",
+  "effect": "A PR's Gate light goes red on files it did not change: quadro, waiting and steps tests saw owner or priority records as absent, in a different set on each of two attempts, and passed alone on the base and the branch.",
+  "recommendation": "Find which earlier test of the same xdist worker leaves state behind (CI run 52037943713, part 2, seed = run id, attempts 1 and 2) and isolate it.",
+  "source": {
+    "stage": "build",
+    "spec": 3194,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T02:12:07Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed by spec 3198 (PR 1637): the test fixtures import the command modules before they patch, so no mock of the store survives in them",
+    "proof": {
+      "commit": "a2ee0348a184eca3d89991c4730a0c23dcf0f5bd"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T02:12:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T01:39:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T02:12:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed by spec 3198 (PR 1637): the test fixtures import the command modules before they patch, so no mock of the store survives in them",
+        "proof": {
+          "commit": "a2ee0348a184eca3d89991c4730a0c23dcf0f5bd"
+        }
+      },
+      "why": "Fixed by spec 3198 (PR 1637): the test fixtures import the command modules before they patch, so no mock of the store survives in them"
+    }
+  ]
+}

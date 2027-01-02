@@ -1,0 +1,117 @@
+{
+  "id": "20261228-04161298",
+  "title": "github_slug reads no repository from an ssh URL that names the port of ssh.github.com",
+  "severity": "low",
+  "effect": "A repository whose origin is the ssh URL form with port 443 gets an empty slug from common.remote.github_slug in every caller other than the portal commit link, which strips the port itself.",
+  "recommendation": "Read the path of a URL-form remote with urlsplit in github_slug.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/remote.py",
+      "line": 8
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3035,
+    "commit": "ff497cc9d3bdaf07c2777afe18eb0a3369af955b",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3358
+    },
+    "at": "2026-12-29T19:19:30Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:14Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T12:14:02Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3346
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T18:07:58Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:14Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3346
+      },
+      "to": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T18:07:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was abandoned"
+    },
+    {
+      "at": "2026-12-29T18:08:02Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "reason": "the spec that took it was abandoned",
+        "at": "2026-12-29T18:07:58Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T18:08:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3358
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:19:30Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T18:08:02Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3358
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3358
+        },
+        "at": "2026-12-29T19:19:30Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

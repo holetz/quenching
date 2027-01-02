@@ -1,0 +1,140 @@
+{
+  "id": "20261227-c5e9a764",
+  "title": "Milestone and project scope stops at an abandoned sub-epic",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Stories listed only under an abandoned sub-epic drop out of the scope view while completion still counts through it, so the two can disagree for planners.",
+  "recommendation": "Decide whether scope should pass abandoned epics as completion does, then align the levels used in the walk or document the difference.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/milestone_scope.py",
+      "line": 112
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/milestone_scope.py",
+      "line": 68
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2860,
+    "commit": null,
+    "key": "import:2860:23872c31513b"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3341
+    },
+    "at": "2026-12-29T19:41:52Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:46:20Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:26:37Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3224
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T16:55:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:46:20Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3224
+      },
+      "to": {
+        "state": "waiting",
+        "at": "2026-12-27T16:55:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "question": {
+          "text": "Should the milestone and project scope walk through an abandoned sub-epic, as completeness does? Passing it makes next offer stories that next --epic leaves out today as 'list it in a live feature or abandon it'.",
+          "options": [
+            "Pass abandoned epics in the scope, as for abandoned features",
+            "Keep the scope as it is and document the difference in management-model"
+          ],
+          "recommended": 1
+        }
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T14:50:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "waiting",
+        "at": "2026-12-27T16:55:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "question": {
+          "text": "Should the milestone and project scope walk through an abandoned sub-epic, as completeness does? Passing it makes next offer stories that next --epic leaves out today as 'list it in a live feature or abandon it'.",
+          "options": [
+            "Pass abandoned epics in the scope, as for abandoned features",
+            "Keep the scope as it is and document the difference in management-model"
+          ],
+          "recommended": 1
+        }
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341,
+        "answer": "Pass abandoned epics in the scope, as for abandoned features",
+        "via": "human-in-context"
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T19:41:52Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:50:52Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3341,
+        "answer": "Pass abandoned epics in the scope, as for abandoned features",
+        "via": "human-in-context"
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3341
+        },
+        "at": "2026-12-29T19:41:52Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

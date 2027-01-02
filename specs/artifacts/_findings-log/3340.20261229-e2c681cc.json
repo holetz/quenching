@@ -1,0 +1,79 @@
+{
+  "id": "20261229-e2c681cc",
+  "title": "With Mostrar fechados on, one unreadable file of the log makes every count of the findings screen a floor",
+  "severity": "low",
+  "effect": "Abertos and Esperam uma pessoa read ao menos N though the open list was read whole",
+  "recommendation": "Keep the unreadable ids of the log apart in the closed read too",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/tarefas/findings.js",
+      "line": 112
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3309,
+    "commit": "53daf28a9c",
+    "key": null
+  },
+  "repro": {
+    "command": "2 open findings, a third in an open spec with its log file damaged, #/tarefas/achados/closed=1",
+    "output": "ao menos 2, ao menos 1, ?, ? (base 8935a97a40 and 53daf28a9c)"
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3340
+    },
+    "at": "2026-12-29T20:12:07Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:49:37Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-29T00:01:11Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T20:12:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-29T14:49:37Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3340
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3340
+        },
+        "at": "2026-12-29T20:12:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

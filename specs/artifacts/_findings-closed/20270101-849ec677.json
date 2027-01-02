@@ -1,0 +1,48 @@
+{
+  "id": "20270101-849ec677",
+  "title": "A local push passes unasked through symlinks deeper inside the destination's refs or objects",
+  "severity": "low",
+  "effect": "A destination built on purpose can make an unasked push write refs or objects into another repository on the same disk.",
+  "recommendation": "The security review decides whether the guard walks refs and objects for links or accepts the residual.",
+  "where": [
+    {
+      "path": "quenching/assets/hooks/guard-shell.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3354,
+    "commit": "9f3d721d93d8ee917e78fcb980826ed05bdb2418",
+    "key": null
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2027-01-01T08:29:28Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "about the local-push allowance of spec 3354, closed on 2027-01-01 with nothing merged: develop asks before every push"
+  },
+  "history": [
+    {
+      "at": "2027-01-01T08:29:28Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T07:53:57Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2027-01-01T08:29:28Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "about the local-push allowance of spec 3354, closed on 2027-01-01 with nothing merged: develop asks before every push"
+      },
+      "why": "about the local-push allowance of spec 3354, closed on 2027-01-01 with nothing merged: develop asks before every push"
+    }
+  ]
+}

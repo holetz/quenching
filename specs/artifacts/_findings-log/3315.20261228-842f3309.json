@@ -1,0 +1,75 @@
+{
+  "id": "20261228-842f3309",
+  "title": "The bulk project picker of the Portfólio still offers every project, inherited ones included",
+  "severity": "low",
+  "effect": "With several specs selected on the Portfólio a person can link directly a project the specs already inherit; 3301 corrected the Board and the single dialog",
+  "recommendation": "Use in portfolio.js the marking 3301 gave the bulk dialog of the Board",
+  "where": [
+    {
+      "path": "quenching/assets/portal/shell/screens/portfolio.js",
+      "line": 166
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3301,
+    "commit": "c03c3f0",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3315
+    },
+    "at": "2026-12-29T00:09:55Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:51Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T19:51:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-29T00:09:55Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T23:42:51Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3315
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3315
+        },
+        "at": "2026-12-29T00:09:55Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

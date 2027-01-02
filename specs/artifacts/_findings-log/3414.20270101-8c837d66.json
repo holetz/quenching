@@ -1,0 +1,75 @@
+{
+  "id": "20270101-8c837d66",
+  "title": "database prepare proposes `_git/<repo>` as the repository name for an Azure Repos origin",
+  "severity": "low",
+  "effect": "A person on Azure who copies the proposal registers the repository under a name that says nothing of the organization or project",
+  "recommendation": "Propose <project>/<repo> from the Azure forms that members.origin_identity already reads",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/database.py",
+      "line": 58
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3382,
+    "commit": "e51d96b",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "outcome": "the spec that took it was delivered",
+    "proof": {
+      "spec": 3414
+    },
+    "at": "2027-01-02T07:17:22Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": [
+    {
+      "at": "2027-01-02T02:52:08Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-01T16:10:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T07:17:22Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T02:52:08Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3414
+      },
+      "to": {
+        "state": "resolved",
+        "outcome": "the spec that took it was delivered",
+        "proof": {
+          "spec": 3414
+        },
+        "at": "2027-01-02T07:17:22Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "why": "the spec that took it was delivered"
+    }
+  ]
+}

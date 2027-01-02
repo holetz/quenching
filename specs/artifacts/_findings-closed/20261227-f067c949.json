@@ -1,0 +1,53 @@
+{
+  "id": "20261227-f067c949",
+  "title": "status may still fetch another repository's store mirror for cross-repo members",
+  "severity": "low",
+  "theme": "specs",
+  "effect": "Reading a composite with owner/repo members can reach the network and be slowed or affected by a remote the caller did not expect.",
+  "recommendation": "Decide whether status should honour a mirror-only read for foreign members by default, or document that it may fetch.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/read.py",
+      "line": 597
+    },
+    {
+      "path": "quenching/assets/bin/quenching/specs/members.py",
+      "line": 212
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 2753,
+    "commit": null,
+    "key": "import:2753:48744536d574"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T16:47:47Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:47Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:29:05Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T16:47:47Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+      },
+      "why": "Cost over gain: the person is already told, or it heals at the next reading; no work is lost."
+    }
+  ]
+}

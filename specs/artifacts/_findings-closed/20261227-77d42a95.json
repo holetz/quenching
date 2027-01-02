@@ -1,0 +1,53 @@
+{
+  "id": "20261227-77d42a95",
+  "title": "The shipped hooks let a commit and a push through when the .agents/ folder is out of reach",
+  "severity": "low",
+  "theme": "identity",
+  "effect": "With .agents/ without read permission, or a dangling link, the shipped pre-commit and pre-push cannot reach their own code, which lives there, so the identity and leak checks do not run and the operation passes",
+  "recommendation": "Make both hooks refuse, or at least warn, when .agents exists and their code under it cannot be reached; a repository with no .agents stays as today; this changes behaviour",
+  "where": [
+    {
+      "path": "quenching/assets/githooks/pre-commit",
+      "line": 1
+    },
+    {
+      "path": "quenching/assets/githooks/pre-push",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3204,
+    "commit": "40834e159022d90e6563ec5c08725993ee03231b",
+    "key": "sec-3204-agents-unreachable"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-27T15:13:35Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "The hook change would protect nobody in the usual setup: with core.hooksPath inside .agents/, git itself cannot find the hook when the folder is out of reach and skips it, so the commit passes whatever the hook says (reproduced in scratch repositories, permission and dangling link)."
+  },
+  "history": [
+    {
+      "at": "2026-12-27T15:13:35Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:19:46Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-27T15:13:35Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "The hook change would protect nobody in the usual setup: with core.hooksPath inside .agents/, git itself cannot find the hook when the folder is out of reach and skips it, so the commit passes whatever the hook says (reproduced in scratch repositories, permission and dangling link)."
+      },
+      "why": "The hook change would protect nobody in the usual setup: with core.hooksPath inside .agents/, git itself cannot find the hook when the folder is out of reach and skips it, so the commit passes whatever the hook says (reproduced in scratch repositories, permission and dangling link)."
+    }
+  ]
+}

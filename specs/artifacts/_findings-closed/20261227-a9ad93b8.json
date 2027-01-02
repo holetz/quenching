@@ -1,0 +1,80 @@
+{
+  "id": "20261227-a9ad93b8",
+  "title": "Guidance covers PowerShell input encoding but not decoding of cq's UTF-8 output",
+  "severity": "low",
+  "theme": "docs",
+  "effect": "A Windows user who parses cq JSON in PowerShell can get accented text garbled and then record it back into a spec.",
+  "recommendation": "Document that the console output encoding must be set to UTF-8 before capturing cq output in PowerShell, next to the existing advice for piping input.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/granular.py",
+      "line": 217
+    },
+    {
+      "path": "quenching/assets/bin/cq",
+      "line": 434
+    }
+  ],
+  "source": {
+    "stage": "import",
+    "spec": 267,
+    "commit": null,
+    "key": "import:267:6d60bb1e6185"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T20:06:15Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "3229: the text says what the code does, or the dead code is gone",
+    "proof": {
+      "spec": 3229
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:47:03Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T16:35:07Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T20:06:15Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:47:03Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3229
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T20:06:15Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "3229: the text says what the code does, or the dead code is gone",
+        "proof": {
+          "spec": 3229
+        }
+      },
+      "why": "3229: the text says what the code does, or the dead code is gone"
+    }
+  ]
+}

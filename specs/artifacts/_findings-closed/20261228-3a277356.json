@@ -1,0 +1,104 @@
+{
+  "id": "20261228-3a277356",
+  "title": "An open step linked to an epic is missing from the milestone that holds the epic's story",
+  "severity": "medium",
+  "effect": "The story cannot start, yet Entregas and Marcos show no impediment on its milestones and name no delivery held",
+  "recommendation": "In of_scope, expand the specs of a step with reach, as by_spec does",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/steps.py",
+      "line": 138
+    },
+    {
+      "path": "quenching/assets/bin/quenching/portal/panels/marcos.py",
+      "line": 247
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3277,
+    "commit": "8a0c1ac92e",
+    "key": null
+  },
+  "repro": {
+    "command": "story 1 in milestones a and b, inside an epic; step-set juridico --add=<epic> --depends-on=Juridico; read entregas",
+    "output": "milestone rows a=0, b=0; story 1 waitsFor juridico; epic row 1"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T18:49:06Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected and verified on base and tip, PR 1741",
+    "proof": {
+      "spec": 3296
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T18:00:38Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-28T18:00:10Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:22:07Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "repair",
+        "at": "2026-12-28T18:00:38Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3295
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-28T18:49:06Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-28T18:22:07Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3296
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T18:49:06Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected and verified on base and tip, PR 1741",
+        "proof": {
+          "spec": 3296
+        }
+      },
+      "why": "corrected and verified on base and tip, PR 1741"
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "id": "20261227-7438c2da",
+  "title": "Elapsed time of a holder can come out too low after a session is taken back",
+  "severity": "low",
+  "effect": "When a remaining session is not on this machine and overlapped the moved one, a 10-minute session ends with elapsed 5.0, while the standard only allows counting too much.",
+  "recommendation": "Keep at least the largest elapsed of the remaining sessions, or state the limit in the standard.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/commands/agent_time.py",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3190,
+    "commit": "8adb2851f3",
+    "key": "3190-holder-elapsed"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-28T23:42:05Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "The standard states the limit: a take-back can leave elapsed lower (plan-git-record.md)",
+    "proof": {
+      "commit": "6d30e20a75d9454ec433aaf9c7f2c0f75a0e065b"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-28T23:42:05Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:40:27Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-28T23:42:05Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "The standard states the limit: a take-back can leave elapsed lower (plan-git-record.md)",
+        "proof": {
+          "commit": "6d30e20a75d9454ec433aaf9c7f2c0f75a0e065b"
+        }
+      },
+      "why": "The standard states the limit: a take-back can leave elapsed lower (plan-git-record.md)"
+    }
+  ]
+}

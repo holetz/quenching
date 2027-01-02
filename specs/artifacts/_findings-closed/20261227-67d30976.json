@@ -1,0 +1,76 @@
+{
+  "id": "20261227-67d30976",
+  "title": "The unsent notice of the portal says nothing was written while writes are kept locally",
+  "severity": "low",
+  "theme": "portal",
+  "effect": "With the remote down, unsent.message of /api/send and /api/shell says that nothing was written, though the writes are kept in the clone; the shell does not show this field, so only a reader of the API is misled. A multi-epic team change that fails between two epics may join the same sentence to the list of what was written (read in the code, not reproduced).",
+  "recommendation": "Give the unsent state its own sentence: written here, not sent yet; and drop the 'nothing was written' words where part of a write went through.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/portal/server.py",
+      "line": 822
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3150,
+    "commit": "36c29a3ef4641ddaf0e9a6e6c3b5c19900d12719",
+    "key": "3150-unsent-wording"
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2026-12-27T17:02:34Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "corrected by spec 3214, merged in #1668",
+    "proof": {
+      "spec": 3214
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-27T16:33:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T14:20:36Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2026-12-27T16:33:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3214
+      },
+      "why": null
+    },
+    {
+      "at": "2026-12-27T17:02:34Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2026-12-27T16:33:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3214
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2026-12-27T17:02:34Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "corrected by spec 3214, merged in #1668",
+        "proof": {
+          "spec": 3214
+        }
+      },
+      "why": "corrected by spec 3214, merged in #1668"
+    }
+  ]
+}

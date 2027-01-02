@@ -1,0 +1,54 @@
+{
+  "id": "20270102-23068761",
+  "title": "A single line file larger than the database gives back is not refused by its name",
+  "severity": "low",
+  "effect": "A notes or events file above about 268 MB moves to Postgres and cannot be read back in one answer.",
+  "recommendation": "Judge the size of a file of lines too, before the first write of a move.",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/specs/backends/postgres.py",
+      "line": 596
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3415,
+    "commit": "2d2e4adb7cee0d1df67bfd68f683381509f86e99",
+    "key": null
+  },
+  "status": {
+    "state": "resolved",
+    "at": "2027-01-02T03:58:50Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "outcome": "Fixed: a file of lines above the limit is refused by its name before any write. The finding was inaccurate: before the fix the database refused the move itself and nothing was moved.",
+    "proof": {
+      "commit": "06a77455e0a71bc20e9bb2ec5d897a640619a271"
+    }
+  },
+  "history": [
+    {
+      "at": "2027-01-02T03:58:50Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T03:32:03Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "resolved",
+        "at": "2027-01-02T03:58:50Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "outcome": "Fixed: a file of lines above the limit is refused by its name before any write. The finding was inaccurate: before the fix the database refused the move itself and nothing was moved.",
+        "proof": {
+          "commit": "06a77455e0a71bc20e9bb2ec5d897a640619a271"
+        }
+      },
+      "why": "Fixed: a file of lines above the limit is refused by its name before any write. The finding was inaccurate: before the fix the database refused the move itself and nothing was moved."
+    }
+  ]
+}

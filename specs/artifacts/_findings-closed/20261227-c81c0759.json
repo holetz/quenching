@@ -1,0 +1,48 @@
+{
+  "id": "20261227-c81c0759",
+  "title": "A contrived 12,000-character command keeps the OpenCode shell guard busy for over a minute",
+  "severity": "low",
+  "effect": "The command is still denied, but its judgement went from 43 s to 86 s in the OpenCode guard, so the session waits that long before the denial.",
+  "recommendation": "Bound the work of the added readings by length or by number of candidates, refusing above the bound, never allowing.",
+  "where": [
+    {
+      "path": "integrations/opencode-guard/src",
+      "line": 0
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3221,
+    "commit": "570f292d6b",
+    "key": "3221-long-command-time"
+  },
+  "status": {
+    "state": "dismissed",
+    "at": "2026-12-29T14:50:27Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+  },
+  "history": [
+    {
+      "at": "2026-12-29T14:50:27Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2026-12-27T18:22:51Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "dismissed",
+        "at": "2026-12-29T14:50:27Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+      },
+      "why": "Real but not worth a change now: only a contrived or very rare input reaches it, and one more reading rule costs more than it protects"
+    }
+  ]
+}

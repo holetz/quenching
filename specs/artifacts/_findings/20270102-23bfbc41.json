@@ -1,0 +1,73 @@
+{
+  "id": "20270102-23bfbc41",
+  "title": "After a key header with no footer every later excerpt of the scan is three asterisks",
+  "severity": "low",
+  "effect": "In a diff of several files the finding of the next file is hard to locate; the label and the line stay. Regression of spec 3422.",
+  "recommendation": "Start the state again at each file",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/common/leak.py",
+      "line": 344
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3422,
+    "commit": "ddccdb70057bad9579f60545423c3f31f50a0939",
+    "key": null
+  },
+  "repro": {
+    "command": "a.md quotes a key header, b.md holds a made-up cloud key; cq security leak --pre-push",
+    "output": "(diff):3: [aws-access-key-id] ***"
+  },
+  "status": {
+    "state": "open",
+    "at": "2027-01-02T09:01:49Z",
+    "by": "Israel Holetz",
+    "agent": true,
+    "reason": "restarting the mask at each file of a diff lets a key cut in two files show, and the parser of the diff must not change for it"
+  },
+  "history": [
+    {
+      "at": "2027-01-02T07:32:57Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "open",
+        "at": "2027-01-02T07:11:53Z",
+        "by": "Israel Holetz",
+        "agent": true
+      },
+      "to": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "why": null
+    },
+    {
+      "at": "2027-01-02T09:01:49Z",
+      "actor": "Israel Holetz",
+      "agent": true,
+      "field": "status",
+      "from": {
+        "state": "spec",
+        "at": "2027-01-02T07:32:57Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "ref": 3426
+      },
+      "to": {
+        "state": "open",
+        "at": "2027-01-02T09:01:49Z",
+        "by": "Israel Holetz",
+        "agent": true,
+        "reason": "restarting the mask at each file of a diff lets a key cut in two files show, and the parser of the diff must not change for it"
+      },
+      "why": "restarting the mask at each file of a diff lets a key cut in two files show, and the parser of the diff must not change for it"
+    }
+  ]
+}
