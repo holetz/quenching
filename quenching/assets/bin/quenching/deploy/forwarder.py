@@ -54,8 +54,14 @@ _CMD = (
 )
 
 
-def files() -> dict[str, tuple[bytes, int]]:
-    """The three files, `{rel: (bytes, mode)}`, the same in every repository."""
-    return {SCRIPT: (_PY.encode("utf-8"), 0o755),
+# The plugin's own repository keeps no runtime in its payload: there the source's `cq` runs.
+_SOURCE_PY = _PY.replace('os.path.join(REPO, ".agents", "quenching", "assets", "bin", "cq")',
+                         'os.path.join(REPO, "quenching", "assets", "bin", "cq")')
+
+
+def files(hosted: bool = False) -> dict[str, tuple[bytes, int]]:
+    """The three files, `{rel: (bytes, mode)}`, the same in every repository but the plugin's own
+    (`hosted`)."""
+    return {SCRIPT: ((_SOURCE_PY if hosted else _PY).encode("utf-8"), 0o755),
             SH: (_SH.encode("utf-8"), 0o755),
             CMD: (_CMD.encode("utf-8"), 0o644)}

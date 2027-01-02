@@ -169,7 +169,7 @@ def build_fixture(root: Path, base: Path) -> Cycle:
     cycle.git("commit", "-q", "-m", "Fixture do bench")
     cycle.git("remote", "add", "origin", str(origin))
     cycle.git("push", "-q", "-u", "origin", BASE)
-    if installed.is_dir():
+    if (installed / "assets/bin/cq").is_file():   # the source repository's payload carries no runtime
         cycle.cq = [sys.executable, str(repo / ".agents/quenching/bin/cq")]
     return cycle
 
