@@ -109,6 +109,31 @@ def _inside(path: str, tops: list[str]) -> bool:
     return any(real == top or real.startswith(os.path.join(top, "")) for top in tops)
 
 
+def _outside_of(within: str | None) -> list[str]:
+    """The real folders of the repository where `cq` runs and of that of `within`, every checkout of
+    either clone included: nothing under them is a program of the machine."""
+    stands = (_repository_top(os.getcwd()), within and (_repository_top(within) or within))
+    return list({os.path.normcase(os.path.realpath(folder))
+                 for top in stands if top for folder in (top, *_clone_checkouts(top))})
+
+
+def _path_folders(tops: list[str]) -> list[str]:
+    return [folder for folder in os.environ.get("PATH", os.defpath).split(os.pathsep)
+            if os.path.isabs(folder) and not _inside(folder, tops)]
+
+
+def apart_from(within: str) -> dict:
+    """`cwd` and `env` for a program of the machine started on behalf of the repository `within`: in the
+    person's home, where a version manager reads no pin of the repository, with no folder of it in PATH
+    and no virtual environment of it."""
+    tops = _outside_of(within)
+    env = {name: value for name, value in os.environ.items()
+           if not (name in ("VIRTUAL_ENV", "CONDA_PREFIX") and _inside(value, tops))}
+    env["PATH"] = os.pathsep.join(_path_folders(tops))
+    home = os.path.expanduser("~")
+    return {"cwd": home if os.path.isdir(home) else os.path.abspath(os.sep), "env": env}
+
+
 def on_path(name: str, extensions: tuple[str, ...] = (".exe",), within: str | None = None) -> str | None:
     """A program that is handed a secret, from the absolute entries of PATH alone; None when there is none.
     One whose real path is in the repository of the folder where `cq` runs, or in that of `within`, or in
@@ -120,12 +145,8 @@ def on_path(name: str, extensions: tuple[str, ...] = (".exe",), within: str | No
     `cmd.exe`, which reads the arguments again, so a caller allows it only for arguments it has checked.
     """
     files = [name + extension for extension in extensions] if os.name == "nt" else [name]
-    stands = (_repository_top(os.getcwd()), within and (_repository_top(within) or within))
-    tops = list({os.path.normcase(os.path.realpath(folder))
-                 for top in stands if top for folder in (top, *_clone_checkouts(top))})
-    for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
-        if not os.path.isabs(folder) or _inside(folder, tops):
-            continue
+    tops = _outside_of(within)
+    for folder in _path_folders(tops):
         for file in files:
             found = os.path.join(folder, file)
             if os.path.isfile(found) and os.access(found, os.X_OK) and not _inside(found, tops):
