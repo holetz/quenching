@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 
 from quenching.common.checkouts import _checkout_root, _common_dir
 
@@ -67,8 +68,30 @@ def note(home: str, *checkouts: str) -> None:
                     handle.write(_below(folder))
 
 
+def _submodules(folder: str) -> list[str]:
+    """The submodules checked out below `folder`, at any depth, that no configuration file of their own or
+    of a folder in between governs: the file of `folder` does."""
+    from quenching.common.config import CONFIG_FILES      # it imports this module
+    top = _checkout_root(folder) or folder
+    try:
+        with open(os.path.join(top, ".gitmodules"), encoding="utf-8", errors="surrogateescape") as handle:
+            listed = re.findall(r"^\s*path\s*=\s*(.+?)\s*$", handle.read(), re.MULTILINE)
+    except OSError:
+        return []
+    home, found = os.path.realpath(folder), []
+    for name in listed:
+        inside = current = os.path.realpath(os.path.join(top, name))
+        if not current.startswith(home + os.sep) or not os.path.lexists(os.path.join(current, ".git")):
+            continue
+        while current != home and not any(os.path.isfile(os.path.join(current, file)) for file in CONFIG_FILES):
+            current = os.path.dirname(current)
+        if current == home:
+            found += [inside, *_submodules(inside)]
+    return found
+
+
 def forget(home: str, *checkouts: str) -> None:
-    for marks, folder in _places(home, checkouts).items():
+    for marks, folder in _places(home, (*checkouts, *_submodules(home))).items():
         with contextlib.suppress(OSError, ValueError):
             os.unlink(_mark(marks, folder))
 
