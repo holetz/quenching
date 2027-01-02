@@ -192,13 +192,6 @@ def bump_release_artifacts(repo_root: str, new_version: str) -> dict:
             "artifacts": artifacts, "error": None}
 
 
-_REGENERATE_STEPS = (
-    # Last, so it copies sources already at the new version; only where a surface was deployed.
-    ("deploy_surface", ("quenching/assets/bin/cq", "deploy", "--target", ".", "--write"),
-     ("quenching/assets/bin/cq", ".agents/.quenching-deploy.json")),
-)
-
-
 def _changed(repo: str, *options: str) -> list[tuple[str, str]]:
     """`(XY, raw path)` of every change git reports. A failed read raises: an unreadable tree is
     never a clean one."""
@@ -345,13 +338,34 @@ def stamp_released_version(backend, version: str) -> dict:
     return {"version": version, "stamped": stamped, "failed": failed}
 
 
+def _source_deploy(repo: str) -> tuple[bool, str | None]:
+    """`(deployed, cq)` of `repo`: whether a surface was deployed there, and the `cq` that refreshes
+    it, which is the one running and only where the repository runs from its own source. Nothing in
+    a target's `quenching/` folder decides it: any repository can carry one."""
+    from quenching.deploy.tree import runs_from_source, source_root   # outside `status`'s import budget
+
+    if not os.path.isfile(os.path.join(repo, ".agents", ".quenching-deploy.json")):
+        return False, None
+    return True, str(source_root() / "assets" / "bin" / "cq") if runs_from_source(Path(repo)) else None
+
+
+def surface_left(repo: str) -> str | None:
+    """Why the release left a deployed surface at the version it had, else None."""
+    deployed, cq = _source_deploy(repo)
+    if deployed and cq is None:
+        return ("the deployed surface was not refreshed: the `cq` running this release is not a "
+                "`quenching/` folder of this repository")
+    return None
+
+
 def regenerate_copies(repo: str) -> str | None:
-    """Run each step whose guard paths all exist (by default its script); the failing step's
-    name, else None."""
-    for name, argv, *guard in _REGENERATE_STEPS:
-        if not all(os.path.isfile(os.path.join(repo, p)) for p in (guard[0] if guard else argv[:1])):
-            continue
-        proc = subprocess.run([sys.executable, *argv], cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        if proc.returncode != 0:
-            return f"{name}: {(proc.stderr or proc.stdout).strip()}"
+    """Refresh the deployed surface, last, so it copies sources already at the new version; the
+    failing step's name, else None."""
+    _deployed, cq = _source_deploy(repo)
+    if cq is None:
+        return None
+    proc = subprocess.run([sys.executable, cq, "deploy", "--target", ".", "--write"], cwd=repo,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        return f"deploy_surface: {(proc.stderr or proc.stdout).strip()}"
     return None
