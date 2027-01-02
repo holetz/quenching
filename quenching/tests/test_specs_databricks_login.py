@@ -161,6 +161,15 @@ class Store(PgRepo):
         self.assertIn("databricks_create_role('nobody@example.com', 'USER')", answer["message"])
         self.assertNotIn(self.server.password, said)
 
+    def test_an_address_and_a_role_read_from_variables_are_still_told_apart_and_not_shown(self):
+        os.environ.update(WHERE=self.server.host, WHO="nobody_from_a_variable")
+        self.credential(user="env:WHO")
+        self.declare(host="env:WHERE", endpoint=ENDPOINT)
+        code, answer = self.cq("specs", "list")
+        self.assertEqual((2, "sp-databricks-role"), (code, answer["code"]), answer)
+        self.assertIn("<the role in env:WHO>", answer["message"])
+        self.assertNotIn("nobody_from_a_variable", answer["message"])
+
     def test_a_role_with_no_permission_gets_the_grant(self):
         role = f"bare_{self.repository.split('-')[-1]}"
         self.server.run(f"create role {role} login password '{self.server.password}'")

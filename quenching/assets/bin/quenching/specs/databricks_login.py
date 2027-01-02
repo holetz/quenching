@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from quenching.common.output import shell_line
 from quenching.specs.backends.base import BackendRefusal
@@ -57,7 +57,7 @@ def _program() -> str | None:
 class DatabricksLogin:
     """One identity at one endpoint. `user` is the role the person declared, or None for their own."""
     profile: str
-    endpoint: str
+    endpoint: str = field(repr=False)
     declared: str               # the endpoint as the repository wrote it
     user: str | None
     user_written: str | None    # `env:<NAME>` or the role as written
@@ -82,7 +82,8 @@ class DatabricksLogin:
     def _mint(self) -> str:
         answer = self._ask("postgres", "generate-database-credential", self.endpoint)
         token = answer.get("token")
-        if not isinstance(token, str) or not token.strip() or "\0" in token:
+        # Printable ASCII, as a token is: an error of encoding another would quote it.
+        if not isinstance(token, str) or not token.strip() or not (token.isascii() and token.isprintable()):
             raise self._unreadable("generate-database-credential")
         _TOKENS[self] = token, _expiry(answer.get("expire_time"))
         return token

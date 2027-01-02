@@ -90,6 +90,8 @@ def _refusal(code: str, message: str, **extra) -> dict:
 class Unanswered(BackendRefusal):
     """A statement was sent and no answer came, so nobody knows here whether it did its work."""
 
+    heard = ""          # `psql`'s own words: read to tell failures apart, never shown
+
 
 def quoted(value: str) -> str:
     """One value of `\\bind`, which ends at the end of its line."""
@@ -272,9 +274,11 @@ class Psql:
             while (error := self._next(self._errors, time.monotonic() + 2)) is not None:
                 said.append(error)
         why = f"no answer in {timeout:g} s" if timed_out else self._shown("\n".join(said)) or "the connection ended"
-        return Unanswered(_refusal("sp-pg-unanswered",
+        lost = Unanswered(_refusal("sp-pg-unanswered",
                                    f"the database at {self.address.shown('host')} gave no answer: {why}",
                                    **({"timedOut": True} if timed_out else {})))
+        lost.heard = "\n".join(said)
+        return lost
 
     def _masked(self, text: str) -> str:
         for secret in (self.address.password, *self._secrets):
@@ -288,12 +292,12 @@ class Psql:
         if denied:                  # the server answered: it is the login it turned away
             said = said.replace("gave no answer", "turned the login away", 1)
             if (token := self.address.login) and hasattr(token, "role_missing"):
-                if "permission denied" in said:
+                if "permission denied" in lost.heard:
                     command = token.grant_command(user)
                     return BackendRefusal(_refusal(
                         "sp-databricks-permission", f"{said}. The role has no permission on the database: who "
                         f"prepares it runs `{command}`; nothing was read or written", remedy=command))
-                if "authentication failed" in said or ("role " in said and "does not exist" in said):
+                if "authentication failed" in lost.heard or ('role "' in lost.heard and "does not exist" in lost.heard):
                     code, way = token.role_missing(user)
                     return BackendRefusal(_refusal(code, f"{said}. {way}; nothing was read or written"))
             return BackendRefusal(_refusal(
@@ -320,8 +324,8 @@ class Psql:
             return (f"what `psql` said is left out, as it can repeat what {' and '.join(chosen)} holds"
                     + (f"; among its words: {held}" if held else ""))
         text = self._masked(text)
-        if "user" in self.address.named and self.address.user:
-            text = text.replace(self.address.user, self.address.named["user"])
+        if "user" in self.address.named:
+            text = text.replace(self._role, self.address.named["user"])
         return text
 
 
