@@ -313,20 +313,25 @@ role policy from that store too; the writes the policy guards are refused while 
 be read. A file that can be read decides. `cq specs doctor` also warns of a `quenching` branch with no mark beside a Postgres store
 (`sp-store-branch-unmarked`).
 
-**A clone remembers that it used Postgres** (`common/store_mark.py`). A command that reads a file naming
-`postgres` leaves an empty file under `quenching-postgres/` in the common folder of git, so every worktree
-shares it and git versions nothing. It is named by the folder of the configuration inside the checkout: a
-part of a monorepo is not taken for the whole. A submodule where a command ran keeps one too.
+**A clone remembers that it used Postgres** (`common/store_mark.py`). The clone is marked when the Postgres
+store the repository's file names opened, which is when the database answered a first read, and after a move to
+Postgres. Reading the file is not using it: `cq config show`, a login that is missing, a host that is refused
+and a database that does not answer write nothing, so a branch that only tries Postgres leaves a clone on git
+as it was. A process that stays open follows the same rule. The mark is a file under `quenching-postgres/` in
+the common folder of git, so every worktree shares it and git versions nothing. It stands for the folder of the
+configuration inside the checkout, whose path it holds and hashes into its name: a part of a monorepo is not
+taken for the whole. A submodule where a command ran keeps one too.
 
 With that mark, the `quenching` branch opens only when the file says `"backend": "git"`, which also takes the
 mark away. Any other file (gone, unreadable, a legacy one read in its place, one that names no store or a
 tracker) refuses `sp-store-was-postgres`, on an old code branch too. A lost file whose version in `HEAD` names
-another store keeps `sp-store-config-lost`. `move-store` writes the mark when the specs arrive in Postgres and
+another store keeps `sp-store-config-lost`. The message names the file from the top of the repository. A folder
+of marks that is there and cannot be read counts as a mark; one that is not there is none. `move-store` writes the mark when the specs arrive in Postgres and
 takes it away when they return to git; its way to Postgres is open to a marked clone, and gives the file its name back.
 
 - The rule is `store_mark.refusal`, asked by `open_git_backend`. Code that reaches the branch of the own
   repository without it (the sender of the portal, the migration, the preflight, the claims) asks it by name.
-- With no mark nothing changes: a clone that never ran a command on Postgres reads the git store, and two
+- With no mark nothing changes: a clone that never used Postgres reads the git store, and two
   clones of one repository may answer differently.
 - A store that a process holds open is not asked again.
 
@@ -349,7 +354,10 @@ and a person's verb: no MCP tool serves it. It goes through three methods every 
 | 6 | the file names it, the key inserted where there was none | — |
 
 - **The file is read again right before step 6**, and only `backend` changes, so a key set while the
-  specs were copied stays. A file that is gone by then, cannot be read or names another store is not written:
+  specs were copied stays. Only the file read before step 1 is written, and only while it still names the store
+  and gives the host, port, database and `repository` the move used. A file that is gone by then, cannot be
+  read, names another store, database or repository, or is read in no longer because another one appeared is
+  not written:
   the move says so with the line to put in it (`sp-move-config-not-set`), and the next run ends it.
 - **There are never two open stores with specs.** Between 4 and 5 there is none. The next run reads from
   the two marks where the last one stopped.

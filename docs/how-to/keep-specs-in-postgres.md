@@ -220,6 +220,6 @@ repository, so write the new one.
 | `sp-store-moved` | take the configuration that names the new store, or finish the move with the command it gives |
 | `sp-move-unsent`, `sp-move-claimed` | send what waits, or let the build end, and move again |
 | `sp-move-destination-used` | the destination has specs, or a mark, that this source did not leave: check `repository` and the address; for a database with specs of its own, declare another `repository` or empty it |
-| `sp-move-config-not-set` | the specs moved: put the line the message gives in `.agents/quenching.json`, or run the move again |
+| `sp-move-config-not-set` | the specs moved and no file was written: do what the message says about the file (a `repository`, an address or a new file that changed during the move), put the line it gives in `.agents/quenching.json`, or run the move again |
 | `sp-move-late-writes` | take what the message names to the store in force, delete the branch on the host, and move again |
 | `sp-move-busy` | somebody kept writing: run it again when nobody does |
