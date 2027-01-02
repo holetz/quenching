@@ -6,6 +6,7 @@ from unittest import mock
 import _paths  # noqa: F401
 from _move_repo import MoveRepo
 
+from quenching.common import store_mark
 from quenching.specs.commands import move_store
 
 
@@ -14,8 +15,8 @@ class File(MoveRepo):
         super().setUp()
         self.file = self.repo / ".agents" / "quenching.json"
 
-    def moved_while(self, act, code: int) -> dict:
-        """Move to the database, with `act` done to the file between the copy and its writing."""
+    def moved_while(self, act, code: int, to: str = "postgres") -> dict:
+        """Move to `to`, with `act` done to the file between the copy and its writing."""
         run = move_store.Move.run
 
         def then(move):
@@ -24,7 +25,7 @@ class File(MoveRepo):
             return seen
 
         with mock.patch.object(move_store.Move, "run", then):
-            return self.move("postgres", "--write", code=code)
+            return self.move(to, "--write", code=code)
 
     def test_a_key_set_meanwhile_stays(self):
         config = json.loads(self.file.read_text(encoding="utf-8"))
@@ -45,10 +46,18 @@ class File(MoveRepo):
                 self.assertEqual("sp-move-config-not-set", said["code"], said)
                 self.assertIn('set `"backend": "postgres"`', said["message"])
                 self.assertFalse(said["config"]["applied"])
+                self.assertTrue(store_mark.held(self.root))         # the specs are in Postgres all the same
                 self.assertEqual(text, self.file.read_text(encoding="utf-8") if self.file.exists() else None)
                 self.file.write_text(json.dumps(config), encoding="utf-8")
                 self.assertTrue(self.move("postgres", "--write")["config"]["applied"])
                 self.move("git", "--write")
+
+    def test_the_mark_of_the_clone_goes_with_the_specs_to_git_even_with_the_file_not_written(self):
+        self.move("postgres", "--write")
+        self.assertTrue(store_mark.held(self.root))
+        said = self.moved_while(self.file.unlink, 1, to="git")
+        self.assertEqual("sp-move-config-not-set", said["code"], said)
+        self.assertFalse(store_mark.held(self.root))
 
     def test_a_move_to_git_says_that_its_views_are_empty(self):
         self.assertNotIn("views", self.move("postgres", "--write"))
