@@ -18,6 +18,7 @@ import json
 import os
 import re
 
+from quenching.common import store_mark
 from quenching.common.config import (DEFAULT_PROVIDER, config_path, find_repo_root,
                                      personal_layers, repository_document, store_declaration)
 from quenching.common.config import load_config as load_envelope
@@ -504,6 +505,8 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
             "code": "sp-migrate-other-store", "exit": 2,
             "message": "the repository names the `postgres` store; `migrate --to git` moves a tracker "
                        "onto the `quenching` branch and does not move it"})
+    if err := store_mark.refusal(root):
+        return out.emit_err(args.json, err)
     source, err = open_source(root, named or cfg.get("provider"))
     if err:
         return out.emit_err(args.json, err)

@@ -64,7 +64,8 @@ def store_gate(cwd: str) -> dict:
     root = find_repo_root(cwd) or cwd
     document, info, _ = repository_document(root)
     if store_declaration(document) != "postgres" and info["present"]:
-        return {}
+        from quenching.common import store_mark
+        return store_mark.refusal(root) or {}
     from quenching.specs.backends import lost_store, open_backend   # deferred: the specs pillar is heavy
     if store_declaration(document) != "postgres":
         return lost_store(root, False) or {}

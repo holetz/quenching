@@ -24,6 +24,7 @@ import secrets
 import tempfile
 import time
 
+from quenching.common import store_mark
 from quenching.common.config import load_config, namespace, repository_document, store_declaration
 from quenching.common.git import _git_run
 from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL, NONE, current_session
@@ -176,10 +177,12 @@ def open_store(root: str, remote: str = "origin"):
     if unreadable or not info["present"] or info["unparseable"]:
         from quenching.specs.backends import lost_store            # deferred: the backends are heavy
         if lost := lost_store(root, False):
-            message = lost["message"] if not info["present"] else (
+            message = lost["message"] if not info["present"] or lost["code"] == "sp-store-was-postgres" else (
                 "the repository's configuration cannot be read and its version in HEAD names another "
                 "store than git; nothing was claimed — repair the file")
             raise ClaimError((unreadable or {}).get("message", message), code=lost["code"])
+    elif refused := store_mark.refusal(root):
+        raise ClaimError(refused["message"], code=refused["code"])
     return Store(root, remote)
 
 

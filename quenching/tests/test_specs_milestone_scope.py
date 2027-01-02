@@ -222,7 +222,7 @@ class TheVerbs(Store):
 class TheElement(store.GitStoreFixture):
     """`milestone-set` over the git store: the element, its history and the old list entry."""
 
-    OLD = {"id": "r1", "name": "One", "due": "2027-01-01", "doneWhen": ["[x] a", "b"]}
+    OLD = {"id": "r1", "name": "One", "due": "2099-01-01", "doneWhen": ["[x] a", "b"]}
 
     def repo(self, name: str, milestones: list | None = None) -> str:
         path = self.clone(name)
@@ -246,21 +246,21 @@ class TheElement(store.GitStoreFixture):
     def test_the_first_edit_moves_the_entry_into_an_element_with_its_history(self):
         a = self.repo("a", [self.OLD])
         before = self.listed(a)
-        made = self.set(a, due="2027-02-01", why="the vendor slipped")
-        self.assertEqual((False, {"due": "2027-01-01"}), (made["created"], made["replaced"]))
+        made = self.set(a, due="2099-02-01", why="the vendor slipped")
+        self.assertEqual((False, {"due": "2099-01-01"}), (made["created"], made["replaced"]))
         element = json.loads(self.remote_file("specs/artifacts/_milestones/r1.json"))
         self.assertEqual([], json.loads(self.remote_file("quenching.json"))["specs"]["milestones"])
         self.assertEqual({"actor": "fixture", "agent": False, "field": "due",
-                          "from": "2027-01-01", "to": "2027-02-01", "why": "the vendor slipped"},
+                          "from": "2099-01-01", "to": "2099-02-01", "why": "the vendor slipped"},
                          {k: v for k, v in element["history"][0].items() if k != "at"})
         after = self.listed(self.repo("b"))[0]
-        self.assertEqual({**before[0], "due": "2027-02-01"},
+        self.assertEqual({**before[0], "due": "2099-02-01"},
                          {k: v for k, v in after.items() if k != "history"})
 
     def test_an_edit_that_changes_nothing_leaves_the_entry_where_it_is(self):
         a = self.repo("a", [self.OLD])
         tip = self.remote_tip()
-        self.assertEqual({}, self.set(a, due="2027-01-01")["replaced"])
+        self.assertEqual({}, self.set(a, due="2099-01-01")["replaced"])
         self.assertEqual(tip, self.remote_tip())
         self.assertEqual("sp-scope-conflict", self.set(a, why="no field")["code"])
 
