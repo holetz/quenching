@@ -93,7 +93,8 @@ def _postgres_findings(root: str) -> list[dict]:
     if refusal:
         findings.append(_finding(refusal["code"], "error", refusal["message"], path=CONFIG_FILE,
                                  remedy=refusal.get("remedy") or "repair it and run `cq specs doctor` again"))
-    if err and err["code"] in ("sp-pg-unreachable", "sp-pg-client"):
+    # A login the CLI or the database turned away is not asked for twice.
+    if err and (err["code"] in ("sp-pg-unreachable", "sp-pg-client") or err["code"].startswith("sp-databricks-")):
         return findings
     psql = Psql(address)
     try:
@@ -105,12 +106,14 @@ def _postgres_findings(root: str) -> list[dict]:
     finally:
         psql.close()
     user = address.named.get("user", held["user"])
+    said = getattr(address.login, "said", None)
+    token = f", logged in with a token of the Databricks CLI (profile {said()['profile']})" if said else ""
     findings.append(_finding(
         "sp-pg-status", "info",
         f"the database at {address.shown('host')}:{address.shown('port')}/{address.shown('database')} answers as "
-        f"{user}: Postgres {held['server']}, shape {held['step']}", path=CONFIG_FILE, user=user,
+        f"{user}{token}: Postgres {held['server']}, shape {held['step']}", path=CONFIG_FILE, user=user,
         shape=held["step"], server=held["server"], remedy="nothing to do"))
-    for line in missing_lines(held, repository, without_credentials(origin_remote(root)), root):
+    for line in missing_lines(held, repository, without_credentials(origin_remote(root)), root, address.login):
         if err and not held["denied"]:
             break                       # the refusal above says it
         findings.append(_finding("sp-pg-missing", "warn", line, path=CONFIG_FILE,

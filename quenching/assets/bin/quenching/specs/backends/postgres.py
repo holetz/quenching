@@ -1215,13 +1215,17 @@ class PostgresClaims:
         try:
             return self.store.psql.send(sql, self.store.repository, *values)
         except Unanswered as lost:
-            held = self._rows(spec).get(spec)
+            unknown = claims.ClaimError(f"{lost.err['message']}; whether the claim was written is not known",
+                                        code="sp-pg-unanswered")
+            try:
+                held = self._rows(spec).get(spec)
+            except (BackendRefusal, claims.ClaimError):
+                raise unknown from None
             if new is None and held is None:
                 return {}
             if new is not None and held is not None and held.held == version:
                 return {**held, "version": version}
-            raise claims.ClaimError(f"{lost.err['message']}; whether the claim was written is not known",
-                                    code="sp-pg-unanswered") from None
+            raise unknown from None
         except BackendRefusal as refused:
             if refused.err.get("sqlstate") in RETRY_STATES:
                 return None

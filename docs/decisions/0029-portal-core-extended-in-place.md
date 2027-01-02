@@ -7,7 +7,7 @@ tags: [decision, architecture, portal, deploy, distribution]
 timestamp: 2026-12-25
 audience: both
 authority: current
-source: specs 3078, 3079 and 3080 (bricksmith epic 697)
+source: specs 3078, 3079 and 3080 (bricksmith epic 697); spec 3379 for the Databricks CLI login
 maintainer: quenching
 ---
 
@@ -73,3 +73,10 @@ commits at once, not by a push, and the role policy is access control there.
 - The role policy is a guard against mistakes, not access control: it allows a write when it does not know the
   person. For a remote person the host's answer is the gate, and the policy can only take away from it.
 - What would reopen this: a consumer with no quenching in its repository.
+
+## Reading: a login through the Databricks CLI (spec 3379)
+
+The Databricks code this decision keeps out of quenching is that of a portal host: its SDK, its identity,
+its deployment. The credential `databricks` of the Postgres store calls a command-line tool the person has
+already logged in to, for a token, as `gh` and `az` are called for theirs. It adds no SDK and no
+dependency, and is no such code.
