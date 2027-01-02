@@ -569,9 +569,9 @@ copy by variable, alias or script goes unseen. **The print rule**: a command tha
 inside `sh -c`, `eval`, `pwsh` and `cmd /c`. What shows no value passes: `ls`, `stat`, `chmod`, `wc`, `source`,
 `grep -q`/`-c`/`-l`, `cut -d= -f1`, `sed -i`, a write and output sent to a file. It reads the name, never the file.
 A command the rule would refuse passes only when **all of it**, first character to last, is one of four closed shapes, a
-known program with known options and literal operands: the **key listing** of one file, the `awk` command the
-refusal recommends, its script word for word (it prints the name at the start of each declaration and skips the
-lines of a quoted value or of an unquoted `-----BEGIN` block, where `cut -d= -f1` prints a piece of one); the
+known program with known options and literal operands: the **key listing** of one file, the refusal's `awk`
+script word for word (the name that starts each declaration, no line of a quoted value or `-----BEGIN` block,
+nothing unescaped inside single quotes); the
 key listing of two files,
 `diff <(cut -s -d= -f1 <path>) <(cut -s -d= -f1 <path>)`, each with `| sort` or `| sort -u` or not; `diff -q`/`--brief`
 of two paths; and `rg` with plain flags and numeric options (`-j 4`) for a text in named places, none a `.env`.
@@ -675,7 +675,11 @@ TypeScript engine runs the same file. **Cost.** The reader loads the file at mos
 only when a decision needs a rule, so a call that matches nothing reads no file and starts no process;
 `test_hook_rules_cost.py` asserts it.
 
-**Known limits, kept.** None of these changes a verdict; each was weighed and left. The print rule passes a file
+**Known limits, kept.** None of these changes a verdict; each was weighed and left. The `awk` key listing still
+prints a piece of a value of several lines that opens with no quote and no `-----BEGIN` (a `\` continuation,
+`$'…'`, `$(…)`, a quote in its middle, bare braces), under a name it does not read (`A: '…'`), or read by a
+loader that takes `\'` as an escape inside single quotes; the `cut` and `diff` key listings, which still pass,
+print a piece of any such value. The print rule passes a file
 named by a command substitution (``cat $(ls .env)``), `tee` writing a `.env` to `/dev/stderr`, `/dev/tty` or
 `/dev/fd/2` with its output hidden, and a `.env` after a `#` that follows an escaped blank (`cat x\ #y .env`, read
 as a comment). A search in a folder called `.env/` is refused by the OpenCode guard and passed by the hook. The two

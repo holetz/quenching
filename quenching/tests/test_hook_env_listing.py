@@ -15,8 +15,9 @@ END = "-----END PRIVATE" + " KEY-----"
 BODY = ("c2VjcmV0c2VjcmV0", "QUJDREVG==", "TAIL=")
 ENV = "\n".join((
     "A=1", "# B=2", "export C = 'one line'", f'KEY="{BEGIN}', *BODY, END + '"', "AFTER=x",
-    f"PEM={BEGIN}", *BODY, END, "ESC=\"a\\\"", *BODY, '"', "BACK=`a", *BODY, "`", 'Q="a\\\\"', "LAST=")) + "\n"
-NAMES = ["A", "C", "KEY", "AFTER", "PEM", "ESC", "BACK", "Q", "LAST"]
+    f"PEM={BEGIN}", *BODY, END, "ESC=\"a\\\"", *BODY, '"', "BACK=`a", *BODY, "`", 'Q="a\\\\"',
+    "DIR='C:\\dir\\'", f"ONE='{BEGIN}", *BODY, END + "'", "LAST=")) + "\n"
+NAMES = ["A", "C", "KEY", "AFTER", "PEM", "ESC", "BACK", "Q", "DIR", "ONE", "LAST"]
 
 
 class TheRecommendedListing(unittest.TestCase):

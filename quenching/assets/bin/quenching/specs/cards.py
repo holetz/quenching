@@ -31,6 +31,8 @@ from quenching.specs.parse.text import strip_comments
 
 
 CARD_MARKER = "<!-- quenching-card -->"
+#: How the body of a card begins: the comment of a markdown one, or the hidden `div` of an HTML one.
+_MARKED = re.compile(r"\A\s*(?:<!--|<div[^>]*>)\s*quenching-card(?![\w-])")
 CARD_PROVIDERS = ("github", "azure-boards", "none")
 CARD_AT = ("capture",)
 STORE_BRANCH = "quenching"
@@ -199,6 +201,10 @@ class CardClient:
         """`{title, body}` of an existing card, refusing anything that is not a plain item."""
         raise NotImplementedError
 
+    def marked(self, number: int) -> bool:                  # pragma: no cover - interface
+        """Whether the item carries the mark of a card."""
+        raise NotImplementedError
+
     def close_orphan(self, number: int) -> bool:
         """Best effort: close a card whose spec was never written. True when it was closed."""
         return False
@@ -271,6 +277,9 @@ class GitHubCard(CardClient):
                                              "spec can only adopt an issue"})
         return {"title": str(issue.get("title") or ""), "body": str(issue.get("body") or ""),
                 "closed": issue.get("state") == "closed"}
+
+    def marked(self, number: int) -> bool:
+        return bool(_MARKED.match(self.read(number)["body"]))
 
 
 class AzureCard(CardClient):
@@ -396,6 +405,10 @@ class AzureCard(CardClient):
         self._az(f"updating work item {number}", *argv)
         if state.get("members"):
             self._sync_member_links(number, state["members"])
+
+    def marked(self, number: int) -> bool:
+        item = self._az(f"reading work item {number}", "work-item", "show", "--id", str(number))
+        return bool(_MARKED.match(str(((item or {}).get("fields") or {}).get("System.Description") or "")))
 
     def read(self, number: int) -> dict:
         item = self._az(f"reading work item {number}", "work-item", "show", "--id", str(number))

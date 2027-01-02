@@ -1,6 +1,8 @@
-"""The suite fails a test that writes `os.environ` while a send, a refresh or a lookup is up, or leaves a send
-alive (`_environment.watch`). The threads here are invented and start no program."""
+"""The suite fails a test that writes `os.environ` while a send, a refresh or a lookup is up, leaves a send
+alive, or leaves the working directory changed (`_environment.watch`). The threads here are invented and
+start no program."""
 import os
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -45,6 +47,36 @@ class Watch(unittest.TestCase):
             timers[0].start()
         self.assertIn("left a send alive", self.said(body))
         self.assertFalse(timers[0].is_alive())
+
+    def folder(self) -> str:
+        made = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(made.cleanup)
+        return os.path.realpath(made.name)
+
+    def test_a_directory_left_changed_fails_the_test_by_name_and_is_given_back(self):
+        found, other = os.getcwd(), self.folder()
+        said = self.said(lambda case: os.chdir(other))
+        self.assertIn(f"Case.runTest left the working directory at {other}, not at {found}", said)
+        self.assertEqual(found, os.getcwd())
+
+    @unittest.skipIf(os.name == "nt", "Windows removes no directory a process stands in")
+    def test_a_directory_removed_under_the_test_counts_as_changed(self):
+        found = os.getcwd()
+
+        def body(case):
+            made = tempfile.mkdtemp()
+            os.chdir(made)
+            os.rmdir(made)
+        said = self.said(body)
+        self.assertIn("left the working directory in a folder that was removed", said)
+        self.assertNotIn("FileNotFoundError", said)
+        self.assertEqual(found, os.getcwd())
+
+    def test_a_directory_the_test_gives_back_passes(self):
+        def body(case):
+            case.addCleanup(os.chdir, os.getcwd())
+            os.chdir(self.folder())
+        self.assertEqual("", self.said(body))
 
     def test_a_write_with_nothing_up_passes(self):
         self.assertEqual("", self.said(self.write))

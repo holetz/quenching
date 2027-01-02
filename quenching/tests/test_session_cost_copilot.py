@@ -9,12 +9,12 @@ import pathlib
 import sqlite3
 import tempfile
 import unittest
-from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _environment import environment, hold_environment
 from quenching.session.commands.cli import build_parser
 
-CWD = pathlib.Path.cwd().resolve()
+CWD = pathlib.Path(__file__).resolve().parents[2]
 ORCH, RUN, RUN2, RUN3, SCOUT = "orch-1", "run-1", "run-2", "run-3", "scout-1"
 OTHER_ORCH = "orch-2"
 HOST = "vscode-agent-host"
@@ -100,11 +100,12 @@ class CostCopilot(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.home = pathlib.Path(self.tmp.name) / "copilot"
         self.home.mkdir()
-        patcher = mock.patch.dict(os.environ, {
+        # What the command reads of the process: these variables, and the directory a session is picked by.
+        hold_environment(self, {
             "QUENCHING_TRANSCRIPTS_ROOT": str(self.home / "claude"), "COPILOT_HOME": "",
             "QUENCHING_COPILOT_HOME": "", "OPENCODE_SESSION_ID": "", "CLAUDE_CODE_SESSION_ID": ""})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(CWD)
 
     def visible(self, *argv):
         return run("--copilot-home", str(self.home), "s1", *argv)
@@ -188,9 +189,9 @@ class CostCopilot(unittest.TestCase):
     def test_the_running_client_is_the_source_when_no_flag_asks(self):
         store(self.home, usage())
         tree(self.home)
-        with mock.patch.dict(os.environ, {"COPILOT_HOME": str(self.home)}):
+        with environment({"COPILOT_HOME": str(self.home)}):
             code, data = run()
-        self.assertEqual(0, code)
+        self.assertEqual(0, code, data)
         self.assertEqual("most recent Copilot session in this directory", data["resolvedBy"])
 
     def test_self_is_refused_naming_the_scope_that_works(self):

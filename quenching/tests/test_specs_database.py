@@ -14,6 +14,7 @@ from _pg_repo import SECRET, PgRepo, forget
 
 from quenching.specs.backends import open_backend, postgres
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.commands import database
 from quenching.specs.commands.database import cmd_database, proposed_repository
 
 DOCUMENT = "---\ntitle: One\ndate: 2026-01-02\n---\n\n# One\n\n## Problem\n\nx\n"
@@ -182,9 +183,47 @@ class Empty(PgRepo):
         self.assertEqual((2, "sp-store-invalid", f"{self.top.name}/origin"),
                          (code, said["code"], said["proposed"]), said)
         for url, name in (("git@github.com:acme/widgets.git", "acme/widgets"),
-                          ("https://dev.azure.com/org/project/_git/widgets", "_git/widgets"),
+                          ("https://dev.azure.com/org/project/_git/widgets", "project/widgets"),
                           ("widgets", None)):
             self.assertEqual(name, proposed_repository(url))
+
+    def test_an_azure_address_is_proposed_as_project_and_repository(self):
+        for url, name in (("https://org@dev.azure.com/org/project/_git/widgets", "project/widgets"),
+                          ("https://dev.azure.com/org/_git/widgets", "widgets/widgets"),
+                          ("https://org.visualstudio.com/DefaultCollection/project/_git/widgets", "project/widgets"),
+                          ("https://dev.azure.com/org/My%20Project/_git/widgets", None)):
+            with self.subTest(url):
+                self.assertEqual(name, proposed_repository(url))
+
+    def lose(self, step: str, winner):
+        """`prepare --write --share` in this process, where `winner` writes just before the script holding
+        `step` runs."""
+        real, waiting = database.run_script, [winner]
+
+        def run(address, sql):
+            if waiting and step in sql:
+                waiting.pop()()
+            real(address, sql)
+
+        said = Said()
+        with mock.patch.object(database, "run_script", run):
+            code = cmd_database(argparse.Namespace(database_cmd="prepare", write=True, grant=None, reader=None,
+                                                   share=True, with_texts=False, json=True), self.root, said)
+        return code, said.obj
+
+    def test_a_prepare_that_lost_the_shape_says_so(self):
+        code, said = self.lose("create schema quenching", lambda: self.ok("specs", "database", "prepare", "--write"))
+        self.assertEqual((2, "sp-pg-prepare-raced"), (code, said["code"]), said)
+
+    def test_a_name_taken_meanwhile_is_not_answered_as_registered(self):
+        self.ok("specs", "database", "prepare", "--write")
+        self.sql("delete from quenching.repository")
+        forget()
+        code, said = self.lose("insert into quenching.repository (name", lambda: self.sql(
+            "insert into quenching.repository (name, origin) values "
+            f"('{self.repository}', 'https://example.com/other/one')"))
+        self.assertEqual((2, "sp-pg-repository-taken"), (code, said.get("code")), said)
+        self.assertIn("example.com/other/one", said["message"])
 
     def test_another_origin_under_the_same_name_is_said(self):
         self.ok("specs", "database", "prepare", "--write")

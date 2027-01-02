@@ -135,8 +135,9 @@ def printable(name: str) -> str:
     return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in name)
 
 
-# What a terminal obeys: C0, DEL and C1, but the tab and the line break (a `\r` only as part of `\r\n`).
-_TERMINAL_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)")
+# What a terminal obeys: C0, DEL and C1, but the tab and the line break (a `\r` only as part of `\r\n`), and the
+# bidi controls of the leak gate's `hidden-unicode`, which change the order the text is read in.
+_TERMINAL_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]|\r(?!\n)")
 
 
 class _Escaped:
@@ -149,7 +150,8 @@ class _Escaped:
         return getattr(self.out, name)
 
     def write(self, text: str) -> int:
-        self.out.write(_TERMINAL_CONTROLS.sub(lambda m: f"\\x{ord(m.group()):02x}", text))
+        self.out.write(_TERMINAL_CONTROLS.sub(
+            lambda m: f"\\x{ord(m[0]):02x}" if ord(m[0]) < 256 else f"\\u{ord(m[0]):04x}", text))
         return len(text)
 
 
