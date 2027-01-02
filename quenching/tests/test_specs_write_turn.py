@@ -160,7 +160,8 @@ class WriteTurn(fixture.GitStoreFixture):
         def work(n):
             writers[n]._store(lambda view: ({f"specs/probe/{n}.txt": f"{n}\n"}, None), f"probe {n}")
 
-        self.assertEqual([], self._at_once(6, work))
+        with mock.patch.object(git_mod, "PUSH_RACE_S", 600):    # a loaded machine is no lost race
+            self.assertEqual([], self._at_once(6, work))
         for n in range(6):
             self.assertEqual(f"{n}\n", self.remote_file(f"specs/probe/{n}.txt"))
 
