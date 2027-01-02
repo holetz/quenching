@@ -13,6 +13,7 @@ from _move_repo import MoveRepo
 from _pg_repo import CQ
 
 from quenching.common import store_mark
+from quenching.specs.backends import git as git_store
 from quenching.specs.backends.git import open_git_to_move
 from quenching.specs.backends.postgres import PostgresBackend
 from quenching.specs.backends.tree import TreeBackend
@@ -44,6 +45,13 @@ STOPS = {1: ("open", "receiving"), 2: ("moved", "receiving"), 3: ("moved", "open
 
 
 class Stops(MoveRepo):
+    def setUp(self):
+        super().setUp()
+        # A tip memo that never ends: a store kept from before the kill fails this on any machine, fast or slow.
+        memo = mock.patch.object(git_store, "TIP_MEMO_S", float("inf"))
+        memo.start()
+        self.addCleanup(memo.stop)
+
     def test_a_run_killed_after_each_step_is_finished_by_the_next(self):
         specs = None
         for to in ("postgres", "git"):
@@ -58,14 +66,15 @@ class Stops(MoveRepo):
                     self.assertNotEqual(to, self.named())
                     code, said = self.here("list", "--phase", "all")
                     if source == "open":
-                        self.assertEqual((0, 4), (code, len(said["specs"])))
+                        self.assertEqual((0, 4), (code, len(said.get("specs", ()))), said)
                     else:
-                        self.assertEqual((2, "sp-store-moved", to), (code, said["code"], said["other"]))
+                        self.assertEqual((2, "sp-store-moved", to), (code, said.get("code"), said.get("other")), said)
                         self.assertIn(f"cq specs move-store --to {to} --write", said["message"])
                     self.assertTrue(self.move(to, "--write")["config"]["applied"])
                     self.assertEqual({left: "moved", to: "open"}, self.states())
                     self.assertEqual(before.files, self.whole(to).files)
-                    self.assertEqual(4, len(self.here("list", "--phase", "all")[1]["specs"]))
+                    said = self.here("list", "--phase", "all")[1]
+                    self.assertEqual(4, len(said.get("specs", ())), said)
                     specs = specs or before.files
                     self.move(left, "--write")          # back, for the next stop
             self.move(to, "--write")

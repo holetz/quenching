@@ -99,8 +99,8 @@ class Cli(unittest.TestCase):
         self.assertEqual("sp-databricks-answer", self.refused(login())["code"])
 
     def test_no_cli_on_path_says_how_to_install_it_and_a_relative_entry_is_not_searched(self):
+        self.addCleanup(os.chdir, os.getcwd())    # the directory found, which the next test may read
         os.chdir(self.fake.folder)
-        self.addCleanup(os.chdir, pathlib.Path(__file__).resolve().parent)
         os.environ["PATH"] = "." + os.pathsep + os.path.join(os.path.dirname(str(self.fake.folder)), "none")
         refusal = self.refused(login())
         self.assertEqual("sp-databricks-no-cli", refusal["code"])

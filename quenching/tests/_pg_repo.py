@@ -16,7 +16,7 @@ import _paths  # noqa: F401
 import _postgres
 
 from quenching.specs import backends
-from quenching.specs.backends import postgres
+from quenching.specs.backends import git, postgres
 
 CQ = str(pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq")
 SECRET = "QUENCHING_TEST_PG_SECRET"
@@ -29,6 +29,7 @@ def forget() -> None:
             store.close()
     postgres._OPENED.clear()
     backends._BACKEND_CACHE.clear()
+    git._STORES.clear()     # a kept git store answers from the tip it read for `git.TIP_MEMO_S`
 
 
 class PgRepo(unittest.TestCase):
