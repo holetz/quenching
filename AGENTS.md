@@ -1,7 +1,7 @@
 # AGENTS.md — claude-quenching
 
 Language: pt-BR — the contract is /docs/standards/agents/communication.md.
-Ephemeral writes: .quenching/ — the contract is /docs/standards/agents/ephemeral-writes.md
+Ephemeral writes: .tmp/ — the contract is /docs/standards/agents/ephemeral-writes.md
 
 This repository is the source of quenching, which `cq deploy` installs into target repositories. It
 has no application build: command bodies and references are executable prose, while a few Python tools provide the local checks. Treat command-body edits like code.
