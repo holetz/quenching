@@ -19,6 +19,7 @@ from quenching.common.config import load_config, namespace
 from quenching.common.output import FINDINGS, emit, refuse
 from quenching.common.paths import native_path
 from quenching.common.remote import without_credentials
+from quenching.common.tools import declared_env
 from quenching.common.workarea import declared as declared_area
 from quenching.git.audit import SAFE, _branch_ok, _commit, _run, _strip_remote
 from quenching.git.base import never_deleted
@@ -199,7 +200,7 @@ def _setup(path: str) -> dict | None:
     else:
         sink = sys.stderr
     try:
-        done = subprocess.run(command, shell=True, cwd=path, stdin=subprocess.DEVNULL,
+        done = subprocess.run(command, shell=True, cwd=path, stdin=subprocess.DEVNULL, env=declared_env(),
                               stdout=sink or subprocess.PIPE, stderr=sink or subprocess.STDOUT)
     except OSError as exc:
         return {"command": command, "exit": None, "ok": False, "message": str(exc)}

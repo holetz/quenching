@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import quote
 
 from quenching.common.io import write_text
+from quenching.common.tools import declared_env, program_from_root, top_program_hint
 from quenching.design.build import build_drift, compute_build, refuse_unmarked, write_build
 from quenching.design.markdown import parse_document_frontmatter, render_markdown, split_h2
 from quenching.design.model import DesignError, font_asset_paths, read_json
@@ -360,8 +361,10 @@ def _render_external(engine: str, data: dict[str, Any], template: str, medium: s
         "output": str(target),
     }
     try:
+        command = program_from_root(command, str(root))
         run = subprocess.run(
             command,
+            env=declared_env(),
             input=json.dumps(request, ensure_ascii=False).encode("utf-8"),
             capture_output=True,
             timeout=SUBPROCESS_TIMEOUT_S,
@@ -369,7 +372,8 @@ def _render_external(engine: str, data: dict[str, Any], template: str, medium: s
     except subprocess.TimeoutExpired as exc:
         raise DesignError(f"external engine timed out after {SUBPROCESS_TIMEOUT_S}s") from exc
     except OSError as exc:
-        raise DesignError(f"external engine could not start: {exc}") from exc
+        hint = top_program_hint(command[0], str(root)) if isinstance(exc, FileNotFoundError) else ""
+        raise DesignError(f"external engine could not start: {exc}{hint}") from exc
     if run.returncode:
         detail = run.stderr.decode("utf-8", errors="replace").strip()
         suffix = f": {detail}" if detail else ""

@@ -19,7 +19,7 @@ import sys
 
 from scripts.toolchain import affected
 
-# The Windows tool spawn, the session liveness, the junction fallback, the per-user setup, and the repository tooling
+# The Windows tool spawn, the search for a bare name, the session liveness, the junction fallback, the per-user setup, and the repository tooling
 # the suite depends on (temp root, affected selector, runner, slot budget): the paths and locks they
 # take are platform decisions. The cases that need pytest skip themselves, since the job installs
 # no packages.
@@ -29,6 +29,7 @@ FOCUSED = (
     "test_windows_links.py",
     "test_windows_lines.py",
     "test_windows_bootstrap.py",
+    "test_windows_bare_name.py",
     "test_toolchain_*.py",
 )
 
