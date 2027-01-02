@@ -213,6 +213,16 @@ class Move:
         self.source, self.destination = stores[self.left], stores[to]
         self.token = ""         # of this move: the one the source keeps, else a new one
 
+    def _after_the_copy(self, refused: BackendRefusal, left: bool) -> BackendRefusal:
+        """A refusal of one write, which says nothing of what the move had done by then: the copy is there."""
+        said, claim = refused.err["message"], "; nothing was written"
+        if not said.endswith(claim):
+            return refused
+        source = f" and {NAMES[self.left]} is marked as moved" if left else ""
+        return BackendRefusal({**refused.err, "message": (
+            f"{said.removesuffix(claim)}; {NAMES[self.to]} holds a copy of the specs and stays closed{source}; "
+            f"after that repair, `{command(self.to, '--write')}` ends the move")})
+
     # -- what stops it ------------------------------------------------------------ #
     def guard(self, held: Whole) -> None:
         """Refuse while something of this clone or of a build would be left behind."""
@@ -350,12 +360,17 @@ class Move:
                 back = there
             elif (back := self.copy(held, there)) is None:
                 continue
-            if seen["stage"] == "copy" and not self.cut(held):
-                changed = differing(held.versions, self.source.read_whole(texts=False).versions)
-                changed = [path for path in changed if not is_event_path(path)] or changed
-                continue
-            if self.open(back):
-                return seen
+            left = seen["stage"] != "copy"          # whether the source is marked by now
+            try:
+                if not left and not self.cut(held):
+                    changed = differing(held.versions, self.source.read_whole(texts=False).versions)
+                    changed = [path for path in changed if not is_event_path(path)] or changed
+                    continue
+                left = True
+                if self.open(back):
+                    return seen
+            except BackendRefusal as refused:
+                raise self._after_the_copy(refused, left) from None
         what = f": {named(changed)}" if changed else ""
         raise refuse("sp-move-busy", f"somebody else went on writing while the specs were copied{what}; "
                      f"{NAMES[self.to]} stays closed, and the next run replaces what it has — run it again when "
@@ -461,7 +476,7 @@ def _changed_meanwhile(root: str, path: str, declared: str, to: str, used: tuple
     from quenching.specs.store import postgres_address
     address, repository, refusal = postgres_address(root)
     if refusal:
-        return refusal["message"]
+        return f"{name} no longer says which database the move used, `{used[-1]}`: put `specs.store.postgres` back"
     if database_named(address, repository) != used:
         return (f"{name} names another database or repository by now than the one the move used, "
                 f"`{used[-1]}`: put `specs.store.postgres` back")
