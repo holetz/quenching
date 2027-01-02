@@ -137,7 +137,7 @@ def tracked_config(root: str) -> tuple[str, str] | None:
     """`(name, restore)` of a configuration `HEAD` tracks from `root` up to the top of its
     repository, whatever it holds: its path from the top and the command that brings it back. Ask it
     only with no file to read: it costs git processes."""
-    parts = _git(root, "rev-parse", "--show-prefix").strip().split("/")[:-1]
+    parts = _git(root, "rev-parse", "--show-prefix").removesuffix("\n").split("/")[:-1]
     paths = ["".join(f"{part}/" for part in parts[:depth]) + name
              for depth in range(len(parts), -1, -1)
              for name in reversed(CONFIG_FILES_IN_GIT)]                     # legacy first
@@ -147,8 +147,40 @@ def tracked_config(root: str) -> tuple[str, str] | None:
         return None
     # `:/` is the git top: right from any folder, with no path of this machine; `--source=HEAD`
     # brings back a deletion already staged, and the last flag a path a sparse checkout leaves out.
-    return name, shell_line(["git", "restore", "--ignore-skip-worktree-bits", "--source=HEAD",
-                             "--staged", "--worktree", "--", f":/{name}"])
+    return name, _restore_line(name)
+
+
+def _restore_line(name: str) -> str:
+    return shell_line(["git", "restore", "--ignore-skip-worktree-bits", "--source=HEAD",
+                       "--staged", "--worktree", "--", f":/{name}"])
+
+
+def lost_at(folder: str) -> tuple[str, str] | None:
+    """`(name, restore)` of the configuration of `folder` itself that `HEAD` tracks and the tree
+    lost, for what would write a fresh one over it: the deploy and `config init`. A linked
+    `.agents` or `.claude` is followed. Costs git processes only with no file there."""
+    if any(something_at(os.path.join(folder, name)) for name in CONFIG_FILES):
+        return None
+    real = os.path.realpath(folder)
+    top = real
+    while not os.path.lexists(os.path.join(top, ".git")):
+        if os.path.dirname(top) == top:
+            return None
+        top = os.path.dirname(top)
+    held = tracked_config(real)
+    # One `HEAD` tracks for a folder above `folder` is that folder's.
+    if held and os.path.realpath(os.path.dirname(os.path.dirname(os.path.join(top, held[0])))) == real:
+        return held
+    for name in CONFIG_FILES:
+        parent = os.path.join(real, os.path.dirname(name))
+        if not os.path.islink(parent):
+            continue
+        linked = os.path.join(os.path.realpath(parent), os.path.basename(name))
+        inside = posix_path(os.path.relpath(linked, top))
+        if inside != ".." and not inside.startswith("../") and inside in _git(
+                real, "ls-tree", "-z", "--full-tree", "--name-only", "HEAD", "--", inside).split("\0"):
+            return inside, _restore_line(inside)
+    return None
 
 
 def lost_config(root: str) -> tuple[str, dict, str] | None:

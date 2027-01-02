@@ -326,7 +326,7 @@ def _fold_absent_modules(findings: list[dict]) -> list[dict]:
     for pillar, group in cited.items():
         first = group[0]
         more = f" (+{plural(len(group) - 1, 'other citation')})" if len(group) > 1 else ""
-        remedy = ("to check them, run from a quenching checkout `python3 quenching/assets/bin/cq deploy --target "
+        remedy = ("to check them, run `python3 <quenching checkout>/quenching/assets/bin/cq deploy --target "
                   f"<repo> --modules <the installed ones>,{first['module']} --write` (the list replaces the installed one)")
         first.update(message=f"`{first['invocation']}` at body line {first['line']}{more}: `{pillar}` "
                              f"belongs to module `{first['module']}`, which is not installed, so the "

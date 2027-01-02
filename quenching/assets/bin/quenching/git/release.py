@@ -31,6 +31,7 @@ Exit 0 ok · 1 the provider's tool refused · 2 refusal, nothing written."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import re
 import sys
 from urllib.parse import quote
@@ -213,8 +214,11 @@ def person_push(repo: str, primary: str, version: str, remote: str, action: str 
     checkout = _primary_checkout(repo, primary)
     if checkout is None:
         return None
-    own = (os.path.join(checkout, *parts, "bin", "cq")
-           for parts in (("quenching", "assets"), (".agents", "quenching")))
+    from quenching.deploy.tree import runs_from_source      # a person's line only
+    # The checkout's `quenching/` only when it is the code running now: any repository can carry one.
+    own = [os.path.join(checkout, ".agents", "quenching", "bin", "cq")]
+    if runs_from_source(Path(checkout)):
+        own.insert(0, os.path.join(checkout, "quenching", "assets", "bin", "cq"))
     running = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cq")
     cq = next((path for path in own if os.path.isfile(path)), running)
     enter = ["cd", "/d", checkout] if os.name == "nt" else ["cd", checkout]

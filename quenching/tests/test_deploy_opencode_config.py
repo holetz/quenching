@@ -12,6 +12,7 @@ import unittest
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
+from quenching.common import access  # noqa: E402
 from quenching.deploy import mcpfiles  # noqa: E402
 
 ARGV = ["python3", ".agents/quenching/assets/bin/cq", "mcp"]
@@ -27,6 +28,38 @@ def merge(text, extras=EXTRAS):
 
 def merge_text(text, extras=EXTRAS):
     return mcpfiles.merged(mcpfiles.OPENCODE, text, ARGV, extras)
+
+
+class AGlobalDenyTheAskPrevailsOver(unittest.TestCase):
+    """The deploy's `ask` is read after the person's global rules, so it beats their `deny`: the
+    output says so, and the committed file keeps the question for everyone else (spec 3416)."""
+
+    def warnings(self, permission):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp, "opencode", "opencode.json")
+            path.parent.mkdir()
+            path.write_text(json.dumps({"permission": permission}), encoding="utf-8")
+            extras = {**EXTRAS, "ask": list(access.ASK_PATTERNS)}
+            text = merge_text(None, extras)
+            return [line for line in mcpfiles.shadowed_warnings(
+                text, extras, {"XDG_CONFIG_HOME": tmp, "HOME": tmp}) if "`ask`" in line]
+
+    def test_the_deny_is_named(self):
+        (line,) = self.warnings({"bash": {"*finding-return*": "deny"}})
+        self.assertIn("`bash` `*finding-return*`: deny", line)
+
+    def test_a_general_deny_that_covers_the_command_is_named(self):
+        for permission in ({"bash": "deny"}, {"*": "deny"}, {"bash": {"*--write*": "deny"}}):
+            with self.subTest(permission=permission):
+                (line,) = self.warnings(permission)
+                self.assertIn("deny", line)
+
+    def test_a_deny_the_person_gave_back_says_nothing(self):
+        self.assertEqual([], self.warnings({"bash": {"*": "deny", "*--write*": "allow"}}))
+
+    def test_no_deny_says_nothing(self):
+        self.assertEqual([], self.warnings({"bash": {"*finding-return*": "ask"}}))
+        self.assertEqual([], self.warnings({"bash": {"rm *": "deny"}}))
 
 
 class TheOpencodeEntry(unittest.TestCase):

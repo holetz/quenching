@@ -32,6 +32,9 @@ below; step 4 is the same. No PR route
 → say so and stop. **Done when:** the integration branch, the primary and the PR route are
 resolved, or the run stopped on one of them.
 
+`remote:<name>` must name the repository of the PR: `pr_create` and `pr_merge` take no remote, so the
+provider CLI picks the repository by itself. A `<name>` of another repository → **stop** before step 2.
+
 ### 2. List what the promote carries, and build the PR
 ```bash
 git fetch <remote> <base> <releaseBranch>

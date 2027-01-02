@@ -87,8 +87,15 @@ def _drift(root: str, manifest: dict) -> list[str]:
     return found
 
 
+def _runs_from_source(root: str) -> bool:
+    """The installed launcher runs the `quenching/` folder, as the deploy writes it only where that
+    folder is the source that ran it: its presence, and the manifest, say nothing about that."""
+    launcher = _read(os.path.join(root, LAUNCHER.removesuffix(".cmd"))) or ""
+    return '"quenching", "assets", "bin", "cq")' in launcher
+
+
 def _deploy_command(root: str) -> str:
-    if os.path.isfile(os.path.join(root, SOURCE_CQ)):
+    if _runs_from_source(root) and os.path.isfile(os.path.join(root, SOURCE_CQ)):
         return "python3 quenching/assets/bin/cq deploy --target . --write"
     return "python3 <quenching checkout>/quenching/assets/bin/cq deploy --target . --write"
 

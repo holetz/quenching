@@ -65,6 +65,13 @@ class ConcludeSubjects(unittest.TestCase):
             self.assertIn("behind step 2's prefix", text, name)
 
 
+class PromoteRemote(unittest.TestCase):
+    def test_a_named_remote_is_the_repository_of_the_pr(self):
+        """`pr create` and `pr merge` take no remote (spec 3416)."""
+        text = " ".join((GIT_FLOWS / "promote.md").read_text(encoding="utf-8").split())
+        self.assertIn("`remote:<name>` must name the repository of the PR", text)
+
+
 class ReviewerGrants(unittest.TestCase):
     """The `reviewer` reads history through `cq git history`, which cannot write a file."""
 

@@ -26,7 +26,7 @@ from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecod
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report, hooks_call
 from quenching.common import workspace as workspace_settings
-from quenching.common.config import config_name_for, repository_document, something_at, tracked_config
+from quenching.common.config import config_name_for, lost_at, repository_document
 from quenching.common.io import duplicate_keys_message
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable, refuse, shell_line
 from quenching.common.version import VERSION
@@ -773,17 +773,10 @@ def _legacy_refusal(target: Path) -> dict | None:
 def _lost_config_refusal(target: Path) -> dict | None:
     """The repository's own configuration is gone and `HEAD` tracks it: a deploy would seed an empty
     one and rewrite `rules.json` with no branch rule, so it refuses."""
-    if any(something_at(str(target / name)) for name in deploy_rules.CONFIGS):
-        return None
-    real = target.resolve()        # the folder the write lands in, however `--target` names it
-    held = tracked_config(str(real))
+    held = lost_at(str(target))
     if not held:
         return None
     name, restore = held
-    top = next((path for path in (real, *real.parents) if os.path.lexists(path / ".git")), None)
-    # One `HEAD` tracks for a folder above `target` is that folder's.
-    if top is None or (top / name).parent.parent.resolve() != real:
-        return None
     return {"code": "ct-deploy-config-lost", "path": name,
             "message": f"{name} is gone from the working tree and HEAD still tracks it; a deploy would "
                        "write the rules without what it declares, so nothing was written",
@@ -1489,7 +1482,7 @@ def _guard_missing(harnesses: list[str], built: dict, previous: dict | None) -> 
     return {"code": "ct-deploy-guard-missing",
             "message": "the target carries the quenching-guard plugin and this source does not; "
                        "the deploy would remove it, so nothing was written",
-            "remedy": "deploy from a complete quenching checkout (`python3 quenching/assets/bin/cq "
+            "remedy": "deploy from a complete quenching checkout (`python3 <quenching checkout>/quenching/assets/bin/cq "
                       "deploy`) or a wheel that carries the plugin"}
 
 
