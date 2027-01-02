@@ -32,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 from quenching.common import store_mark
 from quenching.common.config import (OWN_STORES, azure_repository, declared_flow, find_repo_root,
                                       origin_remote)
-from quenching.common.config import load_config as load_envelope
+from quenching.common.config import find_repo_root, load_config as load_envelope
 from quenching.common.git import git_timeout_s, origin_head_branch, timeout_message
 from quenching.common.leak import shown_error
 from quenching.common.output import FINDINGS, OK, emit, refuse
@@ -139,7 +139,6 @@ def _claims(cwd: str, remote: str) -> dict:
 def _claims_or_skipped(cwd: str, remote: str, probe: bool) -> dict:
     """The reservation probe writes to the remote, so the default preflight does not run it. A
     repository on Postgres reserves there, and asks nothing of the remote."""
-    from quenching.common.config import find_repo_root
     from quenching.specs import claims
     if claims.in_database(find_repo_root(cwd) or cwd):
         return _check("claims", "skipped", "the reservation is in the Postgres store, not on the remote")
@@ -175,12 +174,13 @@ def _postgres_store(cwd: str) -> dict:
     return _check("store", "ok", "the Postgres store answers, with the permissions a write needs")
 
 
-def _store(cwd: str, remote: str, backend: str) -> dict:
+def _store(cwd: str, remote: str, backend: str, present: bool) -> dict:
     if backend == "postgres":
         return _postgres_store(cwd)
     if backend != "git":
         return _check("store", "unknown", f"backend {backend} is not probed")
-    if refused := store_mark.refusal(cwd):
+    from quenching.specs.backends import lost_in_head      # deferred: the specs pillar is heavy
+    if refused := lost_in_head(find_repo_root(cwd), present) or store_mark.refusal(cwd):
         return _check("store", "fail", refused["message"], reason=refused["code"])
     ref = f"refs/heads/{STORE_BRANCH}"
     if _tool(cwd, "git", "rev-parse", "--verify", "--quiet", ref)[0] == 0:
@@ -379,7 +379,7 @@ def cmd_preflight(args) -> int:
     base, _default = resolve_base(cwd, host_default=False)
     provider = cfg.get("provider")
     with ThreadPoolExecutor(max_workers=5) as pool:
-        store = pool.submit(_store, cwd, args.remote, backend)
+        store = pool.submit(_store, cwd, args.remote, backend, cfg.get("present", True))
         push = pool.submit(_push, cwd, args.remote)
         ci_auth = pool.submit(_ci_and_auth, cwd, base, provider, integration, args.remote)
         reserve = pool.submit(_claims_or_skipped, cwd, args.remote, args.probe_claims)
