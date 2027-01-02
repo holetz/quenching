@@ -337,8 +337,24 @@ def _take_stdout() -> int:
     return keep
 
 
+def _skip_current_folder() -> None:
+    """On Windows no program of the current folder starts by a bare name: `common/tools.py` says how.
+    A deploy that carries no `cq` package sets the variable alone."""
+    if os.name != "nt":
+        return
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "quenching")
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "bin", "quenching",
+                        "common", "tools.py")
+    if os.path.isfile(path):
+        spec = importlib.util.spec_from_file_location("quenching_tools", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.skip_current_folder()
+
+
 def main() -> None:
     answered = _take_stdout()
+    _skip_current_folder()
     deadline, merged, names = _split(sys.argv[1:])
     directory = os.path.dirname(os.path.abspath(__file__))
     answer: list[dict] = []

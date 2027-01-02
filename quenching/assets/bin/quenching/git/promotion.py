@@ -58,6 +58,7 @@ import subprocess
 from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.output import OK, REFUSAL, emit, emit_err, refuse
 from quenching.common.remote import without_credentials
+from quenching.common.tools import declared_env
 from quenching.git.copies import is_generated
 from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, copied_from,
                                      doubt_text, joint, reverted_text, waits_for)
@@ -216,7 +217,7 @@ def _regenerate(repo: str, command: str | None, globs: list[str]) -> None:
     A failure raises `git-promotion-regenerate-failed`."""
     if command:
         try:
-            proc = subprocess.run(shlex.split(command), cwd=repo, capture_output=True, text=True,
+            proc = subprocess.run(shlex.split(command), cwd=repo, env=declared_env(), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace",
                                   timeout=REGENERATE_TIMEOUT_S)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:

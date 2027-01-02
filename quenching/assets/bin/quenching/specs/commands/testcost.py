@@ -28,6 +28,7 @@ import signal
 import subprocess
 
 from quenching.common.config import config_name_for
+from quenching.common.tools import declared_env
 from quenching.specs.commands.output import Emitter
 from quenching.specs.selective import load_release_test_config
 
@@ -102,7 +103,7 @@ def _run_tree(argv: list[str], stdin: str, cwd: str, timeout: int) -> tuple[int,
              else {"start_new_session": True})
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                          cwd=cwd, **group) as proc:
+                          cwd=cwd, env=declared_env(), **group) as proc:
         try:
             stdout, stderr = proc.communicate(stdin, timeout=timeout)
         except BaseException:

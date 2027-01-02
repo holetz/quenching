@@ -42,6 +42,27 @@ class SpawnArgv(unittest.TestCase):
             self.assertEqual(tools.spawn_argv([]), [])
 
 
+class SkipCurrentFolder(unittest.TestCase):
+    def skip(self, os_name, before):
+        with mock.patch.dict(tools.os.environ, before, clear=True), \
+                mock.patch.object(tools.shutil, "which", tools._which), \
+                mock.patch.object(tools.os, "name", os_name):
+            tools.skip_current_folder()
+            return dict(tools.os.environ), tools.declared_env()
+
+    def test_fora_do_windows_nada_muda(self):
+        self.assertEqual(({"A": "1"}, None), self.skip("posix", {"A": "1"}))
+
+    def test_o_comando_declarado_recebe_o_ambiente_sem_a_variavel_que_o_cq_pos(self):
+        environment, declared = self.skip("nt", {"A": "1"})
+        self.assertEqual("quenching", environment[tools.CURRENT_FOLDER])
+        self.assertEqual({"A": "1"}, declared)
+
+    def test_a_variavel_que_ja_estava_fica(self):
+        environment, declared = self.skip("nt", {tools.CURRENT_FOLDER: "1"})
+        self.assertEqual(environment, declared)
+
+
 class Doctor(unittest.TestCase):
     def test_o_doctor_acha_o_az_pelo_mesmo_which_do_spawn(self):
         def which(name):
