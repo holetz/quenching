@@ -51,7 +51,7 @@ _PYTHON = re.compile(r"python|python3|python3\.[0-9]+|py")
 _PY_VERSION = re.compile(r"-3(\.[0-9]+)?")
 
 
-def _plain(prefix: list | tuple) -> bool:
+def plain(prefix: list | tuple) -> bool:
     if not prefix or not all(isinstance(word, str) for word in prefix) or not _PYTHON.fullmatch(prefix[0]):
         return False
     return len(prefix) == 1 or (prefix[0] == "py" and len(prefix) == 2 and bool(_PY_VERSION.fullmatch(prefix[1])))
@@ -63,7 +63,7 @@ def startable(prefix: list | tuple, within: str, find=None) -> list[str] | None:
     A repository names these words (`shared.mcp.command`, the deploy manifest, `.mcp.json`), so only a
     plain Python is started, and the one of an absolute folder of PATH outside the repository `within`.
     Anything else stays text."""
-    if not _plain(prefix):
+    if not plain(prefix):
         return None
     found = find(prefix[0]) if find else on_path(prefix[0], within=within)
     return [found, *prefix[1:]] if found else None
@@ -73,7 +73,7 @@ def unchecked(prefix: list | tuple, within: str) -> str | None:
     """The line that says `prefix` was not started; None when it is, or when PATH holds no such program."""
     if startable(prefix, within) is not None:
         return None
-    if not _plain(prefix):
+    if not plain(prefix):
         why = ("it is not a plain Python (`python`, `python3`, `python3.<n>` or `py -3`) and the "
                "repository names it")
     elif shutil.which(prefix[0]):

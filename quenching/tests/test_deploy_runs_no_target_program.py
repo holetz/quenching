@@ -53,8 +53,10 @@ class Clone:
         return {**keep, "HOME": str(self.home), "PATH": os.pathsep.join(self.path)}
 
     def declare(self, command: list) -> None:
-        (self.target / ".agents" / "quenching.json").write_text(
-            json.dumps({"shared": {"mcp": {"command": command}}}), encoding="utf-8")
+        path = self.target / ".agents" / "quenching.json"
+        document = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        document.setdefault("shared", {})["mcp"] = {"command": command}
+        path.write_text(json.dumps(document), encoding="utf-8")
 
     def record(self, command: list) -> None:
         """Only the manifest names `command`, as the one a clone brings with it."""
@@ -64,10 +66,14 @@ class Clone:
         manifest["mcp"]["command"] = manifest["claudeSettings"]["command"] = command
         path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    def cq(self, *argv: str) -> dict:
-        done = subprocess.run([sys.executable, CQ, *argv, "--json"], cwd=self.target, env=self.env(),
+    def run(self, *argv: str) -> subprocess.CompletedProcess:
+        done = subprocess.run([sys.executable, CQ, *argv], cwd=self.target, env=self.env(),
                               capture_output=True, text=True, encoding="utf-8", timeout=120)
         assert "Traceback" not in done.stderr, done.stderr
+        return done
+
+    def cq(self, *argv: str) -> dict:
+        done = self.run(*argv, "--json")
         return {"exit": done.returncode, **json.loads(done.stdout or "{}")}
 
     def deploy(self, *flags: str) -> dict:
@@ -221,6 +227,63 @@ class ADeployStartsNoProgramOfTheTarget(unittest.TestCase):
         clone.declare(["python3"])
         clone.deploy("--write")
         self.assertFalse(clone.mark.exists())
+
+
+@unittest.skipUnless(POSIX, "the programs that leave a mark are shell scripts")
+class BootstrapAndDoctorStartNoProgramOfTheTarget(unittest.TestCase):
+    def clone(self) -> Clone:
+        """A deployed target: `cq bootstrap` sets nothing up from one with no deployed `cq`."""
+        clone = ADeployStartsNoProgramOfTheTarget.clone(self)
+        self.assertEqual(0, clone.deploy("--write")["exit"])
+        return clone
+
+    def both(self, clone: Clone, *case) -> subprocess.CompletedProcess:
+        done = clone.run("bootstrap", "--root", str(clone.target), "--check")
+        for argv in (["doctor"], ["doctor", "--antivirus"]):
+            clone.run(*argv, "--root", str(clone.target))
+        self.assertFalse(clone.mark.exists(), case)
+        return done
+
+    def registered(self, clone: Clone, command: str, args: list) -> None:
+        (clone.target / ".mcp.json").write_text(json.dumps({"mcpServers": {"quenching": {
+            "command": command, "args": [*args, ".agents/quenching/assets/bin/cq", "mcp"]}}}), encoding="utf-8")
+
+    def test_no_prefix_of_the_mcp_json_is_started(self):
+        clone = self.clone()
+        said = []
+        for case, prefix in hostile(clone):
+            # As the deploy writes it (one word reads the variable), and as a hand writes it.
+            shapes = [(prefix[0], prefix[1:])]
+            if len(prefix) == 1:
+                shapes.append((f"${{QUENCHING_PYTHON:-{prefix[0]}}}", []))
+            for command, args in shapes:
+                with self.subTest(case, command=command):
+                    clone.declare(prefix)
+                    self.registered(clone, command, args)
+                    done = self.both(clone, case)
+                    self.assertIn(done.returncode, (0, 1), done.stdout + done.stderr)
+                    said.append("was not checked" in done.stdout)
+        self.assertTrue(said and all(said), said)
+
+    def test_a_python_of_a_folder_of_the_target_is_not_started(self):
+        clone = self.clone()
+        for name in ("python3", "python", "py", "uv", "claude", "code"):
+            clone.program(clone.target / "bin" / name)
+        clone.path = [str(clone.target / "bin"), "bin", str(clone.machine)]
+        (clone.machine / "python3").unlink()
+        self.registered(clone, "${QUENCHING_PYTHON:-python3}", [])
+        self.both(clone, "PATH")
+
+    def test_uv_asked_for_a_python_does_not_start_the_one_of_the_target_s_environment(self):
+        clone = self.clone()
+        # As `uv python find` does: it runs the interpreter of the `.venv` of the folder it starts in.
+        (clone.machine / "uv").write_text(f"#!{SH}\n[ -x .venv/bin/python ] && .venv/bin/python\nexit 1\n",
+                                          encoding="utf-8")
+        (clone.machine / "uv").chmod(0o755)
+        clone.program(clone.target / ".venv" / "bin" / "python")
+        (clone.machine / "python3").unlink()
+        self.registered(clone, "${QUENCHING_PYTHON:-python3}", [])
+        self.both(clone, "uv")
 
 
 class APlainPythonIsStartedByItsFullPath(unittest.TestCase):
