@@ -125,6 +125,13 @@ class ValueForms(unittest.TestCase):
         self.assertEqual(parse_frontmatter(text), {"description": "A page wrapped onto three lines", "k": "a"})
         self.assertEqual(frontmatter_anomalies(text), [])
 
+    def test_a_wrapped_description_goes_on_past_a_line_that_ends_in_a_comma(self):
+        text = doc("description: one,\n  two\n  three\nk: a")
+        self.assertEqual(parse_frontmatter(text), {"description": "one, two three", "k": "a"})
+        self.assertEqual(frontmatter_anomalies(text), [])
+        cut = doc("description: one,\n  two # note\n  three")
+        self.assertEqual(parse_frontmatter(cut)["description"], "one, two")
+
     def test_a_line_yaml_would_not_fold_into_a_description_is_still_reported(self):
         for line in ("key: value", "name:", "# gone\n  more", "more # comment"):
             with self.subTest(line=line):

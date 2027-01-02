@@ -654,6 +654,9 @@ def _add_findings(sub) -> None:
     sp.add_argument("--overdue", action="store_true",
                     help="only the ones more than 30 days with no destination that leads "
                          "somewhere")
+    sp.add_argument("--titles", action="store_true",
+                    help="only titles; by state, under `reported`, so the closed ones fit "
+                         "one answer")
     sp.add_argument("--count", action="store_true",
                     help="only the numbers: open, waiting and overdue")
     sp.add_argument("--held", action="store_true",
@@ -777,6 +780,18 @@ def _add_repair_set(sub) -> None:
 # `notes.SUBJECTS`, restated so parsing a command does not import the notes module (a test holds
 # the two equal).
 NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
+
+
+def _drop_target(text: str) -> int | str:
+    """A spec id, or the `milestone:<id>` or `project:<id>` whose unsent notes are discarded."""
+    kind, sep, ident = text.partition(":")
+    if sep and ident and kind in ("milestone", "project"):
+        return text
+    try:
+        return int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is no spec id, `milestone:<id>` or `project:<id>`") from None
 
 
 def _add_notes(sub) -> None:
@@ -1013,9 +1028,11 @@ def _add_inspection(sub) -> None:
 
     sp = add_json(sub.add_parser("push", help="send the git store's pending local writes in "
                                               "one push; the store branch keeps one commit"))
-    sp.add_argument("--drop", action="append", type=int, metavar="ID",
-                    help="discard this spec's pending local writes, the unsent notes on it "
-                         "included, before the push (repeatable)")
+    drop = sp.add_argument("--drop", action="append", type=_drop_target, metavar="ID",
+                           help="discard this spec's pending local writes, the unsent notes on it "
+                                "included, before the push; `milestone:<id>` or `project:<id>` "
+                                "discards the unsent notes on it (repeatable)")
+    drop.spec_id = True         # the catalog publishes it as string or integer
 
     sp = add_json(sub.add_parser("artifact", help="the text a spec carries beside its document, "
                                                  "on the store branch: list, read, write or rm"))

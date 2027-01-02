@@ -556,24 +556,30 @@ def guard_store_name(path: str, root: str | None, refusal: type[Exception]) -> N
 
 
 def pending_refusal(findings: list[Finding], specs: list[int], *, loose_artifact: bool = False,
-                    loose_note: bool = False, ref: str = "", listed: str = "") -> dict:
+                    loose_note: bool = False, targets: list[str] = (), ref: str = "",
+                    listed: str = "") -> dict:
     """The refusal of a store sync whose pending writes match the declared denylist, with what
-    takes each kind out: a spec's writes, an artifact of no spec, a note on no spec. `listed` is
+    takes each kind out: a spec's writes, an artifact of no spec, the notes on a milestone or
+    project (`targets`). `listed` is
     what the drop would delete, one line each."""
     first = findings[0]
     spot = f"at line {first.line} of {first.where}" if first.line else \
         f"in the name of {first.where}"
     ways = []
-    if specs:
-        drop = shell_line(["cq", "specs", "push", *(w for s in specs for w in ("--drop", str(s)))])
-        ways.append(f"`{drop}` discards every unsent write of the spec, its notes included")
+    if specs or targets:
+        # One command: a drop of some of them alone is refused again for the rest.
+        drop = shell_line(["cq", "specs", "push",
+                           *(w for s in (*specs, *targets) for w in ("--drop", str(s)))])
+        what = ["every unsent write of the spec, its notes included"] if specs else []
+        what += ["every unsent note on the milestone or project"] if targets else []
+        ways.append(f"`{drop}` discards {' and '.join(what)}")
     if loose_artifact:
         names = shell_line(["cq", "specs", "artifact", "list"])
         remove = shell_line(["cq", "specs", "artifact", "rm"])
         ways.append(f"`{remove} --name <name>` removes an artifact of no spec (`{names}` names "
                     "it)")
     if loose_note:
-        ways.append("no command discards a note on a milestone, project, objective or step: "
+        ways.append("no command discards a line of no spec, milestone or project: "
                     "whoever keeps the list narrows the term, or deletes the local ref "
                     f"`{ref}`, which loses EVERY unsent write of this clone")
     return {

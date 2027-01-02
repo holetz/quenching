@@ -439,7 +439,8 @@ def _read_value(body: list[str], j: int, at: int,
     block = val[:1] in ("|", ">") and BLOCK_SCALAR_RE.match(val)
     if block:
         return _read_block_scalar(body, j, block.group(1))
-    first, val = val, _split_comment(val)[0]
+    key, first, val = j - 1, val, _split_comment(val)[0]
+    plain = val == first        # no comment cut the line: a `description` may go on below
     if val.startswith("[") and not (val.endswith("]") and val.count("[") == val.count("]")):
         found = _read_flow_list(body, j - 1, first, notes)
         if found is None and not val.endswith("]"):
@@ -449,10 +450,11 @@ def _read_value(body: list[str], j: int, at: int,
     while (val.endswith(",") and j < len(body) and body[j][:1] in (" ", "\t")
            and body[j].strip()):
         # A comma-separated scalar continued on the indented line below it.
-        val = f"{val} {_split_comment(body[j].strip())[0]}"
+        more, cut = _split_comment(body[j].strip())
+        val, plain = f"{val} {more}", plain and not cut
         j += 1
-    if (val and val == first and val[0] not in "\"'[{&*!|>"
-            and _name(body[j - 1][:at]) == "description"):
+    if (val and plain and val[0] not in "\"'[{&*!|>"
+            and _name(body[key][:at]) == "description"):
         # A wrapped `description`, folded as YAML folds it; `: ` or ` #` ends the reading.
         while (j < len(body) and body[j][:1] in (" ", "\t") and (more := body[j].strip())
                and not more.startswith("#") and ": " not in more and not more.endswith(":")
