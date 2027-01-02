@@ -15,9 +15,11 @@ import _paths  # noqa: F401
 from _pg_derived import Filled, as_role
 from _pg_repo import PgRepo, forget
 
+from quenching.specs import store
 from quenching.specs.backends import postgres
 from quenching.specs.commands import cli, database
 
+HOW_TO = pathlib.Path(__file__).resolve().parents[2] / "docs" / "how-to" / "keep-specs-in-postgres.md"
 #: The views that hold rows of a repository, and no row of one that is not open.
 ROWS_OF = tuple(view for view in database.VIEWS + database.TEXT_VIEWS if view != "repository")
 
@@ -105,6 +107,36 @@ class Upgrade(PgRepo):
         self.assertEqual(0, self.here("--reader", plain)[0])
         reader = replace(as_role(self.server, plain), database=self.empty)
         self.assertEqual("open", reader.ask("select state from quenching_v1.repository"))
+
+    def test_the_options_of_a_view_are_lost_by_a_step_and_the_how_to_says_it(self):
+        before = tempfile.TemporaryDirectory()
+        self.addCleanup(before.cleanup)
+        for step in (1, 2, 3, 4):
+            shutil.copy(postgres.shape_steps()[step], before.name)
+        views = tuple(view for view in database.VIEWS if view != "repository")
+        with mock.patch.object(postgres, "SHAPE_DIR", pathlib.Path(before.name)), \
+                mock.patch.object(database, "VIEWS", views):
+            self.assertEqual(0, self.here()[0])
+        self.sql("alter view quenching_v1.spec set (security_barrier=true)")
+        self.sql("comment on view quenching_v1.spec is 'kept'")
+        forget()
+        self.assertEqual(0, self.here()[0])
+        self.assertEqual("|kept", self.sql("select array_to_string(reloptions, ','), obj_description(oid) from "
+                                           "pg_class where oid = 'quenching_v1.spec'::regclass"))
+        self.assertIn("security_barrier", HOW_TO.read_text(encoding="utf-8"))
+
+    def test_the_how_to_says_what_the_process_list_shows(self):
+        shown = self.declared_address()
+        for part in ("host=", "port=", "dbname=", "user="):
+            self.assertIn(part, shown)
+        self.assertNotIn(self.server.password, shown)
+        self.assertIn("whoever lists the processes", HOW_TO.read_text(encoding="utf-8"))
+
+    def declared_address(self) -> str:
+        """The argument of `psql` that holds the address."""
+        address, _, refusal = store.postgres_address(self.root)
+        self.assertFalse(refusal)
+        return address.logging_in().conninfo()
 
     def here(self, *argv) -> tuple[int, dict]:
         """`prepare --write` in this process, where the steps and views of before can be put in its place."""

@@ -98,6 +98,10 @@ refused (`sp-credential-host`) before anything connects. No flag and no reposito
 and the socket folder on this machine, so another user of it who also controls the repository could
 listen there.
 
+**The address is seen in the process list.** `host`, `port`, `database` and `user` are arguments of `psql`,
+so whoever lists the processes of the machine can read them while a command runs, those taken from `env:`
+included. The password and the token are not among the arguments.
+
 An agent does not write `specs.credential`: run that command yourself, in a terminal with no agent
 (`cq-config-role-agent`). Reading goes on.
 
@@ -115,6 +119,10 @@ system trusts; for a private authority, add `"rootCert": "<path>"` here, absolut
 To give a daily role read and write on the rows and nothing on the shape, create the role in
 Postgres and add `--grant <role>`. That person's `config.json` then names that role. Run the same
 command after an upgrade of `cq` that asks for it: it runs only what is missing.
+
+A step that creates a view of `quenching_v1` again does so without its options: one you set on it
+(`security_barrier`, `security_invoker`) is gone after that `prepare`, while grants and comments stay. Set
+it again afterwards.
 
 ## 5. Check it
 
