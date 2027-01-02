@@ -25,8 +25,6 @@ OURS = "quenching"
 #: The variables whose empty and relative entries name the folder of the process that reads them;
 #: the last one is the loader of Linux's.
 SEARCHED = ("PATH", "PYTHONPATH") + (("LD_LIBRARY_PATH",) if sys.platform.startswith("linux") else ())
-#: How an entry of `LD_LIBRARY_PATH` that is not a relative one may begin (`ld.so(8)`).
-TOKENS = ("$ORIGIN", "${ORIGIN}", "$LIB", "${LIB}", "$PLATFORM", "${PLATFORM}")
 #: The bytes one `NAME=value` may take: Windows takes 32,767 characters and Linux 128 KiB, of which a
 #: margin is left for what git puts before `PATH` for its hooks.
 MOST = 32767 if os.name == "nt" else 128 * 1024 - 4096
@@ -120,9 +118,18 @@ def _entries(name: str, value: str) -> list[str]:
     return value.split(os.pathsep)
 
 
+def _from_origin(entry: str) -> bool:
+    """Whether the loader reads `entry` from the folder of the program: it begins with the token `ORIGIN`,
+    whose name, unbraced, ends before the first character that is no ASCII letter, digit or `_`. `LIB` and
+    `PLATFORM` expand to names with no slash, so an entry that begins with them is a relative one."""
+    after = entry[len("$ORIGIN"):][:1]
+    return entry.startswith("${ORIGIN}") or (
+        entry.startswith("$ORIGIN") and not (after == "_" or (after.isascii() and after.isalnum())))
+
+
 def _stays(name: str, entry: str) -> bool:
     """Whether `entry` of `name` is written as it is."""
-    return (os.path.isabs(entry) or (name == "LD_LIBRARY_PATH" and entry.startswith(TOKENS))
+    return (os.path.isabs(entry) or (name == "LD_LIBRARY_PATH" and _from_origin(entry))
             or (os.name == "nt" and '"' in entry))
 
 

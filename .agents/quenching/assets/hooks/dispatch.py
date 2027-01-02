@@ -337,6 +337,13 @@ def _take_stdout() -> int:
     return keep
 
 
+def _from_origin(entry: str) -> bool:
+    """`common/tools.py` `_from_origin`: the entry begins with the loader's token `ORIGIN`."""
+    after = entry[len("$ORIGIN"):][:1]
+    return entry.startswith("${ORIGIN}") or (
+        entry.startswith("$ORIGIN") and not (after == "_" or (after.isascii() and after.isalnum())))
+
+
 def _has_loose_entry() -> bool:
     """`cq`'s own test of the three variables (`bin/cq`), held equal by `test_loose_entries.py`."""
     for name in ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH"):
@@ -346,8 +353,7 @@ def _has_loose_entry() -> bool:
         if name == "LD_LIBRARY_PATH":       # the loader's: Linux alone, `;` too, and its own tokens
             if not sys.platform.startswith("linux"):
                 continue
-            if not all(entry.startswith((os.sep, "$ORIGIN", "${ORIGIN}", "$LIB", "${LIB}", "$PLATFORM",
-                                         "${PLATFORM}"))
+            if not all(os.path.isabs(entry) or _from_origin(entry)
                        for entry in value.replace(";", os.pathsep).split(os.pathsep)):
                 return True
         elif not all(map(os.path.isabs, value.split(os.pathsep))):
@@ -360,7 +366,6 @@ def _anchor_loose_entries() -> None:
     such file; `test_loose_entries.py` holds the two equal. Each empty or relative entry becomes one of
     the folder this process started in, within the size one variable may take, and `QUENCHING_ANCHORED`
     keeps the values as given, for a `cq` that a hook starts."""
-    tokens = ("$ORIGIN", "${ORIGIN}", "$LIB", "${LIB}", "$PLATFORM", "${PLATFORM}")
     most = 32767 if os.name == "nt" else 128 * 1024 - 4096
 
     def fits(name, value):
@@ -407,7 +412,7 @@ def _anchor_loose_entries() -> None:
             continue
         loader = name == "LD_LIBRARY_PATH"
         entries = (value.replace(";", os.pathsep) if loader else value).split(os.pathsep)
-        stays = [os.path.isabs(entry) or (loader and entry.startswith(tokens))
+        stays = [os.path.isabs(entry) or (loader and _from_origin(entry))
                  or (os.name == "nt" and '"' in entry) for entry in entries]
         if all(stays):
             continue

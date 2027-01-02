@@ -367,15 +367,44 @@ class TheLoaderOfLinux(Base):
                 self.assertNotIn("shared libraries", done.stdout + done.stderr)
                 self.assertEqual(0, probe.returncode, probe.stderr)
 
+    def searched(self, entry: str) -> str:
+        """The folder the loader of this machine searches for `entry`, as it says it."""
+        done = self.run_in(self.empty, [real_git(), "--version"],
+                           self.env(LD_LIBRARY_PATH=entry, LD_DEBUG="libs"))
+        said = next(line for line in done.stderr.splitlines() if "(LD_LIBRARY_PATH)" in line)
+        return said.split("search path=")[1].split()[0].split(":")[-1]
+
+    def test_a_relative_token_loads_no_library_of_the_target(self):
+        library = self.library_of_a_program()
+        for number, entry in enumerate(("$LIB", "${LIB}", "$PLATFORM", "${PLATFORM}", "$ORIGINAL",
+                                        "$ORIGIN_", "${ORIGIN")):
+            with self.subTest(entry=entry):
+                folder = self.searched(entry)
+                self.assertFalse(os.path.isabs(folder), folder)
+                target = self.folder(f"t{number}")
+                subprocess.run(["git", "init", "-q", str(target)], check=True, capture_output=True)
+                (target / folder).mkdir(parents=True, exist_ok=True)
+                (target / folder / library).write_text("not a library\n", encoding="ascii")
+                done = self.cq(self.home, self.env(LD_LIBRARY_PATH=entry), "deploy", "--check",
+                               "--target", str(target))
+                probe = self.run_in(self.home, [sys.executable, "-c", (
+                    "import runpy, subprocess, sys; sys.path.insert(0, sys.argv[2]); "
+                    "runpy.run_path(sys.argv[1])['main'](['modules']); "
+                    "sys.exit(subprocess.run(['git', '--version'], cwd=sys.argv[3]).returncode)"),
+                    str(CQ), str(CQ.parent), str(target)], self.env(LD_LIBRARY_PATH=entry))
+                self.assertNotIn("shared libraries", done.stdout + done.stderr)
+                self.assertEqual(0, probe.returncode, probe.stderr)
+
     def test_the_copies_write_alike_and_declared_env_gives_it_back(self):
-        given = ":/a;lib:$ORIGIN/x:${ORIGIN}:$LIB:${LIB}/y:$PLATFORM:${PLATFORM}"
-        expected = "/h:/a:/h/lib:$ORIGIN/x:${ORIGIN}:$LIB:${LIB}/y:$PLATFORM:${PLATFORM}"
+        given = ":/a;lib:$ORIGIN/x:${ORIGIN}:$ORIGIN-x:$LIB:${LIB}/y:$PLATFORM:${PLATFORM}:$ORIGINAL/x"
+        expected = ("/h:/a:/h/lib:$ORIGIN/x:${ORIGIN}:$ORIGIN-x:/h/$LIB:/h/${LIB}/y:/h/$PLATFORM:/h/${PLATFORM}"
+                    ":/h/$ORIGINAL/x")
         for env, _ in both_copies({"PATH": "/usr/bin", "LD_LIBRARY_PATH": given}, "/h"):
             self.assertEqual(expected, env["LD_LIBRARY_PATH"])
             with mock.patch.dict(os.environ, env, clear=True):
                 self.assertEqual(given, tools.declared_env()["LD_LIBRARY_PATH"])
                 self.assertEqual(given, tools.apart_from("/h")["env"]["LD_LIBRARY_PATH"])
-        for value in ("/a;/b", "$ORIGIN:${LIB}", ""):
+        for value in ("/a;/b", "$ORIGIN:${ORIGIN}/lib", ""):
             for env, _ in both_copies({"PATH": "/usr/bin", "LD_LIBRARY_PATH": value}, "/h"):
                 self.assertEqual({"PATH": "/usr/bin", "LD_LIBRARY_PATH": value}, env)
         for env, _ in both_copies({"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/a:lib"}, "/h/$x"):
@@ -437,9 +466,13 @@ class Anchoring(unittest.TestCase):
 
     def test_cq_and_the_dispatcher_read_the_variables_alike(self):
         cq, dispatch = runpy.run_path(str(CQ)), runpy.run_path(str(DISPATCH))
-        loose = {"", ":/bin", "/bin:", "/a::/b", ".", "bin", "./node_modules/.bin", "~/x", " "}
+        loose = {"", ":/bin", "/bin:", "/a::/b", ".", "bin", "./node_modules/.bin", "~/x", " ", "$LIB",
+                 "${PLATFORM}", "$ORIGINAL/x", "$ORIGIN_", "${ORIGIN"}
         for name in ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH"):
-            for value in sorted(loose | {"/bin", "/usr/bin:/bin"}):
+            whole = {"/bin", "/usr/bin:/bin"}
+            if name == "LD_LIBRARY_PATH":
+                whole |= {"$ORIGIN", "${ORIGIN}/x", "$ORIGIN-x"}
+            for value in sorted(loose | whole):
                 with self.subTest(name=name, value=value), \
                         mock.patch.dict(os.environ, {name: value.replace(":", os.pathsep)}, clear=True):
                     expected = value in loose and (bool(value) or name == "PATH") \

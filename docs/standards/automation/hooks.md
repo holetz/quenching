@@ -399,8 +399,8 @@ relative entry would be read, by the shell's search, by Python or, on Linux, by 
 any body loads, `dispatch.py` makes each such entry absolute from the folder the hook process started
 in, and `cq` does the same at its start for all that it starts. A command the repository declares gets
 the three variables as the person had them (`common/tools.py` `anchor_loose_entries`, `declared_env`).
-An entry of `LD_LIBRARY_PATH` that begins with `$ORIGIN`, `$LIB` or `$PLATFORM`, braced or not, stays
-as it is. A variable that is written names each folder once; where it would still pass the size the
+An entry of `LD_LIBRARY_PATH` that begins with the loader's token `$ORIGIN` or `${ORIGIN}` stays as it
+is; `$LIB`, `$PLATFORM` and a name such as `$ORIGINAL` are relative entries like any other. A variable that is written names each folder once; where it would still pass the size the
 system takes for one variable, its loose entries are dropped, and where the values as given cannot be
 kept, a declared command gets the entries written in full. With no loose entry nothing is written and
 no file is read. `dispatch.py` holds its own copy of the rewrite, because a deploy with no `cq` package
