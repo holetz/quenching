@@ -1661,7 +1661,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         return {"code": "ct-deploy-settings", "path": SETTINGS,
                 "message": f"{target / SETTINGS} cannot be merged: {exc}; nothing was written",
                 "remedy": "fix the file by hand, or remove it, then run the same deploy again"}, None
-    wanted = {rel: deploy_tree.mcp_argv(mcp) for rel in built["manifest"].get("mcpFiles", [])} \
+    wanted = {rel: deploy_tree.mcp_argv(mcp, deploy_tree.self_hosted(target)) for rel in built["manifest"].get("mcpFiles", [])} \
         if mcp else {}
     built["mcpMerge"] = _mcp_merge(target, wanted, previous, keep_patterns=args.check)
     if built["mcpMerge"]["opencode"]:
@@ -1750,7 +1750,8 @@ def write_bootstrap(target: Path, written: list[str] | None = None,
                     skip: set[str] | frozenset[str] = frozenset()) -> list[str]:
     """Write the bootstrap forwarders of `target`, and nothing else, leaving the paths in `skip` as
     they are."""
-    files = {rel: item for rel, item in forwarder.files().items() if rel not in skip}
+    files = {rel: item for rel, item in forwarder.files(deploy_tree.self_hosted(target)).items()
+             if rel not in skip}
     return _write_bootstrap(target, {"bootstrap": files}, written)
 
 
