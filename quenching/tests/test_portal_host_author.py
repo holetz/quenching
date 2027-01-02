@@ -12,7 +12,7 @@ from test_portal_host_open_writes import NAMES, OPENABLE
 from test_portal_host_postgres import ORIGIN, HostedPg
 from quenching.common.output import say
 from quenching.portal import panel as pm
-from quenching.specs import backends, directory, roles, store_loan
+from quenching.specs import backends, directory, store_loan
 from quenching.specs.backends.base import READING_ONLY
 
 
