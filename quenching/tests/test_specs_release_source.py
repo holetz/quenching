@@ -12,7 +12,6 @@ import tempfile
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from quenching.specs.release import regenerate_copies, surface_left
 
 PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 MARKER = "quenching/assets/modules.json"
@@ -134,6 +133,7 @@ class Release(unittest.TestCase):
         self.plant(elsewhere)
         (self.target / "quenching").symlink_to("elsewhere", target_is_directory=True)
         self.commit(following)
+        from quenching.specs.release import regenerate_copies, surface_left
         # The lockstep already refuses a linked manifest, and the step itself runs nothing there.
         done = self.run_in(self.target, sys.executable, str(PLUGIN / "assets/bin/cq"), "specs",
                            "release", following, "--json")
