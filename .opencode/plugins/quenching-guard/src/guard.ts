@@ -91,6 +91,9 @@ const WORKTREE_REFUSAL =
   "quenching: the native `worktree_create` makes a worktree outside the slot pool, with no lock, no `branch:` record and " +
   "no `worktreeSetup`. Take a slot with `/quenching-git branch` (`cq git worktree acquire`)."
 const SURFACE = ["quenching/skills/", "quenching/references/", "quenching/assets/"]
+// O runtime não é copiado aqui: dele contam só os padrões de vazamento e o deploy, que escreve arquivos.
+const RUNTIME = "quenching/assets/bin/"
+const DEPLOYS = [RUNTIME + "quenching/common/leak_patterns.py", RUNTIME + "quenching/deploy/"]
 const DEPLOYED = /\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b/
 const PENDING_REASONS = {
   deploy: "a source of the deployed surface changed: run `python3 <quenching checkout>/quenching/assets/bin/cq deploy --target . --write`",
@@ -405,7 +408,8 @@ export function guard(
       const rel = inside(base, isAbsolute(path) ? path : resolve(base, path))
       if (rel === null) continue
       state.gate ||= Object.keys(testScopes(env, sessionRoot())).length > 0 && isCode(sessionRoot(), rel)
-      if (SURFACE.some((prefix) => rel.startsWith(prefix))) state.deploy = true
+      const copied = !rel.startsWith(RUNTIME) || DEPLOYS.some((prefix) => rel.startsWith(prefix))
+      if (copied && SURFACE.some((prefix) => rel.startsWith(prefix))) state.deploy = true
     }
     owed.set(sessionID, state)
     if (before === `${state.deploy}${state.gate}`) return

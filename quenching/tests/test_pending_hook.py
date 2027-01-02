@@ -47,6 +47,14 @@ class Pending(unittest.TestCase):
         self.edit("quenching", "assets", "bin", "quenching", "deploy", "tree.py")
         self.assertTrue(self.marker("deploy-pending"))
 
+    def test_a_runtime_edit_the_deploy_does_not_copy_marks_nothing(self):
+        for name in ("specs/commands/task.py", "common/leak.py"):
+            self.edit("quenching", "assets", "bin", "quenching", *name.split("/"))
+        self.edit("quenching", "assets", "bin", "cq")
+        self.assertFalse(self.marker("deploy-pending"))
+        self.edit("quenching", "assets", "bin", "quenching", "common", "leak_patterns.py")
+        self.assertTrue(self.marker("deploy-pending"))
+
     def test_the_markers_themselves_and_outside_paths_mark_nothing(self):
         self.edit(".quenching", "hooks", "deploy-pending")
         self.call("PostToolUse", tool_name="Write", tool_input={"file_path": "/etc/hosts"})
