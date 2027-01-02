@@ -8,7 +8,7 @@ tags:
   - specs
   - postgres
   - lakebase
-timestamp: 2027-01-01
+timestamp: 2027-01-02
 audience: human
 authority: current
 source: spec 3379 — proven with a fake `databricks` over a local Postgres; nothing ran on a live Lakebase (spec 3384)
@@ -164,13 +164,19 @@ specs you already have, see step 6 of [keep the specs in Postgres](keep-specs-in
 
 ## What to expect
 
-- **The token** lives one hour and is checked at login only, so an open connection goes on (the
+- **The token** lives one hour and is checked at login only, so a connection in use goes on (the
   documentation says until 24 hours idle, and possibly three days of age). `cq` keeps it in the memory of
   one process and asks for another when it connects again with less than five minutes left. It reaches
   `psql` in the environment of that one child process, as a password does, and is in no argument, message
   or file of `cq`.
 - **Each command that runs once pays one call of the CLI**; a session through the MCP server pays it about
   once an hour.
+- **`cq` lets go of an idle connection.** The MCP server and the portal keep `psql` connected between
+  requests, and close it after 60 seconds with none, so the database can suspend. The next request connects
+  again, with the token it holds while that is good. To change the time, write
+  `"idleSeconds": <seconds>` in `specs.store.postgres`; `0` turns the closing off. Upgrade every clone
+  before you write the key: an older `cq` refuses it. No live Lakebase was measured, so whether the
+  database then suspends, and what that saves, is not known (spec 3384).
 - **An idle database suspends.** With this credential, `cq` tries to connect for 15 s. A statement is sent
   again only when it is a read, or a write the database says it does not have.
 - **A flow at night stops at its first command when the login expired.** Log it in as a service principal

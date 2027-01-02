@@ -16,6 +16,9 @@ maintainer: quenching
 Accepted on 2027-01-01. Extends [ADR 0030](0030-one-spec-store.md): the Postgres store of epic 3383 is an
 alternative a repository chooses, and git stays the default. Spec 3375 builds it and writes its rules.
 
+Amended on 2027-01-02 by [ADR 0034](0034-an-idle-postgres-connection-is-closed.md): the open `psql` is closed after a
+time with no request, by default with the credential `databricks`.
+
 ## Decision
 
 - **The transport is `psql`, run as a subprocess.** `cq` starts it at the first statement, keeps it open for
