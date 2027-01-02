@@ -4,7 +4,6 @@ Between `psql` and the local Postgres stands `Suspends`, which cuts every connec
 ones away, as a database that is waking up does."""
 import json
 import os
-import pathlib
 import threading
 import unittest
 from unittest import mock

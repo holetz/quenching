@@ -7,7 +7,6 @@ folder is first on PATH, and the folder of a test with no CLI is the whole PATH.
 Not named `test*.py`, therefore never collected as a test."""
 from __future__ import annotations
 
-import datetime
 import json
 import os
 import pathlib
