@@ -348,6 +348,9 @@ and a person's verb: no MCP tool serves it. It goes through three methods every 
 | 5 | the destination opens | the file names the source, which refuses and names the new store |
 | 6 | the file names it, the key inserted where there was none | — |
 
+- **The file is read again right before step 6**, and only `backend` changes, so a key set while the
+  specs were copied stays. A file that is gone by then, cannot be read or names another store is not written:
+  the move says so with the line to put in it (`sp-move-config-not-set`), and the next run ends it.
 - **There are never two open stores with specs.** Between 4 and 5 there is none. The next run reads from
   the two marks where the last one stopped.
 - **The cut is never replayed.** `put_once` is one push with a lease on the tip that was read, or one
@@ -360,6 +363,12 @@ and a person's verb: no MCP tool serves it. It goes through three methods every 
   own blobs otherwise.
 - **The destination is empty, a stopped run, or the store the specs came from as it was left.** Any other
   refuses (`sp-move-destination-used`, `sp-move-late-writes`), so going back is the same command.
+- **"The same source" is a token, not the ids.** The first move makes it and every later one between the
+  two stores reuses it: it is `move` in both marks, and the open store keeps it in a `moved.json` that says
+  `open`. A store left `moved`, one being filled from a source that already keeps a token, and an open one
+  the source says its specs went to are taken only with that token. One case has none to compare: a first
+  move that stopped before the cut left nothing on the source, so its copy is taken by the kind of store it
+  says it came from.
 - **The counter is raised when it is not above every id.** The branch works its next number out from its
   specs; the database gives the one it holds.
 - **Unsent writes (`sp-move-unsent`) and a live claim (`sp-move-claimed`) refuse**, and are asked again just

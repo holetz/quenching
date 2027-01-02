@@ -48,7 +48,7 @@ class Empty(PgRepo):
 
     def test_status_reads_and_prepare_shows_before_it_writes(self):
         code, said = self.cq("specs", "database", "status")
-        self.assertEqual((1, {"database": 0, "cq": 4}, False), (code, said["shape"], said["registered"]), said)
+        self.assertEqual((1, {"database": 0, "cq": 5}, False), (code, said["shape"], said["registered"]), said)
         self.assertIn("not prepared", said["missing"][0])
         self.assertEqual("sp-pg-unprepared", self.cq("specs", "list")[1]["code"])
         forget()
@@ -74,7 +74,7 @@ class Empty(PgRepo):
                  f"grant select, insert, update, delete on all tables in schema quenching to {role}")
         forget()
         code, said = self.run_here()
-        self.assertEqual((0, [3, 4]), (code, said["steps"]), said)
+        self.assertEqual((0, [3, 4, 5]), (code, said["steps"]), said)
         # The role of before writes nothing until it is granted the new tables.
         user = pathlib.Path(self.top, "user.json")
         before = user.read_text()
@@ -91,7 +91,7 @@ class Empty(PgRepo):
             self.ok("specs", "new", "Uma spec")
 
     def test_preparing_twice_changes_nothing_the_second_time(self):
-        self.assertEqual(([1, 2, 3, 4], True), (lambda done: (done["steps"], done["registers"]))(
+        self.assertEqual(([1, 2, 3, 4, 5], True), (lambda done: (done["steps"], done["registers"]))(
             self.ok("specs", "database", "prepare", "--write")))
         before = self.sql("select xmin, name, origin from quenching.repository")
         again = self.ok("specs", "database", "prepare", "--write")
@@ -144,7 +144,7 @@ class Empty(PgRepo):
             code, said = self.run_here()
             self.assertEqual((2, "sp-pg-denied"), (code, said["code"]), said)
         self.assertEqual("", self.sql("select to_regclass('quenching.half')"))
-        self.assertEqual("4", self.sql("select max(step) from quenching.shape"))
+        self.assertEqual("5", self.sql("select max(step) from quenching.shape"))
         self.ok("specs", "new", "Uma spec")
 
     def test_an_older_shape_is_read_and_takes_no_write(self):

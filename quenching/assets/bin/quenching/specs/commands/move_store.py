@@ -80,6 +80,12 @@ def late_writes(held: Whole) -> list[str]:
     return [] if left is None else differing(left, prints(held.files))
 
 
+def token(mark: dict) -> str | None:
+    """The token of the moves between two stores, which both keep, the open one too."""
+    held = mark.get("move")
+    return held if isinstance(held, str) and held else None
+
+
 def written_late(root: str) -> tuple[list[str], str]:
     """`(paths, the ref that holds them)` of what reached the branch after its specs moved; no paths for a
     branch that is not marked as left, or that nobody can read now."""
@@ -123,9 +129,9 @@ def with_backend(text: str, name: str) -> str:
     return f'{text[:at]}{gap}"backend": {json.dumps(name)}{"," if document else ""}{gap or " "}{text[at + len(gap):]}'
 
 
-def planned_file(root: str, to: str) -> tuple[str, str, bool]:
-    """`(path, text, changes)` of the repository's file naming `to`, or the refusal of one this command
-    could not write at the end: that is known before the first step."""
+def planned_file(root: str, to: str) -> tuple[str, str, str]:
+    """`(path, text, declared)`: the repository's file as it would be naming `to`, and the store it names now;
+    or the refusal of one this command could not write, which is known before the first step."""
     document, info, unread = repository_document(root)
     if unread:
         raise BackendRefusal(unread)
@@ -144,11 +150,11 @@ def planned_file(root: str, to: str) -> tuple[str, str, bool]:
                 raise OSError("it cannot be written")
             if store_declaration(json.loads(after)) != to:
                 raise ValueError("it would still name another store")
-            return path, after, store_declaration(document) != to
+            return path, after, store_declaration(document)
         except (OSError, ValueError, RecursionError) as cause:
             why = f"{name}: {getattr(cause, 'strerror', None) or cause}"
     raise refuse("sp-move-config", f"the move ends by naming the `{to}` store in the repository's file, and "
-                 f"cannot: {why}; nothing was written")
+                 f"cannot: {why}; nothing was written", why=why)
 
 
 # -- the two stores ------------------------------------------------------------------ #
@@ -205,6 +211,7 @@ class Move:
         self.left = next(kind for kind in STORE_KINDS if kind != to)
         self.stores = stores
         self.source, self.destination = stores[self.left], stores[to]
+        self.token = ""         # of this move: the one the source keeps, else a new one
 
     # -- what stops it ------------------------------------------------------------ #
     def guard(self, held: Whole) -> None:
@@ -223,7 +230,15 @@ class Move:
             raise refuse("sp-move-claimed", f"a build is under way and would stamp the store that is left: {said}; "
                          "nothing was moved — wait for it to end, or release its claim", claims=live)
 
-    def _judge_destination(self, there: Whole) -> None:
+    def _not_left_here(self) -> BackendRefusal:
+        """A destination that does not keep the token of the source was not left by it."""
+        name = self.stores["postgres"].repository
+        return refuse("sp-move-destination-used", f"{NAMES[self.to]} was not left by the specs of "
+                      f"{NAMES[self.left]}: the two keep no common token of a move, so one of them may hold "
+                      f"the specs of another repository than `{name}`; nothing was written — check the "
+                      "repository and the address in the repository's file")
+
+    def _judge_destination(self, held: Whole, there: Whole) -> None:
         """Only an empty store, a stopped run, or the store the specs came from as it was left."""
         place, mark = NAMES[self.to], there.mark
         if there.state in (OPEN_STATE, None):
@@ -235,6 +250,10 @@ class Move:
         other = mark.get("to" if there.state == MOVED_STATE else "from")
         if there.state not in (MOVED_STATE, RECEIVING_STATE) or other != self.left:
             raise closed_store(there.state, self.destination.where, mark)
+        # A first move that stopped before the cut left no token on the source: its copy is taken by its kind.
+        kept = token(held.mark)
+        if (there.state == MOVED_STATE or kept) and (not kept or token(mark) != kept):
+            raise self._not_left_here()
         if late := late_writes(there):
             out = f"delete {BRANCH} on the remote" if self.to == "git" else "empty it"
             raise refuse("sp-move-late-writes", f"{place} was written after it was left, by a `cq` that does not know "
@@ -247,6 +266,7 @@ class Move:
         held = self.source.read_whole()
         there = self.destination.read_whole()
         report = {"held": held, "there": there, "stage": "copy"}
+        self.token = token(held.mark) or secrets.token_hex(8)
         if held.state == MOVED_STATE and held.mark.get("to") == self.to:
             if there.state == OPEN_STATE:
                 self._judge_arrived(held, there)
@@ -256,6 +276,8 @@ class Move:
                 raise refuse("sp-move-destination-lost", f"{NAMES[self.left]} says its specs moved to "
                              f"{NAMES[self.to]}, which does not hold them; nothing was written — restore it, or look "
                              f"at the store it was moved to on {held.mark.get('at')}")
+            if not token(held.mark) or token(there.mark) != token(held.mark):
+                raise self._not_left_here()
             report["ready"] = self._is_copy(held, there)
             if not report["ready"] and (late := late_writes(held)):
                 raise refuse("sp-move-late-writes", f"{NAMES[self.left]} was written after it was left: "
@@ -267,7 +289,7 @@ class Move:
                          "to move; nothing was written")
         if held.state != OPEN_STATE:
             raise closed_store(held.state, self.source.where, held.mark)
-        self._judge_destination(there)
+        self._judge_destination(held, there)
         self.guard(held)
         self.destination.judge(there, with_counter(held.files))
         return report
@@ -279,16 +301,18 @@ class Move:
         return left is not None and (prints(there.files) == left or self.to == "git" and listed(there.mark) == left)
 
     def _judge_arrived(self, held: Whole, there: Whole) -> None:
-        """An open destination is the one the specs went to only when it has every spec that was left."""
+        """An open destination is the one the specs went to when it keeps their token and lost no spec."""
         ids = {_spec_id(path) for path in there.files}
         gone = [path for path in listed(held.mark) or held.files if _spec_id(path) not in ids]
         if gone:
             raise refuse("sp-move-destination-lost", f"{NAMES[self.left]} says its specs moved to {NAMES[self.to]}, "
                          f"and the one the file names lacks {named(gone)}; nothing was written — check the address")
+        if not token(held.mark) or token(there.mark) != token(held.mark):
+            raise self._not_left_here()
 
     def _marked(self, state: str, files: dict[str, bytes]) -> dict:
         return {"state": state, "to" if state == MOVED_STATE else "from":
-                self.to if state == MOVED_STATE else self.left, "at": today(), "move": secrets.token_hex(8),
+                self.to if state == MOVED_STATE else self.left, "at": today(), "move": self.token,
                 "paths": prints(files)}
 
     def copy(self, held: Whole, there: Whole) -> Whole | None:
@@ -311,7 +335,8 @@ class Move:
         return self.source.put_once(held, self._marked(MOVED_STATE, held.files))
 
     def open(self, back: Whole) -> bool:
-        return self.destination.put_once(back, None)
+        move = token(back.mark)
+        return self.destination.put_once(back, {"state": OPEN_STATE, "move": move} if move else None)
 
     def run(self) -> dict:
         """From wherever the stores are to an open destination. What changed under it is tried once more."""
@@ -395,6 +420,8 @@ def _carry_lines(said: dict) -> str:
 OLD_CLONES = ("a clone whose `cq` is 14.4.0 or older does not know the mark and can still write to the branch: "
               f"upgrade those clones, or protect `{STORE_BRANCH}` on the host against every push. `cq specs doctor` "
               "names what is written there after the move")
+NO_VIEWS = ("the views of `quenching_v1` are empty of this repository from then on: they show the open "
+            "repositories alone, and `quenching_v1.repository` gives the state of each")
 
 
 def _judge_repository(root: str, to: str) -> None:
@@ -410,20 +437,31 @@ def _judge_repository(root: str, to: str) -> None:
         raise BackendRefusal(refusal)
 
 
-def _name_store(path: str, text: str, to: str) -> dict:
+def _name_store(root: str, path: str, declared: str, to: str) -> dict:
+    """Name `to` in the file as it is NOW, which the move took a while to reach: only `backend` changes. A
+    file that is gone, cannot be read, or names by now another store than `declared` is not written."""
     try:
-        write_text(path, text)
-        return {}
+        path, text, now = planned_file(root, to)
+        same = {"undeclared": "git"}
+        if same.get(now, now) in (same.get(declared, declared), to):
+            write_text(path, text)
+            return {}
+        why = f"{config_name(path)} names another store by now"
+    except BackendRefusal as refused:
+        why = refused.err.get("why") or refused.err["message"]
     except OSError as cause:
-        return {"ok": False, "code": "sp-move-config-not-set", "message": (
-            f"the specs are in {NAMES[to]}, and {config_name(path)} could not be written ({cause.strerror or cause}); "
-            f'set `"backend": "{to}"` in it, or run this again')}
+        why = f"{config_name(path)} could not be written ({cause.strerror or cause})"
+    return {"ok": False, "code": "sp-move-config-not-set", "message": (
+        f'the specs are in {NAMES[to]}, and {why}; set `"backend": "{to}"` in the file, or run this again')}
 
 
 def move_store(root: str, to: str, write: bool) -> dict:
     began = time.monotonic()
     _judge_repository(root, to)
-    path, text, changes = planned_file(root, to)
+    path, _, declared = planned_file(root, to)
+    changes = declared != to
+    # Asked before the move: a file that is gone by its end no longer says which folders it governs.
+    governed = governed_checkouts(find_repo_root(root)) if write else ()
     with both_stores(root) as stores:
         move = Move(root, to, stores)
         if write:
@@ -437,13 +475,15 @@ def move_store(root: str, to: str, write: bool) -> dict:
               "bytes": sum(map(len, files.values())),
               "config": {"file": config_name(path), "set": {"backend": to}, "changes": changes, "applied": False}}
     if write and changes:
-        failed = _name_store(path, text, to)
+        failed = _name_store(root, path, declared, to)
         report.update(failed)
         report["config"]["applied"] = not failed
-    if write and report["ok"]:
-        (store_mark.note if to == "postgres" else store_mark.forget)(*governed_checkouts(find_repo_root(root)))
+    if write:       # the specs are there by now, whether or not the file could be written
+        (store_mark.note if to == "postgres" else store_mark.forget)(*governed)
     if move.left == "git":
         report["olderClones"] = OLD_CLONES
+    else:
+        report["views"] = NO_VIEWS
     return {**report, "seconds": round(time.monotonic() - began, 1)}
 
 
@@ -468,8 +508,9 @@ def _lines(said: dict) -> str:
         lines.append(f"{'apply' if not said['dryRun'] else 'would set'} in {config['file']}: {key}")
     if said.get("message"):
         lines.append(f"{said['code']}: {said['message']}")
-    if said.get("olderClones"):
-        lines.append(said["olderClones"])
+    for note in ("olderClones", "views"):
+        if said.get(note):
+            lines.append(said[note])
     if said["dryRun"]:
         lines.append("nothing was written — pass --write to move them")
     return "\n".join(lines)

@@ -36,7 +36,7 @@ ROWS = {"shape": ("select",), "repository": ("select", "update"),
                         "claim", "spec_link", "finding", "element", "event")}}
 #: The views a reader gets, and those that hold the texts of the documents.
 VIEWS = ("spec", "section", "task", "composition", "member_count", "dependency", "finding", "milestone",
-         "objective", "project", "step", "activity")
+         "objective", "project", "step", "activity", "repository")
 TEXT_VIEWS = ("section_text", "task_text")
 
 

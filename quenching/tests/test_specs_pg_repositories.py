@@ -286,7 +286,8 @@ class Repositories(PgRepo):
         self.assertIn(b"repository_name_lower", done.stderr)
 
     def test_a_database_that_holds_twins_is_refused_unchanged_until_one_is_renamed(self):
-        self.sql("drop index quenching.repository_name_lower; delete from quenching.shape where step = 4; "
+        self.sql("drop view quenching_v1.repository; drop index quenching.repository_name_lower; "
+                 "delete from quenching.shape where step >= 4; "
                  "insert into quenching.repository (name) values ('Acme/Widgets')")
         held = "select (select string_agg(name, ',' order by name collate \"C\") from quenching.repository), " \
                "(select max(step) from quenching.shape)"
@@ -297,7 +298,7 @@ class Repositories(PgRepo):
         self.assertEqual(before, self.sql(held))
         self.ok("specs", "database", "rename-repository", "Acme/Widgets", "acme/second", "--write")
         self.ok("specs", "database", "prepare", "--write")
-        self.assertEqual("acme/second,acme/widgets|4", self.sql(held))
+        self.assertEqual("acme/second,acme/widgets|5", self.sql(held))
 
     def twins_at_shape(self, step: int) -> None:
         """The database as the `cq` of shape `step` left it, with two names that differ in case alone."""

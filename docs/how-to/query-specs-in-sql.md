@@ -2,7 +2,7 @@
 type: how-to
 title: Query the specs in SQL
 description: Give a dashboard a read-only role on a Postgres spec store, ask the first questions through the views of quenching_v1, upgrade and rebuild a database, and reach the views from Databricks.
-resource: quenching/assets/bin/quenching/specs/commands/database.py, quenching/assets/specs/postgres/0003-views.sql
+resource: quenching/assets/bin/quenching/specs/commands/database.py, quenching/assets/specs/postgres/0005-open-views.sql
 tags:
   - how-to
   - specs
@@ -32,6 +32,11 @@ Without `--grant`, the daily role has no right on the new tables and **every wri
 (`sp-pg-denied`) until you run it. A `cq` older than the views can neither read nor write from then on.
 `rebuild` derives the rows of what was written before; without `--write` it only counts them.
 `cq specs doctor` says when it is needed (`sp-pg-derived-stale`).
+
+A database that already has the views takes `prepare --write` too. From then on they show the **open**
+repositories alone: after `cq specs move-store --to git` a repository has no row but in
+`quenching_v1.repository`, which gives its `state`. Readers keep what they had; give each one the new view
+with step 2.
 
 ## 2. Give a role the views
 
