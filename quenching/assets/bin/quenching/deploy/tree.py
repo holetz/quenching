@@ -116,10 +116,9 @@ def source_root() -> Path:
 
 
 def self_hosted(target: Path) -> bool:
-    """The target is the plugin's source repository: it tracks the source the deploy builds from.
-
-    Decided by the target, never by which copy of `cq` runs, so the source launcher and the
-    vendored one write the same manifest.
+    """The target holds a source of the plugin, whoever runs the deploy: what the manifest records
+    and what an upgrade asks follow it, so the source launcher and the vendored one write the same
+    manifest. It never says which code the target runs: that is `runs_from_source`.
     """
     return (target / "quenching" / "assets" / "modules.json").is_file()
 
