@@ -71,7 +71,7 @@ class TheWarning(unittest.TestCase):
     def test_a_prefix_that_does_not_run_names_the_variable(self):
         mcpfiles.forget_probes()
         self.addCleanup(mcpfiles.forget_probes)
-        warning = mcpfiles.unrunnable_warning(["quenching-no-such-python"])
+        warning = mcpfiles.unrunnable_warning(["python3.99"], ".")
         self.assertIn("QUENCHING_PYTHON", warning)
         self.assertIn("cq bootstrap --write", warning)
 

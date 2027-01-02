@@ -35,6 +35,7 @@ from quenching.common.config import (active_provider, config_name, config_path, 
 from quenching.common.gitcache import untracked_cache_line, untracked_cache_report
 from quenching.common.io import duplicate_keys_message, read_text
 from quenching.common.output import OK, emit, refuse
+from quenching.common.tools import apart_from, on_path
 
 
 PYTHON_FLOOR = (3, 11)
@@ -348,13 +349,14 @@ def _too_broad(path: str) -> bool:
     return False
 
 
-def _uv_cache_dir(which: Callable[[str], str | None]) -> str | None:
+def _uv_cache_dir(which: Callable[[str], str | None], within: str = ".") -> str | None:
     uv = which("uv")
     if not uv:
         return None
     try:
+        # Apart from the repository: its `uv.toml` would name the folder this report says to spare.
         out = subprocess.run([uv, "cache", "dir"], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", timeout=UV_TIMEOUT_S)
+                             encoding="utf-8", errors="replace", timeout=UV_TIMEOUT_S, **apart_from(within))
     except (OSError, subprocess.SubprocessError):
         return None
     path = out.stdout.strip()
@@ -365,7 +367,7 @@ def antivirus_report(root: str, *, which: Callable[[str], str | None] | None = N
     """The paths and processes an on-access scanner should spare for this repository.
 
     Read-only: it resolves paths and runs `uv cache dir` when `uv` is on PATH, nothing else."""
-    which = which or shutil.which
+    which = which or (lambda name: on_path(name, within=root))
     primary, proven = _primary_root(os.path.abspath(root))
     if primary is None:
         return {"refusal": {
@@ -396,7 +398,7 @@ def antivirus_report(root: str, *, which: Callable[[str], str | None] | None = N
     venv = os.path.join(primary, ".venv")
     if os.path.isdir(venv):
         paths.append({"path": venv, "what": "virtual environment"})
-    uv_cache = _uv_cache_dir(which)
+    uv_cache = _uv_cache_dir(which, root)
     if uv_cache:
         paths.append({"path": uv_cache, "what": "uv cache"})
     processes = [{"path": os.path.abspath(sys.executable), "what": "python"}]

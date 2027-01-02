@@ -745,15 +745,15 @@ class Deploy(unittest.TestCase):
         (self.target / "compileall.py").write_text(
             "import pathlib\npathlib.Path(__file__).with_name('RAN').touch()\n", encoding="utf-8")
         (self.target / ".agents/quenching/assets").mkdir(parents=True)
-        self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(self.target)
-        self.assertIsNone(REAL_PRECOMPILE(self.target, [sys.executable]))
+        # The compile starts in the home: made the target, only `-P` keeps its module out.
+        with mock.patch.dict(os.environ, {"HOME": str(self.target), "USERPROFILE": str(self.target)}):
+            self.assertIsNone(REAL_PRECOMPILE(self.target, ["python3"]))
         self.assertFalse((self.target / "RAN").exists(), "the target's module ran")
 
     def test_a_precompile_that_cannot_run_is_a_warning_not_a_refusal(self):
         self.precompile.stop()
         with mock.patch.object(deploy_cli, "_precompile", side_effect=lambda target, _python:
-                               REAL_PRECOMPILE(target, [str(self.target / "no-such-python")])):
+                               REAL_PRECOMPILE(target, ["python3.99"])):
             code, payload = self.run_deploy("--modules", "core", "--write")
         self.assertEqual(0, code)
         self.assertTrue(payload["written"])
@@ -1191,7 +1191,7 @@ class Deploy(unittest.TestCase):
     def runs_only(self, *working):
         """`_runs` true only for `working`: the machine the deploy probes."""
         return mock.patch("quenching.deploy.mcpfiles._runs",
-                          side_effect=lambda prefix: tuple(prefix) in working)
+                          side_effect=lambda prefix, _within: tuple(prefix) in working)
 
     def unrunnable(self, payload):
         return [w for w in payload["warnings"] if "does not run on this machine" in w]
@@ -1223,13 +1223,13 @@ class Deploy(unittest.TestCase):
         self.assertEqual([], self.unrunnable(payload))
 
     def test_when_nothing_runs_the_warning_suggests_no_candidate(self):
-        self.configure(self.mcp_config())
+        self.configure(self.mcp_config(["python3.99"]))
         with self.runs_only():
             code, payload = self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(0, code, payload)
         warning = self.unrunnable(payload)
         self.assertEqual(1, len(warning), payload["warnings"])
-        self.assertIn("`/opt/py/bin/python3` does not run", warning[0])
+        self.assertIn("`python3.99` does not run", warning[0])
         self.assertIn("none of `python3`, `python`, `py -3` runs either", warning[0])
         self.assertNotIn("` does,", warning[0])
 
@@ -1239,10 +1239,12 @@ class Deploy(unittest.TestCase):
         ok = subprocess.CompletedProcess([], 0, b"", b"")
         with mock.patch("quenching.deploy.mcpfiles.shutil.which",
                         side_effect=lambda name: alias if name == "python3" else rf"C:\py\{name}.exe"), \
+                mock.patch("quenching.deploy.mcpfiles.on_path",
+                           side_effect=lambda name, within: alias if name == "python3" else rf"C:\py\{name}.exe"), \
                 mock.patch("quenching.deploy.mcpfiles.subprocess.run",
-                           side_effect=lambda argv, **_: failed if argv[0] == "python3" else ok):
+                           side_effect=lambda argv, **_: failed if argv[0] == alias else ok):
             mcpfiles.forget_probes()
-            warning = mcpfiles.unrunnable_warning(["python3"])
+            warning = mcpfiles.unrunnable_warning(["python3"], ".")
         mcpfiles.forget_probes()
         self.assertIn("Microsoft Store alias", warning)
         self.assertIn("`python` does", warning)

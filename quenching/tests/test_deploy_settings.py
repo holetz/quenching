@@ -290,17 +290,17 @@ class TheHooksPrefix(unittest.TestCase):
     def test_a_direct_prefix_is_kept_without_a_warning(self):
         for prefix in (["python3"], ["py", "-3"], ["C:/Python312/python.exe"]):
             with self.subTest(prefix=prefix):
-                self.assertEqual((prefix, None), mcpfiles.direct_prefix(prefix))
+                self.assertEqual((prefix, None), mcpfiles.direct_prefix(prefix, None, "."))
 
     def test_uv_and_uvx_give_way_to_the_recorded_direct_prefix(self):
         for prefix in (["uv", "run", "python"], ["uvx", "python"], ["C:\\bin\\UV.EXE", "run", "python"]):
             with self.subTest(prefix=prefix):
-                chosen, warning = mcpfiles.direct_prefix(prefix, ["python"])
+                chosen, warning = mcpfiles.direct_prefix(prefix, ["python"], ".")
                 self.assertEqual(["python"], chosen)
                 self.assertIn("runs through uv", warning)
 
     def test_without_a_record_the_probe_picks_an_interpreter(self):
-        chosen, warning = mcpfiles.direct_prefix(["uv", "run", "python"], ["uv", "run", "python"])
+        chosen, warning = mcpfiles.direct_prefix(["uv", "run", "python"], ["uv", "run", "python"], ".")
         self.assertNotIn(chosen[0], ("uv", "uvx"))
         self.assertIsNotNone(warning)
 

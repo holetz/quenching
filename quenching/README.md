@@ -628,7 +628,9 @@ command is one polyglot line that bash, PowerShell and cmd parse alike, started 
 `shared.mcp.command` prefix (else the Python the deploy finds on the machine, no version pinned; a
 `uv`/`uvx` prefix is replaced by a direct interpreter, for the hooks and the MCP server alike):
 override it with `shared.mcp.command` when a machine needs another
-([hooks.md](../docs/standards/automation/hooks.md)). Open a Copilot session with **New Worktree**
+([hooks.md](../docs/standards/automation/hooks.md)). A deploy and `cq bootstrap` start a prefix
+only when it is a plain Python (`python`, `python3`, `python3.<n>`, `py -3`) found outside the
+repository; any other is written as declared and reported as not checked. Open a Copilot session with **New Worktree**
 (or **Branch**, when you prefer it): a `SessionStart` hook runs `cq git worktree adopt` in the
 checkout the client cut — it links the declared `sharedPaths` and the declared
 `shared.regenerablePaths` directories from the primary checkout, runs the declared

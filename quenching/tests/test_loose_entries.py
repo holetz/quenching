@@ -294,6 +294,13 @@ class Anchoring(unittest.TestCase):
                 tools.anchor_loose_entries()
                 self.assertIsNone(tools.on_path("psql"))
 
+    def test_a_program_of_the_machine_reads_no_folder_of_the_start(self):
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep + "/usr/bin", "PYTHONPATH": os.pathsep + "/lib"}):
+            tools.anchor_loose_entries()
+            env = tools.apart_from(os.getcwd())["env"]
+        self.assertEqual(os.pathsep + "/lib", env["PYTHONPATH"])
+        self.assertNotIn(os.getcwd(), env["PATH"].split(os.pathsep))
+
     def test_cq_and_the_dispatcher_read_the_variables_alike(self):
         cq, dispatch = runpy.run_path(str(CQ)), runpy.run_path(str(DISPATCH))
         loose = {"", ":/bin", "/bin:", "/a::/b", ".", "bin", "./node_modules/.bin", "~/x", " "}

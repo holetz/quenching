@@ -462,6 +462,13 @@ declaration, and `python3` as only the Store alias there is skipped. The marker 
 `.agents/quenching/assets/hooks/<name>.py` stays a literal substring of the command, which is how the merge
 finds its own entry — an older `<name>.sh` entry is recognised too and rewritten in place.
 
+**A deploy starts no program a repository names.** Before it runs a prefix (the probe, the bytecode,
+`cq bootstrap` over `.mcp.json`) it asks one question, `mcpfiles.startable`: is it a plain Python
+(`python`, `python3`, `python3.<n>`, or `py` with a `-3` version), found in an absolute folder of
+`PATH` outside the repository? That program runs by its full path, from the home, with no folder of
+the repository in `PATH` (`tools.apart_from`), so neither a version manager's pin nor a `.venv` there
+chooses it. Any other prefix is still written in the files as it is, and reported as not checked.
+
 **A body reads both input shapes.** Claude Code, and Copilot's `PreToolUse` alias, send
 `tool_input.command`; Copilot's native `preToolUse` sends `toolArgs`, an object or JSON text. The
 output stays `hookSpecificOutput.permissionDecision`, which both accept. The matcher names both

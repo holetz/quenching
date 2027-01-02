@@ -61,7 +61,7 @@ sys.path.insert(0, os.path.join(assets, "bin"))
 from quenching.common.tools import skip_current_folder
 skip_current_folder()
 from quenching.design import genre
-from quenching.git import promotion
+from quenching.git import after_deploy, promotion
 from quenching.proof import run
 from quenching.specs.commands import testcost
 said = {}
@@ -85,7 +85,16 @@ def proof():
     return run._program(command, repo, os.environ["PATH"])
 
 
-for place, call in (("regenerate", regenerate), ("engine", engine), ("testCost", estimate), ("proof", proof)):
+def confirm():
+    found = {"delivery": "d", "kind": "release", "commit": "c", "steps": []}
+    out, why = after_deploy._called(repo, command, found, 30)
+    if why:
+        raise ValueError(why)
+    return out.strip()
+
+
+for place, call in (("regenerate", regenerate), ("engine", engine), ("testCost", estimate), ("proof", proof),
+                    ("afterDeploy", confirm)):
     try:
         said[place] = call()
     except Exception as exc:
@@ -154,9 +163,10 @@ class ABareNameOnWindows(unittest.TestCase):
         for command in ("tools/x.cmd", "./x.cmd"):
             with self.subTest(command=command):
                 said, ran = self.declared(command, elsewhere)
-                self.assertEqual(3, ran, said)
+                self.assertEqual(4, ran, said)
                 self.assertIsNone(said["regenerate"])
                 self.assertEqual("[]", said["engine"])
+                self.assertEqual("[]", said["afterDeploy"])
                 self.assertTrue(os.path.isfile(said["proof"]), said["proof"])
 
     def test_a_declared_bare_name_of_the_top_is_refused_with_the_form_to_write(self):
