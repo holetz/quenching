@@ -35,9 +35,10 @@ SECTIONS = ("overview", "work", "settings")
 #: The role-policy actions a write may name (`quenching.specs.roles.ACTIONS`, repeated: this pillar
 #: never imports `specs`).
 ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign", "triage")
+#: What a host may name in `embed(writes=…)` and `Caller.writes`: the actions of the role policy, each one opening the
+#: writes of the core it names, and `rank`, accepted with no effect. None of them stands for all.
+HOST_WRITES = (*ACTIONS, "rank")
 #: An extension's own action, `<extension>:<name>`: outside the role policy, granted by the host (`Caller.actions`).
-#: The names `Caller.writes` and `embed(writes=…)` still accept, with no effect: no write of the core is left for a host.
-HOST_WRITES = ("rank",)
 _OWN_ACTION = re.compile(r"[a-z0-9-]+:[a-z0-9-]+")
 _WEIGHT = {state: weight for weight, state in enumerate(STATES)}
 
@@ -72,6 +73,9 @@ _SAID = {code: said for codes, said in {
     ("sp-role-forbidden",):
         noted("o seu papel não permite esta ação: peça a quem tem o papel; o detalhe está no terminal "
               "do portal"),
+    ("sp-role-no-person",):
+        noted("você não tem um papel no diretório de pessoas deste projeto, e nada foi gravado: peça a quem cuida do "
+              "diretório; o detalhe está no terminal do portal"),
     ("sp-role-policy-unread", "sp-role-policy-malformed"):
         noted("a política de papéis não pôde ser lida e nada foi gravado: confira "
               "{file} e o acesso ao remoto; o detalhe está no terminal do "
@@ -275,7 +279,8 @@ class Caller:
     already sent one would gain writes on the day the core takes them.
     `person` is their id in `specs.people`, given only when the host knows it: a login that happens to equal somebody's
     handle is never taken for them. `credential` is for the host's own panels; the core neither reads nor shows it.
-    `writes` is accepted and grants nothing: `rank` is the one name, and no write of the core is left for a host."""
+    `writes` is which of the actions the host opened (`embed(writes=…)`) this person has, none by default; one the host
+    did not open stays closed. A write also needs `person`, and their role."""
 
     id: str
     actions: frozenset[str] = frozenset()
@@ -304,7 +309,7 @@ class Caller:
             raise ValueError("a caller's writes must be a set of names")
         if unknown := sorted(set(writes).difference(HOST_WRITES)):
             raise Refused(500, "sp-portal-core-write", Written(
-                f"the host names {', '.join(unknown)} in `Caller.writes`, and the only name accepted there is "
+                f"the host names {', '.join(unknown)} in `Caller.writes`, and the names accepted there are "
                 f"{', '.join(HOST_WRITES)}"))
         object.__setattr__(self, "writes", frozenset(writes))
 
@@ -495,15 +500,25 @@ class Action:
     `--read-only` still guard it, and an embedding host can grant it to nobody. `<extension>:<name>` is an action of an
     extension's own.
 
-    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`)."""
+    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`), and
+    `when` the ones it takes only with a field of the body: `{"project": "plan"}` for a form that links a project.
+    `runs` names the verbs a write of the core calls: under a host the store takes those and no other, so a write that
+    names none writes nothing there."""
 
     run: Run
     action: str = "capture"
     also: tuple[str, ...] = ()
+    when: Mapping[str, str] = field(default_factory=dict, hash=False)
+    runs: tuple[str, ...] = ()
+
+    def needs(self, body: Mapping[str, Any]) -> tuple[str, ...]:
+        """Every action this write takes with `body`."""
+        return tuple(dict.fromkeys((self.action, *self.also, *(a for name, a in self.when.items() if body.get(name)))))
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "also", tuple(self.also))      # judged again on every write
-        for extra in self.also:
+        object.__setattr__(self, "runs", tuple(self.runs))
+        for extra in (*self.also, *self.when.values()):
             if extra not in ACTIONS and not _OWN_ACTION.fullmatch(extra):
                 raise ValueError(f"a write's further action must be one of {', '.join(ACTIONS)}, not {extra!r}")
         if self.action and self.action not in ACTIONS and not _OWN_ACTION.fullmatch(self.action):

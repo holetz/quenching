@@ -9,6 +9,8 @@ The policy degrades to allow: with no person in the directory nothing is checked
 added to a payload; an actor who is unknown, ambiguous or holds no role writes with a warning; an
 agent run (`is_agent_run`) out of role writes with a warning unless `agents` is `enforce`. A run
 only an MCP tool call marks as an agent's gets that warning where `agents: allow` is declared.
+None of that holds for the person of a request a host answers for (`ACTING`): there the policy is access
+control, so who is in the directory with a role of the action writes, in every mode, and nobody else does.
 `--as-role <role> --reason <text>` overrides a refusal, and the feed keeps the role and the reason.
 
 Stdlib only; the config and the actor are imported where a guarded write needs them."""
@@ -16,7 +18,7 @@ from __future__ import annotations
 
 import os
 
-from quenching.specs.directory import ROLES
+from quenching.specs.directory import ACTING, ROLES
 from quenching.specs.parse.fields import has_email
 
 ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign", "triage")
@@ -310,6 +312,27 @@ def _unrecognised_actor(root: str, cfg: dict) -> dict | None:
                        "own `id`"}
 
 
+def _hosted_refusal(action: str, policy: dict, people: list, role, reason) -> dict | None:
+    """Why the person a host names may not take `action`, or None. Whoever `decide` lets pass with a warning on a
+    machine (unknown, with no role, an agent, `warn`, `off`, an empty directory) would be anybody here."""
+    acting = ACTING.get()
+    person = next((p for p in people if acting and p["id"] == acting), None) or {}
+    roles, allowed = list(person.get("roles") or []), list(policy["actions"].get(action, []))
+    if role is not None or reason is not None:
+        return {"code": "sp-role-bad-override", "exit": 2, "action": action,
+                "message": "a write under a host takes no other role; nothing was written"}
+    if not roles:
+        return {"code": "sp-role-no-person", "exit": 2, "action": action, "actor": person.get("id"),
+                "actorRoles": [], "allowed": allowed,
+                "message": "the person of this request " + ("has no role" if person else "is not") +
+                           " in `specs.people`; nothing was written"}
+    if set(roles) & set(allowed):
+        return None
+    return {"code": "sp-role-forbidden", "exit": 2, "action": action, "actor": person["id"], "actorRoles": roles,
+            "allowed": allowed, "message": f"`{action}` is for {', '.join(allowed) or 'no role'}; {person['id']} holds "
+                                           f"{', '.join(roles)}. Nothing was written"}
+
+
 def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool | None = None,
                  cfg: dict | None = None) -> tuple[dict | None, dict | None]:
     """`(warning, refusal)` for one action at `root`: `warning` is the verdict to show when it
@@ -321,6 +344,8 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     if unread:                      # an unread policy is not the default one
         return None, unread
     policy = cfg.get("rolePolicy") or read_role_policy({})[0]
+    if ACTING.get() is not None:
+        return None, _hosted_refusal(action, policy, cfg.get("people") or [], role, reason)
     if policy["mode"] == "off":
         return None, None
     override = None

@@ -170,7 +170,7 @@ class NotRead(PgRepo):
         self.assertEqual(0, self.run_verb("specs", "teams")[0])
 
     def test_the_list_of_the_verbs_that_answer_from_the_files(self):
-        self.assertEqual(set(cli.FROM_FILES) - {"database", "migrate", "verify-ran", "mcp", "serve"},
+        self.assertEqual(set(cli.FROM_FILES) - {"database", "migrate", "move-store", "verify-ran", "mcp", "serve"},
                          set(FROM_FILES))
 
     def test_a_healthy_store_says_nothing(self):

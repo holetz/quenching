@@ -132,6 +132,23 @@ class Contract(StoreCase):
         self.assertIsNone(self.panel.available(self.ctx))
 
 
+class PlaceElsewhere(StoreCase):
+    def test_a_spec_of_another_repository_is_a_422_and_nothing_is_written(self):
+        asked = []
+
+        class Loan:
+            def verb(self, root, argv, stdin=None):
+                asked.append(argv[0])
+                return store_loan.verb(root, argv, stdin)
+
+        for chosen in (["acme/secret#1"], [self.alfa, "acme/secret#1"]):
+            with self.subTest(specs=chosen):
+                with self.assertRaises(pm.Refused) as refused:
+                    portfolio.Portfolio(loan=Loan()).place(self.ctx, {"specs": chosen, "milestones": ["m1"]})
+                self.assertEqual((422, "sp-portal-bad-input"), (refused.exception.status, refused.exception.code))
+        self.assertNotIn("place", asked)
+
+
 class Portfolio(StoreCase):
     def test_every_open_epic_is_a_row_with_the_progress_of_its_status(self):
         data = self.panel.portfolio(self.ctx, {})

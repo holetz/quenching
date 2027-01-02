@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 from collections.abc import MutableMapping
 
-from quenching.specs.backends.tree import (ARTIFACTS_DIR, PHASE_DIRS, Snapshot, TreeBackend, blob_id,
+from quenching.specs.backends.tree import (ARTIFACTS_DIR, MOVED_PATH, OPEN_STATE, PHASE_DIRS, Snapshot, TreeBackend, blob_id, read_mark,
                                            index_of)
 
 
@@ -127,6 +127,18 @@ class MemoryBackend(TreeBackend):
             if changes:
                 self._replace(changes)
         return versions
+
+    def _standing(self):
+        held = self._snapshot
+        mark = read_mark(held.text(MOVED_PATH) if MOVED_PATH in held else None)
+        return mark.get("state", OPEN_STATE), mark, held, held
+
+    def _put_once(self, at, changes, said: str) -> bool:
+        with self._writing:
+            if at is not self._snapshot:
+                return False
+            self._replace(changes)
+        return True
 
     def _writer(self) -> str:
         return "0" * 12

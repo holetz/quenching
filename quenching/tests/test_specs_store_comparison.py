@@ -37,6 +37,7 @@ UNORDERED = {
 ALSO_READ = {"export": ["export", "--all", "--out", "out"], "delegate": ["delegate", "1"],
              "test-cost": ["test-cost", "1", "--check", "--specs", "1"]}
 NOT_COMPARED = {
+    "move-store": "takes one store to the other, which must both be there",
     "migrate": "moves a tracker onto the branch", "database status": "asks about a database alone",
     "database prepare": "writes a database", "database rebuild": "writes the derived rows of a database",
     "database rename-repository": "renames the repository in a database", "mcp": "a server", "serve": "a server",

@@ -2048,5 +2048,11 @@
  "{action}: {title}": "{action}: {title}",
  "{n} solicitação": "{n} request",
  "{n} solicitações": "{n} requests",
- "{who} (agente)": "{who} (agent)"
+ "{who} (agente)": "{who} (agent)",
+ "Este portal não tem o código do projeto. Não estão disponíveis aqui: as páginas dos commits, as diferenças, os ramos e as worktrees. O estado de um PR fica como não lido quando o provedor não responde.": "This portal does not have the code of the project. Not available here: the pages of the commits, the diffs, the branches and the worktrees. The state of a PR reads as not read when the provider does not answer.",
+ "Quem serve este portal não abriu esta escrita para ninguém.": "Whoever serves this portal did not open this write to anybody.",
+ "você não tem um papel no diretório de pessoas deste projeto, e nada foi gravado: peça a quem cuida do diretório; o detalhe está no terminal do portal": "you have no role in this project's directory of people, and nothing was written: ask whoever looks after the directory; the detail is in the portal's terminal",
+ "{said} (quem gravou por último na #{id}: {who}, {at})": "{said} (last to write to #{id}: {who}, {at})",
+ "Quem serve este portal não abriu para você: {what}.": "Whoever serves this portal did not open to you: {what}.",
+ "Este portal não recebe solicitações: peça a quem o serve.": "This portal takes no requests: ask whoever serves it."
 }

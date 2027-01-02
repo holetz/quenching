@@ -13,7 +13,8 @@ import subprocess
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 
 from quenching.specs.backends.base import BackendRefusal
 
@@ -47,6 +48,12 @@ class Address:
     psql: str = "psql"
     #: `{part: "env:<NAME>"}` of the host, port, database and user read from a variable.
     named: dict = field(default_factory=dict)
+    #: `() -> {user, password, options}` of a program that answers for the login itself, asked at each one.
+    login: Callable[[], dict] | None = field(default=None, repr=False, compare=False)
+
+    def logging_in(self) -> Address:
+        """The address of one login. What a `login` answers is in this copy alone, which its caller drops."""
+        return self if self.login is None else replace(self, login=None, **self.login())
 
     def shown(self, part: str):
         """How a message names `part`: as it was written, never what a variable holds."""
@@ -94,9 +101,9 @@ def quoted(value: str) -> str:
 def run_script(address: Address, sql: str) -> None:
     """A whole script in one transaction, through a `psql` of its own: all of it happens or none of it."""
     argv = [address.psql, "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse",
-            "--single-transaction", "-f", "-", "-d", address.conninfo()]
+            "--single-transaction", "-f", "-", "-d", (at := address.logging_in()).conninfo()]
     try:
-        done = subprocess.run(argv, input=sql.encode("utf-8"), capture_output=True, env=address.environment(),
+        done = subprocess.run(argv, input=sql.encode("utf-8"), capture_output=True, env=at.environment(),
                               timeout=STATEMENT_TIMEOUT_S * 2)
     except subprocess.TimeoutExpired:
         raise Unanswered(_refusal("sp-pg-unanswered", f"the database at {address.shown('host')} did not answer; ask "
@@ -105,7 +112,7 @@ def run_script(address: Address, sql: str) -> None:
         raise Psql._no_client(f"`{address.psql}` did not start ({cause.strerror or cause})") from None
     if done.returncode:
         raise BackendRefusal(_refusal("sp-pg-denied", "the database refused the script, and nothing of it was "
-                                      f"kept: {Psql(address)._shown(done.stderr.decode('utf-8', 'replace'))}"))
+                                      f"kept: {Psql(at)._shown(done.stderr.decode('utf-8', 'replace'))}"))
 
 
 class Psql:
@@ -180,11 +187,12 @@ class Psql:
     def _start(self) -> None:
         self.close()
         self._said, self._errors = queue.Queue(), queue.Queue()
+        at = self.address.logging_in()
         argv = [self.address.psql, "-X", "-q", "-A", "-t", "-w", "-v", "VERBOSITY=terse", "-d",
-                self.address.conninfo()]
+                at.conninfo()]
         try:
             self._child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                           stderr=subprocess.PIPE, env=self.address.environment())
+                                           stderr=subprocess.PIPE, env=at.environment())
         except OSError as cause:
             raise self._no_client(f"`{self.address.psql}` did not start ({cause.strerror or cause})") from None
         for stream, into in ((self._child.stdout, self._said), (self._child.stderr, self._errors)):
@@ -194,6 +202,8 @@ class Psql:
             _, version, _ = self._exchange(b"", ":VERSION_NUM", CONNECT_TIMEOUT_S + 5)
         except Unanswered as lost:
             self.close()
+            if at.password:
+                lost.err["message"] = lost.err["message"].replace(at.password, "***")
             raise self._not_connected(lost) from None
         except BaseException:
             self.close()

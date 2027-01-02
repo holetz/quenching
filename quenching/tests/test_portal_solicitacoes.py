@@ -128,6 +128,15 @@ const send = async () => { const form = page.all((n) => n.localName === "form")[
 """
 
 
+class Closed(honest.Screens):
+    def test_a_portal_that_takes_no_request_offers_no_form(self):
+        self.node(SCREEN + """
+assert.equal(by("request-new").length, 0);
+assert.match(words(), /Este portal não recebe solicitações/);
+assert.match(words(), /Todas as solicitações/);
+""", DATA={**DATA, "denied": {"solicitacoes/send": "quem o anfitrião do portal autorizar"}})
+
+
 class Screen(honest.Screens):
     def draw(self, body):
         self.node(SCREEN + body, DATA=DATA)

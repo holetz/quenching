@@ -1,7 +1,7 @@
 ---
 type: how-to
 title: Keep the specs in Postgres
-description: Go from nothing to a repository whose specs live in a local Postgres — start a server, declare the store and the login, prepare the database, check it and capture the first spec.
+description: Go from nothing to a repository whose specs live in a local Postgres — start a server, declare the store and the login, prepare the database, check it, and capture the first spec or move the ones of the branch there and back.
 resource: quenching/assets/bin/quenching/specs/commands/database.py
 tags:
   - how-to
@@ -10,7 +10,7 @@ tags:
 timestamp: 2027-01-01
 audience: human
 authority: current
-source: spec 3376 — the declaration, the database commands and the journey test
+source: spec 3376 — the declaration, the database commands and the journey test; spec 3378 — the move
 maintainer: quenching
 ---
 
@@ -25,8 +25,8 @@ You end with a repository whose specs are in a database on your machine.
 
 - **Upgrade `cq` in every clone first.** One that does not know `postgres` refuses the repository,
   saying that only `git` exists, and writes nothing.
-- **A repository has one store.** This does not move the specs of the `quenching` branch into the
-  database: it starts an empty one.
+- **A repository has one store.** One that already has specs on the `quenching` branch leaves
+  `"backend"` as it is in step 2, and moves them in step 6.
 - Install `psql` 16 or later (`sudo apt install postgresql-client-16`, `brew install libpq`, or the
   PostgreSQL installer on Windows).
 - Have a Postgres to connect to. `cq` starts none. The step below uses Docker.
@@ -125,7 +125,36 @@ command after an upgrade of `cq` that asks for it: it runs only what is missing.
 `status` names the address, who is connected, the version of the shape and what is missing, and
 exits 0 when nothing is.
 
-## 6. Capture the first spec
+## 6. Move the specs you have
+
+Skip this when the repository has none. Tell who works on it: until the move is merged, every other clone is
+refused.
+
+```bash
+.agents/quenching/bin/cq specs push                              # nothing may wait in this clone
+.agents/quenching/bin/cq specs move-store --to postgres          # says what would move, writes nothing
+.agents/quenching/bin/cq specs move-store --to postgres --write  # copies, compares every byte, closes the branch
+```
+
+The last one sets `"backend": "postgres"` in `.agents/quenching.json`. **Commit it and merge it at once**: a
+clone or code branch that still names git is refused (`sp-store-moved`) until the file reaches it.
+
+- **If it stops halfway, run the same command again.** It finishes, or copies again.
+- **An agent session that was open during the move needs no restart.** Its first command is refused, and the
+  next ones use the new store, once the new file is in that clone.
+- **If another clone had writes it had not sent**, run `cq specs move-store --carry --write` there, once it has
+  the new file. A write over a spec that changed since stays in that clone, and the command that prints
+  its text is shown.
+- **Close the branch to older clones.** A `cq` of 14.4.0 or older can still write to it. Protect `quenching`
+  on the host against every push, or upgrade those clones. `cq specs doctor` names what was written late.
+  Delete the branch only when you no longer want a way back to what it held.
+- **Time and size.** 40 MB (2,432 specs) took 31 s on one machine and 82 MB of database. All of it goes in one
+  transaction of at most 120 s, so move a large store over a fast link.
+
+**To go back**, unprotect the branch and run `cq specs move-store --to git --write`: the same steps and the same
+comparison, with everything written since.
+
+## 7. Capture the first spec
 
 ```bash
 .agents/quenching/bin/cq specs new "My first spec"
@@ -133,7 +162,7 @@ exits 0 when nothing is.
 ```
 
 The spec is in the database as soon as the command answers; there is nothing to push, and no
-`quenching` branch is created.
+`quenching` branch is written.
 
 ## A second repository in the same database
 
@@ -187,4 +216,8 @@ repository, so write the new one.
 | `sp-pg-denied`, no such repository | if it was renamed, write the new name in `.agents/quenching.json` |
 | `sp-pg-repository-origin` | register the clone under its own name, or accept the address with `rename-repository` |
 | `sp-store-config-lost` | restore `.agents/quenching.json`, with the command the message gives |
-| `sp-store-moved` | take the configuration that names the new store |
+| `sp-store-moved` | take the configuration that names the new store, or finish the move with the command it gives |
+| `sp-move-unsent`, `sp-move-claimed` | send what waits, or let the build end, and move again |
+| `sp-move-destination-used` | the database already has specs of this repository: declare another `repository`, or empty it |
+| `sp-move-late-writes` | take what the message names to the store in force, delete the branch on the host, and move again |
+| `sp-move-busy` | somebody kept writing: run it again when nobody does |

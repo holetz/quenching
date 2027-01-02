@@ -548,10 +548,12 @@ class Command(unittest.TestCase):
         self.addCleanup(lent._LENT.pop, "portal.store", None)
         opened = []
         backend = MemoryBackend()
-        # The real one turns on process-wide state (deferred lookups, kept claims, a refresh thread)
-        # that only a process ending with the server may hold.
+        # The real ones turn on process-wide state (deferred lookups, kept claims, a refresh thread)
+        # that only a process ending with the server may hold, and `warm` derives the whole store of
+        # this repository on a thread that holds the lock of the loan into the next tests.
         with mock.patch.object(store_loan, "open_store", return_value=(backend, {})), \
                 mock.patch.object(store_loan, "serve_in_background") as background, \
+                mock.patch.object(store_loan, "warm"), \
                 mock.patch("webbrowser.open", side_effect=opened.append), \
                 mock.patch("http.server.ThreadingHTTPServer.serve_forever",
                            side_effect=KeyboardInterrupt):

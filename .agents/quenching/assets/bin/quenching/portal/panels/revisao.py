@@ -125,7 +125,9 @@ class Revisao(Panel):
         return {"items": self.items, "notes": self.notes, "cited": self.cited, "options": self.options}
 
     def writes(self):
-        return {"message": Action(self.message, "capture"), "triage": Action(self.triage, "triage")}
+        # the team an accept names is the triage itself; the verb refuses an item that is out of triage
+        return {"message": Action(self.message, "capture", runs=("note", "note-read")),
+                "triage": Action(self.triage, "triage", runs=("triage",), when={"owner": "scope", "milestone": "plan"})}
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def _names(self, ctx: PortalContext) -> dict[str, Any]:

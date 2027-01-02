@@ -1196,6 +1196,16 @@ def _add_migrate_export_serve(sub) -> None:
                          "differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
+    sp = add_json(sub.add_parser("move-store", help="move every spec between the `quenching` branch and the "
+                                                    "Postgres database; dry run unless --write"))
+    what = sp.add_mutually_exclusive_group(required=True)
+    what.add_argument("--to", choices=["git", "postgres"], help="the store the specs go to")
+    what.add_argument("--carry", action="store_true",
+                      help="take to the database the writes this clone had not sent when the branch was left")
+    sp.add_argument("--write", action="store_true",
+                    help="copy, compare every byte, close the store that is left, open the new one and name it in "
+                         "the configuration; run again, it finishes one that stopped (default: report only)")
+
     sp = add_json(sub.add_parser("database", help="the Postgres store's database: status, prepare "
                                                   "(which also upgrades it), rebuild or rename-repository"))
     dsub = sp.add_subparsers(dest="database_cmd", metavar="VERB", required=True)
@@ -1421,6 +1431,7 @@ DISPATCH: dict = _LazyDispatch({
     "tracker-store": "quenching.specs.commands.tracker_store:cmd_tracker_store",
     "card-choice": "quenching.specs.commands.card_choice:cmd_card_choice",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
+    "move-store": "quenching.specs.commands.move_store:cmd_move_store",
     "database": "quenching.specs.commands.database:cmd_database",
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",
@@ -1432,7 +1443,7 @@ DISPATCH: dict = _LazyDispatch({
 #: The verbs that answer from the files or from git, or that are about the store itself.
 #: Every other one answers with what the store holds, and refuses when a database was not read.
 FROM_FILES = frozenset({"config", "doctor", "tracker-store", "card-choice", "handoff", "database",
-                        "migrate", "verify-ran", "mcp", "serve"})
+                        "migrate", "move-store", "verify-ran", "mcp", "serve"})
 
 
 def _force_utf8_output() -> None:

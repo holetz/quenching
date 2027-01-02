@@ -51,7 +51,7 @@ from quenching.common.leak import (DenylistRefused, declared_denylist, guard_sto
 from quenching.common.remote import without_credentials
 from quenching.common.turn import turn
 from quenching.specs.backends.base import (NO_FETCH_ENV, BackendRefusal, SpecBackend)
-from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, closed_store,
+from quenching.specs.backends.tree import (MOVED_PATH, OPEN_STATE, STORE_KINDS, closed_store, read_mark,
                                            ARTIFACTS_DIR, CONFIG_PATH, COUNTER_PATH, LOG_DIRS, PHASE_DIRS,
                                            RECORD_PATH, SPECS_DIR, Snapshot, TreeBackend, _as_bytes,
                                            _is_log, _is_named, _path_owner, _refusal, _spec_id,
@@ -239,6 +239,10 @@ def _owned_paths(spec_id: int, *sources) -> set[str]:
     prefix = f"{ARTIFACTS_DIR}/{spec_id}/"
     return {path for paths in sources for path in paths
             if path in documents or path.startswith(prefix)}
+
+
+#: The key `waiting_over` lists another store under, which no commit has.
+_OTHER_STORE = "another store"
 
 
 class _Blob(str):
@@ -991,21 +995,19 @@ class GitBackend(TreeBackend):
                     blobs[path] = meta[12:]
             self._snapshots[tip] = blobs
         tree = _Tree(self, self._snapshots[tip])
-        if MOVED_PATH in tree:
+        if MOVED_PATH in tree and self.heeds_mark:
             self._judge_mark(tree)
         return tree
 
     def _judge_mark(self, tree: "_Tree") -> None:
         """Refuse a tip that `moved.json` closes. Every read and every sync passes here, so a write never
         goes over the mark, and what waits in this clone stays."""
-        try:
-            held = json.loads(tree.texts([MOVED_PATH])[MOVED_PATH])
-        except ValueError:
-            held = None
-        state = held.get("state") if isinstance(held, dict) else None
+        held = read_mark(tree.texts([MOVED_PATH])[MOVED_PATH])
+        state = held.get("state")
         if state != OPEN_STATE:
-            refused = closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch")
-            if state == "moved" and isinstance(held.get("to"), str) and held["to"] in ("git", "postgres"):
+            self.met_closed = True
+            refused = closed_store(state if isinstance(state, str) else None, f"on the `{self.branch}` branch", held)
+            if state == "moved" and isinstance(held.get("to"), str) and held["to"] in STORE_KINDS:
                 refused.err["to"] = held["to"]
             raise refused
 
@@ -1504,6 +1506,113 @@ class GitBackend(TreeBackend):
             else:
                 self._tip_memo = None
                 self._memo_own = False
+
+    # -- the store whole --------------------------------------------------------- #
+    def _standing(self) -> tuple[str | None, dict, str | None, "_Tree"]:
+        tip = self._fetch()
+        if self.tip_unread:
+            raise _refusal("sp-git-failed", self.tip_unread)
+        tree = self._snapshot(tip)
+        mark = read_mark(tree.text(MOVED_PATH)) if MOVED_PATH in tree else {}
+        state = mark.get("state") if MOVED_PATH in tree else OPEN_STATE if tip else None
+        return state if isinstance(state, str) or tip is None else "unreadable", mark, tip, tree
+
+    def _put_once(self, at: str | None, changes: dict, said: str) -> bool:
+        """One push with a lease on `at`, and where the remote takes no rewrite one fast-forward child of
+        it, which holds the same lease. Nothing waits in this clone."""
+        self._guard_identity()
+        tree = self._snapshot(at)
+        sample = next(iter(tree.blobs.values()), None)
+        commit, _ = self._commit(at, {path: None if raw is None else self._put_raw(raw, sample)
+                                      for path, raw in changes.items()}, f"{COMMIT_PREFIX} {said}", [])
+        code, out = self._push(f"--force-with-lease=refs/heads/{self.branch}:{at or ''}", commit)
+        if code and at and "[remote rejected]" in out and not _ref_disputed(out):
+            commit = self._git_ok("creating the commit", "commit-tree", self._tree(commit), "-p", at,
+                                  "-m", f"{COMMIT_PREFIX} {said}").decode().strip()
+            code, out = self._push(None, commit)
+        self._tip_memo = None
+        if code == 0:
+            self._close(None, commit, at)
+            return True
+        if _no_answer(out):
+            landed, _ = self._ask_landed(at, commit)
+            if landed is None:
+                raise _refusal("sp-git-push-unanswered", f"pushing branch '{self.branch}' to '{self.remote}' got "
+                               f"no answer: {out.strip() or code}; whether it was written is not known",
+                               remote=self.remote)
+            return landed
+        if "[remote rejected]" in out and not _ref_disputed(out):
+            raise _refusal("sp-git-push-failed", f"pushing branch '{self.branch}' to '{self.remote}' failed: "
+                           f"{out.strip() or code}; nothing was written", remote=self.remote)
+        return False
+
+    def _judge_sent(self, at: str | None, changes: dict) -> None:
+        """Judge by the denylist this repository declares what the branch does not hold yet, as a sync
+        does: the texts come from a store that others may have written without the list."""
+        tree = self._snapshot(at)
+        try:
+            pats = declared_denylist(self.repo_root)
+        except DenylistRefused as refused:
+            raise BackendRefusal(unwritten(refused)) from None
+        findings = []
+        for path, raw in sorted(changes.items()) if pats else ():
+            if raw is None:
+                continue
+            old = [p for p in (_spec_paths(_spec_id(path)) if _spec_id(path) is not None else (path,)) if p in tree]
+            held = {line for text in tree.raws(old).values() for line in text.decode("utf-8", "replace").splitlines()}
+            if _is_named(path) and path not in tree:
+                findings += name_findings(path, pats)
+            findings += pending_findings(path, raw.decode("utf-8", "replace"), held, pats)
+        if findings:
+            first = findings[0]
+            raise BackendRefusal({**store_refusal(findings), "message": (
+                f"{len(findings)} line(s) match the denylist this repository declares, the first [{first.label}] in "
+                f"{first.where}" + (f" at line {first.line}" if first.line else "") + "; nothing was sent to the "
+                f"`{self.branch}` branch: take them out in the store they are in, and run the move again")})
+
+    # -- what waits, for another store -------------------------------------------- #
+    def waiting_over(self, other: Snapshot) -> dict | None:
+        """The unsent writes of this clone judged over `other`, the store its specs went to, by the rules a
+        sync judges them with; None when nothing waits. `changes` is what may land there, a file of lines
+        being the lines alone that it lacks; `seen`, the version each was judged on; `conflicts`, the specs
+        both sides changed, whose writes stay here; `rest`, what `settle` leaves waiting."""
+        pending = self._pending()
+        if pending is None or self._empty(pending):
+            return None
+        base = self._parent(pending)
+        before, local = self._snapshot(base).blobs, self._snapshot(pending).blobs
+        touched = {path for path, _ in before.items() ^ local.items()} | set(_sent_blobs(_marks(local)))
+        owners = {_path_owner(path) for path in touched} - {None}
+        held = {path: other.version(path) for path in other.paths() if path != MOVED_PATH}
+        raws = other.raws([path for path in held if path in touched or _path_owner(path) in owners])
+        sample = next(iter({**before, **local}.values()), None)
+        # As objects of this repository, so that one hash names both sides.
+        listing = {**held, **{path: str(self._put_raw(raw, sample)) for path, raw in raws.items()}}
+        self._snapshots[_OTHER_STORE] = listing
+        found = self._replay(pending, _OTHER_STORE)["conflicts"]
+        kept = tuple(conflict["id"] for conflict in found)
+        replay = self._replay(pending, _OTHER_STORE, drop=kept)
+        blobs = self._prune_events(replay["changes"], listing, kept)
+        texts = _Tree(self, {path: str(blob) for path, blob in blobs.items() if blob is not None})
+        changes: dict[str, bytes | None] = {path: None for path, blob in blobs.items() if blob is None}
+        for path, raw in texts.raws(list(texts.blobs)).items():
+            if _is_log(path) or activity.is_event_path(path):
+                had = raws.get(path, b"")
+                raw = raw[len(had):].lstrip(b"\n") if raw.startswith(had) else raw
+                raw = raw if raw.endswith(b"\n") or not raw else raw + b"\n"
+            changes[path] = raw
+        rest = {path: _Blob(local[path]) if path in local else None for path in touched if kept and (
+            _path_owner(path) in kept or _is_log(path) or activity.is_event_path(path))}
+        return {"pending": pending, "base": base, "changes": changes, "conflicts": found, "rest": rest,
+                "seen": {path: held.get(path) for path in changes}, "replaced": replay["elements"]}
+
+    def settle(self, waiting: dict) -> bool:
+        """Leave waiting in this clone only what `waiting_over` could not send. False when somebody wrote here
+        meanwhile, and then nothing changed: what landed is not sent twice."""
+        if waiting["rest"]:
+            base = waiting["base"]
+            return self._rewrite(waiting["pending"], base, [base] if base else [], waiting["rest"]) is not None
+        return self._git("update-ref", "-d", self.pending_ref, waiting["pending"])[0] == 0
 
     # -- the activity feed ------------------------------------------------------ #
     def _writer(self) -> str:
@@ -2675,7 +2784,7 @@ class GitBackend(TreeBackend):
         # here are known, so the next read of this commit spawns no `ls-tree` nor `cat-file`.
         self._snapshots[commit] = {path: entry[1] for path, entry in listing.items()
                                    if (path.startswith(SPECS_DIR + "/")
-                                       or path in (CONFIG_PATH, RECORD_PATH))
+                                       or path in (CONFIG_PATH, RECORD_PATH, MOVED_PATH))
                                    and entry[0] != "160000"}
         for path, sha in blobs.items():
             self._blob_text[sha] = changes[path]
@@ -2769,12 +2878,16 @@ def lent_store(root: str) -> GitBackend | None:
 
 def origin_url(repo: str) -> str | None:
     """The `origin` URL of `repo`: the one this process already read, else one `remote get-url`.
-    A repository that had none is not asked again until its own `.git/config` changes."""
+    A repository that had none is not asked again until its own `.git/config` changes. A machine with no git has
+    none to say."""
     url = remembered_remote_url(repo, DEFAULT_REMOTE)
     if url is None and os.path.isdir(repo) and not remote_known_absent(repo, DEFAULT_REMOTE):
-        run = subprocess.run(["git", "-C", repo, "remote", "get-url", DEFAULT_REMOTE],
-                             capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=GIT_TIMEOUT_S, check=False)
+        try:
+            run = subprocess.run(["git", "-C", repo, "remote", "get-url", DEFAULT_REMOTE],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 timeout=GIT_TIMEOUT_S, check=False)
+        except FileNotFoundError:
+            return None
         url = run.stdout.strip() if run.returncode == 0 else ""
         remember_remote_url(repo, DEFAULT_REMOTE, url)
         if not url:
@@ -2804,6 +2917,16 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
     backend = GitBackend(repo, mirror_dir=mirror_dir, remote_url=url)
     _STORES[key] = backend
     return backend, {}
+
+
+def open_git_to_move(root: str) -> tuple[GitBackend | None, dict]:
+    """The store branch for who moves a store: an instance of its own, which reads a closed branch too."""
+    opened, refusal = open_git_backend(root)
+    if refusal:
+        return None, refusal
+    store = GitBackend(opened.repo_root, remote_url=opened.remote_url, card=None)
+    store.heeds_mark = False
+    return store, {}
 
 
 #: How long the answer of `has_store_branch` is reused, and how long the remote may take to give it.

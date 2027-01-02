@@ -37,7 +37,8 @@ def backend_root(root: str, cfg: dict) -> str | None:
 
 def reset_listing_cache() -> None:
     """Drop the full listing every cached backend holds, keeping the backends themselves — except
-    one whose repository may still have its specs in a tracker, which the next command asks again.
+    one whose repository may still have its specs in a tracker, or that was met closed by a move:
+    the next command asks the repository's file again.
 
     A one-shot CLI process lists once per command; a long-lived server dispatches many commands
     in one process, and what another process wrote (the CLI, another worktree) would never
@@ -46,11 +47,18 @@ def reset_listing_cache() -> None:
         if getattr(backend, "undecided", None):
             backend.undecided = None
             del _BACKEND_CACHE[root]
+        elif getattr(backend, "met_closed", False):     # every verb of it refuses from now on
+            del _BACKEND_CACHE[root]
         invalidate = getattr(backend, "_invalidate", None)
         if callable(invalidate):
             invalidate()
     if postgres := sys.modules.get("quenching.specs.backends.postgres"):
         postgres.forget_failures()
+
+
+def forget_backend(root: str) -> None:
+    """Open the store of `root` again at the next question: its login changed."""
+    _BACKEND_CACHE.pop(root, None)
 
 
 def named_backend(document: dict | None) -> str | None:
@@ -253,6 +261,7 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
         return None, err
     if declared != "postgres":         # a Postgres store says itself why it takes no write
         store.undecided = None
+    store.met_closed = False
     if declared == "undeclared" and (refusal := _ask_tracker(root, cfg, store)):
         if refusal["code"] == "sp-store-tracker-retired":
             return None, refusal

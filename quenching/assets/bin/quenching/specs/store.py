@@ -5,7 +5,8 @@ The repository layer, `.agents/quenching.json`, may say WHICH organisation, proj
 or database: `specs.store.azure.{organization, project}`, `specs.store.github.repository`,
 `specs.store.postgres.{host, port, database, repository}`. It may never carry anything that
 authenticates. The user layer, `~/.config/quenching/config.json`, may say WHERE the credential
-comes from, `specs.credential.<azure|github|postgres>`, and never which store. The Postgres entry
+comes from, `specs.credential.<azure|github|postgres>`, and never which store; a program that hosts the
+portal answers for its Postgres login itself (`host_login`). The Postgres entry
 also says which `host` it may be sent to, because the repository names the host: a clone could name
 one of its own.
 
@@ -17,8 +18,10 @@ import ipaddress
 import json
 import os
 import re
+from collections.abc import Callable, Mapping
+from typing import NamedTuple
 
-from quenching.common.config import _load_user_layer, config_name, repository_document
+from quenching.common.config import _load_user_layer, config_name, find_repo_root, repository_document
 from quenching.common.output import shell_line
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.pg_transport import Address
@@ -192,15 +195,17 @@ def _named_host(host: str) -> str:
     return host if host.startswith("/") else host.removesuffix(".").lower()
 
 
+def _serves(host: str, hosts: list | None) -> bool:
+    """Whether a credential written for `hosts` may be sent to `host`; one written for none serves this machine."""
+    return is_this_machine(host) if hosts is None else _named_host(host) in {_named_host(h) for h, _ in hosts}
+
+
 def _foreign_host(host: str, login: dict, declared: str) -> dict:
     """The refusal of a `host` the person did not write beside the credential, or {}. Without a
     `host` there the credential serves this machine alone. `declared` is the host as the repository
     wrote it: what its variable holds is never shown."""
     written = login["hosts"]
-    if written is None:
-        if is_this_machine(host):
-            return {}
-    elif _named_host(host) in {_named_host(h) for h, _ in written}:
+    if _serves(host, written):
         return {}
     shown = declared if declared.startswith(_ENV) else host.replace(login["password"], "***")
     served = "this machine alone" if written is None else \
@@ -281,6 +286,70 @@ def _postgres_login() -> tuple[dict, dict]:
             "rootCert": os.path.expanduser(root_cert.strip()) if root_cert else None}, {}
 
 
+# -- the login a host answers for -------------------------------------------------- #
+#: Repository root -> the login of the program that serves it (`host_login`).
+_HOST_LOGINS: dict[str, Callable[[], Mapping]] = {}
+_ANSWERED = ("host", "password", "rootCert", "user")
+
+
+def host_login(root: str, credential: Callable[[], Mapping]) -> None:
+    """From now on the Postgres store of `root` logs in with what `credential()` answers at each new login, and
+    the user layer is not read: `{user, password}`, with the `host` or hosts it may be sent to (this machine
+    alone when it has none) and `rootCert` when the server's certificate is not of a public authority."""
+    _HOST_LOGINS[find_repo_root(root)] = lambda: credential()      # a function can always be hashed
+
+
+def _host_answer(credential: Callable[[], Mapping]) -> dict:
+    """What `credential()` answers, checked. No message repeats any of it, nor what the function raised."""
+    def bad(why: str) -> BackendRefusal:
+        return BackendRefusal(_refusal("sp-credential-source", f"the `database` function of the host {why}. "
+                                       "Nothing was read or written"))
+    try:
+        said = credential()
+    except Exception as failed:  # noqa: BLE001 - the host's own code, whose words may hold the credential
+        raise bad(f"raised {type(failed).__name__}") from None
+    if not isinstance(said, Mapping) or not set(said) <= set(_ANSWERED):
+        raise bad(f"must answer a mapping of {', '.join(_ANSWERED)}")
+    for key in ("user", "password"):
+        if not isinstance(said.get(key), str) or not said[key].strip() or "\0" in said[key]:
+            raise bad(f"answered no `{key}`")
+    if _is_connection_text(said["user"]):
+        raise bad("answered a connection string as the `user`")
+    root_cert, hosts = said.get("rootCert"), said.get("host")
+    if root_cert is not None and (not isinstance(root_cert, str) or not root_cert.strip()):
+        raise bad("must answer the path of a certificate as `rootCert`")
+    hosts = [hosts] if isinstance(hosts, str) else hosts
+    if hosts is not None and (not isinstance(hosts, (list, tuple)) or
+                              not all(isinstance(h, str) and h.strip() for h in hosts)):
+        raise bad("must answer a host name, or a list of them, as `host`")
+    return {"user": said["user"].strip(), "password": said["password"],
+            "hosts": None if hosts is None else [(h.strip(), h.strip()) for h in hosts], "rootCert": root_cert}
+
+
+def _tls(host: str, root_cert: str | None) -> dict:
+    """TLS with the certificate checked, unless the host is this machine; nothing turns the check off."""
+    if root_cert:
+        return {"sslmode": "verify-full", "sslrootcert": root_cert}
+    return {"sslmode": "prefer"} if is_this_machine(host) else {"sslmode": "verify-full", "sslrootcert": "system"}
+
+
+class _HostLogin(NamedTuple):
+    """The login of a host to one database server. Two of the same function and server are the same one."""
+    credential: Callable[[], Mapping]
+    host: str
+    declared: str       # the host as the repository wrote it
+
+    def __call__(self) -> dict:
+        """`{user, password, options}` of one login, which the credential has to serve."""
+        login = _host_answer(self.credential)
+        if not _serves(self.host, login["hosts"]):
+            shown = self.declared if self.declared.startswith(_ENV) else self.host.replace(login["password"], "***")
+            raise BackendRefusal(_refusal(
+                "sp-credential-host", f"the repository names the host `{shown}`, which the `database` function of "
+                "the host does not name in `host`; nothing was sent, and no spec was read or written", host=shown))
+        return {"user": login["user"], "password": login["password"], "options": _tls(self.host, login["rootCert"])}
+
+
 def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
     """`(address, repository, refusal)` of the Postgres store the repository of `cwd` declares,
     logged in as the person's own layer says. Every connection starts here, and a host the credential
@@ -313,6 +382,11 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
         return None, "", _refusal("sp-store-invalid", "`specs.store.postgres.database` is a connection "
                                   "string, not a database name. No spec was read or written",
                                   key="specs.store.postgres.database")
+    named = {key: block[key] for key in ("host", "port", "database") if block[key].startswith(_ENV)}
+    answer = _HOST_LOGINS.get(find_repo_root(cwd)) if _HOST_LOGINS else None
+    if answer is not None:
+        return (Address(host, values["database"], "", int(port), named=named,
+                        login=_HostLogin(answer, host, block["host"])), block["repository"], {})
     login, refusal = _postgres_login()
     if refusal:
         return None, "", refusal
@@ -323,13 +397,7 @@ def postgres_address(cwd: str) -> tuple[Address | None, str, dict]:
                 "password. No spec was read or written", key=f"specs.store.postgres.{key}")
     if refusal := _foreign_host(host, login, block["host"]):
         return None, "", refusal
-    if login["rootCert"]:
-        options = {"sslmode": "verify-full", "sslrootcert": login["rootCert"]}
-    elif is_this_machine(host):
-        options = {"sslmode": "prefer"}
-    else:
-        options = {"sslmode": "verify-full", "sslrootcert": "system"}
-    named = {key: block[key] for key in ("host", "port", "database") if block[key].startswith(_ENV)}
+    options = _tls(host, login["rootCert"])
     if login["userWritten"].startswith(_ENV):
         named["user"] = login["userWritten"]
     return (Address(host, values["database"], login["user"], int(port), login["password"], options, named=named),
