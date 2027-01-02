@@ -247,6 +247,18 @@ def shadowed_warnings(text: str, extras: dict, env: dict) -> list[str]:
         if not isinstance(document, dict):
             continue
         rules = _external(document, home)
+        asked = [p for p in extras.get("ask") or [] if _held(project, "bash").get(p) == "ask"]
+        # Only a deny that names the command: any `rm *` also overlaps a pattern that starts with `*`.
+        denies = dict.fromkeys(f"`{rule[0] or rule[1]}` `{rule[2]}`: {rule[3]}"
+                               for verb, _command, patterns in access.ASKS
+                               for pattern in patterns if pattern in asked
+                               for rule in _refusals(rules, "bash", pattern)
+                               if rule[3] == "deny" and verb in rule[2])
+        if denies:
+            warnings.append(f"{OPENCODE}: the deploy's `ask` rule(s) prevail in this project over the "
+                            f"rule(s) {', '.join(denies)} of {path}, so OpenCode asks where you deny; "
+                            f"to keep yours here, write the same rule after them in `permission.bash` "
+                            f"of the project's {OPENCODE}")
         for key, name in _GRANTS:
             allows, losers = [], {}
             for pattern in extras.get(name) or []:
