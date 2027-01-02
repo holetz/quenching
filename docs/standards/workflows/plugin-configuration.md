@@ -571,7 +571,11 @@ mcp`, `<command...> .agents/quenching/assets/bin/cq specs mcp` under `mount: "sp
 `<command...> .agents/quenching/assets/bin/cq mcp --only <pillars>` for a named set or a list, the
 name expanded into the pillars it publishes. The source repository of the plugin is the one
 exception: it carries no runtime copy, so its argv, launcher and bootstrap forwarders run
-`quenching/assets/bin/cq`. A mount naming no pillar the router has is refused
+`quenching/assets/bin/cq`. A target is that exception only while the deploy that runs is its own
+`quenching/` folder, a folder and no link: what a repository holds there never makes the deploy
+point at it. Any other deploy installs the runtime, and says so when the folder looks like a source.
+The forwarders a worktree slot gets at acquire also run the source when the `cq` writing them runs
+from a checkout of the same git repository. A mount naming no pillar the router has is refused
 before anything is written (`ct-deploy-mcp`), and
 `cq config set` and the Configuração screen refuse it at the write (`cq-config-value-invalid`). Without a
 `command`, deploy takes the prefix the last deploy recorded, else the first of `python3`, `python`

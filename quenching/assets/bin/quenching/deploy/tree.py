@@ -92,7 +92,7 @@ ASSETS_BY_MODULE = {
     "quenching-opensource": ("assets/opensource",),
 }
 CONTROLS_CATALOG = "assets/opensource/controls.json"
-# The entry point in the plugin's own repository, which runs it from the source (`self_hosted`).
+# The entry point in the plugin's own repository, which runs it from the source (`runs_from_source`).
 SOURCE_CQ = "quenching/assets/bin/cq"
 # The one runtime file that repository still carries in its payload: `guard-edits` loads it by a path
 # relative to itself.
@@ -116,12 +116,25 @@ def source_root() -> Path:
 
 
 def self_hosted(target: Path) -> bool:
-    """The target is the plugin's source repository: it tracks the source the deploy builds from.
-
-    Decided by the target, never by which copy of `cq` runs, so the source launcher and the
-    vendored one write the same manifest.
+    """The target holds a source of the plugin, whoever runs the deploy: what the manifest records
+    and what an upgrade asks follow it, so the source launcher and the vendored one write the same
+    manifest. It never says which code the target runs: that is `runs_from_source`.
     """
     return (target / "quenching" / "assets" / "modules.json").is_file()
+
+
+def runs_from_source(target: Path) -> bool:
+    """The deploy running now is the target's own `quenching/` folder, so the target runs it.
+
+    Decided by the running code and never by what the folder holds: any repository can carry a
+    `quenching/`, and what the launcher, the MCP and the git hooks point to is the code they run.
+    A link or a junction is not the target's own folder.
+    """
+    folder = os.path.join(os.path.realpath(target), "quenching")
+    try:
+        return os.path.realpath(folder) == folder and os.path.samefile(folder, source_root())
+    except OSError:
+        return False
 
 
 def source_commit(source: Path) -> str | None:
@@ -623,7 +636,11 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         if (source / rel).is_dir():
             sweep.append(PAYLOAD + "/" + rel)
 
-    hosted = self_hosted(target)
+    hosted = runs_from_source(target)
+    runtime_warnings = []
+    if runtime == "vendor" and not hosted and self_hosted(target):
+        runtime_warnings.append(f"quenching/ here is not the source running this deploy, so the "
+                                f"runtime is installed in {PAYLOAD}/")
 
     # Payload: the runtime and the shared procedure the conductor reads.
     if runtime == "vendor" and hosted:
@@ -909,6 +926,7 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
          deploy_rules.document(target, generated_surface(tree),
                                seeds[".agents/quenching.json"],
                                claude_settings.body_filters([*hooks, *project])).encode("utf-8"))
+    of_source = self_hosted(target)
     document = {
         "generator": "cq deploy",
         "version": VERSION,
@@ -918,11 +936,11 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         "harnesses": harnesses,
         "runtime": runtime,
         "skills": sorted(skill_names),
-        "files": {rel: SOURCE_DERIVED if hosted else hashlib.sha256(data).hexdigest()
+        "files": {rel: SOURCE_DERIVED if of_source else hashlib.sha256(data).hexdigest()
                   for rel, (data, _mode_) in sorted(tree.items())},
     }
     document["bootstrap"] = sorted(bootstrap_files)
-    commit = None if hosted else source_commit(source)
+    commit = None if of_source else source_commit(source)
     if not commit and source.resolve() == (target / PAYLOAD).resolve():
         # Deployed from the target's own copy: its bytes are the ones that commit wrote.
         commit = (read_manifest(str(target)) or {}).get("sourceCommit")
@@ -953,4 +971,4 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
                                       "permissions": []}
     return {"tree": tree, "seeds": seeds, "manifest": document, "settings": settings,
             "mirrored": sorted(set(mirrored)), "bootstrap": bootstrap_files,
-            "sweep": sorted(set(sweep)), "warnings": copilot_warnings}
+            "sweep": sorted(set(sweep)), "warnings": [*runtime_warnings, *copilot_warnings]}
