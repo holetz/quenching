@@ -128,9 +128,9 @@ def with_backend(text: str, name: str) -> str:
     return f'{text[:at]}{gap}"backend": {json.dumps(name)}{"," if document else ""}{gap or " "}{text[at + len(gap):]}'
 
 
-def planned_file(root: str, to: str) -> tuple[str, str, bool]:
-    """`(path, text, changes)` of the repository's file naming `to`, or the refusal of one this command
-    could not write at the end: that is known before the first step."""
+def planned_file(root: str, to: str) -> tuple[str, str, str]:
+    """`(path, text, declared)`: the repository's file as it would be naming `to`, and the store it names now;
+    or the refusal of one this command could not write, which is known before the first step."""
     document, info, unread = repository_document(root)
     if unread:
         raise BackendRefusal(unread)
@@ -149,11 +149,11 @@ def planned_file(root: str, to: str) -> tuple[str, str, bool]:
                 raise OSError("it cannot be written")
             if store_declaration(json.loads(after)) != to:
                 raise ValueError("it would still name another store")
-            return path, after, store_declaration(document) != to
+            return path, after, store_declaration(document)
         except (OSError, ValueError, RecursionError) as cause:
             why = f"{name}: {getattr(cause, 'strerror', None) or cause}"
     raise refuse("sp-move-config", f"the move ends by naming the `{to}` store in the repository's file, and "
-                 f"cannot: {why}; nothing was written")
+                 f"cannot: {why}; nothing was written", why=why)
 
 
 # -- the two stores ------------------------------------------------------------------ #
@@ -419,6 +419,8 @@ def _carry_lines(said: dict) -> str:
 OLD_CLONES = ("a clone whose `cq` is 14.4.0 or older does not know the mark and can still write to the branch: "
               f"upgrade those clones, or protect `{STORE_BRANCH}` on the host against every push. `cq specs doctor` "
               "names what is written there after the move")
+NO_VIEWS = ("the views of `quenching_v1` are empty of this repository from then on: they show the open "
+            "repositories alone, and `quenching_v1.repository` gives the state of each")
 
 
 def _judge_repository(root: str) -> None:
@@ -433,20 +435,29 @@ def _judge_repository(root: str) -> None:
         raise BackendRefusal(refusal)
 
 
-def _name_store(path: str, text: str, to: str) -> dict:
+def _name_store(root: str, path: str, declared: str, to: str) -> dict:
+    """Name `to` in the file as it is NOW, which the move took a while to reach: only `backend` changes. A
+    file that is gone, cannot be read, or names by now another store than `declared` is not written."""
     try:
-        write_text(path, text)
-        return {}
+        path, text, now = planned_file(root, to)
+        same = {"undeclared": "git"}
+        if same.get(now, now) in (same.get(declared, declared), to):
+            write_text(path, text)
+            return {}
+        why = f"{config_name(path)} names another store by now"
+    except BackendRefusal as refused:
+        why = refused.err.get("why") or refused.err["message"]
     except OSError as cause:
-        return {"ok": False, "code": "sp-move-config-not-set", "message": (
-            f"the specs are in {NAMES[to]}, and {config_name(path)} could not be written ({cause.strerror or cause}); "
-            f'set `"backend": "{to}"` in it, or run this again')}
+        why = f"{config_name(path)} could not be written ({cause.strerror or cause})"
+    return {"ok": False, "code": "sp-move-config-not-set", "message": (
+        f'the specs are in {NAMES[to]}, and {why}; set `"backend": "{to}"` in the file, or run this again')}
 
 
 def move_store(root: str, to: str, write: bool) -> dict:
     began = time.monotonic()
     _judge_repository(root)
-    path, text, changes = planned_file(root, to)
+    path, _, declared = planned_file(root, to)
+    changes = declared != to
     with both_stores(root) as stores:
         move = Move(root, to, stores)
         if write:
@@ -460,11 +471,13 @@ def move_store(root: str, to: str, write: bool) -> dict:
               "bytes": sum(map(len, files.values())),
               "config": {"file": config_name(path), "set": {"backend": to}, "changes": changes, "applied": False}}
     if write and changes:
-        failed = _name_store(path, text, to)
+        failed = _name_store(root, path, declared, to)
         report.update(failed)
         report["config"]["applied"] = not failed
     if move.left == "git":
         report["olderClones"] = OLD_CLONES
+    else:
+        report["views"] = NO_VIEWS
     return {**report, "seconds": round(time.monotonic() - began, 1)}
 
 
@@ -489,8 +502,9 @@ def _lines(said: dict) -> str:
         lines.append(f"{'apply' if not said['dryRun'] else 'would set'} in {config['file']}: {key}")
     if said.get("message"):
         lines.append(f"{said['code']}: {said['message']}")
-    if said.get("olderClones"):
-        lines.append(said["olderClones"])
+    for note in ("olderClones", "views"):
+        if said.get(note):
+            lines.append(said[note])
     if said["dryRun"]:
         lines.append("nothing was written — pass --write to move them")
     return "\n".join(lines)

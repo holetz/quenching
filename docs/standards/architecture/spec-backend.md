@@ -331,6 +331,9 @@ and a person's verb: no MCP tool serves it. It goes through three methods every 
 | 5 | the destination opens | the file names the source, which refuses and names the new store |
 | 6 | the file names it, the key inserted where there was none | — |
 
+- **The file is read again right before step 6**, and only `backend` changes, so a key set while the
+  specs were copied stays. A file that is gone by then, cannot be read or names another store is not written:
+  the move says so with the line to put in it (`sp-move-config-not-set`), and the next run ends it.
 - **There are never two open stores with specs.** Between 4 and 5 there is none. The next run reads from
   the two marks where the last one stopped.
 - **The cut is never replayed.** `put_once` is one push with a lease on the tip that was read, or one
