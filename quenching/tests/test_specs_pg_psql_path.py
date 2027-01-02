@@ -1,12 +1,15 @@
 """`psql` gets the password or the token, so a clone never supplies it (finding 20270102-a4aa3801)."""
 import os
 import pathlib
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
 
+from quenching.common.tools import on_path
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.pg_transport import Address, Psql, run_script
 
@@ -78,6 +81,105 @@ class PsqlOnPath(unittest.TestCase):
         with self.assertRaises(BackendRefusal):
             run_script(self.address, "select 1")
         self.assertEqual([str(trusted / "psql")], self.started.read_text(encoding="utf-8").split())
+
+
+def git(folder: pathlib.Path, *argv: str) -> None:
+    subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                    "-c", "protocol.file.allow=always", *argv], check=True, capture_output=True)
+
+
+class CheckoutsOfOneClone(unittest.TestCase):
+    """No checkout of a clone supplies a program to another one (finding 20270102-6c2bc01e)."""
+
+    def setUp(self):
+        top = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(top.cleanup)
+        self.top = pathlib.Path(os.path.realpath(top.name))
+        self.addCleanup(os.chdir, os.getcwd())
+        self.main = self.repository("main")
+        self.inside, self.outside = self.main / ".worktrees" / "w", self.top / "outside"
+        for at in (self.inside, self.outside):
+            git(self.main, "worktree", "add", "-q", "--detach", str(at))
+
+    def repository(self, name: str) -> pathlib.Path:
+        at = self.top / name
+        at.mkdir()
+        git(at, "init", "-q")
+        git(at, "commit", "-q", "--allow-empty", "-m", "start")
+        return at
+
+    def found(self, cwd: pathlib.Path, folder: pathlib.Path, within: pathlib.Path | None = None) -> bool:
+        """Whether a `psql` in `<folder>/bin` is taken while standing in `cwd`."""
+        bin_ = folder / "bin"
+        bin_.mkdir(parents=True, exist_ok=True)
+        program = bin_ / ("psql.exe" if os.name == "nt" else "psql")
+        program.write_text("#!/bin/sh\n", encoding="utf-8")
+        program.chmod(0o755)
+        os.chdir(cwd)
+        with mock.patch.dict(os.environ, {"PATH": str(bin_)}):
+            taken = on_path("psql", within=within and str(within))
+        os.chdir(self.top)
+        self.assertIn(taken, (None, str(program)))
+        return taken is not None
+
+    def test_no_checkout_supplies_a_program_to_another(self):
+        for cwd, folder in ((self.inside, self.main), (self.outside, self.main), (self.main, self.outside),
+                            (self.inside, self.outside), (self.outside, self.inside)):
+            with self.subTest(cwd=cwd, folder=folder):
+                self.assertFalse(self.found(cwd, folder))
+        elsewhere = self.repository("elsewhere")
+        for folder in (self.main, self.outside):
+            with self.subTest(within=folder):
+                self.assertFalse(self.found(elsewhere, folder, within=self.inside))
+
+    def test_what_is_in_no_checkout_of_the_clone_is_taken_as_before(self):
+        elsewhere = self.repository("elsewhere")
+        plain = self.top / "plain"
+        plain.mkdir()
+        for cwd, folder in ((self.outside, self.top / "home" / ".local"), (self.outside, elsewhere),
+                            (self.main, self.top / "venv"), (plain, self.main)):
+            with self.subTest(cwd=cwd, folder=folder):
+                self.assertTrue(self.found(cwd, folder))
+
+    def test_the_worktrees_of_a_bare_repository_and_not_the_folder_that_holds_them(self):
+        for name in (".bare", ".git"):
+            with self.subTest(bare=name):
+                project = self.top / f"project{name}"
+                git(self.top, "clone", "-q", "--bare", str(self.main), str(project / name))
+                for at in ("a", "b"):
+                    git(project / name, "worktree", "add", "-q", "--detach", str(project / at))
+                self.assertFalse(self.found(project / "a", project / "b"))
+                self.assertTrue(self.found(project / "a", project))
+
+    def test_a_submodule_is_its_own_clone(self):
+        library = self.repository("library")
+        git(self.main, "submodule", "add", "-q", str(library), "module")
+        module, beside = self.main / "module", self.top / "module-worktree"
+        git(module, "worktree", "add", "-q", "--detach", str(beside))
+        self.assertFalse(self.found(module, module))
+        self.assertFalse(self.found(beside, module))
+        self.assertFalse(self.found(module, beside))
+        self.assertTrue(self.found(module, self.main))
+
+    def test_a_git_file_that_is_broken_or_points_to_nothing_adds_no_folder(self):
+        broken = self.top / "broken"
+        broken.mkdir()
+        for text in ("", "nonsense", "gitdir: ", "gitdir: nowhere", f"gitdir: {self.top}/gone/.git"):
+            with self.subTest(text=text):
+                (broken / ".git").write_text(text, encoding="utf-8")
+                self.assertTrue(self.found(broken, self.main))
+                self.assertFalse(self.found(broken, broken))
+
+    def test_a_registered_folder_that_is_now_something_else_is_no_checkout(self):
+        shutil.rmtree(self.outside)
+        self.assertTrue(self.found(self.main, self.outside))
+        shutil.rmtree(self.outside)
+        self.repository("outside")
+        self.assertTrue(self.found(self.main, self.outside))
+
+    def test_no_process_is_started(self):
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("a process")):
+            self.assertFalse(self.found(self.inside, self.main))
 
 
 if __name__ == "__main__":

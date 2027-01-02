@@ -13,6 +13,8 @@ import ntpath
 import os
 import shutil
 
+from quenching.common.checkouts import _common_dir, _read_path, worktree_gitdir
+
 AZ_MODULE = "azure.cli"
 
 
@@ -26,6 +28,48 @@ def _repository_top(folder: str) -> str | None:
     return folder
 
 
+def _core(common: str) -> dict[str, str]:
+    """The `[core]` values of the config of a git folder, as git writes them."""
+    values, section = {}, ""
+    for line in (_read_path(os.path.join(common, "config")) or "").split("\n"):
+        line = line.strip()
+        if line.startswith("["):
+            section = line.lower()
+        elif section == "[core]":
+            key, _, value = line.partition("=")
+            values[key.strip().lower()] = value.strip().strip('"')
+    return values
+
+
+def _clone_checkouts(top: str) -> list[str]:
+    """The main checkout and the linked worktrees of the clone `top` is a checkout of, read from git's own
+    files: no process is started. What cannot be read adds no folder."""
+    common = _common_dir(top)
+    if common is None or not os.path.isdir(common):
+        return []
+    core, found = _core(common), []
+    if core.get("worktree"):                # the main checkout of a submodule is written only there
+        found.append(os.path.join(common, core["worktree"]))
+    if os.path.basename(common) == ".git" and core.get("bare") != "true":
+        found.append(os.path.dirname(common))
+    entries = os.path.join(common, "worktrees")
+    try:
+        names = os.listdir(entries)
+    except OSError:
+        names = []
+    for name in names:
+        entry = os.path.join(entries, name)
+        pointer = _read_path(os.path.join(entry, "gitdir"))
+        if not pointer:
+            continue
+        checkout = os.path.dirname(os.path.join(entry, pointer))
+        # A folder that was deleted and is now something else is no checkout of this clone.
+        back = worktree_gitdir(os.path.join(checkout, ".git"))
+        if back and os.path.normcase(back) == os.path.normcase(os.path.realpath(entry)):
+            found.append(checkout)
+    return found
+
+
 def _inside(path: str, tops: list[str]) -> bool:
     real = os.path.normcase(os.path.realpath(path))
     return any(real == top or real.startswith(os.path.join(top, "")) for top in tops)
@@ -33,16 +77,18 @@ def _inside(path: str, tops: list[str]) -> bool:
 
 def on_path(name: str, extensions: tuple[str, ...] = (".exe",), within: str | None = None) -> str | None:
     """A program that is handed a secret, from the absolute entries of PATH alone; None when there is none.
-    One whose real path is in the repository of the folder where `cq` runs, or in `within`, is passed over:
-    a clone does not supply it, however PATH names the folder.
+    One whose real path is in the repository of the folder where `cq` runs, or in that of `within`, or in
+    another checkout of either clone, is passed over: a clone does not supply it, however PATH names the
+    folder.
 
     A relative or empty entry is the current folder, which may be a clone that holds a program of that name,
     and Windows looks there before PATH. On Windows `name` takes each of `extensions`: a `.cmd` runs through
     `cmd.exe`, which reads the arguments again, so a caller allows it only for arguments it has checked.
     """
     files = [name + extension for extension in extensions] if os.name == "nt" else [name]
-    tops = [os.path.normcase(os.path.realpath(top))
-            for top in (_repository_top(os.getcwd()), within and (_repository_top(within) or within)) if top]
+    stands = (_repository_top(os.getcwd()), within and (_repository_top(within) or within))
+    tops = list({os.path.normcase(os.path.realpath(folder))
+                 for top in stands if top for folder in (top, *_clone_checkouts(top))})
     for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
         if not os.path.isabs(folder) or _inside(folder, tops):
             continue

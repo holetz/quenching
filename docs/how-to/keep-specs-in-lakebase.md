@@ -113,8 +113,11 @@ An agent does not write `specs.credential`: edit it yourself.
 - **`SSL_CERT_FILE` and `SSL_CERT_DIR` do not reach `psql`.** For a private authority, write
   `"rootCert": "<absolute path, or one from ~>"` beside `host`.
 - **`psql` and `databricks` come from absolute folders of `PATH` outside the repository.** One inside it,
-  or inside the repository of the folder you run in, is passed over, through a link too. A home folder
-  that is itself a git repository counts: install the two programs outside it.
+  or inside the repository of the folder you run in, is passed over, through a link too; so is one inside
+  another checkout of the same clone, the main one or a linked worktree. A home folder that is itself a
+  git repository counts: install the two programs outside it. A clone whose git folder was set apart
+  from its main checkout (`--separate-git-dir`) does not say where that checkout is, so from a linked
+  worktree of it that folder is not passed over.
 
 ## 4. Create the roles and grants
 
