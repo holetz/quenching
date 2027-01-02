@@ -1186,13 +1186,14 @@ class RealStore(Store):
         self.assertEqual([(None, None), ("joao", "host"), ("ana", "host"), (None, None), (None, None)], found)
 
     def test_a_host_in_a_process_of_its_own_loads_the_deployed_core(self):
-        """What a project does: the core of its `.agents/quenching`, in its own interpreter, with one extension."""
+        """What a project does: the core of its `.agents/quenching`, in its own interpreter, with one extension.
+        This repository deploys no copy of the core, so the source it would copy is loaded."""
         with tempfile.TemporaryDirectory() as tmp:
             screen = pathlib.Path(tmp, "jobs.js")
             screen.write_text("export default 1;", "utf-8")
             code = f"""
 import json, sys, pathlib
-sys.path.insert(0, {str(REPO / ".agents" / "quenching" / "assets" / "bin")!r})
+sys.path.insert(0, {str(REPO / "quenching" / "assets" / "bin")!r})
 from quenching.portal import host
 
 class Jobs(host.Panel):
