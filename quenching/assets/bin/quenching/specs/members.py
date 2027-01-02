@@ -207,6 +207,8 @@ def origin_identity(url: str | None, base: str | None = None) -> str:
     _, host, path = _origin_parts(url, base)
     if (azure := _azure_path(host, path)) is not None:
         return f"dev.azure.com/{azure}"
+    if ":" in host:         # an IPv6 literal: without brackets what is kept reads back as another host
+        host = f"[{host}]"
     return f"{host}/{path.lstrip('/')}" if host else path
 
 

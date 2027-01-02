@@ -45,6 +45,13 @@ class Identity(unittest.TestCase):
             self.assertNotIn("secret", kept)
             self.assertEqual(origin_identity(url), origin_identity(kept))
 
+    def test_an_ipv6_host_keeps_its_brackets(self):
+        for url in ("ssh://git@[2001:db8::1]:22/acme/widgets.git", "git@[2001:db8::1]:acme/widgets",
+                    "https://[2001:db8::1]:8443/acme/widgets"):
+            with self.subTest(url):
+                self.assertEqual("[2001:db8::1]/acme/widgets", origin_identity(url))
+                self.assertEqual("same", compare_origins(origin_address(url), url))
+
     def test_a_relative_path_is_read_from_the_clone(self):
         self.assertEqual("/srv/git/widgets", origin_identity("../git/widgets.git", "/srv/clone"))
 

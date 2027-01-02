@@ -74,6 +74,17 @@ class Views(Filled):
         self.ok("specs", "database", "prepare", "--write", "--reader", role)
         self.assertNotEqual(0, reader.run("select * from quenching_v1.section_text", check=False).returncode)
 
+    def test_a_reader_that_already_reads_the_tables_is_said(self):
+        role = self.role()
+        self.assertEqual([], self.ok("specs", "database", "prepare", "--write", "--reader", role)["alreadyReads"])
+        self.sql(f"grant usage on schema quenching to {role}")
+        self.sql(f"grant select on quenching.spec_section to {role}")
+        self.sql(f"grant select (title) on quenching.spec to {role}")
+        forget()
+        for argv in ((), ("--write",)):
+            said = self.ok("specs", "database", "prepare", "--reader", role, *argv)
+            self.assertEqual(["quenching.spec", "quenching.spec_section"], said["alreadyReads"], said)
+
     def test_a_role_that_writes_is_no_reader(self):
         role = self.role()
         self.ok("specs", "database", "prepare", "--write", "--grant", role)
