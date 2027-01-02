@@ -569,7 +569,9 @@ Python — for example `["python3"]` or `["py", "-3"]`. Deploy appends the vendo
 the mount, so the generated argv is `<command...> .agents/quenching/assets/bin/cq
 mcp`, `<command...> .agents/quenching/assets/bin/cq specs mcp` under `mount: "specs"`, and
 `<command...> .agents/quenching/assets/bin/cq mcp --only <pillars>` for a named set or a list, the
-name expanded into the pillars it publishes. A mount naming no pillar the router has is refused
+name expanded into the pillars it publishes. The source repository of the plugin is the one
+exception: it carries no runtime copy, so its argv, launcher and bootstrap forwarders run
+`quenching/assets/bin/cq`. A mount naming no pillar the router has is refused
 before anything is written (`ct-deploy-mcp`), and
 `cq config set` and the Configuração screen refuse it at the write (`cq-config-value-invalid`). Without a
 `command`, deploy takes the prefix the last deploy recorded, else the first of `python3`, `python`
