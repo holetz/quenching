@@ -228,6 +228,13 @@ class Backlog(Store):
         code, said = self.fresh("findings-backlog")
         self.assertEqual(2, code, said)
 
+    def test_a_store_that_was_not_reached_gives_no_counts(self):
+        self.add(*OLD)
+        notice = {"code": "sp-store-read-refused", "refusal": "sp-git-fetch-failed",
+                  "message": "the remote was not reached"}
+        with mock.patch.object(GitBackend, "read_notice", return_value=notice):
+            self.refused("sp-store-read-refused", "findings-backlog")
+
     def test_the_mcp_answers_the_same(self):
         self.add(*OLD)
         git_mod._STORES.clear()
