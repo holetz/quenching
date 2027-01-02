@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 from quenching.common import access
 from quenching.common import upgrade
 from quenching.common import workarea
+from quenching.common.checkouts import _common_dir
 from quenching.common.git import _git_run, real_git_path, without_git_location
 from quenching.common.links import (_exclude_link, _git_folders, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
@@ -1661,8 +1662,8 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         return {"code": "ct-deploy-settings", "path": SETTINGS,
                 "message": f"{target / SETTINGS} cannot be merged: {exc}; nothing was written",
                 "remedy": "fix the file by hand, or remove it, then run the same deploy again"}, None
-    wanted = {rel: deploy_tree.mcp_argv(mcp, deploy_tree.self_hosted(target)) for rel in built["manifest"].get("mcpFiles", [])} \
-        if mcp else {}
+    argv = deploy_tree.mcp_argv(mcp, deploy_tree.runs_from_source(target)) if mcp else []
+    wanted = {rel: argv for rel in built["manifest"].get("mcpFiles", [])} if mcp else {}
     built["mcpMerge"] = _mcp_merge(target, wanted, previous, keep_patterns=args.check)
     if built["mcpMerge"]["opencode"]:
         # What the deploy wrote into the user's `opencode.json`, so a later run takes it out.
@@ -1746,12 +1747,24 @@ def per_user_config(target: Path) -> tuple[list[str], bool]:
                            or "github" in _projections_option(target)[0])
 
 
+def _worktree_of_source(target: Path) -> bool:
+    """`target` is another worktree of the repository that runs from the source now running: the
+    slot a `cq` of one checkout prepares for a build, which runs the source it holds. Only git's own
+    directory says so, which a clone does not share."""
+    home = deploy_tree.source_root().parent
+    folder = os.path.join(os.path.realpath(target), "quenching")
+    if not ((home / ".git").exists() and deploy_tree.runs_from_source(home)):
+        return False
+    shared = _common_dir(str(home))
+    return shared is not None and _common_dir(str(target)) == shared and os.path.realpath(folder) == folder
+
+
 def write_bootstrap(target: Path, written: list[str] | None = None,
                     skip: set[str] | frozenset[str] = frozenset()) -> list[str]:
     """Write the bootstrap forwarders of `target`, and nothing else, leaving the paths in `skip` as
     they are."""
-    files = {rel: item for rel, item in forwarder.files(deploy_tree.self_hosted(target)).items()
-             if rel not in skip}
+    hosted = deploy_tree.runs_from_source(target) or _worktree_of_source(target)
+    files = {rel: item for rel, item in forwarder.files(hosted).items() if rel not in skip}
     return _write_bootstrap(target, {"bootstrap": files}, written)
 
 

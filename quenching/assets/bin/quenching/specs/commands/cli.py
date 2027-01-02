@@ -24,7 +24,7 @@ import sys
 from quenching.common.leak import DenylistRefused
 from quenching.common.output import say as print
 from quenching.common.output import (CQArgumentParser, OK, owns_streams, _positional_at, _takes_value,
-                                     fold_option, refuse, verb_at, comma_list)
+                                     fold_option, refuse, terminal_safe, verb_at, comma_list)
 from quenching.common.version import VERSION
 from quenching.specs.backends import opened_once, unread_store
 from quenching.specs.backends.base import BackendRefusal
@@ -1534,7 +1534,8 @@ def main(argv: list[str]) -> int:
         fields = importlib.import_module("quenching.specs.commands.fields")
         first = functools.partial(fields.read_before_approval, args, root)
     guarded = roles.action_of(args.cmd, args) is not None
-    with limit, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded, first) as cfg:
+    shown = contextlib.nullcontext() if args.json or args.cmd == "mcp" else terminal_safe()
+    with limit, shown, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded, first) as cfg:
         try:
             if args.cmd not in FROM_FILES and (refusal := unread_store(root)):
                 return out.emit_err(args.json, refusal)

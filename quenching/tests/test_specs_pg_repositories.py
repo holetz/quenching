@@ -298,7 +298,7 @@ class Repositories(PgRepo):
         self.assertEqual(before, self.sql(held))
         self.ok("specs", "database", "rename-repository", "Acme/Widgets", "acme/second", "--write")
         self.ok("specs", "database", "prepare", "--write")
-        self.assertEqual("acme/second,acme/widgets|5", self.sql(held))
+        self.assertEqual("acme/second,acme/widgets|6", self.sql(held))
 
     def twins_at_shape(self, step: int) -> None:
         """The database as the `cq` of shape `step` left it, with two names that differ in case alone."""

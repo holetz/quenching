@@ -349,6 +349,8 @@ def held_config(root: str) -> tuple[dict, dict | None]:
         try:
             return backend.held_config(), None
         except BackendRefusal as refused:
+            if refused.err.get("code") == "sp-store-moved":     # its code and way out: no new run helps
+                return {}, refused.err
             why = backend.shown_refusal(refused.err["message"])
             again = "run it again"
     return {}, {"code": "sp-role-policy-unread", "exit": 2,
