@@ -1086,6 +1086,8 @@
 
     ".agents/quenching/assets/specs/postgres/0005-open-views.sql": "source",
 
+    ".agents/quenching/assets/specs/postgres/0006-members-beside.sql": "source",
+
     ".agents/quenching/assets/specs/schema.json": "source",
 
     ".agents/quenching/assets/specs/templates/spec.md": "source",
