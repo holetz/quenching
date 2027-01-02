@@ -1898,6 +1898,9 @@ class GitBackend(TreeBackend):
                     self._rewrite(pending, tip, [tip], self._unsent(replay, {}, tip))
                 raise
             if not changes:
+                # Heads a read left may be behind another process's write: judged again on fresh ones.
+                if hint is not None and not attempt:
+                    continue
                 return {}
             if replay["conflicts"]:
                 stale = sorted(({_path_owner(p) for p in changes} & replay["remote"])
