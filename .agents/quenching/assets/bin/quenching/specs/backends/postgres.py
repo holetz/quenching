@@ -19,8 +19,10 @@ import time
 import uuid
 from collections.abc import Iterator, Mapping
 
+from quenching.common import store_mark
 from quenching.common.cache import cache_path
-from quenching.common.config import find_repo_root, origin_remote
+from quenching.common.config import (DEFAULT_PROVIDER, find_repo_root, governed_checkouts, origin_remote,
+                                     repository_document, store_declaration)
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import say, shell_line, stderr
 from quenching.common.version import VERSION
@@ -1296,7 +1298,17 @@ def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
         except BackendRefusal as refused:
             store.close()
             _OPENED[key] = None, refused.err
+    if _OPENED[key][0] is not None:
+        _remember(root)
     return _OPENED[key]
+
+
+def _remember(root: str) -> None:
+    """A store that opened has answered a read, so this clone used Postgres (`store_mark`) when it is
+    the repository's file that names it. A file that names it and was never answered leaves nothing."""
+    document, info, _ = repository_document(root)
+    if info["name"] == DEFAULT_PROVIDER and store_declaration(document) == "postgres":
+        store_mark.note(*governed_checkouts(find_repo_root(root)))
 
 
 def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
@@ -1312,6 +1324,7 @@ def open_postgres_to_move(root: str) -> tuple[PostgresBackend | None, dict]:
     except BackendRefusal as refused:
         store.close()
         return None, refused.err
+    _remember(root)
     return store, {}
 
 
