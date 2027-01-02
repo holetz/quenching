@@ -22,6 +22,7 @@ read-only guards block: a mirror's `read_only`, and `require_store_writes`
 from __future__ import annotations
 
 import contextlib
+import errno
 import functools
 import hashlib
 import json
@@ -2788,19 +2789,26 @@ class GitBackend(TreeBackend):
         folder = os.path.join(self._objects_dir(), sha[:2])
         target = os.path.join(folder, sha[2:])
         if not os.path.exists(target):
-            os.makedirs(folder, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=folder, prefix="tmp_obj_")
             try:
-                with os.fdopen(fd, "wb") as handle:
-                    handle.write(zlib.compress(payload))
-                os.chmod(tmp, 0o444)
-                os.replace(tmp, target)
-            except BaseException:
+                os.makedirs(folder, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(dir=folder, prefix="tmp_obj_")
                 try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
-                raise
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(zlib.compress(payload))
+                    os.chmod(tmp, 0o444)
+                    os.replace(tmp, target)
+                except BaseException:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+                    raise
+            except OSError as error:
+                if error.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+                    raise
+                raise _refusal("sp-git-read-only", f"the object folder {normalize_paths(self._objects_dir())} "
+                               f"cannot be written ({error.strerror}); nothing was written: give your user write "
+                               "access to it, then run the command again") from None
         return sha
 
     def _full(self, commit: str) -> dict[str, tuple[str, str]]:

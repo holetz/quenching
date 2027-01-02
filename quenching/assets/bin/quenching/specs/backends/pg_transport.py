@@ -213,6 +213,17 @@ class Psql:
                 except OSError:         # a half-written line nobody will read
                     pass
 
+    def idle_after(self, seconds: float) -> None:
+        """A running server was told another time with no request: it holds from now on."""
+        with self._lock:
+            if seconds == self.address.idle:
+                return
+            self.address = replace(self.address, idle=seconds)
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            self._rest()
+
     # -- when nobody asks --------------------------------------------------------- #
     def _rest(self) -> None:
         """A request ended, under the lock: the time with no request counts from here."""

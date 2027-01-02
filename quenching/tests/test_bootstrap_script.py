@@ -617,6 +617,13 @@ class ThePythonItem(unittest.TestCase):
             self.assertEqual([], item.get("writes") or [])
             self.assertIn("does not read QUENCHING_PYTHON", item["detail"])
 
+    def test_no_python_found_says_none_inside_was_checked_and_names_the_variable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ns = self.load({}, {}, repo=tmp)
+            item, = ns["plan_python"]()
+            self.assertEqual("manual", item["state"])
+            self.assertIn("none inside it was checked: set QUENCHING_PYTHON", item["detail"])
+
     def test_a_literal_prefix_that_does_not_run_is_manual_with_no_write(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.mcp_json(tmp, "py", ["-3", ".agents/quenching/assets/bin/cq", "mcp"])
@@ -626,6 +633,7 @@ class ThePythonItem(unittest.TestCase):
             self.assertEqual("manual", item["state"])
             self.assertEqual([], item.get("writes") or [])
             self.assertIn("`py -3` does not run here", item["detail"])
+            self.assertIn("was not checked inside it", item["detail"])
             self.assertIn("does not read QUENCHING_PYTHON", item["detail"])
 
 

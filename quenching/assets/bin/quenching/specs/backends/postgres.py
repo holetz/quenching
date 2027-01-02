@@ -1333,6 +1333,7 @@ def open_postgres_backend(root: str) -> tuple[PostgresBackend | None, dict]:
             store.close()
             _OPENED[key] = None, refused.err
     if _OPENED[key][0] is not None:
+        _OPENED[key][0].psql.idle_after(address.idle)
         _remember(root)
     return _OPENED[key]
 

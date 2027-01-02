@@ -285,6 +285,9 @@ def _record_descope(info: dict, lines: list[str], ident: str, reason: str) -> li
 _DESCOPED_SUFFIX_RE = re.compile(rf"(?:\s*{DROPPED_RE.pattern})?\s*{DESCOPED_RE.pattern}.*$", re.IGNORECASE)
 
 
+_HEADING = re.compile(r"#{1,6}\s")
+
+
 def _key_header(block: list[str], reason: str) -> bool:
     """Whether the task `block` holds a private key header, or makes one with `reason` in an order in which
     the two are stored: right after the checkbox line (a block or a descope) or after the whole block (an
@@ -299,6 +302,17 @@ def _key_header(block: list[str], reason: str) -> bool:
         return True
     head = _DESCOPED_SUFFIX_RE.sub("", BLOCKED_REASON_RE.sub("", pieces[0]).rstrip()).rstrip()
     return not header.search(reason) and (found(head, reason, *pieces[1:]) or found(*pieces, reason))
+
+
+def _holds_key_header(lines: list[str], task: dict, reason: str) -> bool:
+    """`_key_header` over the block of `task`, and over its text up to the next task or heading: a blank
+    line ends the block of the parser, not the text a person wrote for the task."""
+    start, end = task["lineno"], task["blockEndLineno"]
+    if _key_header(lines[start:end], reason):
+        return True
+    while end < len(lines) and not (CHECKBOX_RE.match(lines[end].rstrip("\n")) or _HEADING.match(lines[end])):
+        end += 1
+    return _key_header([line for line in lines[start:end] if line.strip()], reason)
 
 
 def _frozen_way(info: dict, ident: str) -> str:
@@ -413,11 +427,11 @@ def cmd_task(args, root: str, out: Emitter) -> int:
                        "error: the parsed line is not a checkbox — re-read the spec",
                        task=ident, lineno=t["lineno"])
     # The gate knows a private key by its header alone: beside a task that holds one, the reason may be the body.
-    if args.reason and _key_header(lines[t["lineno"]:t["blockEndLineno"]], args.reason.strip()):
+    if args.reason and _holds_key_header(lines, t, args.reason.strip()):
         message = (f"task {ident} with its reason holds a private key header, so the reason is neither stored "
                    "nor repeated; take the header out of the task or of the reason and write again — nothing "
                    "was written")
-        if info["frontmatter"].get("approved") and _key_header(lines[t["lineno"]:t["blockEndLineno"]], ""):
+        if info["frontmatter"].get("approved") and _holds_key_header(lines, t, ""):
             message = _frozen_way(info, ident)
         return _refuse(args, out, "sp-leak", message, f"error: {message}", status=2, task=ident)
     action = ("check" if args.check else "uncheck" if args.uncheck else

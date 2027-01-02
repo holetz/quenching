@@ -138,13 +138,13 @@ def unrunnable_warning(prefix: list[str] | tuple[str, ...], within: str,
     if not prefix or _through_uv(prefix) or runs_here(prefix, within):
         return None
     shown = shell_line(prefix)
-    why = (f"`{shown}` does not run on this machine"
+    why = (f"`{shown}` does not run on this machine outside the repository (it was not checked inside it)"
            + (" (it resolves to the Microsoft Store alias in WindowsApps)" if _store_alias(prefix) else ""))
     working = next((c for c in CANDIDATES if tuple(c) != tuple(prefix) and runs_here(c, within)), None)
     found = (f"; `{shell_line(working)}` does" if working
-             else f"; none of {', '.join('`' + ' '.join(c) + '`' for c in CANDIDATES)} runs either")
+             else f"; none of {', '.join('`' + ' '.join(c) + '`' for c in CANDIDATES)} runs there either")
     example = json.dumps(list(working)) if working else '["<path to python>"]'
-    return (f"{why}{found}, so the MCP server and the hooks it calls fail to start; the deploy "
+    return (f"{why}{found}, so the MCP server and the hooks it calls fail to start unless it runs inside it; the deploy "
             f"keeps `{shown}` so machines do not flap: set `{ENV}` on this machine to the "
             f"absolute path of a Python that runs (the `.mcp.json` server reads it; "
             f"`cq bootstrap --write` finds one and sets it), declare "

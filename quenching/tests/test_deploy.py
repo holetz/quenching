@@ -1230,7 +1230,7 @@ class Deploy(unittest.TestCase):
         warning = self.unrunnable(payload)
         self.assertEqual(1, len(warning), payload["warnings"])
         self.assertIn("`python3.99` does not run", warning[0])
-        self.assertIn("none of `python3`, `python`, `py -3` runs either", warning[0])
+        self.assertIn("none of `python3`, `python`, `py -3` runs there either", warning[0])
         self.assertNotIn("` does,", warning[0])
 
     def test_the_store_alias_is_found_but_does_not_run(self):

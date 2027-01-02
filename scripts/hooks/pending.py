@@ -22,6 +22,9 @@ import re
 MARKERS = os.path.join(".quenching", "hooks")
 DEPLOY = "deploy-pending"
 SURFACE = ("quenching/skills/", "quenching/references/", "quenching/assets/")
+# The runtime is not copied here: of it, only the leak patterns and the deploy, which writes files, count.
+RUNTIME = "quenching/assets/bin/"
+DEPLOYS = (RUNTIME + "quenching/common/leak_patterns.py", RUNTIME + "quenching/deploy/")
 EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SHELLS = {"Bash", "PowerShell"}
 DEPLOYED = re.compile(r"\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b")
@@ -63,7 +66,7 @@ def _edited(root: str, event: dict) -> None:
         return
     rel = os.path.relpath(os.path.realpath(os.path.join(event.get("cwd") or root, given)),
                           root).replace(os.sep, "/")
-    if rel.startswith(SURFACE):
+    if rel.startswith(SURFACE) and (not rel.startswith(RUNTIME) or rel.startswith(DEPLOYS)):
         _touch(root, DEPLOY)
 
 

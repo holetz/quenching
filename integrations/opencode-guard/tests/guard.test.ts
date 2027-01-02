@@ -550,6 +550,23 @@ describe("a sessão", () => {
     })
   })
 
+  it("lembra o deploy só do runtime que ele copia", async () => {
+    const edits: [string, boolean][] = [
+      ["bin/quenching/specs/commands/task.py", false],
+      ["bin/quenching/common/leak.py", false],
+      ["bin/quenching/common/leak_patterns.py", true],
+      ["bin/quenching/deploy/tree.py", true],
+      ["hooks/a.py", true],
+    ]
+    for (const [path, reminds] of edits) {
+      const root = repo("pending-runtime", {})
+      const { host, entries } = recorder()
+      const wired = guard(environment(), root, undefined, host)
+      await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "assets", ...path.split("/"))] }))
+      expect(entries.get(PENDING_KEY)?.includes("cq deploy") ?? false, path).toBe(reminds)
+    }
+  })
+
   it("lembra o deploy e o gate pendentes e os limpa quando rodam", async () => {
     const root = repo("pending", { scopes: { ci: "bash scripts/verify_repo.sh" } })
     const { host, entries } = recorder()

@@ -329,8 +329,9 @@ def patterns(root: str | None = None, *, generic_only: bool = False,
 
 
 def scan_text(where: str, text: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
-    """Every pattern match in `text`, one finding per line and label. A line inside a private key, after
-    its header and down to its footer, shows none of itself."""
+    """Every pattern match in `text`, one finding per line and label. A line that holds a private key
+    header, or is inside the key down to its footer, shows none of itself: its body may stand before
+    the header too."""
     # A generic pattern that is nowhere in the text is in none of its lines. The other sets are
     # tried line by line: a term of the private list may be anchored to one.
     pats = {label: pattern for label, pattern in pats.items()
@@ -341,7 +342,8 @@ def scan_text(where: str, text: str, pats: dict[str, re.Pattern[str]]) -> list[F
     for number, line in enumerate(text.splitlines(), start=1):
         matched = [label for label, pattern in pats.items() if pattern.search(line)]
         if matched:
-            excerpt = "***" if inside else _masked(line, pats).strip()[:EXCERPT_CHARS]
+            excerpt = ("***" if inside or "private-key" in matched
+                       else _masked(line, pats).strip()[:EXCERPT_CHARS])
             findings.extend(Finding(where, number, label, excerpt) for label in matched)
         if key is not None:
             inside = _key_open(line, key, inside)

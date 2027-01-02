@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from urllib.parse import urlsplit
 
 from quenching.common.config import origin_remote
 from quenching.common.output import FINDINGS, OK, shell_line
@@ -49,14 +50,19 @@ def identifier(value: str) -> str:
 
 
 def proposed_repository(url: str) -> str | None:
-    """`<owner>/<name>` as the URL of `origin` ends, or None. Of an Azure Repos address whose end is
-    `_git/<repo>`, `<project>/<repo>`, when those can be a name."""
+    """`<owner>/<name>` as the URL of `origin` ends, or None. Of an address whose end is `_git/<repo>`,
+    on Azure Repos or on a server of one's own, `<project>/<repo>`, when those can be a name."""
     parts = [p for p in re.split(r"[/:]", url.strip().rstrip("/").removesuffix(".git")) if p]
     if parts[-2:-1] == ["_git"]:
         azure = origin_identity(url).split("/")
         if len(azure) == 4 and azure[0] == "dev.azure.com":
             name = "/".join(azure[2:])
             return name if _NAME.match(name) else None
+        path = urlsplit(url).path if "://" in url else url.partition(":")[2]
+        before = [p for p in path.split("/") if p][:-2]
+        # With nothing before `_git`, the repository is named after its project.
+        name = f"{(before or parts[-1:])[-1]}/{parts[-1]}"
+        return name if _NAME.match(name) else None
     return "/".join(parts[-2:]) if len(parts) >= 2 else None
 
 

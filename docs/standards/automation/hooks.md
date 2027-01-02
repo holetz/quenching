@@ -435,7 +435,9 @@ program of the current folder by a bare name: write `.\gradlew`, not `gradlew`.
 **End-of-turn reminders.** `PostToolUse`, `Stop` and `SubagentStop` carry three kinds of body.
 `test-required` is the shipped one ([above](#the-test-reminder-and-the-wide-run-warning)). In this
 repository `scripts/hooks/pending.py` (declared in `shared.dispatch.bodies`) writes the empty marker
-`.quenching/hooks/deploy-pending` (a source under `quenching/skills|references|assets` was edited)
+`.quenching/hooks/deploy-pending` (a source under `quenching/skills|references|assets` was edited;
+of the runtime in `assets/bin/`, which is not copied here, only `common/leak_patterns.py` and
+`deploy/`, which writes files, count, and OpenCode's guard reminds for the same)
 on `PostToolUse` of Edit/Write, clears it when the shell finishes a `cq deploy … --write`
 (`PostToolUse` of the shell fires only on success, so no exit code is read), and `Stop` blocks
 **once**: it deletes the marker as it blocks and answers `{}` under `stop_hook_active`, so the turn

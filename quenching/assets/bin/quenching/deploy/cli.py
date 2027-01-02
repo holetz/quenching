@@ -808,6 +808,24 @@ def _seed_plan(target: Path, seeds: dict[str, str],
     return changes, warnings
 
 
+def _manifest_refusal(previous: dict | None) -> dict | None:
+    """A manifest with `files` or `mcp.command` of a type the deploy cannot read."""
+    files = (previous or {}).get("files")
+    mcp = (previous or {}).get("mcp")
+    command = mcp.get("command") if isinstance(mcp, dict) else None
+    if files is not None and not isinstance(files, dict):
+        key, shape = "files", "an object"
+    elif command is not None and not (isinstance(command, list)
+                                      and all(isinstance(part, str) for part in command)):
+        key, shape = "mcp.command", "a list of strings"
+    else:
+        return None
+    return {"code": "ct-deploy-manifest", "path": MANIFEST, "key": key,
+            "message": f"`{key}` of {MANIFEST} is not {shape}; nothing was written",
+            "remedy": f"restore {MANIFEST} from version control, or correct `{key}` in it, and run "
+                      "the same command again"}
+
+
 def recorded(previous: dict | None, key: str, allowed: set[str] | None = None):
     """One recorded selection, or None when absent or malformed.
 
@@ -1576,6 +1594,8 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     lost = _lost_config_refusal(target)
     if lost:
         return lost, None
+    if refusal := _manifest_refusal(previous):
+        return refusal, None
     # An explicit flag, then what the manifest recorded, then every harness.
     harnesses = (_split(args.harness) or recorded(previous, "harnesses")
                  or list(HARNESSES))

@@ -381,8 +381,8 @@ def plan_python() -> list[dict]:
                    f"{PYTHON_ENV}, so the bootstrap neither proposes nor sets it")
         if python_runs(prefix):
             return [action("python", "ok", f"`{shown}` runs; {ignored}")]
-        return [action("python", "manual", f"`{shown}` does not run here (the MCP server fails to "
-                       f"start); {ignored}: declare a one-word `shared.mcp.command` in "
+        return [action("python", "manual", f"`{shown}` does not run here outside the repository and "
+                       f"was not checked inside it; {ignored}: declare a one-word `shared.mcp.command` in "
                        f"`{config_name_for(str(REPO))}` and redeploy, or install a Python that "
                        f"`{shown}` reaches")]
     current = _user_variable() if WINDOWS else None
@@ -395,11 +395,13 @@ def plan_python() -> list[dict]:
         return [action("python", "ok", f"`{shown}` runs; {PYTHON_ENV} is not needed")]
     why = (f"{PYTHON_ENV} is set but empty" if current is not None and not current.strip()
            else f"{PYTHON_ENV}={current} does not run a Python 3.11 or later" if current is not None
-           else f"`{shown}` does not run here (the MCP server fails to start)")
+           else f"`{shown}` does not run here outside the repository and was not checked inside it")
     found = find_python()
     if not found:
-        return [action("python", "manual", f"{why}; no Python 3.11 or later was found (tried "
-                       "`uv python find`, `py -3`, `python`, `python3`): install one, then rerun")]
+        return [action("python", "manual", f"{why}; no Python 3.11 or later was found outside the "
+                       "repository (tried `uv python find`, `py -3`, `python`, `python3`), and none inside "
+                       f"it was checked: set {PYTHON_ENV} to the absolute path of one (that of a `.venv`, "
+                       "for one), or install one, then rerun")]
     if WINDOWS:
         return [action("python", "todo", f"{why}; set {PYTHON_ENV}={found} for this user "
                        f"(HKCU\\Environment\\{PYTHON_ENV}); open a new session to see it",
