@@ -538,6 +538,27 @@ class GeneratedListingChecker(unittest.TestCase):
         self.assertEqual(drift, set())
 
 
+class FolderListingDrift(unittest.TestCase):
+    def _drift(self, cell, header="| Doc | Covers |"):
+        fixture = _generated_fixture(("imports.md",), "How we import")
+        fixture["standards/code/index.md"] = (
+            f"# code\n\n<!-- {header}\n| --- | --- |\n| [imports.md](imports.md) | old mold | -->\n\n"
+            f"{header}\n| --- | --- |\n| [imports.md](imports.md) | {cell} |\n")
+        return [(rel, msg) for _s, rel, code, msg in _validated(fixture)
+                if code == "generated-listing-drift"]
+
+    def test_a_stale_row_of_a_folder_index_is_reported(self):
+        (rel, msg), = self._drift("What it said before")
+        self.assertEqual("standards/code/index.md", rel)
+        self.assertIn("standards/code/imports.md", msg)
+
+    def test_a_row_that_says_what_the_doc_says_is_quiet(self):
+        self.assertEqual([], self._drift("How we import"))
+
+    def test_a_table_of_other_columns_is_not_a_listing(self):
+        self.assertEqual([], self._drift("the platform team", "| Doc | Owner |"))
+
+
 class SourceAndGlossaryLint(unittest.TestCase):
     ROOT = "---\nokf_version: \"0.1\"\n---\n# Root\n"
 

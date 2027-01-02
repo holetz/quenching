@@ -17,7 +17,8 @@ STRUCTURAL INTEGRITY (whole-tree only — CLI + Stop; all WARN, OKF-tolerant)
   zone of `standards/index.md` links. `index-orphan` does not reach it: any sibling doc citing it
   disarms that check, and a doc outside the listing is still unreachable by navigation.
 - **`generated-listing-drift`** a row inside that zone whose description no longer equals the
-  `description:` of the doc it links.
+  `description:` of the doc it links; also a row of a `standards/<folder>/index.md` `Doc | Covers`
+  table linking a doc of that folder.
 These stay WARN by design (OKF says consumers MUST tolerate broken links and MAY
 synthesize a missing index); the `quenching-align:knowledge:align`/`quenching-align:knowledge:add` skills treat them as must-fix
 in their own verify gate.
@@ -51,6 +52,11 @@ GENERATED_ZONE_RE = re.compile(
 # The cell reads an escaped pipe (`\|`) as part of itself, so a description holding `|` round-trips.
 _CELL = r"((?:\\.|[^|\n\\])*)"
 GENERATED_ROW_RE = re.compile(r"^\|[^|\n]*\[[^\]]*\]\(([^)\n]+)\)[^|\n]*\|" + _CELL + r"\|?\s*$",
+                              re.MULTILINE)
+
+
+# A `| Doc | Covers |` table of a folder's `index.md`: the header, its separator, the rows below.
+_FOLDER_TABLE_RE = re.compile(r"^\|[ \t]*Doc[ \t]*\|[ \t]*Covers[ \t]*\|?[ \t]*\n\|[-:| \t]+\n((?:\|.*(?:\n|$))*)",
                               re.MULTILINE)
 
 
@@ -233,6 +239,33 @@ def _squash_ws(text: str) -> str:
     return " ".join(text.split())
 
 
+def _folder_listing_drift(root: str, corpus: dict) -> list[tuple[str, str, str, str]]:
+    """`generated-listing-drift` for a row of a `standards/<folder>/index.md` table that links a doc of
+    that folder. No command rewrites these rows, so the message says to edit the row."""
+    standards = os.path.join(root, "standards")
+    findings = []
+    for ap, text in sorted(corpus.items()):
+        folder = os.path.dirname(ap)
+        if os.path.basename(ap) != "index.md" or not folder.startswith(standards + os.sep) or text is None:
+            continue
+        for table in _FOLDER_TABLE_RE.findall(re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)):
+            for target, cell in GENERATED_ROW_RE.findall(table):
+                res = _resolve_link(target.strip(), folder, root)
+                if not res or res[1] != "md" or not res[0].startswith(folder + os.sep):
+                    continue
+                doc = corpus.get(os.path.normpath(res[0]))
+                if doc is None or os.path.basename(res[0]) in RESERVED:
+                    continue
+                described = _squash_ws(str(parse_frontmatter(doc).get("description") or ""))
+                if described and _squash_ws(_unescape_cell(cell)) != described:
+                    rel = os.path.relpath(res[0], root).replace(os.sep, "/")
+                    findings.append(("WARN", os.path.relpath(ap, root).replace(os.sep, "/"),
+                                     "generated-listing-drift",
+                                     f"the row for `{rel}` no longer matches that doc's frontmatter "
+                                     "`description` (copy it into the row)"))
+    return findings
+
+
 def validate_generated_listing(bundle_root: str, corpus: dict) -> list[tuple[str, str, str, str]]:
     """The `<!-- BEGIN GENERATED -->` zone of `standards/index.md` against the docs on disk
     (both WARN, same class and same gate as the codes above):
@@ -245,13 +278,11 @@ def validate_generated_listing(bundle_root: str, corpus: dict) -> list[tuple[str
     root = os.path.abspath(bundle_root)
     listing = os.path.join(root, *GENERATED_LISTING_REL.split("/"))
     text = corpus.get(listing)
-    if text is None:
-        return []
-    zone = GENERATED_ZONE_RE.search(text)
+    findings = _folder_listing_drift(root, corpus)
+    zone = GENERATED_ZONE_RE.search(text) if text is not None else None
     if zone is None:
-        return []
+        return findings
 
-    findings: list[tuple[str, str, str, str]] = []
     subject_root = os.path.dirname(listing)
     listed: dict[str, str] = {}
     for target, cell in GENERATED_ROW_RE.findall(zone.group("zone")):

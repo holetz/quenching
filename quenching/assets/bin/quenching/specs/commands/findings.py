@@ -72,7 +72,7 @@ def _held(args, root: str, out: Emitter) -> int:
 
 def cmd_findings(args, root: str, out: Emitter) -> int:
     ident, state = args.finding, args.state
-    others = [f for f in ("state", "closed", "path", "overdue") if getattr(args, f)]
+    others = [f for f in ("state", "closed", "path", "overdue", "titles") if getattr(args, f)]
     if args.held:
         if ident or others or args.spec or args.theme or args.count:
             return out.emit_err(args.json, _refusal("sp-scope-conflict",
@@ -117,10 +117,18 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
         and (not args.overdue or r["overdue"])
         and (not path or any(w["path"] == path or w["path"].startswith(path + "/")
                              for w in r["reported"].get("where", ())))])
-    text = [line for r in rows for line in model.lines(r, whole=bool(ident))]
+    if args.titles:
+        titles: dict[str, list[str]] = {}
+        for r in rows:
+            titles.setdefault(r["status"]["state"], []).append(r["reported"]["title"])
+        text = [f"{state}: {model.quoted(t)}" for state, held_titles in titles.items() for t in held_titles]
+        listed = {"reported": {"titles": titles}}
+    else:
+        text = [line for r in rows for line in model.lines(r, whole=bool(ident))]
+        listed = {"findings": rows}
     if unreadable:
         text.append(f"not read: {', '.join(held['unreadable'])} — `cq specs doctor`")
-    out.emit(args.json, {"ok": True, "notice": model.NOTICE, "count": len(rows), "findings": rows,
+    out.emit(args.json, {"ok": True, "notice": model.NOTICE, "count": len(rows), **listed,
                          **unreadable},
              "\n".join([model.NOTICE, *text] if rows else [*text, "no findings"]))
     return 0

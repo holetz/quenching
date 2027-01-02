@@ -45,8 +45,8 @@ class ViewsOfMany(TwoRepositories):
         self.assertEqual(sorted([(a, 1, "Alpha epic"), (a, 2, "Alpha member 2"), (b, 1, "Beta epic"),
                                  (b, 2, "Beta member 2"), (b, 3, "Beta member 3")]),
                          of("spec", "repository", "id", "title"))
-        # a member of another repository of the database is listed, with no phase joined from this one
-        self.assertEqual(sorted([(a, "2", "plans"), (a, f"{b}#1", None), (b, "2", "plans"), (b, "3", "plans")],
+        # a member of another repository of the database is listed with its own phase
+        self.assertEqual(sorted([(a, "2", "plans"), (a, f"{b}#1", "plans"), (b, "2", "plans"), (b, "3", "plans")],
                                 key=repr), sorted(of("composition", "repository", "member", "member_phase"),
                                                   key=repr))
         self.assertEqual({(a, 2), (b, 2)}, {(r, s) for r, s in of("dependency", "repository", "spec")})

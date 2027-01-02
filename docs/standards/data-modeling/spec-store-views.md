@@ -61,8 +61,9 @@ The upgrade keeps every column and every grant. A reader gets `repository` with
 
 - `spec.stage` is the stage of the **document**. The status `cq` derives for a composite depends on its
   members, so `member_count` gives them by stage, as they are at the time of the query.
-- `depends_on` and `member` are text: a spec id, or `<owner>/<repo>#<id>` of another repository, which
-  has no `member_phase`.
+- `depends_on` and `member` are text: a spec id, or `<owner>/<repo>#<id>` of another repository. A member
+  of an open repository of the same database has its `member_phase`, `member_stage` and `member_outcome`;
+  one that is nowhere in the database has none.
 - `finding.spec` is where it was seen and `taken` the spec that has or had it. `age_days` counts the whole
   days since `since`, its last change of state. A file nobody can read has no row.
 - `milestone.state` is `delivered`, `undated`, `past` or `open`, calculated on the day of the query by the

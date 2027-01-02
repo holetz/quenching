@@ -13,7 +13,8 @@ a run of one spec stores that reason as `agentTime: {reason, date}`, which the n
 `--coverage` writes nothing: it counts the `done` specs with a measure by builder and month, and lists
 the ones without it that this machine's sessions can still measure.
 `--all` covers the concluded (archived) specs in one local write. With one spec, a Claude Code
-session last written before the spec's `date` is not read: it cannot hold work on it.
+session, or an OpenCode session tree, last written before the spec's `date` is not read: it cannot
+hold work on it.
 Reading the sessions has a time limit (`--time-limit`): reached, nothing is measured or written, never a partial number."""
 from __future__ import annotations
 
@@ -77,12 +78,12 @@ class _Deadline:
             raise _OutOfTime
 
 
-def _opencode(path: Path, root: Path, seen: dict, deadline: _Deadline) -> list:
+def _opencode(path: Path, root: Path, seen: dict, deadline: _Deadline, since: float = 0) -> list:
     """`(spec, session, intervals, unseen, before)` of every attributed OpenCode session of this
     repository. The store says nothing about approvals, so any call of work leaves `unseen` true.
     `before` is what a record with no `bySession` counted: aborted calls left in their messages.
     `seen` takes every session of the repository, attributed or not, the trees that were read and the
-    rows passed over."""
+    rows passed over. A tree last written before `since` is listed in `seen` and not read."""
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         # Interrupts a long query: it fails as a `sqlite3.OperationalError`.
@@ -93,14 +94,22 @@ def _opencode(path: Path, root: Path, seen: dict, deadline: _Deadline) -> list:
             raise sqlite3.DatabaseError("no session_message table this reader knows")
         parents = {sid: row[0] for sid, row in cache._sessions(db, tables).items()}
         here = spec_sessions.opencode_repository(db, tables, root)
-        trees = seen["trees"] = spec_sessions.session_trees(parents, here)
+        # A store that does not say when a session was written has it read.
+        stale: set = set()
+        for table in ("session", "session_v2"):
+            if since and table in tables and "time_updated" in spec_sessions._columns(db, table):
+                stale.update(sid for sid, in db.execute(
+                    f"SELECT id FROM {table} WHERE time_updated < ?", (int(since * 1000),)))  # noqa: S608
+        trees = seen["trees"] = spec_sessions.session_trees(parents, here - stale)
         proven: dict = {}
         specs = spec_sessions.opencode_specs(db, tables, parents, root, trees, proven=proven)
         found = []
-        seen["skipped"] = malformed_rows(db, tables, here)
+        seen["skipped"] = malformed_rows(db, tables, here & trees if since else here)
         for sid in here:
             deadline.check()
             seen["sessions"][session_key("opencode", sid)] = [("opencode", sid)]
+            if since and sid not in trees:
+                continue
             seen["proven"].setdefault(session_key("opencode", sid), set()).update(proven.get(sid, ()))
             if specs.get(sid):
                 _add_jobs(seen, session_key("opencode", sid), opencode_jobs(db, tables, sid))
@@ -209,8 +218,8 @@ def measure(root: Path, database: Path, seen: dict | None = None, limit: float =
             only: str | None = None, since: float = 0) -> tuple[dict, dict]:
     """`(spec -> [(harness, session, intervals, unseen, before)], source -> why unreadable)`.
     `seen` is filled for `clock_of`, with the specs each session's own calls work and with the count of
-    rows passed over. `only` and `since` narrow the Claude Code reading to one spec and to the
-    sessions written from then on (`cutoff`). Past `limit` seconds nothing is measured, and the
+    rows passed over. `only` narrows the Claude Code reading to one spec, and `since` both readings
+    to what was written from then on (`cutoff`). Past `limit` seconds nothing is measured, and the
     source is `time-limit`.
 
     A session is named by what every machine holding a copy of it agrees on, never by a path."""
@@ -230,7 +239,7 @@ def _measure(root: Path, database: Path, seen: dict, deadline: _Deadline, only: 
     opencode, claude = [], []
     try:
         if database.is_file():
-            opencode = _opencode(database, root, seen, deadline)
+            opencode = _opencode(database, root, seen, deadline, since)
     except (sqlite3.Error, OSError) as exc:
         if deadline.passed():
             raise _OutOfTime from exc

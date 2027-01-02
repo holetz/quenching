@@ -21,7 +21,7 @@ POSTS = """
 const posted = [];
 const answer = globalThis.fetch;
 globalThis.fetch = async (path, init) => { if (init.method === "POST") posted.push([path, JSON.parse(init.body)]); return answer(path, init); };
-const sendForm = async () => { const box = field(); const form = root.all((n) => n.localName === "form" && n.all((x) => x === box).length)[0]; const [type, run] = form.on.submit; await run.call(form, { type, preventDefault() {} }); await rest(); };
+const sendForm = async () => { const box = field(); await submit(root.all((n) => n.localName === "form" && n.all((x) => x === box).length)[0]); };
 """
 
 NOTE = """
@@ -150,6 +150,22 @@ await assert.rejects(api("/w", { method: "POST", body: {} }), (e) => e.message =
 routes["/w"] = [[409, { code: "sp-git-fetch-failed", message: "do servidor" }]];
 await assert.rejects(api("/w", { method: "POST", body: {} }), (e) => e.message === "O remoto não respondeu.");
 """)
+
+
+class SlowMachine(Screens):
+    def typing(self, body: str) -> None:
+        # The digest a send awaits before its POST, slower than any fixed rest.
+        self.shell("""
+const quick = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = async (...args) => { await rest(300); return quick(...args); };
+""" + open_screen.TYPING + body)
+
+    def test_a_send_is_waited_for_however_long_it_takes(self):
+        posts = self.sent(FORMS["note"], """
+routes[W] = [{ ok: true }];
+await type(field(), "um texto");
+await sendForm();""")
+        self.assertEqual(1, len(posts))
 
 
 class WrittenOnce(revisao_tests.Portal, Screens):

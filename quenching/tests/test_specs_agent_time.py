@@ -86,6 +86,17 @@ class AgentTimeTests(unittest.TestCase):
                          ("20.0", "15.0", "2", "opencode", "build"))
         self.assertIsNone(self.stored(self.ids[1]))
 
+    def test_one_spec_reads_no_opencode_tree_last_written_before_its_date(self):
+        db = sqlite3.connect(self.db)
+        db.execute("ALTER TABLE session_v2 ADD COLUMN time_updated INTEGER")
+        before = int((agent_time.cutoff("2026-12-01") - 60) * 1000)
+        db.execute("UPDATE session_v2 SET time_updated = iif(id = 's0', ?, ?)", (before, before + 2 * MINUTE))
+        db.commit()
+        db.close()
+        code, got = self.run_verb(self.ids[0], "--write")
+        self.assertEqual((0, 1), (code, got["written"]), got)
+        self.assertEqual("1", self.stored(self.ids[0])["sessions"])
+
     def jobs(self, *jobs, at=0):
         """`(session, shell id, start, end or None)` in minutes, added to the stored sessions."""
         db = sqlite3.connect(self.db)

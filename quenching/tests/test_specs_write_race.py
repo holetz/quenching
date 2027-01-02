@@ -213,12 +213,6 @@ class Race(GitStoreFixture):
     def every_case(self, kind: str):
         for case in CASES:
             with self.subTest(case=case[0]):
-                if kind == "git" and case[0] == "check what was ticked":
-                    # Git judges a write that changes nothing on the heads it read a moment ago, and sends none.
-                    _, argv, _, stdin, other, held = case
-                    code, said, stored = self.command(kind, argv, stdin, other, held)
-                    self.assertEqual((0, held.replace(*other)), (code, stored), said)
-                    continue
                 code, _ = self.run_race(kind, case[0])
                 if kind == "postgres" and self.joins(case[0]):
                     self.assertEqual(0, code)

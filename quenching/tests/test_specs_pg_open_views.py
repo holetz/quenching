@@ -97,7 +97,7 @@ class Upgrade(PgRepo):
         columns, grants = (json.loads(held) for held in self.shape())
         forget()
         code, said = self.here()
-        self.assertEqual((0, [5]), (code, said["steps"]), said)
+        self.assertEqual((0, [5, 6]), (code, said["steps"]), said)
         now_columns, now_grants = (json.loads(held) for held in self.shape())
         self.assertEqual(columns, [row for row in now_columns if row[0] != "repository"])
         self.assertEqual(grants, [row for row in now_grants if row[0] != "repository"])

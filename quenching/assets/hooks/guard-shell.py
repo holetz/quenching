@@ -93,8 +93,11 @@ PATTERN_OPTIONS = ("--regexp", "--file", "--expression")
 VALUE_OPTIONS = (*PATTERN_OPTIONS, "--include", "--exclude", "--exclude-dir", "--glob", "--max-count",
                  "--after-context", "--before-context", "--context")
 NAMES_ONLY = {"--quiet", "--silent", "--count", "--files-with-matches", "--files-without-match"}
+# The key listing the refusal recommends: the name at the start of each declaration, and no line of a value
+# that spans several (a quoted one, or an unquoted `-----BEGIN` block).
+KEY_LIST = "q{t=$0;if(q==\"\\042\")gsub(/\\\\./,\"\",t);if(index(t,q))q=\"\";next} match($0,/^[ \\t]*(export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \\t]*=[ \\t]*/){k=substr($0,1,RLENGTH);v=substr($0,RLENGTH+1);sub(/^[ \\t]*(export[ \\t]+)?/,\"\",k);sub(/[ \\t]*=[ \\t]*$/,\"\",k);print k;gsub(/\\\\./,\"\",v);c=substr(v,1,1);if(c!=\"\"&&index(\"\\042\\047`\",c)&&!index(substr(v,2),c))q=c;else if(v~/^-----BEGIN/&&v!~/-----END/)q=\"-----END\"}"
 ENV_REASON = ("this prints a `.env` file, and what it shows stays in the session history: list the keys only "
-              "with `cut -s -d= -f1 .env`, test one with `grep -q`, or load it with `set -a; . ./.env`.")
+              f"with `awk '{KEY_LIST}' .env`, test one with `grep -q`, or load it with `set -a; . ./.env`.")
 # The whole commands that name a `.env` and print no value, which `prints_env` refuses. Each is one known
 # program with known options and literal operands, from the first character to the last: a quote, a glob, a
 # variable or a second command beside it leaves the refusal. An option that selects files is never listed.
@@ -105,6 +108,7 @@ KEYS = rf"""<\([ \t]*cut[ \t]+-s[ \t]+-d[ \t]*(?:=|'='|"=")[ \t]+-f[ \t]*1[ \t]+
 RG_OPTIONS = (r"(?:[ \t]+(?:-[niwFSosHIlc]+|-[jmdMABC][ \t]*\d+|--(?:threads|max-count|max-depth|max-columns"
               r"|after-context|before-context|context)(?:=|[ \t]+)\d+))*")
 HARMLESS = re.compile("[ \t]*(?:" + "|".join((
+    rf"awk[ \t]+'{re.escape(KEY_LIST)}'[ \t]+{WORD}",  # the key listing of one file, that script and no other
     rf"diff(?:[ \t]+-[abBiuwy]+)*[ \t]+{KEYS}[ \t]+{KEYS}",  # the keys of two files
     rf"diff(?:[ \t]+-[abBiNrsw]+)*[ \t]+(?:-[abBiNrsw]*q[abBiNrsw]*|--brief)[ \t]+{WORD}[ \t]+{WORD}",  # names only
     rf"rg{RG_OPTIONS}[ \t]+{WORD}(?:[ \t]+{NOT_ENV})+",  # a text searched in named places; `rg` skips hidden files

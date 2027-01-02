@@ -28,6 +28,9 @@ ONLY_ONE_STORE = {
 }
 #: Keys that differ in the answer of one verb, and why.
 ONLY_IN_VERB = {"claim": {"scope": "where the leases are kept: refs of `origin`, or the database"}}
+#: Verbs that end on a no proven for every clone. Here `origin` is a folder, which proves none for git, while
+#: the database answers for itself.
+PROVEN_BY_THE_DATABASE = ("card-choice", "findings-log", "findings-backlog")
 #: Verbs whose rows come in another order, and why. Their rows are compared as a set, ids left out.
 UNORDERED = {
     verb: "Postgres lands `promote` in one commit, so the record and the move of it come in the other order"
@@ -146,6 +149,10 @@ class BothStores(PgRepo):
             verb = argv[0]
             with self.subTest(verb=" ".join(argv)):
                 (git_code, git), (pg_code, pg) = (self.on(store, "specs", *argv) for store in self.stores)
+                if verb in PROVEN_BY_THE_DATABASE:
+                    self.assertEqual((2, 0, "sp-clone-unsure", True), (git_code, pg_code, git["code"], pg["ok"]),
+                                     (git, pg))
+                    continue
                 self.assertEqual(git_code, pg_code, (git, pg))
                 if verb in DIFFERENT:
                     self.assertNotIn('"ok": false', json.dumps(pg))

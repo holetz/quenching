@@ -34,7 +34,6 @@ import subprocess
 import tempfile
 import time
 import zlib
-from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 from datetime import datetime
 from urllib.parse import unquote, urlsplit
 
@@ -140,7 +139,8 @@ def _discards(spec_id: int, before: dict, local: dict, remote: dict) -> list[dic
 
 def discard_lines(entries) -> str:
     """One line per `(spec, entry)` of `_discards`."""
-    return "".join(f"\n  spec {spec}: {printable(e['path'])} — "
+    return "".join(f"\n  {printable(spec) if isinstance(spec, str) else f'spec {spec}'}: "
+                   f"{printable(e['path'])} — "
                    + (f"`{e['read']}`" if e["read"] else "a removal, no text to save")
                    + (f" (notes {', '.join(printable(n) for n in e['notes'])})"
                       if e.get("notes") else "")
@@ -213,6 +213,21 @@ def _line_spec(line: str) -> int | None:
         found = row.get("spec")
     found = str(found)
     return int(found) if found.isascii() and found.isdigit() else None
+
+
+def _line_about(line: str) -> int | str | None:
+    """What `--drop` names a line by: `_line_spec`'s spec id, or `milestone:<id>` or `project:<id>`
+    for a note on one."""
+    if (spec := _line_spec(line)) is not None:
+        return spec
+    try:
+        target = json.loads(line).get("target")
+    except (ValueError, RecursionError, AttributeError):
+        return None
+    if isinstance(target, dict) and target.get("kind") in ("milestone", "project") \
+            and isinstance(target.get("id"), str):
+        return f"{target['kind']}:{target['id']}"
+    return None
 
 
 def _marks(tree: dict) -> dict[str, str]:
@@ -1719,7 +1734,7 @@ class GitBackend(TreeBackend):
         if theirs == mine:
             return None
         extra = [line for line in self._unsent_lines(mine, theirs, sent)
-                 if not drop or _line_spec(line) not in drop]
+                 if not drop or _line_about(line) not in drop]
         if not extra:
             return None
         base = self._log_texts([theirs])[theirs] if theirs else ""
@@ -1735,15 +1750,15 @@ class GitBackend(TreeBackend):
         return [line for line in texts[mine].split("\n")
                 if line and line not in lines and _line_id(line) not in ids]
 
-    def _all_discards(self, spec_id: int, before: dict, local: dict, remote: dict,
+    def _all_discards(self, spec_id: int | str, before: dict, local: dict, remote: dict,
                       mask: bool = True) -> list[dict]:
         """`_discards` plus the unsent notes on the spec, one entry per log file with the ids. A
         name the leak gate matches is masked (`mask`): the blob is what gives the text back."""
-        entries = _discards(spec_id, before, local, remote)
+        entries = [] if isinstance(spec_id, str) else _discards(spec_id, before, local, remote)
         for path in sorted(p for p in local if p.startswith(LOG_DIRS["notes"] + "/")
                            and local[p] not in (before.get(p), remote.get(p))):
             notes = [_line_id(line) for line in self._unsent_lines(local[path], remote.get(path))
-                     if _line_spec(line) == spec_id]
+                     if _line_about(line) == spec_id]
             if notes:
                 entries.append({"path": path, "blob": local[path], "read": shell_line(
                     ["git", "cat-file", "-p", local[path]]), "notes": [n for n in notes if n]})
@@ -1831,7 +1846,7 @@ class GitBackend(TreeBackend):
         sample = next(iter(base.values()), None)
         moved = [p for p, v in changes.items() if _path_owner(p) is not None
                  and (None if v is None else self._blob_id(v, sample)) != base.get(p)]
-        gone = {int(d) for d in drop} | {None}
+        gone = {int(d) for d in drop if not isinstance(d, str)} | {None}
         net, traced = (({owner(p) for p in moved} | keep) - gone for owner in (_spec_id, _path_owner))
         out = dict(changes)
         for path in paths:
@@ -1898,6 +1913,9 @@ class GitBackend(TreeBackend):
                     self._rewrite(pending, tip, [tip], self._unsent(replay, {}, tip))
                 raise
             if not changes:
+                # Heads a read left may be behind another process's write: judged again on fresh ones.
+                if hint is not None and not attempt:
+                    continue
                 return {}
             if replay["conflicts"]:
                 stale = sorted(({_path_owner(p) for p in changes} & replay["remote"])
@@ -2037,6 +2055,8 @@ class GitBackend(TreeBackend):
         remote = self._snapshot(tip).blobs
         kept = []
         for spec in drop:
+            if isinstance(spec, str):       # a note alone: no document stays behind it
+                continue
             paths = set(_spec_paths(spec))
             if pending:
                 paths |= {e["path"] for e in self._all_discards(
@@ -2243,6 +2263,7 @@ class GitBackend(TreeBackend):
         texts = self._log_texts([*(v for v in waiting.values() if isinstance(v, _Blob)), *(
             blob for path in waiting for blob in sent.get(_path_owner(path) or path, ()))])
         findings, specs, loose = [], set(), {"loose_artifact": False, "loose_note": False}
+        targets = set()
         for path, value in sorted(waiting.items()):
             owner = _path_owner(path)
             held = {line for old in sent.get(owner or path, ()) for line in texts[old].splitlines()}
@@ -2258,17 +2279,23 @@ class GitBackend(TreeBackend):
                 specs.add(owner)
             elif _is_log(path) or activity.is_event_path(path):
                 sent_rows = {row for old in sent.get(path, ()) for row in texts[old].split("\n")}
-                about = {_line_spec(row) for row in text.split("\n") if row not in sent_rows
+                about = {_line_about(row) for row in text.split("\n") if row not in sent_rows
                          and any(p.search(part) for p in pats.values()
                                  for part in row.splitlines())}
-                specs |= about - {None}
-                loose["loose_note"] |= None in about
+                for one in about:
+                    if isinstance(one, int):
+                        specs.add(one)
+                    # A name the gate matches cannot be written into the command.
+                    elif one is None or any(p.search(one) for p in pats.values()):
+                        loose["loose_note"] = True
+                    else:
+                        targets.add(one)
             elif not elements.is_element_path(path):
                 loose["loose_artifact"] |= _is_named(path)
         if findings:
-            gone = self._dropped_writes(pending, tip, tuple(sorted(specs)), base)
+            gone = self._dropped_writes(pending, tip, (*sorted(specs), *sorted(targets)), base)
             raise BackendRefusal({**pending_refusal(
-                findings, sorted(specs), **loose, ref=self.pending_ref,
+                findings, sorted(specs), **loose, targets=sorted(targets), ref=self.pending_ref,
                 listed=discard_lines((e["spec"], e) for e in gone)), "discards": gone})
 
     def _guard_milestones(self, tip: str | None, changes: dict, queued: dict) -> None:
@@ -2635,7 +2662,7 @@ class GitBackend(TreeBackend):
         pass False."""
         self._discarded: list[dict] = []
         self._left: list[dict] = []
-        dropped = tuple(int(d) for d in drop)
+        dropped = tuple(d if isinstance(d, str) and ":" in d else int(d) for d in drop)
         self._store(None, "", drop=dropped, collapse=collapse)
         result = self.last_sync or {"commit": None, "history": "unchanged"}
         discarded, kept = self._discarded, self._left
@@ -2930,16 +2957,6 @@ def store_delta(before: dict, after: dict, conflicted: tuple = ()) -> dict:
 
 
 _STORES: dict[tuple[str, str], GitBackend] = {}
-#: The store the request of a host reads and writes through, in place of the process's (`store_loan.acting`).
-LENT: ContextVar[GitBackend | None] = ContextVar("quenching_lent_store", default=None)
-
-
-def lent_store(root: str) -> GitBackend | None:
-    """The store lent to this request for the repository at `root`, or None."""
-    held = LENT.get()
-    return held if held is not None and held.repo_root == os.path.abspath(find_repo_root(root)) else None
-
-
 def origin_url(repo: str) -> str | None:
     """The `origin` URL of `repo`: the one this process already read, else one `remote get-url`.
     A repository that had none is not asked again until its own `.git/config` changes. A machine with no git has
@@ -2969,8 +2986,6 @@ def open_git_backend(root: str, mirror_dir: str | None = None, *,
     """The `git` store for this repository — one instance per repository and process, so the
     config loader and the commands share the one fetch. A clone that used Postgres is refused unless its
     file says `git`; who moves a store (`moving`) judges that itself."""
-    if mirror_dir is None and (held := lent_store(root)) is not None:
-        return held, {}
     repo = find_repo_root(root)
     key = (os.path.abspath(repo), mirror_dir or "")
     if key in _STORES:

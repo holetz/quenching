@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 
+from quenching.common.refusal import refusal_kind
 from quenching.specs import activity, claims, findings, findings_import as model
 from quenching.specs.backends.base import BackendRefusal, elements_unsupported
 from quenching.specs.commands.findings import _store
@@ -110,7 +111,7 @@ def _backlog(backend, root: str, since: str | None, cap: int | None) -> tuple[di
     specs = _old_specs(backend)
     marks, runs, unreadable = _marks(backend)
     held = _registry(backend)
-    if (notice := backend.read_notice()) and notice.get("code") == "sp-git-fetch-failed":
+    if (notice := backend.read_notice()) and refusal_kind({"code": notice.get("refusal")}) == "unreachable":
         raise BackendRefusal({**notice, "exit": 2})
     keys = _by_key(held)
     start = model.window_start([s["date"] for s in specs if s["phase"] == "archive"], since)

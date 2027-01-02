@@ -32,11 +32,16 @@ def scalar_break(value: str) -> str | None:
 
 
 # The one e-mail check of every free text the store keeps. A git remote has the shape and is none,
-# so it is set aside before the address is looked for: the user exactly `git` at the start of a
-# term (the text's, a blank's, or an opening quote, bracket or backtick's) followed by a real path.
+# so it is set aside before the address is looked for: a user at the start of a term (the text's, a
+# blank's, or an opening quote, bracket or backtick's) followed by a real path. For `git` any path
+# counts; for another user it is a plain name (no dot, no `+`) and the path holds a `/` or ends in
+# `.git`, and does not begin as a port.
 _OPENER = "[\"'`(\\[{<\u201c\u2018\u00ab]"
 _GIT_REMOTE = re.compile(rf"(git@(?:(?<!\Sgit@)|(?<=^{_OPENER}git@)|(?<=[^\w@]{_OPENER}git@))"
-                         r"[A-Za-z0-9.-]+:(?=[~./]*[\w-]))")
+                         r"[A-Za-z0-9.-]+:(?=[~./]*[\w-])"
+                         rf"|(?:(?<!\S)|(?<=^{_OPENER})|(?<=[^\w@]{_OPENER}))[a-z_][a-z0-9_-]*@"
+                         r"[A-Za-z0-9.-]+:(?![0-9]+(?![\w.-]))(?=[~./]*[\w-])"
+                         r"(?=[\w~./+-]*?(?:/|\.git(?![\w.-]))))")
 # An address is looked for from each `@` outwards: no character is read by two of them, so the time
 # grows with the text and no faster, where one regex over the whole address read it quadratically.
 _RUN = re.compile(r"[^\s@<>]*")

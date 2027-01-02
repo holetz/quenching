@@ -21,7 +21,7 @@ from quenching.common.git import deadline, unattended
 from quenching.common.io import loads_noting_duplicates
 from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, unread_notice
-from quenching.specs.backends.git import (DEFAULT_REMOTE, STORE_BRANCH, GitBackend, has_store_branch, lent_store,
+from quenching.specs.backends.git import (DEFAULT_REMOTE, STORE_BRANCH, GitBackend, has_store_branch,
                                           open_git_backend, opened_store)
 from quenching.specs.backends.tree import TreeBackend
 
@@ -78,9 +78,9 @@ def held_store(root: str) -> str | None:
 def kept_store(root: str) -> TreeBackend | None:
     """The store of `root` this process holds open while its file is gone or cannot be read: its writes
     go on there, so its configuration and its role policy are still the ones in effect. None with a
-    file to read, which decides, and in a request that was lent a store, which answers first."""
+    file to read, which decides."""
     backend = _BACKEND_CACHE.get(root)
-    if not isinstance(backend, TreeBackend) or lent_store(root) is not None:
+    if not isinstance(backend, TreeBackend):
         return None
     document, _, unknown_provider = repository_document(root)
     return backend if document is None and not unknown_provider else None
@@ -252,8 +252,6 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
     asks for it more than once. The cache holds the backend, and a backend may hold a full
     listing: `reset_listing_cache` drops it between the commands of a long-lived process.
     `envelope` is the configuration already read (`opened_once`)."""
-    if (held := lent_store(root)) is not None:
-        return held, {}
     if root in _BACKEND_CACHE:
         return _BACKEND_CACHE[root], {}
     if root in _SHUT:
@@ -351,6 +349,8 @@ def held_config(root: str) -> tuple[dict, dict | None]:
         try:
             return backend.held_config(), None
         except BackendRefusal as refused:
+            if refused.err.get("code") == "sp-store-moved":     # its code and way out: no new run helps
+                return {}, refused.err
             why = backend.shown_refusal(refused.err["message"])
             again = "run it again"
     return {}, {"code": "sp-role-policy-unread", "exit": 2,
