@@ -21,7 +21,7 @@ with open(os.path.join(here, "state.json")) as fh:
     state = json.load(fh)
 with open(os.path.join(here, "calls.jsonl"), "a") as fh:
     fh.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "input": sys.stdin.read(),
-                         "env": sorted(k for k in os.environ if k.startswith("DATABRICKS_"))}) + "\\n")
+                         "env": sorted(k for k in os.environ if k.upper().startswith("DATABRICKS_"))}) + "\\n")
 if state["stderr"]:
     sys.stderr.write(state["stderr"])
     sys.exit(1)
